@@ -2226,6 +2226,26 @@ it('opens Meta discovery, status and paused deployment with mixed legacy admissi
     } finally { f.close(); }
 });
 
+it('discovers a specific Meta ad account from the bound accountId', async () => {
+    const f = await fixture({ only: 'meta-ads', fetch: async () => Response.json({
+        account_id: '123', name: 'Sandbox', currency: 'USD', timezone_name: 'America/Los_Angeles',
+    }) });
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
+    f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
+    const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
+    const tools = createOmTools({ definitions: binding.definitions, confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
+    try {
+        const operationId = 'discover-account';
+        const call = { name: 'vendor_meta_ads_accounts_discover', operationId,
+            input: { operationId, connectionId: 'connection', accountId: '123', arguments: {} } };
+        expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true,
+            value: { status: 'completed', output: { accounts: [{ accountId: '123' }] } } });
+        expect(f.calls).toHaveLength(1);
+        expect(JSON.stringify(f.calls[0])).toContain('/act_123?');
+    } finally { await tools.dispose({}); f.close(); }
+});
+
 it('requires an exact owner card for native Instagram publishing with bundled admission', async () => {
     const f = await fixture({ only: 'meta-ads' });
     const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));

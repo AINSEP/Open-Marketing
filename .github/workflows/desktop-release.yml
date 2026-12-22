@@ -33,6 +33,12 @@ on:
         required: true
         default: true
         type: boolean
+      platforms:
+        description: 'Which installers to build and publish: all, or mac (macOS only, while Windows is being fixed)'
+        required: false
+        default: all
+        type: choice
+        options: [all, mac]
 permissions:
   contents: read
 concurrency:
@@ -40,11 +46,25 @@ concurrency:
   cancel-in-progress: false
 env:
   RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  PLATFORMS: ${{ github.event.inputs.platforms || 'all' }}
 defaults:
   run:
     shell: bash
 jobs:
+  # The platform list decides the build matrix; a tag push always builds every platform.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - id: matrix
+        run: |
+          mac='{"name":"mac-arm64","os":"macos-15","arch":"arm64","asset":"Open-Marketing-mac-arm64.dmg","node":"node-v24.2.0-darwin-arm64.tar.gz"},{"name":"mac-x64","os":"macos-15-intel","arch":"x64","asset":"Open-Marketing-mac-x64.dmg","node":"node-v24.2.0-darwin-x64.tar.gz"}'
+          win='{"name":"windows-x64","os":"windows-2022","arch":"x64","asset":"Open-Marketing-windows-x64.exe","node":"node-v24.2.0-win-x64.zip"}'
+          if [ "$PLATFORMS" = "mac" ]; then echo "matrix=[$mac]" >> "$GITHUB_OUTPUT"; else echo "matrix=[$mac,$win]" >> "$GITHUB_OUTPUT"; fi
   build:
+    needs: plan
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -52,12 +72,9 @@ jobs:
     # cannot find, so better-sqlite3 failed to compile. windows-2022 carries Visual Studio 2022.
     strategy:
       fail-fast: false
+      # Rows come from the plan job. macos-13 is retired; macos-15-intel is GitHub's remaining Intel macOS runner.
       matrix:
-        include:
-          - { name: mac-arm64, os: macos-15, arch: arm64, asset: Open-Marketing-mac-arm64.dmg, node: node-v24.2.0-darwin-arm64.tar.gz }
-          # macos-13 is retired; macos-15-intel is GitHub's remaining Intel macOS runner.
-          - { name: mac-x64, os: macos-15-intel, arch: x64, asset: Open-Marketing-mac-x64.dmg, node: node-v24.2.0-darwin-x64.tar.gz }
-          - { name: windows-x64, os: windows-2022, arch: x64, asset: Open-Marketing-windows-x64.exe, node: node-v24.2.0-win-x64.zip }
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -210,14 +227,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           ls -l assets
-          for name in Open-Marketing-mac-arm64.dmg Open-Marketing-mac-x64.dmg Open-Marketing-windows-x64.exe; do test -s "assets/$name"; done
+          installers="Open-Marketing-mac-arm64.dmg Open-Marketing-mac-x64.dmg"
+          updates="Open-Marketing-mac-arm64.zip Open-Marketing-mac-arm64.zip.blockmap Open-Marketing-mac-x64.zip Open-Marketing-mac-x64.zip.blockmap latest-mac.yml"
+          if [ "$PLATFORMS" != "mac" ]; then installers="$installers Open-Marketing-windows-x64.exe"; updates="$updates latest.yml Open-Marketing-windows-x64.exe.blockmap"; fi
+          for name in $installers; do test -s "assets/$name"; done
           # What each build job uploaded must still be what arrived here.
           (cd assets && for part in checksums-*.part; do shasum -a 256 -c "$part"; done && rm checksums-*.part)
           node development/scripts/merge-latest-mac.mjs assets/latest-mac.yml assets/latest-mac-arm64.yml assets/latest-mac-x64.yml
           rm assets/latest-mac-arm64.yml assets/latest-mac-x64.yml
           grep -q "url: Open-Marketing-mac-arm64.zip" assets/latest-mac.yml
           grep -q "url: Open-Marketing-mac-x64.zip" assets/latest-mac.yml
-          for name in Open-Marketing-mac-arm64.zip Open-Marketing-mac-arm64.zip.blockmap Open-Marketing-mac-x64.zip Open-Marketing-mac-x64.zip.blockmap latest-mac.yml latest.yml Open-Marketing-windows-x64.exe.blockmap; do test -s "assets/$name"; done
+          for name in $updates; do test -s "assets/$name"; done
           # SHA256SUMS.txt covers every installer and update file that is published, including the merged manifest.
           (cd assets && shasum -a 256 $(ls | grep -v '^SHA256SUMS.txt$' | sort) > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
           if draft="$(gh release view "$RELEASE_TAG" --json isDraft -q .isDraft 2>/dev/null)"; then
@@ -244,7 +264,9 @@ jobs:
         working-directory: dl
         run: |
           shasum -a 256 -c SHA256SUMS.txt
-          for name in Open-Marketing-mac-arm64.dmg Open-Marketing-mac-x64.dmg Open-Marketing-windows-x64.exe; do grep -q " $name\$" SHA256SUMS.txt; done
+          installers="Open-Marketing-mac-arm64.dmg Open-Marketing-mac-x64.dmg"
+          if [ "$PLATFORMS" != "mac" ]; then installers="$installers Open-Marketing-windows-x64.exe"; fi
+          for name in $installers; do grep -q " $name\$" SHA256SUMS.txt; done
       - name: Gatekeeper accepts the downloaded DMGs
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}

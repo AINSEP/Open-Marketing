@@ -1,11 +1,11 @@
+import { displayName as resolveDisplayName } from '../../../shared/api/addon-display-name.js';
 import { projectAddonInstall } from './addon-install-events.js';
 import { readAgentPluginChatState } from "@jini-ai/chat/react";
 import { redactUserText } from "@jini-ai/chat";
 import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema, mcpUiSurfaceFrameSchema, postGuardName, browserHandoffStateSchema } from "@open-marketing/contracts";
 import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contracts";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
-import type { A2uiSurfacePayload } from '@open-marketing/contracts';
-import { a2uiSlotName, surfaceSlotData } from './a2ui-slot.js';
+import { a2uiSlotName, surfaceSlotData, updateChatSurface, type ChatSurface } from './a2ui-slot.js';
 import { excludedAgentPluginLimit, cliFailureSchema, modelFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
 import type { ChatAttachmentRef, AssistantSettings, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/api/index.js";
@@ -23,7 +23,9 @@ import type { AssistantProvider } from '@open-marketing/contracts';
 export interface ChatState {
   /** Changes only on history/reset/hydration, never on run acceptance or stream updates. */
   readonly transcriptVersion: number;
-  readonly surfaces: readonly A2uiSurfacePayload[];
+  readonly surfaces: readonly ChatSurface[];
+  /** Runs whose saved charts did not fit when this chat was reopened. */
+  readonly omittedChartRunIds?: readonly string[];
   readonly mcpSurfaces?: readonly McpUiSurfaceFrame[];
   readonly messages: readonly ChatMessage[];
   readonly cards: readonly ConfirmationCard[];
@@ -252,6 +254,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   function noteProgress({ run }: { run: ActiveRun }): void {
     clearProgressTimer();
     if (state.waitingForProgress) update({ waitingForProgress: false });
+    if (state.cards.some(card => run.cardIds.has(card.cardId))) return;
     progressTimer = required.runtime.timers.schedule({ delayMs: noProgressMs, callback: () => {
       progressTimer = null;
       if (active === run && state.status === 'running' && !state.cards.some(card => run.cardIds.has(card.cardId))) {
@@ -320,7 +323,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const payload = input.payload;
     if (payload.runId !== input.run.receipt.runId || payload.frontendSessionId !== input.run.frontendSessionId)
       throw new Error('Surface run/frontend mismatch');
-    update({ surfaces: [...state.surfaces.filter(surface => surface.surfaceId !== payload.surfaceId), payload].slice(-20) });
+    update({ surfaces: updateChatSurface({ surfaces: state.surfaces, payload }) });
   };
   const applyPayload = async (input: { payload: StudioPayload; run: ActiveRun }): Promise<void> => {
     const payload = input.payload;
@@ -366,7 +369,6 @@ export function createChatSession(required: Dependencies): ChatSession {
     const cursor = retainEvent({ event, run: input.run });
     if (!cursor.ok) { update({ status: 'unavailable', notice: cursor.error.message }); return false; }
     if (cursor.value === 'duplicate') return true;
-    noteProgress({ run: input.run });
     const rendered = displayPayload({ payload, state });
     if (rendered) emit(rendered);
     const handoff = displayBrowserHandoff({ payload, tools: state.tools });
@@ -376,6 +378,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (active !== input.run) return false;
     await applyPayload({ payload, run: input.run });
     if (active !== input.run) return false;
+    noteProgress({ run: input.run });
     return finishEvent({ kind: event.kind, payload: event.payload, update });
   };
   const consume = async (input: { run: ActiveRun }): Promise<void> => {
@@ -723,7 +726,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (options?.canCommit() === false) { update({ notice: blocked }); return; }
     if (!saved) { update({ notice: historyLoadFailedNotice }); return; }
     const cached = state.activeConversation?.conversationId === input.conversationId ? state.activeConversation : state.conversations.find(row => row.conversationId === input.conversationId);
-    update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: input.conversationId, activeConversation: newestConversation({ cached, incoming: saved.conversation }), mcpSurfaces: [], surfaces: [], messages: saved.messages, cards: [], tools: [], status: 'idle', mode: null, turnOutcome: undefined,
+    update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: input.conversationId, activeConversation: newestConversation({ cached, incoming: saved.conversation }), mcpSurfaces: [], surfaces: saved.surfaces ?? [], omittedChartRunIds: saved.omittedChartRunIds, messages: saved.messages, cards: [], tools: [], status: 'idle', mode: null, turnOutcome: undefined,
       notice: saved.cursor ? 'Saved conversation. Showing the first 100 messages.' : 'Saved conversation.' });
   }
   /** Validate the acknowledged receipt before admitting observation or scheduling expiry. */
@@ -783,7 +786,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (state.conversationId === conversationId) {
       historyController?.abort();
       update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null,
-        messages: [], cards: [], tools: [], mcpSurfaces: [], surfaces: [], status: 'idle', turnOutcome: undefined, notice: options.notice ?? '' });
+        messages: [], cards: [], tools: [], mcpSurfaces: [], surfaces: [], omittedChartRunIds: undefined, status: 'idle', turnOutcome: undefined, notice: options.notice ?? '' });
     }
     await refresh();
     return true;
@@ -856,7 +859,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       const runId = active?.receipt.runId ?? (state.status === 'starting' ? frontendRun?.runId : undefined);
       const frontendSessionId = active?.frontendSessionId ?? frontendRun?.frontendSessionId;
       if (!parsed.success || !runId || parsed.data.runId !== runId || parsed.data.frontendSessionId !== frontendSessionId) return;
-      update({ surfaces: [...state.surfaces.filter(surface => surface.surfaceId !== parsed.data.surfaceId), parsed.data].slice(-20) });
+      update({ surfaces: updateChatSurface({ surfaces: state.surfaces, payload: parsed.data }) });
     },
     addSurfaceApproval(input) {
       const parsed = confirmationCardSchema.safeParse(input.card);
@@ -902,7 +905,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (disposed || isActive({ status: state.status })) return;
       supersedeNavigation();
       historyController?.abort();
-      update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null, mcpSurfaces: [], surfaces: [], messages: [], cards: [], tools: [], status: 'idle', mode: null, turnOutcome: undefined, notice: 'New conversation.' });
+      update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null, mcpSurfaces: [], surfaces: [], omittedChartRunIds: undefined, messages: [], cards: [], tools: [], status: 'idle', mode: null, turnOutcome: undefined, notice: 'New conversation.' });
     },
     /** Save the picker choices in order so a slow runtime write cannot swallow the next model. */
     async selectRuntime(input, { ifUnset } = {}) {
@@ -1042,7 +1045,10 @@ function displayAssistantMessage({ message, messages }: { message: ChatMessage; 
 }
 
 function displayToolRequest({ call, displayName }: Extract<StudioPayload, { type: 'tool_requested' }>): AgentEvent | null {
-  return call.name === postGuardName ? null : { kind: 'tool_use', id: call.operationId, name: displayName ?? call.name, input: call.input };
+  if (call.name === postGuardName) return null;
+  const id = call.name.replace(/^(?:om_|mcp_[a-f0-9]{8,}_)/u, '');
+  const title = displayName || (id !== call.name ? resolveDisplayName({ id }) : undefined);
+  return { kind: 'tool_use', id: call.operationId, name: title ?? call.name, input: call.input, ...(title ? { title } : {}) };
 }
 
 function displayToolResult({ result, operationId }: Extract<StudioPayload, { type: 'tool_result' }>): AgentEvent | null {

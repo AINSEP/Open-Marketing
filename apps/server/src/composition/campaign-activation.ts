@@ -187,8 +187,9 @@ function validBudgetRange({ dailyBudget, evidence, spendCap }: { dailyBudget: Mo
 async function canReview({ context, target: { accountId }, dependencies }: { context: CallContext; target: Scope['connection']; dependencies: Dependencies }, options?: CallOptions): Promise<Outcome<void>> {
     const state = await dependencies.host.repo.snapshot({ context, accountId }, options);
     if (!state.ok) return state;
-    return state.value.halted || dependencies.accountLocks.hasPendingHalt({ context, accountId })
-        ? localFailure({ code: 'forbidden', message: 'Campaign account is halted or halt is pending' }) : { ok: true, value: undefined };
+    if (state.value.halted) return localFailure({ code: 'forbidden', message: 'The ad account is halted.' });
+    return dependencies.accountLocks.hasPendingHalt({ context, accountId })
+        ? localFailure({ code: 'forbidden', message: 'A halt is pending for the ad account.' }) : { ok: true, value: undefined };
 }
 
 function reviewRequest(input: { operationId: string; input: Selection['input']; evidence: Evidence; window: Evidence['coverage']; draftDigest: string;

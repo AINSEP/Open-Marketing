@@ -1,16 +1,18 @@
 import { createHash, createHmac } from 'node:crypto';
-import { normalizeEmail, normalizePhoneE164, createSqlContactRepo, type IdentifierInput } from '@open-marketing/contacts';
-import { manualLeadAddSchema, parseBoundary, type CallContext, type CallOptions, type ManualLeadAdd, type Outcome, type SqlSession } from '@open-marketing/contracts';
+import { normalizeEmail, createSqlContactRepo, type IdentifierInput } from '@open-marketing/contacts';
+import { manualLeadAddSchema, parseBoundary, phoneValidationReason, type CallContext, type CallOptions, type ManualLeadAdd, type Outcome, type SqlSession } from '@open-marketing/contracts';
 import { createSqlLeadsRepo, hasLeadForSubjects, type Lead } from '@open-marketing/leads';
 import { bindIdentity, processingAllowed } from './identity.js';
 import { findLeadSubjects } from './lead-identities.js';
 import { captureLeadWithAlert } from './forms.js';
+import { workspacePhone } from '../owner-language.js';
 import { localFailure } from './local-auth.js';
 
-type Dependencies = Parameters<typeof bindIdentity>[0] & { reads: Parameters<typeof bindIdentity>[0]['unit'] };
+type Dependencies = Parameters<typeof bindIdentity>[0] & { reads: Parameters<typeof bindIdentity>[0]['unit']; language?: Parameters<typeof workspacePhone>[0]['language'] };
 type Entry = { context: CallContext; row: ManualLeadAdd; sourceId: string };
 type ImportEntry = Entry & { tag?: string };
-type StoredLead = { lead: Lead | null };
+type PhoneWarning = { path: 'phone'; reason: typeof phoneValidationReason };
+type StoredLead = { lead: Lead | null; warnings?: PhoneWarning[] };
 type Target = { context: CallContext; identifiers: IdentifierInput[]; digestKey: Uint8Array };
 const unattributed = { campaign: null, touchId: null, touchedAt: null, modelVersion: 'last_paid_touch_30d.v1' } as const;
 
@@ -20,28 +22,31 @@ export function bindManualLeads(deps: Dependencies) {
     async function save(input: ImportEntry & { skipExisting: boolean }, options?: CallOptions): Promise<Outcome<StoredLead>> {
         const parsed = parseBoundary({ schema: manualLeadAddSchema, input: input.row });
         if (!parsed.ok) return parsed;
-        const identifiers = contactIdentifiers({ row: parsed.value });
+        const identifiers = await contactIdentifiers({ ...input, row: parsed.value, language: deps.language });
         if (!identifiers.ok) return identifiers;
-        const target = { context: input.context, identifiers: identifiers.value, digestKey: deps.digestKey };
+        const target = { context: input.context, identifiers: identifiers.value.identifiers, digestKey: deps.digestKey };
         const hints = await findLeadSubjects({ ...target, unit: deps.reads }, options);
         if (!hints.ok) return hints;
-        return deps.subjectLane.run({ context: input.context, subjectIds: hints.value, work: held =>
+        const result = await deps.subjectLane.run({ context: input.context, subjectIds: hints.value, work: held =>
             deps.unit.transaction({ work: ({ session }) => capture({ ...target, ...input, row: parsed.value, session, deps, ...held }, options) }) }, options);
+        const { warnings } = identifiers.value;
+        return result.ok && warnings ? { ok: true, value: { ...result.value, warnings } } : result;
     }
-    async function add(input: Entry, options?: CallOptions): Promise<Outcome<Lead>> {
+    async function add(input: Entry, options?: CallOptions): Promise<Outcome<Lead & { warnings?: PhoneWarning[] }>> {
         const result = await save({ ...input, skipExisting: false }, options);
         if (!result.ok) return result;
-        return result.value.lead ? { ok: true, value: result.value.lead } : localFailure({ code: 'conflict', message: 'The lead already exists.' });
+        const { lead, warnings } = result.value;
+        return lead ? { ok: true, value: warnings ? { ...lead, warnings } : lead } : localFailure({ code: 'conflict', message: 'The lead already exists.' });
     }
     async function inspect(input: { context: CallContext; row: ManualLeadAdd }, options?: CallOptions) {
-        const identifiers = contactIdentifiers(input);
+        const identifiers = await contactIdentifiers({ ...input, language: deps.language });
         if (!identifiers.ok) return identifiers;
-        const target = { context: input.context, identifiers: identifiers.value, digestKey: deps.digestKey };
+        const target = { context: input.context, identifiers: identifiers.value.identifiers, digestKey: deps.digestKey };
         return deps.reads.transaction({ work: async ({ session }) => {
             const roots = await findLeadSubjects({ ...target, unit: session }, options);
             if (!roots.ok) return roots;
             const existing = await hasExistingLead({ context: input.context, session, roots: roots.value }, options);
-            return existing.ok ? { ok: true as const, value: { exists: existing.value, identifiers: identifiers.value, roots: roots.value } } : existing;
+            return existing.ok ? { ok: true as const, value: { exists: existing.value, identifiers: identifiers.value.identifiers, roots: roots.value } } : existing;
         } });
     }
     function previewSignature(input: { context: CallContext; manifest: string }) {
@@ -53,7 +58,8 @@ export function bindManualLeads(deps: Dependencies) {
         importRow: (input: ImportEntry, options?: CallOptions) => save({ ...input, skipExisting: true }, options) };
 }
 
-function contactIdentifiers({ row }: { row: ManualLeadAdd }): Outcome<IdentifierInput[]> {
+async function contactIdentifiers({ row, context, language }: { row: ManualLeadAdd; context: CallContext; language?: Dependencies['language'] })
+    : Promise<Outcome<{ identifiers: IdentifierInput[]; warnings?: PhoneWarning[] }>> {
     const identifiers: IdentifierInput[] = [];
     if (row.email) {
         const email = normalizeEmail({ raw: row.email });
@@ -61,11 +67,12 @@ function contactIdentifiers({ row }: { row: ManualLeadAdd }): Outcome<Identifier
         identifiers.push({ kind: 'email', raw: email.value });
     }
     if (row.phone) {
-        const phone = normalizePhoneE164({ raw: row.phone });
-        if (!phone.ok) return phone;
+        const phone = await workspacePhone({ raw: row.phone, path: 'phone', scope: context.scope, language });
+        if (!phone.ok) return phone.error.code === 'invalid_input' && identifiers.length
+            ? { ok: true, value: { identifiers, warnings: [{ path: 'phone', reason: phoneValidationReason }] } } : phone;
         identifiers.push({ kind: 'phone', raw: phone.value });
     }
-    return { ok: true, value: identifiers };
+    return { ok: true, value: { identifiers } };
 }
 
 async function hasExistingLead(input: { context: CallContext; session: SqlSession; roots: string[] }, options?: CallOptions): Promise<Outcome<boolean>> {

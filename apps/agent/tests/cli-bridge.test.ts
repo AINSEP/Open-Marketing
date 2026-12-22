@@ -1,5 +1,5 @@
 /** Written-only Cloud suite: structural HTTP host and real Jini SDK listener, no CLI inference. */
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { startMcpHttpToolServer } from '@jini-ai/mcp';
 import { postGuardName } from '@open-marketing/contracts';
 import type { AgentPluginUsageItem, ToolDescriptor } from '@open-marketing/contracts';
@@ -110,7 +110,7 @@ for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP 
   } finally { await f.close(); }
  });
  it.each([
-  { name: 'business-write', isError: true, message: 'Open Marketing cancelled this approval request. Do not retry unless the user asks.' },
+  { name: 'business-write', isError: true, message: 'You canceled this approval request. Do not retry unless the user asks.' },
   { name: postGuardName, isError: false, message: '{"status":"declined"}' },
  ])('reports a cancelled $name approval without a success receipt', async ({ name, isError, message }) => {
   const f = await bridgeFixture({ adapter, pending: true, cancelled: true });
@@ -131,7 +131,8 @@ it('a failed authenticated listener preflight closes the prepared bridge and fai
  await expect(prepareCliBridge({ tools: [descriptor], signal: new AbortController().signal,
   startHttp: async () => ({ url: 'http://127.0.0.1:39999/mcp', token: 'endpoint-only', async close() { closed++; } }),
   fetch: async () => new Response(null, { status: 403 }), executeTool: async () => { throw new Error('Must not execute'); },
- })).rejects.toEqual({ code: 'unavailable', category: 'bridge_failed' });
+ })).rejects.toMatchObject({ code: 'unavailable', category: 'bridge_failed',
+  message: 'The CLI bridge listener returned HTTP 403 during preflight (expected 405).' });
  expect(closed).toBe(1);
 });
 
@@ -212,4 +213,28 @@ it('aborts every in-flight request when the run itself is canceled', async () =>
   await expect(secondWork).rejects.toThrow('OM run interrupted');
   expect(calls.map(call => call.signal?.aborted)).toEqual([true, true]);
  } finally { await endpoint.close({}); }
+});
+
+it('serves a helper agent as a second client while the main one keeps its session', async () => {
+ const f = await bridgeFixture({ adapter: 'http' });
+ const headers = { authorization: 'Bearer ' + f.endpoint.token, 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+ const send = ({ message, session }: { message: object; session?: string }) => fetch(f.endpoint.url, { method: 'POST',
+  headers: { ...headers, ...(session ? { 'mcp-session-id': session } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', ...message }) });
+ try {
+  const started = await send({ message: { id: 1, method: 'initialize',
+   params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'helper', version: '1' } } } });
+  expect(started.status).toBe(200);
+  const session = started.headers.get('mcp-session-id') ?? undefined;
+  await started.text();
+  expect(session).toBeTruthy();
+  expect((await send({ session, message: { method: 'notifications/initialized' } })).status).toBe(202);
+  const called = await send({ session, message: { id: 2, method: 'tools/call', params: { name: descriptor.name, arguments: { toolId: 'from-helper', input: {} } } } });
+  expect(called.status).toBe(200);
+  await called.text();
+  await f.invoke({ toolId: 'from-main', input: {} });
+  expect(f.calls).toEqual([
+   { name: descriptor.name, operationId: 'operation-1', input: { toolId: 'from-helper', input: {} } },
+   { name: descriptor.name, operationId: 'operation-2', input: { toolId: 'from-main', input: {} } },
+  ]);
+ } finally { await f.close(); }
 });

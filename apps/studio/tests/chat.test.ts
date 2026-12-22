@@ -13,6 +13,7 @@ import { testStudio, TestChatProviders } from "./support/studio.js";
 import { createHttpStudioApi } from '../src/shared/api/index.js';
 import { rememberChatHistory, restoreChatHistory } from '../src/app/shell/chat-history.js';
 import { testRuntime } from './support/runtime.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 afterEach(() => { cleanup(); localStorage.clear(); });
 it('mounts the connected Studio shell with the assistant closed', async () => {
@@ -333,6 +334,17 @@ it('explains an empty turn and resends it on another runtime', async () => {
     await waitFor(() => expect(screen.queryByText('First CLI finished without a reply.')).toBeNull());
   } finally { view.unmount(); host.dispose(); }
 });
+it('makes the retained chat surface inert when the dock is closed', () => {
+  const host = testStudio();
+  const props = { ...host.props, sample: true, available: true, open: true, toggle() {} };
+  const view = render(createElement(OMChatPane, props), { wrapper: TestChatProviders });
+  try {
+    view.rerender(createElement(OMChatPane, { ...props, open: false }));
+    expect(view.container.querySelector('#om-chat[hidden]')).not.toBeNull();
+    expect(view.container.querySelector('#om-chat')?.hasAttribute('inert')).toBe(true);
+  } finally { view.unmount(); host.dispose(); }
+});
+
 it('owns renderer registrations per dock and unregisters them independently', () => {
   const first = testStudio(), second = testStudio();
   const one = renderHook(() => useOMChatPane({ ...first.props, sample: true, available: false, open: false, toggle() {} }), { wrapper: TestChatProviders });
@@ -354,7 +366,7 @@ it.each(['Keep my unsent draft', 'fixture' + 'A'.repeat(60)])('retains only safe
   const textarea = document.createElement('textarea'); textarea.className = 'jini-composer-input'; panel.append(textarea);
   const panelRef = { current: panel }, toggle = vi.fn();
   const state = host.props.session.getSnapshot();
-  const hook = renderHook(({ open }) => useDockDraft({ state, open, toggle, panelRef }), { initialProps: { open: true } });
+  const hook = renderHook(({ open }) => useDockDraft({ state, open, toggle, panelRef, available: true }), { initialProps: { open: true } });
   const insertText = vi.fn(); hook.result.current.handle.current = { insertText, addFolders() {} };
   try {
     textarea.value = draft;
@@ -449,12 +461,12 @@ it('offers Connect an account in the + menu, not the composer row, regardless of
   await user.click(await screen.findByRole('button', { name: 'Add context' }));
   expect(screen.queryByRole('button', { name: 'Connect an account' })).toBeNull();
   await user.click(screen.getByRole('menuitem', { name: 'Connect an account' }));
-  expect(window.location.hash).toBe('#/addons/agent-plugins');
+  expect(currentRoute()).toBe('#/addons/agent-plugins');
   window.location.hash = '';
   const input = screen.getByRole('textbox');
   await user.type(input, '/connect');
   await user.click(await screen.findByRole('option', { name: /Connect an account/ }));
-  expect(window.location.hash).toBe('#/addons/agent-plugins');
+  expect(currentRoute()).toBe('#/addons/agent-plugins');
   await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(''));
  } finally { host.dispose(); }
 });

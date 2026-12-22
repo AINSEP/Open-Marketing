@@ -5,7 +5,7 @@ import type { BrowserSettingsPort } from "./ports.js";
 import { browserSettingsSchema, defaultBrowserSettings } from "./schemas.js";
 import type { BrowserSettings } from "./schemas.js";
 
-/** Element refs are plain names here; the driver exposes them as `<generation>.<name>` so any action makes them stale. */
+/** Element refs are plain names here; the driver exposes them as `<generation>.<name>` so any action or new snapshot makes them stale. */
 /** `values` pre-fill fields by element ref; the outline prints values inline like real aria snapshots do. */
 export type FakePage = { url: string; title: string; text: string; elements: BrowserElement[]; values?: Record<string, string>;
   onClick?: Record<string, { navigate?: string; dialog?: string; popup?: string; download?: string }> };
@@ -90,7 +90,7 @@ export function createMemoryBrowserDriver(required: { pages: Record<string, Fake
     const { tab, request } = input;
     const resolve = (lookup: { ref: string }) => find({ tab, ref: lookup.ref });
     switch (request.op) {
-      case "snapshot": return ok({ value: { op: "snapshot", snapshot: { snapshotId: "s" + tab.generation, url: tab.page.url, title: tab.page.title, truncated: false, frames: [],
+      case "snapshot": tab.generation += 1; return ok({ value: { op: "snapshot", snapshot: { snapshotId: "s" + tab.generation, url: tab.page.url, title: tab.page.title, truncated: false, frames: [],
         outline: tab.page.elements.map(e => outlineLine({ tab, element: e })).join("\n"), text: request.includeText ? tab.page.text : undefined,
         fields: tab.page.elements.map(element => exposed({ tab, element })) } } });
       case "find": return ok({ value: { op: "find", matches: tab.page.elements.filter(e => e.name.toLowerCase().includes(request.query.toLowerCase()) && (!request.role || e.role === request.role)).map(element => exposed({ tab, element })) } });

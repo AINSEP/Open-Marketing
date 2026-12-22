@@ -1,5 +1,7 @@
 import { idSchema, pageQuerySchema, digestSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
+import { sniffContentType } from '@jini-ai/cms/media';
+import { localImportPath, type ReadLocalImport } from '../composition/local-import.js';
 import { mediaItem } from '../inbound/media.js';
 import { assetImportRequestSchema, mediaFolderNameSchema, placementCropRequestSchema, provenanceLinkSchema, type Asset, type AssetPage, type MediaLibrary } from '@open-marketing/media-library';
 import type { OmToolDefinition } from '../om-tool-types.js';
@@ -9,11 +11,34 @@ import { serviceDefinition, workspaceItemReview } from './service-definition.js'
  * callable media stubs. Provenance success is a JSON receipt instead of Outcome<void>.
  * @complexity O(1) calls; inputs and dispatcher outputs are bounded to 64 KiB.
  */
-export function mediaDefinitions(required: { media?: MediaLibrary }) {
+function localMediaDefinitions({ media, read }: { media: MediaLibrary; read?: ReadLocalImport }): OmToolDefinition[] {
+    if (!read) return [];
+    return [serviceDefinition({ name: 'media_import_file', capability: `Import a local image into the workspace Media library.
+Use when: The user named a file or the runtime generated an image in this conversation’s workspace.
+Don't use when: The source is a web URL — use media_import_from_url.
+Arguments: Provide a local filesystem path.
+Returns: The saved asset ID and display URL.
+Side effects: Saves an image locally without publishing it.
+Fails when: The file is unreadable, outside your authority, too large, or an unsupported image.`,
+        policy: 'write', schema: z.strictObject({ path: localImportPath }), async invoke({ context, value, signal }) {
+            const loaded = await read({ context, ...value, maxBytes: 10_000_000 }, { signal });
+            if (!loaded.ok) return loaded;
+            const contentType = sniffContentType({ bytes: loaded.value.bytes });
+            if (!contentType) return { ok: false, error: { code: 'invalid_input', message: 'path: has an invalid format', retryable: false } };
+            const stored = await media.uploadImage({ context, bytes: loaded.value.bytes, filename: loaded.value.name,
+                contentTypes: [contentType] }, { signal });
+            if (!stored.ok) return stored;
+            const assetId = stored.value.record.id;
+            return { ok: true, value: { assetId, displayUrl: '/api/media/' + encodeURIComponent(assetId) + '/content' } };
+        } })];
+}
+
+export function mediaDefinitions(required: { media?: MediaLibrary; readLocalImport?: ReadLocalImport }) {
     const media = required.media;
     if (!media) return [];
     return [
         ...mediaCatalogDefinitions({ media }),
+        ...localMediaDefinitions({ media, read: required.readLocalImport }),
         serviceDefinition({ name: 'media_import_from_url', bindOperationId: true, capability: `Save an image from a direct URL to the workspace Media library.
 Use when: You have a direct image URL and documented rights and want to save a library copy with optional title and credit.
 Don't use when: You already imported the file and just need to change its metadata — use om_media_update_details instead.

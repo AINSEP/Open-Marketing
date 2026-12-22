@@ -9,7 +9,7 @@ import { browserCompanion } from '../../../shared/ui/browser-onboarding.rules.js
 import type { WorkspaceCanvasProps } from './WorkspaceCanvas.hooks.js';
 import { formatMoney } from './WorkspaceCanvas.hooks.js';
 import { readBrandRevision } from './BrandProfile.hooks.js';
-import { readOverviewAddons, readOverviewMedia, readSavedConnections } from './overview-reads.js';
+import { overviewMedia, readOverviewAddons, readOverviewMediaFirstPage, readOverviewMediaRemaining, readSavedConnections } from './overview-reads.js';
 import { newImageHref } from './NewGeneration.hooks.js';
 
 const accountSetup = '#/addons/agent-plugins?tab=installed';
@@ -60,12 +60,12 @@ function setupSteps({ ad, social, ai, companion, brand, media }: Record<'ad' | '
   ].filter(step => step.complete === false);
 }
 
-function channelName({ row, names, fallback }: { row: StudioRow; names: ReadonlyMap<string, string>; fallback: string }): string {
+function channelName({ row, names }: { row: StudioRow; names: ReadonlyMap<string, string> }): string | undefined {
   const labels = row.channelIds?.flatMap(id => {
     const label = names.get(id);
     return label ? [label] : [];
   });
-  return labels?.join(', ') || fallback;
+  return labels?.join(', ') || undefined;
 }
 
 function useSetupReads({ api, runtime, snapshot, settings, dismissed }: OverviewProps & { dismissed: boolean }) {
@@ -77,7 +77,7 @@ function useSetupReads({ api, runtime, snapshot, settings, dismissed }: Overview
     { enabled: showChecklist && !!addons, staleTime: 0 });
   const brand = useFetchQuery({ key: ['overview', 'brand'], fetch: () => readBrandRevision({ api, runtime, name: 'om_brand_get' }) },
     { enabled: showChecklist && !!tool, staleTime: 0 });
-  const recentMedia = useFetchQuery({ key: ['overview', 'media'], fetch: () => readOverviewMedia({ api: media! }) }, { enabled: connected && !!media, staleTime: 0 });
+  const recentMedia = useRecentMedia({ api: media, connected });
   const browsers = useBrowserBackends({ api, enabled: showChecklist });
   const companion = missingCompanion({ inventory: browsers });
   const accounts = connectedAccounts({ packages: packages.data, saved: connections.data });
@@ -85,8 +85,21 @@ function useSetupReads({ api, runtime, snapshot, settings, dismissed }: Overview
     ai: settings ? settings.ready && settings.settings.mode !== 'sandbox' : undefined,
     companion,
     brand: brand.status === 'success' ? Boolean(brand.data?.kit.business.name.trim()) : undefined,
-    media: media?.upload ? recentMedia.data?.uploaded : undefined });
+    media: media?.upload ? recentMedia.uploaded : undefined });
   return { steps: showChecklist ? steps : [], packages, recentMedia };
+}
+
+function useRecentMedia({ api, connected }: { api: OverviewProps['api']['media']; connected: boolean }) {
+  const enabled = connected && !!api;
+  const first = useFetchQuery({ key: ['overview', 'media'], fetch: () => readOverviewMediaFirstPage({ api: api! }) }, { enabled, staleTime: 0 });
+  const cursor = first.data?.cursor;
+  const remaining = useFetchQuery({ key: ['overview', 'media', cursor ?? ''], fetch: () => readOverviewMediaRemaining({ api: api!, cursor: cursor! }) },
+    { enabled: enabled && !!cursor, staleTime: 0 });
+  const { recent, uploaded } = overviewMedia({ items: [...(first.data?.items ?? []), ...(remaining.data ?? [])] });
+  const pending = !!cursor && remaining.status === 'loading';
+  const error = first.status === 'error' || (!!cursor && remaining.status === 'error');
+  return { recent, error, uploaded: uploaded || (!error && !pending && !!first.data ? false : undefined),
+    loading: enabled && recent.length === 0 && (first.status === 'loading' || pending) };
 }
 
 /** The companion's name while it still needs installing, so the checklist can say what to install. */
@@ -114,14 +127,14 @@ export function useOverview(props: OverviewProps) {
   const legacyRows = snapshot.rows.campaigns ?? [];
   const campaigns = (snapshot.mode === 'sample' ? legacyRows : snapshot.rows.workspaces ?? legacyRows).slice(0, 5).map(row => ({
     id: row.id, title: row.title, href: '#campaigns?campaign=' + encodeURIComponent(row.id),
-    channel: channelName({ row, names, fallback: t('Channel unavailable') }),
+    channel: channelName({ row, names }),
     status: t(statusLabels.get(row.status.toLowerCase()) ?? 'Needs a check'),
   }));
-  const media = recentMedia.data?.recent.map(item => ({ id: item.id, title: item.title || item.filename || t('Untitled'),
+  const media = recentMedia.recent.map(item => ({ id: item.id, title: item.title || item.filename || t('Untitled'),
     href: mediaLibraryHref + '&item=' + encodeURIComponent(item.id),
     src: api.media!.contentUrl({ id: item.id }), video: item.contentType?.startsWith('video/') === true }));
   return { checklist: { ...checklist, steps }, campaigns, media,
     actions: actions.map(action => ({ ...action, press: () => onPrompt({ text: t(action.prompt) }) })),
-    mediaError: recentMedia.status === 'error', mediaLoading: !!api.media && snapshot.mode === 'connected' && recentMedia.status === 'loading',
+    mediaError: recentMedia.error, mediaLoading: recentMedia.loading,
     allowance: formatMoney({ locale, t, money: snapshot.allowance.remaining }) };
 }

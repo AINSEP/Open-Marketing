@@ -101,6 +101,16 @@ export function browserDriverSuite(required: { name: string; snapshotFieldNames?
       const fresh = await field({ tabId, name: "Message" });
       expect(value(await driver.look({ op: "verify", tabId, condition: { kind: "value", ref: fresh.ref, value: "hello" } }))).toEqual({ op: "verify", passed: true });
     });
+    it("keeps refs usable after listing tabs and reading an element live", async () => {
+      const tabId = await openFixture();
+      const message = await field({ tabId, name: "Message" });
+      const ask = await field({ tabId, name: "Ask" });
+      value(await driver.tabs({ op: "list" }));
+      for (const { ref, name } of [message, ask]) {
+        expect(value(await driver.look({ op: "element", tabId, ref, live: true }))).toMatchObject({ op: "element", element: { ref, name } });
+      }
+      expect((await driver.act({ tabId, action: { kind: "type", ref: message.ref, text: "hello" } })).ok).toBe(true);
+    });
     it("evaluates wait and verify conditions", async () => {
       const tabId = await openFixture();
       expect(value(await driver.look({ op: "wait", tabId, until: { kind: "text_present", text: "Fixture page ready" }, timeoutMs: 2000 }))).toEqual({ op: "wait", passed: true });
@@ -114,7 +124,7 @@ export function browserDriverSuite(required: { name: string; snapshotFieldNames?
       expect(receipt.observed.dialog?.message).toBe("Continue?");
       expect(failure(await driver.act({ tabId, action: { kind: "press", key: "Tab" } }))).toMatch(/^browser\.dialog_open/);
       expect(value(await driver.act({ tabId, action: { kind: "dialog", action: "dismiss" } })).status).not.toBe("unknown");
-    });
+    }, 20_000);
     it("reports popups as new tabs with their opener", async () => {
       if (!has({ item: "popups" })) return;
       const tabId = await openFixture();

@@ -1,3 +1,4 @@
+import { workspaceMemoryDefinitions } from './workspace-memory.js';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
 import type { z } from 'zod';
 import { buildUiToolDefinitions } from '../ui-tools.js';
@@ -63,7 +64,8 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...localAccessDefinitions({ settings: services.localAccess }),
         ...runDefinitions(required),
         ...attachments,
-        ...mediaDefinitions({ media: services.media }),
+        ...workspaceMemoryDefinitions({ memory: services.workspaceMemory }),
+        ...mediaDefinitions({ media: services.media, readLocalImport: services.readLocalImport }),
         ...mediaBatchDefinitions({ media: services.media }),
         ...mediaShareDefinitions({ sharing: services.mediaSharing }),
         ...currentWorkspaceDefinitions(required),
@@ -74,7 +76,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...leadEntryDefinitions(services),
         ...organicPostDefinitions(services),
         ...creativeDefinitions({ creative: services.creative }),
-        ...contactDefinitions({ contacts: services.contacts }),
+        ...contactDefinitions({ contacts: services.contacts, language: services.ownerLanguage }),
         ...contactListDefinitions({ contacts: services.contacts }),
         ...audienceDefinitions({ audience: services.audience }),
         ...formDefinitions({ forms: services.forms }),

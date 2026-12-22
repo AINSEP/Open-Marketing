@@ -95,3 +95,21 @@ it('replaces the whole chart in place for a follow-up such as "show it as a line
     expect(replace).toHaveBeenCalledExactlyOnceWith({ surfaceId: 'surface', components });
     expect(surfaces.read({ conversationId: 'thread' })).toMatchObject({ ok: true, value: { revision: 2, canUndo: true } });
 });
+
+it('restores an acknowledged chart and its last edit from saved tool events', async () => {
+    const surfaces = createLiveChartSurfaces();
+    await surfaces.restore({ conversationId: 'thread', operations: [
+        { call: { name: 'assistant_render_ui', operationId: 'draw', input: { components: [root, neutralChart, note, source] } },
+            result: { status: 'completed', output: receipt } },
+        { call: { name: 'assistant_chart_surface', operationId: 'edit', input: edit },
+            result: { status: 'completed', output: { ...receipt, invocationId: 'edit-receipt', runId: 'run-two', revision: 2 } } },
+    ] });
+    expect(surfaces.read({ conversationId: 'thread' })).toMatchObject({ ok: true, value: {
+        surfaceId: 'surface', revision: 2, canUndo: true, text: [{ id: 'source', text: source.text }],
+    } });
+    expect(surfaces.read({ conversationId: 'other' }).ok).toBe(false);
+    const replace = vi.fn(async () => ({ ok: true as const, value: { ...receipt, runId: 'run-three' } }));
+    await expect(surfaces.applyEdit({ conversationId: 'thread', edit: { action: 'undo', surfaceId: 'surface', revision: 2 }, replace }))
+        .resolves.toMatchObject({ ok: true, value: { surfaceId: 'surface', revision: 3 } });
+    expect(replace).toHaveBeenCalledWith({ surfaceId: 'surface', components: [root, neutralChart, note, source] });
+});

@@ -21,6 +21,7 @@ import { shellDictionaries } from '../src/app/shell/shell-i18n.js';
 import { AgentPluginsPage, SkillsPage, conversionGrantDictionaries, integrationDictionaries, messagingDictionaries, packageDictionaries } from '../src/pages/addons/index.js';
 import { marketplaceI18n } from '../src/pages/marketplace/index.js';
 import { browserI18n } from '../src/pages/browser/index.js';
+import { officeI18n } from '../src/pages/office/index.js';
 import { plannedI18n } from '../src/pages/planned/index.js';
 import { playgroundI18n } from '../src/pages/playground/index.js';
 import { aiAgentsI18n } from '../src/pages/ai-agents/index.js';
@@ -122,7 +123,7 @@ it('covers English source keys from the owned translation call sites', () => {
 });
 
 it('covers the English source labels provided by the route and appearance registries', () => {
-  const shellCopy: Readonly<TranslationDict> = { ...shellDictionaries.es, ...marketplaceI18n.es, ...browserI18n.es, ...plannedI18n.es, ...playgroundI18n.es, ...aiAgentsI18n.es };
+  const shellCopy: Readonly<TranslationDict> = { ...shellDictionaries.es, ...marketplaceI18n.es, ...browserI18n.es, ...officeI18n.es, ...plannedI18n.es, ...playgroundI18n.es, ...aiAgentsI18n.es };
   const settingsCopy: Readonly<TranslationDict> = settingsDictionaries.es;
   const routeKeys = Object.values(ROUTES).flatMap(route => [route.label, route.description]);
   expect([...routeKeys, ...NAV_GROUPS.map(group => group.label)].every(key => Object.hasOwn(shellCopy, key))).toBe(true);
@@ -160,6 +161,7 @@ it('switches the shell, page heading, settings tabs and appearance names in plac
   expect(screen.getByRole('tab', { name: 'Plafond de dépenses' })).toBeTruthy();
   expect(screen.getByRole('tablist', { name: 'Sections de la page' })).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Extensions d’agent' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: 'Plafond de dépenses' }));
   expect(await screen.findByRole('heading', { name: 'Plafond de génération d’images' })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('tab', { name: 'Développeur' }));
@@ -172,15 +174,18 @@ it('switches the shell, page heading, settings tabs and appearance names in plac
   studio.dispose();
 });
 
-it('keeps the local access settings visible while changing Settings tabs', { timeout: 15_000 }, async () => {
+it('keeps local access in its own Settings tab', { timeout: 15_000 }, async () => {
   const studio = testStudio();
   const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: studio.timer.runtime.timers, timeoutMs: 5000 });
   navigation.select({ target: 'settings' });
   render(localized({ locale: 'en', children: createElement(Shell, { ...studio.props, navigation }) }));
-  expect(await screen.findByRole('heading', { name: 'Local access' })).toBeTruthy();
+  expect(await screen.findByRole('tab', { name: 'Local access', selected: true })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Local access' })).toBeTruthy();
   expect(screen.getByText('Open: apps on this computer can use Open Marketing')).toBeTruthy();
   expect(screen.getByText('Locked: only this window and tools you give the token to')).toBeTruthy();
   fireEvent.click(await screen.findByRole('tab', { name: 'Developer' }));
+  expect(screen.queryByRole('heading', { name: 'Local access' })).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: 'Local access' }));
   expect(screen.getByRole('heading', { name: 'Local access' })).toBeTruthy();
   navigation.dispose();
   studio.dispose();
@@ -191,7 +196,8 @@ it('keeps the English labels in add-ons when rendered without a provider', async
   render(createElement(SkillsPage, studio.props));
   expect(screen.getByRole('tab', { name: 'Installed' })).toBeTruthy();
   expect(await screen.findByRole('heading', { name: 'No skills installed' })).toBeTruthy();
-  expect(screen.getByRole('searchbox', { name: 'Search add-ons' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Add a skill' })).toBeTruthy();
+  expect(screen.queryByRole('searchbox', { name: 'Search add-ons' })).toBeNull();
   studio.dispose();
 });
 

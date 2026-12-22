@@ -1,5 +1,6 @@
 export const copyZhcnZhtwPtbr = {
   "zh-CN": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "此回复中的部分图表已不再显示。请让助手重新绘制。",
     "Only images saved in Media can be shown here.": "这里只能显示保存在媒体库中的图片。",
     "Add-on install": "安装扩展",
     "Install requested": "已请求安装",
@@ -143,6 +144,7 @@ export const copyZhcnZhtwPtbr = {
     "Try again with another AI": "换一个 AI 重试"
   },
   "zh-TW": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "此回覆中的部分圖表已不再顯示。請讓助理重新繪製。",
     "Only images saved in Media can be shown here.": "這裡只能顯示儲存在媒體庫中的圖片。",
     "Add-on install": "安裝擴充功能",
     "Install requested": "已要求安裝",
@@ -286,6 +288,7 @@ export const copyZhcnZhtwPtbr = {
     "Try again with another AI": "換一個 AI 重試"
   },
   "pt-BR": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "Alguns gráficos desta resposta não são mais exibidos. Peça ao assistente para desenhá-los novamente.",
     "Only images saved in Media can be shown here.": "Aqui só podem ser exibidas imagens salvas em Mídia.",
     "Add-on install": "Instalação de complemento",
     "Install requested": "Instalação solicitada",

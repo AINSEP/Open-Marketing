@@ -1,4 +1,4 @@
-import { useContext } from 'react';
+import { memo, useContext } from 'react';
 import { useT } from '@jini-ai/ui';
 import { A2uiSurfaceCard } from '@jini-ai/chat/react';
 import type { A2uiSurfaceCardProps } from '@jini-ai/chat/react';
@@ -23,10 +23,12 @@ const routedA2uiCardBindings = {
 };
 
 /** One dock renderer. Jini places it inline or in the currently registered Playground. */
-export function A2uiSurface(props: A2uiSurfaceProps) {
+function SurfaceCard(props: A2uiSurfaceProps) {
   const model = useA2uiSurface({ props, providers: props.providers });
   return <SurfaceRenderContext.Provider value={model}>
     <RoutedA2uiSurfaceCard {...routedA2uiCardBindings} name="a2ui" events={props.surface.messages} runId={props.surface.runId}
       runStreaming={props.streaming} runSucceeded={props.succeeded} clock={model.clock} onAgentAction={model.onAgentAction} />
   </SurfaceRenderContext.Provider>;
 }
+
+export const A2uiSurface = memo(SurfaceCard);

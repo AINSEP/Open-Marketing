@@ -1,0 +1,101 @@
+{
+  "id": "60-pdf",
+  "why": "Read a creator agreement, find its payment page, split it out and join it to the full file, fill in the advertiser, turn and reorder its pages, drop one, then open a filled copy on the PDF page.",
+  "guards": "Only a synthetic three-page agreement in this disposable workspace is used. Every change saves a new local Library copy.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {"do": "fixtureUpload", "save": "agreement", "name": "Creator agreement.pdf", "fixture": "form-pdf"}
+  ],
+  "steps": [
+    {"do": "prompt", "text": "What is in the creator agreement, and which fields does it need? Split off the first page, and make a pack with the full agreement and that page."},
+    {"do": "tool", "name": "om_pdf_fill", "save": "filled", "input": {"id": "{{agreement.path}}", "values": {"advertiser": "Lumen Beauty"}}},
+    {
+      "do": "api",
+      "path": "/api/addons/v1/office-command",
+      "body": {"name": "pdf.inspect", "input": {"id": "{{filled.libraryId}}"}},
+      "expect": {"kind": "value", "value": {"kind": "ok", "value": {"pageCount": 3, "fields": [{"name": "advertiser", "value": "Lumen Beauty", "widgets": [{"page": 2, "x": 0.125, "y": 0.625, "width": 0.5, "height": 0.125}]}]}}}
+    },
+    {"do": "tool", "name": "om_pdf_rotate_pages", "save": "rotated", "input": {"id": "{{filled.libraryId}}", "pages": [2], "degrees": 90}},
+    {
+      "do": "api",
+      "path": "/api/addons/v1/office-command",
+      "body": {"name": "pdf.inspect", "input": {"id": "{{rotated.libraryId}}"}},
+      "expect": {"kind": "value", "value": {"kind": "ok", "value": {"pageCount": 3, "fields": [{"name": "advertiser", "value": "Lumen Beauty", "widgets": [{"page": 2, "x": 0.25, "y": 0.125, "width": 0.125, "height": 0.5}]}]}}}
+    },
+    {"do": "prompt", "text": "Put the appendix first in the turned agreement, then drop the payment page."},
+    {"do": "navigate", "route": "/pdf"},
+    {"do": "click", "target": {"css": ".jini-office-pdfs-row a[href$='/{{rotated.libraryId}}']"}},
+    {"do": "visible", "target": {"css": ".jini-office-pdfs-open-head h1:has-text('Creator agreement.pdf')"}},
+    {"do": "reload"},
+    {"do": "visible", "target": {"css": ".jini-office-pdfs-open-head h1:has-text('Creator agreement.pdf')"}}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_pdf_list", "input": {}}}]},
+    {
+      "after": "om_pdf_list",
+      "resultIncludes": ["Creator agreement.pdf"],
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_pdf_inspect", "input": {"id": "{{agreement.path}}"}}}]
+    },
+    {
+      "after": "om_pdf_inspect",
+      "resultIncludes": ["advertiser"],
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_pdf_extract", "input": {"id": "{{agreement.path}}", "page": 2}}}]
+    },
+    {"after": "om_pdf_extract", "resultIncludes": ["Payment terms"], "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_pdf_find_text", "input": {"id": "{{agreement.path}}", "text": "payment TERMS"}}}]},
+    {
+      "after": "om_pdf_find_text",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_pdf_split", "input": {"id": "{{agreement.path}}", "ranges": [{"start": 1, "end": 1}, {"start": 2, "end": 3}]}}}]
+    },
+    {
+      "after": "om_pdf_split",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_pdf_merge", "input": {"ids": ["{{agreement.path}}", "{{result.om_pdf_split.files.0.libraryId}}"], "name": "Agreement pack"}}}]
+    },
+    {"after": "om_pdf_merge", "resultIncludes": ["Agreement pack.pdf"], "text": ["It has three pages and one field to fill in, the advertiser."]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_pdf_reorder_pages", "input": {"id": "{{rotated.libraryId}}", "pages": [3, 1, 2]}}}]},
+    {
+      "after": "om_pdf_reorder_pages",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_pdf_remove_pages", "input": {"id": "{{result.om_pdf_reorder_pages.libraryId}}", "pages": [3]}}}]
+    },
+    {
+      "after": "om_pdf_remove_pages",
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_pdf_inspect", "input": {"id": "{{result.om_pdf_remove_pages.libraryId}}"}}}]
+    },
+    {
+      "after": "om_pdf_inspect",
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_pdf_extract", "input": {"id": "{{result.om_pdf_remove_pages.libraryId}}", "page": 1}}}]
+    },
+    {
+      "after": "om_pdf_extract",
+      "resultIncludes": ["Appendix"],
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_pdf_extract", "input": {"id": "{{result.om_pdf_remove_pages.libraryId}}", "page": 2}}}]
+    },
+    {"after": "om_pdf_extract", "resultIncludes": ["Campaign brief"], "text": ["The new copy has the appendix first and the brief second."]}
+  ],
+  "expect": {
+    "operationReceipts": [
+      {"name": "om_pdf_fill", "state": {"status": "completed", "output": {"name": "Creator agreement.pdf"}}},
+      {"name": "om_pdf_rotate_pages", "state": {"status": "completed", "output": {"name": "Creator agreement.pdf"}}}
+    ],
+    "calls": [
+      {"name": "om_pdf_list", "result": {"status": "completed", "output": {"items": [{"id": "{{agreement.path}}", "name": "Creator agreement.pdf"}], "cursor": null}}},
+      {"name": "om_pdf_inspect", "result": {"status": "completed", "output": {"pageCount": 3, "encrypted": false, "signed": false, "hasTextLayer": true, "fields": [{"name": "advertiser", "type": "text"}]}}},
+      {"name": "om_pdf_extract", "result": {"status": "completed", "output": {"page": 2, "text": "Payment terms", "nextPage": 3}}},
+      {"name": "om_pdf_find_text", "result": {"status": "completed", "output": {"count": 1, "pages": [2], "matches": [{"page": 2, "context": "Payment terms"}]}}},
+      {"name": "om_pdf_split", "result": {"status": "completed", "output": {"files": [{"name": "Creator agreement page 1.pdf"}, {"name": "Creator agreement pages 2-3.pdf"}]}}, "receipt": {"status": "completed"}},
+      {"name": "om_pdf_merge", "result": {"status": "completed", "output": {"name": "Agreement pack.pdf"}}, "receipt": {"status": "completed"}},
+      {
+        "name": "om_pdf_reorder_pages",
+        "input": {"id": "{{rotated.libraryId}}", "pages": [3, 1, 2]},
+        "result": {"status": "completed", "output": {"name": "Creator agreement.pdf"}},
+        "receipt": {"status": "completed"}
+      },
+      {"name": "om_pdf_remove_pages", "result": {"status": "completed", "output": {"name": "Creator agreement.pdf"}}, "receipt": {"status": "completed"}},
+      {"name": "om_pdf_inspect", "result": {"status": "completed", "output": {"pageCount": 2}}},
+      {"name": "om_pdf_extract", "result": {"status": "completed", "output": {"page": 1, "text": "Appendix"}}},
+      {"name": "om_pdf_extract", "result": {"status": "completed", "output": {"page": 2, "text": "Campaign brief"}}}
+    ],
+    "cards": 0,
+    "noPost": true
+  }
+}

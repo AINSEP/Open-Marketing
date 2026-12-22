@@ -56,7 +56,7 @@ export function useMemoryMonitor({ api }: { api: StudioApiPort }) {
     labels: { caption: t('Memory and CPU used by Open Marketing'), process: t('Process'), pid: t('Process ID'), memory: t('Memory use'), cpu: t('CPU load'), actions: t('Process actions'), unavailable: t('Not available') } satisfies ResourceTableLabels,
     format: tableFormat({ t }),
   }), [snapshot, t]);
-  return { enabled: api.memory !== undefined, open, setOpen, chip, table, close: () => setOpen(false), toggle: () => setOpen(value => !value) };
+  return { enabled: snapshot?.status === 'available' || open, open, setOpen, chip, table, close: () => setOpen(false), toggle: () => setOpen(value => !value) };
 }
 
 function tableFormat({ t }: { t: Translate }): ResourceTableFormat<MemoryGroup, MemoryProcess> {

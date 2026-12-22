@@ -88,7 +88,7 @@ export async function runOmSiteGuide(required: GuideRequest, options: { signal?:
         version: catalog.data.version, operation: 'overview', topics: topics.map(({ id, title, summary }) => ({ id, title, summary })) } });
     const selectedTopic = input.value.topic;
     const topic = topics.find(topic => topic.id === selectedTopic);
-    if (!topic) return localFailure({ code: 'invalid_input', message: 'Unknown guide topic' });
+    if (!topic) return localFailure({ code: 'invalid_input', message: ('Unknown guide topic. Topics: ' + topics.map(({ id }) => id).join(', ')).slice(0, 1024) });
     return explain({ ...required, topic, version: catalog.data.version, visibleDefinitions }, options);
 }
 

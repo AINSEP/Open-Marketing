@@ -4,12 +4,14 @@ import { createServer } from 'vite';
 import { expect, it } from 'vitest';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+/** Studio serves clean paths; an old #route link lands on its path. */
+function at(required: { url: string }): string { const url = new URL(required.url); return url.pathname + url.hash; }
 const executablePath = process.env.OM_STUDIO_NAVIGATION_BROWSER ?? chromium.executablePath();
 
 it.each([
-  { hash: '', title: 'Dashboard' },
-  { hash: '#/ai-agents', title: 'AI Agents' },
-])('restores $title on Back and Playground on Forward', async ({ hash, title }) => {
+  { hash: '', path: '/', title: 'Dashboard' },
+  { hash: '#/ai-agents', path: '/ai-agents', title: 'AI Agents' },
+])('restores $title on Back and Playground on Forward', async ({ hash, path, title }) => {
   const server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, configFile: false });
   try {
     await server.listen();
@@ -21,18 +23,18 @@ it.each([
 
       await page.goto(server.resolvedUrls!.local[0] + hash);
       await initialHeading.waitFor();
-      expect(new URL(page.url()).hash).toBe(hash);
+      expect(at({ url: page.url() })).toBe(path);
 
       await page.getByRole('link', { name: 'Playground', exact: true }).click();
       await playgroundHeading.waitFor();
-      expect(new URL(page.url()).hash).toBe('#playground');
+      expect(at({ url: page.url() })).toBe('/playground');
 
       await page.goBack();
-      expect(new URL(page.url()).hash).toBe(hash);
+      expect(at({ url: page.url() })).toBe(path);
       await initialHeading.waitFor({ timeout: 5000 });
 
       await page.goForward();
-      expect(new URL(page.url()).hash).toBe('#playground');
+      expect(at({ url: page.url() })).toBe('/playground');
       await playgroundHeading.waitFor();
     } finally { await browser.close(); }
   } finally { await server.close(); }

@@ -195,6 +195,21 @@ it.each([
         .toMatchObject({ ok: false, modelContent: content, failureStage: stage });
 });
 
+it('uses the declared Jini recovery field and omits the rejected value', async () => {
+    const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe() {} },
+        deadline: () => ({ signal: new AbortController().signal, dispose() {} }),
+        async fetch() { return Response.json({ jsonrpc: '2.0', id: 'operation', result: {
+            isError: true, structuredContent: { stage: 'invalid_command_arguments',
+                command: { id: 'om_fixture', inputSchema: { properties: { externalAccountId: { type: 'string', minLength: 1 } } } },
+                issues: [{ path: '/privateInput', kind: 'unknown' }, { path: '/externalAccountId', kind: 'invalid' }] },
+            content: [{ type: 'text', text: 'Untrusted privateInput' }],
+        } }); } });
+    expect(await client.executeTool({ run, signal: new AbortController().signal,
+        call: { name: 'execute_readonly_delegated_tool', operationId: 'operation', input: { toolId: 'om_fixture', input: { externalAccountId: '' } } } }))
+        .toMatchObject({ ok: false, failureStage: 'invalid_command_arguments',
+            error: { code: 'invalid_input', message: 'externalAccountId: must not be empty' } });
+});
+
 it('offers AINSEP in chat when a signed-in site has no usable API connection', () => {
     const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe() {} },
         deadline: () => ({ signal: new AbortController().signal, dispose() {} }), fetch: vi.fn() });

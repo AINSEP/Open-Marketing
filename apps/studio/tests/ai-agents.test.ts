@@ -11,6 +11,7 @@ import { createSampleStudioApi, type StudioApiPort } from '../src/shared/api/ind
 import { renderWithStudioUi as render } from './support/render.js';
 import { stubStudioDialogs } from './support/studio.js';
 import { testRuntime } from './support/runtime.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 type Runtime = NonNullable<AssistantSettingsStatus['runtimes']>[number];
 const model = { id: 'fixture-model', label: 'Fixture model' };
@@ -97,7 +98,7 @@ it.each(['Codex CLI', 'Fixture provider'])('starts a fresh focused draft for %s 
   const start = screen.getByRole('button', { name: 'Start chat' });
   await act(async () => { start.click(); start.click(); });
   const chat = await screen.findByRole('complementary', { name: 'Assistant' });
-  expect(window.location.hash).toBe('#/chat');
+  expect(currentRoute()).toBe('#/chat');
   expect(document.activeElement).toBe(within(chat).getByRole('textbox'));
   expect(session.getSnapshot().messages).toEqual([]);
   expect(session.getSnapshot().settings?.settings.model).toBe(model.id);
@@ -112,6 +113,7 @@ it.each(['Codex CLI', 'Fixture provider'])('starts a fresh focused draft for %s 
 
 it('keeps a changed model tentative until starting a chat with it', async () => {
   const { session, setSettings } = mount();
+  fireEvent.click(await screen.findByRole('tab', { name: 'Server models' }));
   const picker = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Model' });
   expect(picker.labels?.[0]?.getAttribute('data-jini-part')).toBe('kit.field-label');
   expect(picker.value).toBe(model.id);
@@ -135,7 +137,7 @@ it('preserves the current draft when the settings write is rejected', async () =
   expect(await screen.findByText('Assistant selection could not be saved.')).toBeDefined();
   expect(setSettings).toHaveBeenCalledTimes(1);
   expect(session.getSnapshot().transcriptVersion).toBe(before);
-  expect(window.location.hash).toBe('#/ai-agents');
+  expect(currentRoute().split('?')[0]).toBe('#/ai-agents');
   fireEvent.click(screen.getByRole('link', { name: 'Chat' }));
   expect(draft).toHaveProperty('value', 'Keep this draft');
 });
@@ -161,7 +163,7 @@ it('keeps the existing chat during an active run', async () => {
   fireEvent.click(screen.getByText('Codex CLI', { exact: true }));
   expect(screen.getByRole('button', { name: 'Start chat' })).toHaveProperty('disabled', true);
   expect(setSettings).not.toHaveBeenCalled();
-  expect(window.location.hash).toBe('#/ai-agents');
+  expect(currentRoute().split('?')[0]).toBe('#/ai-agents');
   await act(async () => {
     await session.cancel();
     pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Fixture stopped', retryable: true } });
@@ -173,12 +175,14 @@ it.each(['Codex CLI', 'Fixture provider'])('shares the installed catalog and dis
   disposed.push(stubStudioDialogs());
   const start = vi.fn<StudioApiPort['start']>(async () => ({ ok: false, error: { code: 'unavailable', message: 'Fixture stop', retryable: false } }));
   const { changeSkill, list } = mount({ start });
+  fireEvent.click(await screen.findByRole('tab', { name: 'Installed add-ons' }));
   const addon = await screen.findByRole('listitem', { name: 'Fixture plugin' });
   expect(screen.getAllByRole('listitem', { name: 'Fixture skill' })).toHaveLength(1);
   expect(screen.queryByText('bundled-example')).toBeNull();
   fireEvent.click(within(addon).getByRole('button', { name: 'Inspect package files — Fixture plugin' }));
   expect(await screen.findByText('bundled-example', { selector: 'li' })).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'CLI' }));
   fireEvent.click(await screen.findByText(name, { exact: true }));
   fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Add context' }));
@@ -193,6 +197,7 @@ it.each(['Codex CLI', 'Fixture provider'])('shares the installed catalog and dis
   expect(list).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByRole('link', { name: 'AI Agents' }));
   changeSkill();
+  fireEvent.click(await screen.findByRole('tab', { name: 'Installed add-ons' }));
   const updated = await screen.findByRole('listitem', { name: 'Fixture skill' });
   await within(updated).findByText('Disabled');
   fireEvent.click(screen.getByRole('link', { name: 'Chat' }));

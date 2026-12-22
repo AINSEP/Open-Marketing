@@ -11,6 +11,7 @@ import { reportsI18n } from '../../../pages/reports/index.js';
 import { aiAgentsI18n } from '../../../pages/ai-agents/index.js';
 import { browserI18n } from '../../../pages/browser/index.js';
 import { calendarI18n } from '../../../pages/calendar/index.js';
+import { officeI18n } from '../../../pages/office/index.js';
 import { marketplaceI18n } from '../../../pages/marketplace/index.js';
 import { measureI18n } from '../../../pages/measure/index.js';
 import { plannedI18n } from '../../../pages/planned/index.js';
@@ -29,7 +30,7 @@ type LocaleDictionary = Partial<Record<Locale, Record<string, string>>>;
 
 const sources: readonly LocaleDictionary[] = [
   overviewI18n, SETTINGS_DIALOG_DICTIONARIES, sharedUiDictionaries, packageDictionaries, integrationDictionaries, messagingDictionaries,
-  conversionGrantDictionaries, browserI18n, calendarI18n, leadsI18n, marketplaceI18n, measureI18n, plannedI18n, playgroundI18n, sectionsI18n, trackingI18n, workspaceCanvasI18n,
+  conversionGrantDictionaries, browserI18n, calendarI18n, leadsI18n, marketplaceI18n, measureI18n, officeI18n, plannedI18n, playgroundI18n, sectionsI18n, trackingI18n, workspaceCanvasI18n,
   shellDictionaries, settingsDictionaries, chatSettingsDictionaries, approvalDictionaries, chatRunDictionaries, omChatDictionaries, watchDictionaries,
   operationReviewDictionaries, memoryMonitorI18n, aiAgentsI18n, audienceI18n, reportsI18n, workspaceSettingsI18n,
 ];

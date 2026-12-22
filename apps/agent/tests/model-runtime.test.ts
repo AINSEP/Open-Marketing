@@ -295,8 +295,18 @@ it.each([
     { code: 'invalid_input' as const, message: 'Invalid components[0].props. Put fields directly beside id and component.' },
     { code: 'unavailable' as const, message: 'The chart could not be rendered. Studio displays its data as a table fallback.' },
     { code: 'invalid_input' as const, message: 'Missing: image, link' },
+    { code: 'invalid_input' as const, message: '"decks" is not a Studio page. Read navigation.list for the page IDs.' },
+    { code: 'invalid_input' as const, message: 'externalAccountId: must not be empty' },
+    { code: 'forbidden' as const, message: 'Image source blocked by outbound policy' },
+    { code: 'forbidden' as const, message: 'The ad account is halted.' },
     { code: 'unavailable' as const, message: 'The requested record was not found.' },
     { code: 'unavailable' as const, message: 'This tool needs a connected account.' },
+    { code: 'conflict' as const, message: 'browser.stale_ref' },
+    { code: 'conflict' as const, message: 'browser.stale_ref: the tab moved to another site; take a new snapshot' },
+    { code: 'forbidden' as const, message: 'browser.needs_user: payments are completed by the user' },
+    { code: 'forbidden' as const, message: 'Get approval for this exact post before clicking.' },
+    { code: 'forbidden' as const, message: 'Switch to Alice (alice) in Chrome, then tell me.' },
+    { code: 'forbidden' as const, message: 'Open the account menu on social.example so I can see which account is signed in, then tell me.' },
 ])('retains the public failure reason in the model reply and transcript / $message', async ({ code, message }) => {
     const f = await fixture({ transport: 'memory' });
     f.client.executeTool = async () => ({ ok: false, error: { code, message, retryable: false } });
@@ -484,7 +494,8 @@ it('reserves a terminal error at the event cap and rejects duplicate run IDs', a
         expect(await runtime.startRun(run({}))).toMatchObject({ ok: false, error: { code: 'conflict' } });
         await vi.waitFor(async () => {
             const tail = value({ result: await runtime.events({ runId: 'run', after: 8000, limit: 1000 }) });
-            expect(tail.at(-1)).toMatchObject({ sequence: 8192, kind: 'error' });
+            expect(tail.at(-1)).toMatchObject({ sequence: 8192, kind: 'error',
+                payload: { code: 'unavailable', detail: 'This answer reached the limit of 8,192 saved steps for one answer.' } });
             expect(tail.some(event => event.kind === 'ended')).toBe(false);
         });
         expect(f.upstreamRequests).toEqual([]);
@@ -502,11 +513,46 @@ it('bounds retained bytes and keeps a terminal error when a provider floods larg
         value({ result: await runtime.startRun(run({})) });
         await vi.waitFor(async () => {
             const events = value({ result: await runtime.events({ runId: 'run', after: 0, limit: 1000 }) });
-            expect(events.at(-1)?.kind).toBe('error');
+            expect(events.at(-1)).toMatchObject({ kind: 'error',
+                payload: { code: 'unavailable', detail: 'This answer reached the limit of 2,097,152 bytes of saved history for one answer.' } });
             expect(events.reduce((total, event) => total + new TextEncoder().encode(JSON.stringify(event)).length, 0)).toBeLessThanOrEqual(2097152);
         });
     } finally { await runtime.dispose({}); await f.dispose(); }
 });
+
+it('shows the model a tool picture as an image and saves only its text', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const data = Buffer.from('drawn slide').toString('base64');
+    f.client.executeTool = async () => ({ ok: true, value: { status: 'completed', output: { image: { mimeType: 'image/jpeg', data }, text: 'Slide 1 of 4.' } } });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(async () => expect((await f.events()).at(-1)?.kind).toBe('ended'));
+        expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([{ type: 'tool_result', tool_use_id: 'provider-call', content: [
+            { type: 'text', text: 'Slide 1 of 4.' }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }] }]);
+        const saved = f.published.filter(event => event.kind === 'tool_result').map(event => toolResultPayloadSchema.parse(event.payload).result);
+        expect(saved).toEqual([{ status: 'completed', output: { text: 'Slide 1 of 4.' } }]);
+    } finally { await f.dispose(); }
+});
+
+it('finishes an answer that reads more than 2 MB and shortens only its saved history', async () => {
+    const reads = 16;
+    const f = await fixture({ transport: 'memory',
+        calls: Array.from({ length: reads }, () => ({ name: 'om_campaigns_get', input: { campaignId: 'campaign' } })) });
+    const content = 'x'.repeat(174_000);
+    f.client.executeTool = async () => ({ ok: true, value: { status: 'completed', output: { name: 'orders.csv', size: content.length, content } } });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(async () => expect((await f.events()).at(-1)?.kind).toBe('ended'), { timeout: 10_000 });
+        const saved = f.published.filter(event => event.kind === 'tool_result').map(event => toolResultPayloadSchema.parse(event.payload).result);
+        expect(saved).toHaveLength(reads);
+        expect(saved[0]).toEqual({ status: 'completed', output: { name: 'orders.csv', size: 174_000, content } });
+        expect(saved.at(-1)).toEqual({ status: 'completed', output: { name: 'orders.csv', size: 174_000,
+            content: 'x'.repeat(1024) + '\n[Shortened in saved history: kept 1,024 of 174,000 characters]' } });
+        expect(f.published.reduce((total, event) => total + Buffer.byteLength(JSON.stringify(event)), 0)).toBeLessThanOrEqual(2_097_152);
+        const last = JSON.parse(f.upstreamRequests.at(-1)!.body).messages.at(-1).content[0];
+        expect(JSON.parse(last.content).content).toHaveLength(174_000);
+    } finally { await f.dispose(); }
+}, 15_000);
 
 it('admits more than 32 completed turns, evicting oldest settled runs while retaining active work', async () => {
     const f = await fixture({ transport: 'memory' });

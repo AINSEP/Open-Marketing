@@ -4,6 +4,7 @@ import { studioNavigationTargetSchema } from "@open-marketing/contracts";
 import type { BrowserRoutePort } from "../../features/navigate/index.js";
 import type { StudioRuntime, TimerPort } from "../../shared/api/index.js";
 import { browserVoiceInput } from "./browser-speech.js";
+import { currentRoute, goToRoute } from "../../shared/ui/route-location.js";
 
 /** Access may itself throw in restricted browser contexts; appearance then uses System. */
 export function browserStorage(required: { host: Window }): Storage | null {
@@ -36,17 +37,29 @@ function browserTimers(required: { host: Window }): TimerPort {
     },
   };
 }
-/** Same-document hash routes are allowlisted before browser history is touched. */
+/** Studio URLs are clean paths: the path carries the page and the query its tab and selection. */
 export function browserRoutes(required: { host: Window }): BrowserRoutePort {
+  const { host } = required;
   return {
-    read() { return required.host.location.hash.slice(1); },
+    read() { return currentRoute({ host }).slice(1); },
     write(input): Outcome<StudioNavigationTarget> {
       const parsed = studioNavigationTargetSchema.safeParse(input.target);
       if (!parsed.success) return { ok: false, error: { code: "invalid_input", message: "Unsupported browser route", retryable: false } };
-      try { required.host.location.hash = parsed.data + (input.query ? '?' + input.query : ''); return { ok: true, value: parsed.data }; }
+      try {
+        const record = input.record === undefined ? '' : '/' + encodeURIComponent(input.record);
+        goToRoute({ route: parsed.data + record + (input.query ? '?' + input.query : '') }, { host });
+        return { ok: true, value: parsed.data };
+      }
       catch { return { ok: false, error: { code: "unavailable", message: "Browser route update failed", retryable: false } }; }
     },
-    listen(input) { required.host.addEventListener("hashchange", input.listener); return () => required.host.removeEventListener("hashchange", input.listener); },
+    listen({ listener }) {
+      host.addEventListener('hashchange', listener);
+      host.addEventListener('popstate', listener);
+      return () => {
+        host.removeEventListener('hashchange', listener);
+        host.removeEventListener('popstate', listener);
+      };
+    },
   };
 }
 

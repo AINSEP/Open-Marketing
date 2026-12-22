@@ -1,5 +1,6 @@
 export const copyTrThIt = {
   "tr": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "Bu yanıttaki bazı grafikler artık gösterilmiyor. Asistandan bunları yeniden çizmesini isteyin.",
     "Only images saved in Media can be shown here.": "Burada yalnızca Medya'da kayıtlı görseller gösterilebilir.",
     "Add-on install": "Eklenti kurulumu",
     "Install requested": "Kurulum istendi",
@@ -143,6 +144,7 @@ export const copyTrThIt = {
     "Try again with another AI": "Başka bir yapay zekâ ile tekrar dene"
   },
   "th": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "แผนภูมิบางรายการในคำตอบนี้ไม่แสดงแล้ว ขอให้ผู้ช่วยวาดใหม่อีกครั้ง",
     "Only images saved in Media can be shown here.": "แสดงได้เฉพาะรูปภาพที่บันทึกไว้ในสื่อเท่านั้น",
     "Add-on install": "การติดตั้งส่วนเสริม",
     "Install requested": "ส่งคำขอติดตั้งแล้ว",
@@ -286,6 +288,7 @@ export const copyTrThIt = {
     "Try again with another AI": "ลองอีกครั้งด้วย AI อื่น"
   },
   "it": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "Alcuni grafici di questa risposta non sono più visualizzati. Chiedi all’assistente di disegnarli di nuovo.",
     "Only images saved in Media can be shown here.": "Qui si possono mostrare solo le immagini salvate in Media.",
     "Add-on install": "Installazione componente aggiuntivo",
     "Install requested": "Installazione richiesta",

@@ -1,6 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
-import { parsePhoneNumberWithError } from "libphonenumber-js/max";
-import type { CountryCode } from "libphonenumber-js";
+import { isSupportedCountry, parsePhoneNumberWithError } from "libphonenumber-js/max";
 import type { Outcome } from "@open-marketing/contracts";
 import type { IdentifierKind } from "./types.js";
 
@@ -25,12 +24,13 @@ export function normalizeEmail(required: { raw: string }): Outcome<string> {
 /** Strictly parse a valid phone; national numbers need an explicit country. Extensions reject.
  * @example normalizePhoneE164({ raw: "2133734253" }, { country: "US" })
  * @complexity O(n) time/space, n <= 128 characters. No effects. */
-export function normalizePhoneE164(required: { raw: string }, optional?: { country?: CountryCode }): Outcome<string> {
+export function normalizePhoneE164(required: { raw: string }, optional?: { country?: string }): Outcome<string> {
   if (!bounded({ value: required.raw, max: 128 })) return invalid();
   const raw = required.raw.trim();
-  if (!raw.startsWith("+") && !optional?.country) return invalid();
+  const country = optional?.country;
+  if (!raw.startsWith("+") && (!country || !isSupportedCountry(country))) return invalid();
   try {
-    const phone = parsePhoneNumberWithError(raw, { defaultCountry: optional?.country, extract: false });
+    const phone = parsePhoneNumberWithError(raw, { defaultCountry: country && isSupportedCountry(country) ? country : undefined, extract: false });
     if (phone.ext || !phone.isValid()) return invalid();
     return { ok: true, value: phone.number };
   } catch { return invalid(); }

@@ -8,12 +8,14 @@ import { Shell } from '../src/app/shell/Shell.js';
 import { SOON_TARGETS } from '../src/shared/navigation/index.js';
 import { CalendarPage, createBrowserCalendarHost } from '../src/pages/calendar/index.js';
 import type { StudioCalendarHost } from '../src/pages/calendar/index.js';
-import { calendarInvoke, calendarRefusal, settledCalendarWrites } from '../src/pages/calendar/model/calendar.js';
+import { calendarInvoke, calendarRefusal, calendarWrites } from '../src/pages/calendar/model/calendar.js';
 import type { CalendarChat } from '../src/pages/calendar/model/calendar.hooks.js';
 import { createSampleStudioApi, createStudioToolOperations } from '../src/shared/api/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from './support/runtime.js';
 import { testStudio } from './support/studio.js';
+import { settledWrites } from '../src/shared/api/plugin-page.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 afterEach(cleanup);
 
@@ -52,11 +54,11 @@ it('counts each completed calendar write once and never a read or an unfinished 
     { operationId: 'c', name: 'mcp__om__om_calendar_update_event', status: 'running' },
     { operationId: 'd', name: 'om_campaign_create', status: 'completed' },
   ];
-  const first = settledCalendarWrites({ tools, seen: new Set() });
+  const first = settledWrites({ changes: calendarWrites, tools, seen: new Set() });
   expect(first).toEqual({ seen: new Set(['a']), changed: true });
-  expect(settledCalendarWrites({ tools, seen: first.seen }).changed).toBe(false);
+  expect(settledWrites({ changes: calendarWrites, tools, seen: first.seen }).changed).toBe(false);
   const done = tools.map(tool => tool.operationId === 'c' ? { ...tool, status: 'completed' } : tool);
-  expect(settledCalendarWrites({ tools: done, seen: first.seen })).toEqual({ seen: new Set(['a', 'c']), changed: true });
+  expect(settledWrites({ changes: calendarWrites, tools: done, seen: first.seen })).toEqual({ seen: new Set(['a', 'c']), changed: true });
 });
 
 it('opens Calendar as a real page, not a Soon placeholder, and sends the owner to Agent Plugins when it cannot open', async () => {
@@ -66,7 +68,7 @@ it('opens Calendar as a real page, not a Soon placeholder, and sends the owner t
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
     await user.click(await screen.findByRole('link', { name: 'Calendar' }));
-    expect(window.location.hash).toBe('#/calendar');
+    expect(currentRoute()).toBe('#/calendar');
     const main = screen.getByRole('main', { name: 'Workspace canvas' });
     const note = await within(main).findByRole('note');
     expect(note.textContent).toContain('Turn on the Calendar agent plugin to plan posts here.');

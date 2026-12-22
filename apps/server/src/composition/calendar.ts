@@ -49,8 +49,8 @@ const refusals: Readonly<Record<string, { code: AppError['code']; message: strin
     CALENDAR_UNAVAILABLE: { code: 'unavailable', message: 'Calendar storage is unavailable for this workspace (CALENDAR_UNAVAILABLE).' },
 };
 
-/** One calendar store per authenticated owner/workspace, keyed like add-on state roots. */
-function scopeKey(required: { context: CallContext }): string {
+/** One plugin store per authenticated owner/workspace, keyed like add-on state roots. */
+export function scopeKey(required: { context: CallContext }): string {
     return createHash('sha256').update(JSON.stringify([required.context.scope.ownerId, required.context.scope.workspaceId])).digest('hex');
 }
 

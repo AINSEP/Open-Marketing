@@ -35,7 +35,7 @@ import { createFrontendSessions } from '../src/inbound/frontend.js';
 import type { OwnerServices } from '../src/inbound/owner.js';
 import { handleOmRequest } from '../src/inbound/om.js';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
-import { bundledCalendar, createNodeBootIo } from '../src/composition/serve.js';
+import { bundledCalendar, bundledOffice, createNodeBootIo } from '../src/composition/serve.js';
 import { runOmCli, type CliRuntime } from '../src/cli/index.js';
 import { createContactService, createMemoryContactRepo } from '@open-marketing/contacts';
 import type { AddonToolDependencies } from '../src/addon-tools.js';
@@ -742,8 +742,21 @@ it('observes a thrown tool error class with a redacted message and preserves the
         expect(events.filter(({ operation }) => operation === 'om.tools.invoke')).toEqual([{
             operation: 'om.tools.invoke', outcome: 'unavailable', correlationId: agent.correlationId,
             traceId: agent.traceId, runId: agent.runId, operationId: f.call.operationId,
-            errorClass: 'TypeError', message: '[redacted]',
+            toolName: f.call.name, errorClass: 'TypeError', message: '[redacted]',
         }]);
+    } finally { await f.tools.dispose({}); }
+});
+
+it('logs the tool name and cause for a typed invocation failure', async () => {
+    const events: ObserverEvent[] = [];
+    const f = fixture({ observer: { observe(event) { events.push(event); } } });
+    f.definition.invoke = async () => ({ ok: false, error: { code: 'unavailable', message: 'Private fixture detail', retryable: false } });
+    try {
+        value({ result: await f.tools.dispatch({ context: agent, call: f.call }) });
+        await f.answer();
+        expect(events).toContainEqual(expect.objectContaining({ operation: 'om.tools.invoke',
+            toolName: f.call.name, outcome: 'unavailable', errorClass: 'AppError' }));
+        expect(JSON.stringify(events)).not.toContain('Private fixture detail');
     } finally { await f.tools.dispose({}); }
 });
 
@@ -1024,7 +1037,7 @@ it('keeps Playbook references in sync with the composed tool catalog and Studio 
         await fs.mkdir(studioRoot);
         await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Playbook fixture</title>');
         const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
-        const io = { ...createNodeBootIo({ projectRoot, studioRoot, ready() {} }), calendar: await bundledCalendar({ projectRoot }) };
+        const io = { ...createNodeBootIo({ projectRoot, studioRoot, ready() {} }), calendar: await bundledCalendar({ projectRoot }), office: await bundledOffice({ projectRoot }) };
         server = value({ result: await bootServer({ env: { OM_STATE_ROOT: join(directory, 'state') }, io,
             clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} } }) });
         const bootstrap = await fetch(server.studioUrl, { redirect: 'manual' });
@@ -1820,6 +1833,20 @@ for (const throughHttp of [false, true]) describe('bound frontend relay / ' + (t
             expect(await result).toEqual({ ok: true, value: body.output });
         } finally { await f.dispose(); }
     });
+    it.each([
+        { message: '"decks" is not a published page. Available: ' + '/slides (Slides), '.repeat(80),
+            error: { code: 'invalid_input', message: '"decks" is not a Studio page. Read navigation.list for the page IDs.' } },
+        { message: 'Entity "gone" was not found on /slides. List the screen\'s items to get valid ids.', error: { code: 'invalid_input', reason: 'not_found' } },
+    ])('tells the model why the browser refused a page / $error', async ({ message, error }) => {
+        const f = await frontendFixture({ throughHttp });
+        try {
+            const result = f.relay.frontend.page({ context: agent, name: 'page.navigate', input: { page: 'decks' } });
+            const { invocationId } = await f.next();
+            const path = '/api/frontend-sessions/' + f.attachment.sessionId + '/responses';
+            expect((await f.request({ method: 'POST', path, body: { invocationId, ok: false, message } })).status).toBe(200);
+            expect(await result).toMatchObject({ ok: false, error });
+        } finally { await f.dispose(); }
+    });
     it('requires matching rendered evidence and does not complete on sent alone', async () => {
         const f = await frontendFixture({ throughHttp });
         try {
@@ -2058,7 +2085,7 @@ it.each([
         expect(events.filter(({ operation }) => operation === 'om.tools.operation.save')).toEqual([{
             operation: 'om.tools.operation.save', outcome, correlationId: owner.correlationId,
             traceId: owner.traceId, runId: owner.runId, operationId: f.call.operationId,
-            errorClass, message: '[redacted]',
+            toolName: f.call.name, errorClass, message: '[redacted]',
         }]);
     } finally { await tools.dispose({}); await f.close(); }
 });
@@ -2693,7 +2720,7 @@ it('updates the same workspace language used by Studio and next-turn context wit
         f.services.ownerLanguage = bindOwnerLanguage({ db: f.database.workspace });
         expect(await f.call(get)).toMatchObject({ value: { output: { locale: 'en' } } });
         const set = { name: 'om_workspace_language_set', input: { locale: 'es' } };
-        expect(await f.call({ ...set, operationId: 'unsupported-language', input: { locale: 'xx' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(await f.call({ ...set, operationId: 'unsupported-language', input: { locale: 'xx' } })).toMatchObject({ ok: false, error: { code: 'invalid_input', message: 'locale: use a supported value' } });
         const studio = () => handleOwnerRequest({ context: owner, services: f.services, request: { method: 'GET', path: '/api/workspace/language' } });
         expect(await studio()).toMatchObject({ body: { ok: true, value: { locale: 'en' } } });
         expect(await f.call(set)).toMatchObject({ value: { status: 'completed', output: { locale: 'es' } } });

@@ -9,11 +9,11 @@ model account or API key.
 node development/e2e/run.mjs --surface web
 node development/e2e/run.mjs --scenario 20 --surface desktop
 node development/e2e/run.mjs --replay /path/to/existing-replay.json
-node development/e2e/run.mjs --surface web --shard 1/2
+node development/e2e/run.mjs --surface web --shard 1/3
 ```
 
 `--shard i/n` runs every n-th case of a whole scripted lane, starting at the
-i-th; CI runs the web lane as two slices in parallel. Scripted lanes run under
+i-th; CI runs the web lane as three slices in parallel. Scripted lanes run under
 no runner clock: the 15-minute scenario cap applies to both live lanes and the
 60-minute job cap to the OpenCode lane only.
 
@@ -112,8 +112,8 @@ xvfb-run -a -s '-screen 0 1600x1000x24' \
 OpenCode uses `subq/subq-savant-1.4`. A case is eligible when it has a
 `hardFixture` or `cli: true` and `live: 'web'`. The cases check saved state
 (database projections, tool receipts, cards), not the model's words. The
-Higgsfield quote, account halt, campaign edit, chart edit and leads import
-cases (`80-higgs` to `84-leads`, in `hard/regressions.mjs`) also run as
+Higgsfield quote, account halt, campaign edit, chart edit, leads import and
+lead tag cases (`80-higgs` to `86-tags`, in `hard/regressions.mjs`) also run as
 scripted cases in normal CI.
 
 Hard caps: 25 model turns per scenario and 15 minutes per scenario, enforced by

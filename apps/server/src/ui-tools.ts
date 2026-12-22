@@ -5,6 +5,7 @@ import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { A2UI_DISPLAY_ONLY_PROPERTY, createA2uiInterpreter, createLabCatalog, flattenRenderTree } from '@jini-ai/protocol/a2ui';
 import type { Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
 import { describeComponentTool, searchComponentsTool } from '@jini-ai/mcp';
+import { CHART_SPEC_COMPONENT_ID, chartSpecSchema } from '@jini-ai/ui/charts';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, epochSchema, idSchema, moneySchema, parseBoundary, studioPageToolIds, studioToolFailureText, themePackActionSchema, themePackCapability, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
@@ -29,7 +30,7 @@ const renderSchema = z.strictObject({ components: z.array(boundedJsonSchema).min
 const allowanceHandoff = 'allowance-owner-handoff';
 const allowanceProposalSchema = z.strictObject({ minorUnits: moneySchema.shape.minorUnits, revision: epochSchema });
 const tabExample = 'Use navigation.open({page:"activity",tab:"leads"}) for a tab.';
-const entityExample = 'For an entity, use page.navigate({page:"media-library",entity:{type:"media",id:"<asset-id>"}}) or navigation.open({page:"media-library",tab:"library",item:"<asset-id>"}).';
+const entityExample = 'For an entity, use page.navigate({page:"media-library",entity:{type:"media",id:"<asset-id>"}}) or navigation.open({page:"media-library",tab:"library",item:"<asset-id>"}). The Slides, Docs, Spreadsheets and PDF pages each open a saved file by its ID, for example navigation.open({page:"slides",item:"<deck-id>"}).';
 const selectionAdvice = 'If selection is unconfirmed, check page.context and offer to open the item from the visible list if it is not already open.';
 const descriptions: Readonly<Record<string, string>> = {
     'page.scroll_to': `
@@ -78,6 +79,9 @@ export function createUiCatalog(required: Record<string, never>): Catalog {
 export function prepareUiSurface(required: { input: unknown; surfaceId: string; clock: ClockPort; ids: IdPort }): Outcome<readonly unknown[]> {
     const parsed = checkedRenderInput({ input: required.input });
     if (!parsed.ok) return parsed;
+    const missingColumn = parsed.value.components.map(component => missingHeatmapColumn({ component })).find(key => key !== undefined);
+    if (missingColumn !== undefined) return localFailure({ code: 'invalid_input',
+        message: studioToolFailureText.heatmapColumnPrefix + missingColumn + studioToolFailureText.heatmapColumnSuffix });
     const catalog = createUiCatalog({});
     const messages = [
         { version: 'v1.0', createSurface: { surfaceId: required.surfaceId, catalogId: catalog.catalogId, dataModel: {},
@@ -93,6 +97,16 @@ export function prepareUiSurface(required: { input: unknown; surfaceId: string; 
             return localFailure({ code: 'invalid_input', message: 'Jini rejected the surface wire, component or props' });
     }
     return checkedSurfaceTree({ interpreter, surfaceId: required.surfaceId, componentCount: parsed.value.components.length, messages });
+}
+
+const neutralChart = z.object({ component: z.literal(CHART_SPEC_COMPONENT_ID), spec: z.unknown() });
+
+function missingHeatmapColumn({ component }: { component: unknown }): string | undefined {
+    const chart = neutralChart.safeParse(component).data;
+    if (!chart) return;
+    const spec = chartSpecSchema.safeParse(chart.spec).data;
+    if (spec?.kind !== 'heatmap') return;
+    return spec.series.find(({ key }) => !spec.data.some(row => typeof row[key] === 'number'))?.key;
 }
 
 /** Reject missing/cyclic references and expansion beyond the declared rendering bounds. */
@@ -164,10 +178,10 @@ Fails when: The component ID is unknown or its description cannot be represented
                 return parseBoundary({ schema: boundedJsonSchema, input: { ...componentSummary({ id }), propsSchema } });
             } }),
         definition({ name: renderUiToolName, description: `Render a chart, table or other data display in the live Studio conversation.
-Use when: You want to make a chart from retrieved spreadsheet rows, display a data table, or show text options side by side.
+Use when: You want to make a chart from retrieved spreadsheet rows, display a data table, or show text options side by side. Use every source row in the chart or its aggregation. A repeated date and channel alone does not make a row a duplicate. If any row is left out, identify each excluded row, explain why, and state the effect on totals.
 Don't use when: You want to remove a chart note or undo an edit — use assistant_chart_surface instead.
 Arguments: Use search_components and describe_component for props. Pass flat components with exactly one component whose ID is root, and reference children by ID. To show text options side by side, use a Row with a shadcn.card for each option. Pass the current surfaceId as target to replace a chart.
-Returns: An acknowledgement with placement and charts in display order. Check each renderer for a provider ID. A table fallback means the chart did not render.
+Returns: An acknowledgement with placement and charts in display order. Check each renderer for a provider ID. A table fallback means the chart did not render. If status is sent, the rendering outcome is still pending. Read assistant_chart_surface with that surfaceId before reporting whether it drew.
 Side effects: Adds a display card when target is omitted or replaces the specified chart in place. It does not save the result to Reports.
 Fails when: The view has no bound frontend (unavailable), components are invalid (invalid_input), or the surface exceeds the response bounds (limit_exceeded).`, schema: renderSchema, policy: 'write', frontend: true, parse: checkedRenderInput,
             search: { keywords: ['chart', 'visualize spreadsheet data', 'plot rows'], queries: ['Make a chart from this spreadsheet.', 'Plot monthly signups using these cells.'] },
@@ -256,7 +270,9 @@ export function confirmChartRender<T>({ result, components }: { result: Outcome<
             ? (({ revision: _revision, ...acknowledgement }) => acknowledgement)(value)
             : value,
     );
-    if (!receipt.success || receipt.data.status !== 'rendered') return result;
+    if (!receipt.success) return result;
+    if (receipt.data.status === 'failed') return { ok: false, error: receipt.data.error };
+    if (receipt.data.status !== 'rendered') return result;
     const tables = components.filter(component => tableChart.safeParse(component).success).length;
     const fallbacks = receipt.data.charts?.filter(chart => chart.renderer === 'table fallback').length ?? 0;
     if (fallbacks > tables)

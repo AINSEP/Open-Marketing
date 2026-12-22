@@ -87,7 +87,11 @@ it("distinguishes local pause, platform pause and active campaigns from snapshot
   expect(screen.getByText("Active")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Review launch" })).toBeNull();
   expect(screen.getByRole("link", { name: /Trail Mug local/ }).getAttribute("href")).toBe("#campaigns?campaign=local");
-  expect(screen.getByText("traffic · References: 8002, 8003, 8004")).toBeDefined();
+  expect(screen.queryByText(/References:/)).toBeNull();
+  const deployed = within(screen.getByRole("article", { name: "Trail Mug deployment" }));
+  expect(deployed.getByText("traffic")).toBeDefined();
+  expect(deployed.getByText("Ad platform IDs")).toBeDefined();
+  expect(deployed.getByText("8002, 8003, 8004")).toBeDefined();
   expect(screen.queryByRole("article", { name: "Get started" })).toBeNull();
 });
 it("suppresses launch approval on blocked and unavailable reviews even when they reference a card", async () => {

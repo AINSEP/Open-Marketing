@@ -1,6 +1,6 @@
-import { useT } from '@jini-ai/ui';
+import { RemixIcon, useT } from '@jini-ai/ui';
 import { Select } from '@jini-ai/ui/admin-widgets';
-import { Select as KitSelect } from '@jini-ai/ui-kit/react';
+import { IconButton, Select as KitSelect } from '@jini-ai/ui-kit/react';
 import { useId } from 'react';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { browserCompanion, type BrowserCompanion } from '../../../shared/ui/browser-onboarding.rules.js';
@@ -75,8 +75,9 @@ function TabRow(props: BrowserTabRow) {
   const t = useT();
   const site = props.tab.origin ?? t("Unknown page");
   const mine = props.tab.controller === 'user';
+  const control = mine ? t("You are in control") : props.stopped ? t("Stopped") : t("Assistant in control");
   return <li>
-    <span><strong>{site}</strong> <span className="om-browser-muted">{mine ? t("You are in control") : t("Assistant in control")}</span></span>
+    <span><strong>{site}</strong> <span className="om-browser-muted">{control}</span></span>
     <button type="button" ref={props.focusRef} data-agent-element={props.handle} onClick={props.onToggle}
       aria-label={mine ? t("Hand back {site}", { site }) : t("Take over {site}", { site })}>{mine ? t("Hand back") : t("Take over")}</button>
   </li>;
@@ -96,9 +97,10 @@ function renderPostingAccount(row: BrowserPostingAccountRow) {
 
 function PostingAccountRow({ origin, account, busy, onRemove }: BrowserPostingAccountRow) {
   const t = useT();
+  const site = URL.parse(origin)?.host || t('Unknown page');
   return <li>
-    <span><strong>{origin}</strong> <span className="om-browser-muted">{account.handle}</span></span>
-    <button type="button" onClick={onRemove} disabled={busy} aria-label={t('Remove posting account for {site}', { site: origin })}>{t('Remove')}</button>
+    <span><strong>{site}</strong> <span className="om-browser-muted">{account.handle}</span></span>
+    <IconButton variant="ghost" className="om-icon-button" onPress={onRemove} disabled={busy} label={t('Remove posting account for {site}', { site })}><RemixIcon name="close-line" size={18} /></IconButton>
   </li>;
 }
 

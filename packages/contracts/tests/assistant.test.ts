@@ -34,7 +34,7 @@ it("preserves old navigation and adds explicit addon paths for Studio", () => {
 });
 
 it("lets assistant navigation open every Studio page, including Browser and Marketplace", () => {
- for (const target of ["browser", "appearance", "/marketplace/creators", "/marketplace/plugins", "/addons/skills", "/connect", "/calendar", "/audience", "/inbox", "/automations", "/reports", "/settings/forms", "/settings/brand", "/settings/messaging"]) {
+ for (const target of ["browser", "appearance", "/marketplace/creators", "/marketplace/plugins", "/addons/skills", "/connect", "/calendar", "/audience", "/inbox", "/slides", "/automations", "/reports", "/settings/forms", "/settings/brand", "/settings/messaging"]) {
   expect(navigationActionSchema.parse({ kind: "navigate", actionId: "nav", target }).target).toBe(target);
  }
  expect(navigationActionSchema.safeParse({ kind: "navigate", actionId: "nav", target: "/marketplace/unknown" }).success).toBe(false);
@@ -279,4 +279,10 @@ it('accepts a bounded CLI failure detail alongside the existing category and usa
  const payload = { code: 'unavailable', category: 'cli_failed', detail: 'Free usage limit reached', usage: { inputTokens: 1 } };
  expect(cliFailureSchema.parse(payload)).toEqual(payload);
  expect(cliFailureSchema.safeParse({ ...payload, detail: 'x'.repeat(501) }).success).toBe(false);
+});
+
+it('accepts the browser download guidance in the assistant tool result', () => {
+ const message = 'This link starts a file download. Open the browser Downloads folder and attach the file to this chat. Download is starting.';
+ expect(toolResultPayloadSchema.safeParse({ type: 'tool_result', operationId: 'op',
+  result: { status: 'failed', error: { code: 'unavailable', message } } }).success).toBe(true);
 });

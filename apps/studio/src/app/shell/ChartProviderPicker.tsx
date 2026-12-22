@@ -13,8 +13,8 @@ export function ChartProviderPicker({ charts, preference }: { charts: Charts; pr
   const defaultProvider = choices.find(isDefaultProvider);
   const defaultLabel = defaultProvider ? t('Default') + ' · ' + providerChoice(defaultProvider).label : t('Default');
   const selected = providers.resolveById({ id: preference.provider })?.id ?? '';
-  return <div className="settings-card appearance-control">
-    <Select className="jini-input" label={t('Chart renderer')} agentHandle={false} attrs={{ id: 'appearance-chart-provider' }}
+  return <div className="settings-chart-renderer">
+    <Select className="jini-input" label={t('Chart renderer')} agentHandle={false} attrs={{ id: 'settings-chart-provider' }}
       value={selected} onValueChange={preference.change} disabled={loading || Boolean(error)}
       options={[{ value: '', label: defaultLabel }, ...choices.map(providerChoice)]} />
   </div>;
