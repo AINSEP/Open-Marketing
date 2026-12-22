@@ -184,3 +184,10 @@ it('turns a web address into an unconfirmed brand kit draft', () => {
   expect(brand).toContain('save with `om_brand_save_draft`');
   expect(brand).toContain('Call `om_brand_confirm` only after the owner approves it.');
 });
+
+it('keeps swipe and competitor gap notes to what the owner supplied', () => {
+  const skill = read({ path: 'om-playbook/skills/creative-test-plan/SKILL.md' });
+  const notes = skill.slice(skill.indexOf('## Swipe notes and competitor gaps'), skill.indexOf('## Method'));
+  expect(notes).toContain('Use only what was supplied; do not scrape');
+  expect(notes).toContain('`om_memory_save`');
+});
