@@ -682,6 +682,13 @@ for (const adapter of ['memory', 'sqlite'] as const) describe('CLI frozen conver
   } finally { f.close(); }
  });
 });
+it('names a selected provider key that is not set and keeps the runtime selectable', async () => {
+ const inventory = cliInventoryFixture();
+ inventory.runtimes[0].missingProviderEnv = ['SUBQ_API_KEY'];
+ const catalog = await readCliRuntimes({ context, addons: cliAddons(), inventory: async () => ({ ok: true, value: inventory }) });
+ expect(catalog.runtimes.find(item => item.runtimeId === inventory.runtimes[0].runtimeId)).toMatchObject({ available: true,
+  diagnostic: 'Provider key not set: SUBQ_API_KEY. Add it to your shell profile, then Rescan.' });
+});
 it('enables the HTTP and registered stdio CLI transports with Full CLI access', async () => {
  const inventory = cliInventoryFixture();
  inventory.runtimes[1].models = [{ id: 'offline-opencode', label: 'Offline OpenCode' }];
