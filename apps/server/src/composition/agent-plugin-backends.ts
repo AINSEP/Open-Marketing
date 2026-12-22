@@ -912,6 +912,15 @@ async function destinationRefusal(required: { dependencies: Dependencies; contex
     return prefix + 'plugin changed during the check; try again';
 }
 
+/** Why this plugin cannot translate the target, or undefined when it can. */
+function translatorRefusal({ module, target }: { module: Namespace; target: NeutralCampaignLaunch['targets'][number] }): Outcome<never> | undefined {
+    if (typeof module.translateCampaign !== 'function') return localFailure({ code: 'not_implemented', message: 'NEEDS: live campaign translator' });
+    // A translator that does not declare support would read a lifetime draft as having no budget at all.
+    if (target.lifetimeBudget && module.lifetimeBudgets !== true)
+        return localFailure({ code: 'invalid_input', message: `${target.pluginId} supports daily budgets only. Use dailyBudget for this destination.` });
+    return undefined;
+}
+
 /** One reviewed constituent per target; translators receive call-local read-only effects and cancellation.
  * @complexity Bounded bundle/catalog reads plus the translator's bounded preparation reads; metadata <=64 KiB. */
 async function prepareDestination(required: { dependencies: Dependencies; context: CallContext; campaign: NeutralCampaignLaunch; operationId: string; target: NeutralCampaignLaunch['targets'][number] }, optional?: CallOptions): Promise<Outcome<{ constituent: CampaignConstituent; evidence: CampaignValidationEvidence; review: DestinationReview | null }>> {
@@ -929,10 +938,8 @@ async function prepareDestination(required: { dependencies: Dependencies; contex
     const module: Namespace = { ...await dependencies.loadModule({ moduleUrl: pluginModuleUrl({ state }) + '?revision=' + definition.revision }) };
     const configured = pluginDependencies(execution);
     if (!configured.ok) return configured;
-    if (typeof module.translateCampaign !== 'function') return localFailure({ code: 'not_implemented', message: 'NEEDS: live campaign translator' });
-    // A translator that does not declare support would read a lifetime draft as having no budget at all.
-    if (target.lifetimeBudget && module.lifetimeBudgets !== true)
-        return localFailure({ code: 'invalid_input', message: `${target.pluginId} supports daily budgets only. Use dailyBudget for this destination.` });
+    const unsupported = translatorRefusal({ module, target });
+    if (unsupported) return unsupported;
     const translated = await pluginEgressOutcome({ execution, work: async () => exported<(input: Record<string, unknown>, options?: CallOptions) => (Outcome<unknown> & { review?: unknown }) | Promise<Outcome<unknown> & { review?: unknown }>>({ module, name: 'translateCampaign' })({
         campaign: required.campaign, target, resolved: resolved.value, context, dependencies: configured.value, assets: campaignAssets(execution) }, { signal: optional?.signal }) });
     if (!translated.ok) return translated;

@@ -55,7 +55,7 @@ const unsupportedRunFields = {
     skillId: 'Ask for the skill by name inside job.input.prompt instead.',
 };
 
-function unsupportedRunField(value: unknown): string | undefined {
+function unsupportedRunField({ value }: { value: unknown }): string | undefined {
     const parsed = runJobSchema.safeParse(value);
     const input = parsed.success ? (parsed.data.job ?? parsed.data.patch?.job)?.input : undefined;
     const field = Object.entries(unsupportedRunFields).find(([name]) => input?.[name] !== undefined);
@@ -72,11 +72,11 @@ const deleteNote = '.\nApproval: deleting a schedule (no runId) shows an approva
 function howOften({ saved, now }: { saved: unknown; now: number }): string {
     const routine = saved as Routine;
     if (routine.job?.kind !== 'agent-run' || !routine.enabled || routine.schedule.kind === 'once') return '';
-    const count = (to: number) => listRoutineOccurrences([routine], { from: now, to }).length;
+    const count = ({ to }: { to: number }) => listRoutineOccurrences([routine], { from: now, to }).length;
     // A week is only walked for schedules that run at most daily, so frequent ones stay cheap.
     // Plus one so the run exactly a day from now is counted.
-    const daily = count(now + day + 1);
-    const rate = daily > 1 ? 'about ' + daily + ' runs a day' : 'about ' + count(now + 7 * day) + ' runs a week';
+    const daily = count({ to: now + day + 1 });
+    const rate = daily > 1 ? 'about ' + daily + ' runs a day' : 'about ' + count({ to: now + 7 * day }) + ' runs a week';
     return ' Also say how often it runs and that this means ' + rate + ' on their AI account.';
 }
 
@@ -103,7 +103,7 @@ export function bindSchedulerTools(required: { plugin: SchedulerPlugin; port(inp
     const bind = (input: Pick<CallInput, 'entry' | 'context'>) => required.plugin.modules[input.entry.module]!
         .withWorkspace({ scheduler: required.port(input), timeZone: required.timeZone, now: required.now });
     const call = async (input: CallInput) => {
-        const unsupported = unsupportedRunField(input.value);
+        const unsupported = unsupportedRunField({ value: input.value });
         if (unsupported) return localFailure({ code: 'invalid_input', message: unsupported });
         if (required.isScheduledRun?.({ runId: input.context.runId }) && startsMoreRuns(input))
             return localFailure({ code: 'forbidden', message: refusedInScheduledRun });
@@ -116,12 +116,12 @@ export function bindSchedulerTools(required: { plugin: SchedulerPlugin; port(inp
 
 type Review = (input: { entry: ToolEntry; context: CallContext; value: unknown }) => ReturnType<NonNullable<OmToolDefinition['prepareReview']>>;
 
-const stopsOneRun = (input: unknown) => z.object({ runId: z.string() }).safeParse(input).success;
+const stopsOneRun = ({ input }: { input: unknown }) => z.object({ runId: z.string() }).safeParse(input).success;
 
 /** Cancel removes a schedule's history from view for good, so it is a delete and asks first. */
-async function deleteReview(required: { value: unknown; describe(): Promise<string[]> }) {
+async function deleteReview(required: { value: unknown; describe(): Promise<string[]> }): ReturnType<Review> {
     // Stopping a run shows no card, so there is nothing to describe.
-    if (stopsOneRun(required.value)) return { ok: true as const, value: {} };
+    if (stopsOneRun({ input: required.value })) return { ok: true as const, value: {} };
     let named: string[];
     try { named = await required.describe(); }
     catch { return localFailure({ code: 'invalid_input', message: 'No schedule has that id. List schedules to get a current id.' }); }
@@ -140,6 +140,6 @@ function definition({ entry, call, review }: { entry: ToolEntry; call(input: Cal
         ...(deletes ? { prepareReview: input => review({ entry, ...input }) } : {}) });
     // Model APIs reject a top-level oneOf. The plugin re-validates every field at invoke time.
     const { oneOf: _oneOf, ...schema } = entry.inputSchema;
-    const argumentPolicy = deletes ? { argumentPolicy: ({ input }: { input: unknown }) => stopsOneRun(input) ? 'write' as const : 'destructive' as const } : {};
+    const argumentPolicy = deletes ? { argumentPolicy: ({ input }: { input: unknown }) => stopsOneRun({ input }) ? 'write' as const : 'destructive' as const } : {};
     return { ...base, ...argumentPolicy, inputSchema: schema, ...searchFields({ entry }) };
 }

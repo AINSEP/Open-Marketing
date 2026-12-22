@@ -21,14 +21,15 @@ export function CalendarPage(props: Omit<CalendarPageProps, 'locale'>) {
 /** The typed error keeps its own text and code, so an owner can report exactly what failed. */
 function CalendarProblem({ error, off, retry }: { error: AppError; off: boolean; retry(): void }) {
   const t = useT();
-  const title = () => {
-    if (error.code === 'expired') return t('The calendar is taking longer than usual.');
-    return off ? t('Turn on the Calendar agent plugin to plan posts here.') : t('The calendar could not open.');
-  };
   return <section className="settings-card om-calendar__problem" role="note">
-    <p>{title()}</p>
+    <p>{problemTitle({ t, error, off })}</p>
     <p className="om-calendar__detail"><code>{error.code}</code> {error.message}</p>
     {off && <a href="#/addons/agent-plugins">{t('Open Agent Plugins')}</a>}
     <RetryButton onRetry={retry} />
   </section>;
+}
+
+function problemTitle({ t, error, off }: { t: ReturnType<typeof useT>; error: AppError; off: boolean }) {
+  if (error.code === 'expired') return t('The calendar is taking longer than usual.');
+  return off ? t('Turn on the Calendar agent plugin to plan posts here.') : t('The calendar could not open.');
 }

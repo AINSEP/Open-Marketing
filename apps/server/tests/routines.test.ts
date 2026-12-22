@@ -1,7 +1,6 @@
 /** Reminders and recurring runs through the bundled Jini Scheduler: real plugin, store and timer service; fake time only. */
 import * as filesystem from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,12 +9,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CallContext, RunEvent } from '@open-marketing/contracts';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { openRoutines } from '../src/composition/routines.js';
-import { loadBundledScheduler } from '../src/composition/scheduler-package.js';
+import { bundledScheduler } from '../src/composition/serve.js';
 import type { OwnerRunPort } from '../src/ports.js';
 
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' },
     principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'routines', traceId: 'routines-trace' };
-const require = createRequire(import.meta.url);
 let stateRoot: string;
 let native: Database.Database;
 let sequence = 0;
@@ -53,10 +51,7 @@ function fakeRuns(required: { lasts: number; events?: RunEvent[]; unreadable?: b
 }
 
 async function open(required: { runs: OwnerRunPort } = { runs: fakeRuns({ lasts: 0 }).port }) {
-    const bundled = await loadBundledScheduler({ projectRoot: fileURLToPath(new URL('../../..', import.meta.url)),
-        exists: async () => true, resolve: ({ specifier }) => require.resolve(specifier),
-        readJson: async ({ path }) => JSON.parse(await filesystem.readFile(path, 'utf8')) as unknown,
-        load: ({ moduleUrl }) => import(moduleUrl) });
+    const bundled = await bundledScheduler({ projectRoot: fileURLToPath(new URL('../../..', import.meta.url)) });
     const observer = { observe() {} };
     const routines = await openRoutines({ runs: required.runs, plugin: bundled!.plugin, stateRoot, fs: filesystem, context, observer,
         openSqlite: ({ path }) => new Database(path),

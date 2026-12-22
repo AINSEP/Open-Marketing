@@ -37,8 +37,8 @@ async function personMatcher(required: Sources & Subject): Promise<Outcome<Perso
     if (!identifiers.ok) return identifiers;
     const names = await namesOf(required);
     if (!names.ok) return names;
-    const values = (kind: string) => identifiers.value.filter(item => item.kind === kind).map(item => item.normalizedValue);
-    return { ok: true, value: createPersonMatcher({ emails: values('email'), phones: values('phone'), names: names.value }) };
+    const values = ({ kind }: { kind: string }) => identifiers.value.filter(item => item.kind === kind).map(item => item.normalizedValue);
+    return { ok: true, value: createPersonMatcher({ emails: values({ kind: 'email' }), phones: values({ kind: 'phone' }), names: names.value }) };
 }
 
 /** The alert feed is append-only in the database, so a notice naming the person can only be counted. */
@@ -48,7 +48,7 @@ async function noticesNaming(required: { context: CallContext; unit: UnitOfWork;
     do {
         const page = await listAlerts({ context: required.context, unit: required.unit, query: { limit: 100, ...(cursor ? { cursor } : {}) } });
         if (!page.ok) return page;
-        count += page.value.items.filter(notice => required.matcher.mentions(notice.candidate)).length;
+        count += page.value.items.filter(notice => required.matcher.mentions({ value: notice.candidate })).length;
         cursor = page.value.cursor ?? undefined;
     } while (cursor);
     return { ok: true, value: count };

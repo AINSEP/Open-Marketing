@@ -1,7 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import { DocsGlyph, withDocsIcons } from '../src/pages/office/ui/DocsGlyph.js';
+import { withDocsIcons } from '../src/pages/office/model/docs-icons.js';
+import { DocsGlyph } from '../src/pages/office/ui/DocsGlyph.js';
 
 it('draws a toolbar icon instead of its name', () => {
     const markup = renderToStaticMarkup(createElement(DocsGlyph, { name: 'paint-brush-line' }));

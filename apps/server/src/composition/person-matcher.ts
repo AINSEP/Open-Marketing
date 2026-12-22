@@ -22,18 +22,18 @@ function phonePatterns({ phone }: { phone: string }): RegExp[] {
     return forms.map(form => new RegExp(`(?<![\\p{L}\\p{N}])(?:\\+|\\()?${form.split('').join('[\\s().-]{0,2}')}(?![\\p{L}\\p{N}])`, 'gu'));
 }
 
-/** @example createPersonMatcher({ emails: ['a@b.test'], phones: [], names: ['Ada King'] }).scrub('Call Ada King') */
+/** @example createPersonMatcher({ emails: ['a@b.test'], phones: [], names: ['Ada King'] }).scrub({ text: 'Call Ada King' }) */
 export function createPersonMatcher(details: PersonDetails) {
     // Emails first, so a name inside an address never leaves half of it behind.
     const patterns = [...details.emails.map(email => emailPattern({ email })),
         ...details.phones.flatMap(phone => phonePatterns({ phone })), ...details.names.flatMap(name => namePatterns({ name }))];
-    const scrub = (text: string) => patterns.reduce((result, pattern) => result.replace(pattern, erasedMark), text);
-    function scrubValue<T>(value: T): T {
-        if (typeof value === 'string') return scrub(value) as T;
-        if (Array.isArray(value)) return value.map(item => scrubValue<unknown>(item)) as T;
+    const scrub = ({ text }: { text: string }) => patterns.reduce((result, pattern) => result.replace(pattern, erasedMark), text);
+    function scrubValue<T>({ value }: { value: T }): T {
+        if (typeof value === 'string') return scrub({ text: value }) as T;
+        if (Array.isArray(value)) return value.map(item => scrubValue<unknown>({ value: item })) as T;
         if (value === null || typeof value !== 'object') return value;
-        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, scrubValue<unknown>(item)])) as T;
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, scrubValue<unknown>({ value: item })])) as T;
     }
-    const mentions = (value: unknown) => JSON.stringify(scrubValue(value)) !== JSON.stringify(value);
+    const mentions = ({ value }: { value: unknown }) => JSON.stringify(scrubValue({ value })) !== JSON.stringify(value);
     return { empty: patterns.length === 0, scrub, scrubValue, mentions };
 }

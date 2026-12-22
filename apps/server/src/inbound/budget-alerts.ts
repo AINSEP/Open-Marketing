@@ -1,6 +1,7 @@
 /** Owner-only budget-alert settings. The saved link is write-only: no response carries it. */
 import { budgetAlertLinkSchema, budgetAlertSwitchSchema, callContextSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
+import type { ZodType } from 'zod';
 import type { bindBudgetPause } from '../composition/budget-pause.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 
@@ -18,17 +19,20 @@ export async function handleBudgetAlertsRequest(required: { request: HttpRequest
     switch (required.request.method + ' ' + required.request.path) {
         case budgetAlertRoutes.read: return respond({ outcome: await settings.get(scope) });
         case budgetAlertRoutes.write: {
-            const body = await readBody({ request });
-            const parsed = body.ok ? parseBoundary({ schema: budgetAlertSwitchSchema, input: body.value }) : body;
+            const parsed = await parsedBody({ request, schema: budgetAlertSwitchSchema });
             return respond({ outcome: parsed.ok ? await settings.setSwitch({ ...scope, ...parsed.value }) : parsed });
         }
         case budgetAlertRoutes.link: {
-            const body = await readBody({ request });
-            const parsed = body.ok ? parseBoundary({ schema: budgetAlertLinkSchema, input: body.value }) : body;
+            const parsed = await parsedBody({ request, schema: budgetAlertLinkSchema });
             return respond({ outcome: parsed.ok ? await settings.setLink({ ...scope, ...parsed.value }) : parsed });
         }
         default: return { status: 404, body: { ok: false, error: { code: 'not_implemented', message: 'Budget alert route unavailable', retryable: false } } };
     }
+}
+
+async function parsedBody<T>({ request, schema }: { request: HttpRequest; schema: ZodType<T> }): Promise<Outcome<T>> {
+    const body = await readBody({ request });
+    return body.ok ? parseBoundary({ schema, input: body.value }) : body;
 }
 
 /** Body errors must not echo input, which may hold the link. */

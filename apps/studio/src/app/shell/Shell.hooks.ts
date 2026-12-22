@@ -315,3 +315,8 @@ function useCompactDock(required: ShellProps): boolean {
   }, [required.appearance?.matchMedia]);
   return compact;
 }
+
+/** An alert's link selects the conversation it came from and opens the chat. */
+export function alertChatOpener({ session, focus }: { session: ShellProps['session']; focus(): void }) {
+  return ({ conversationId }: { conversationId: string }) => { void session.selectConversation({ conversationId }); focus(); };
+}

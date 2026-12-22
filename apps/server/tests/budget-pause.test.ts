@@ -43,12 +43,12 @@ function ports(required: { readings: CampaignPacingReading[]; paused?: boolean; 
 const run = (value: BudgetPausePorts) => runBudgetPause({ context, payload, operationId: 'operation', now, ports: value });
 
 it('flags only real overspend, never exactly twice the daily budget', () => {
-    const flagged = (spent: string) => {
+    const flagged = ({ spent }: { spent: string }) => {
         const result = alertCandidates({ now, pendingCards: [], statuses: [], pacing: [evidence({ spent })] });
         return result.ok && result.value.some(candidate => candidate.kind === 'pacing' && candidate.overspent === true);
     };
-    expect(flagged('20000000')).toBe(false);
-    expect(flagged('20000001')).toBe(true);
+    expect(flagged({ spent: '20000000' })).toBe(false);
+    expect(flagged({ spent: '20000001' })).toBe(true);
 });
 
 it('pauses an overspending campaign, records it and sends one message with no link in it', async () => {

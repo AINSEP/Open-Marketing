@@ -57,6 +57,35 @@ export const lifetimeBudgets = true;
  */
 export async function translateCampaign(required: CampaignTranslationInput, optional?: CallOptions): Promise<ReviewedPlan> {
   const { campaign, target } = required;
+  const intent = checkIntent(required);
+  if (!intent.ok) return intent;
+  const { options, window: requestedWindow } = intent.value;
+  const objective = await objectiveOptions(required, optional);
+  if (!objective.ok) return objective;
+  const metadata = await campaignMetadata(required, optional);
+  if (!metadata.ok) return metadata;
+  const resolved = metadata.value;
+  const binding = validateResolvedBinding({ campaign, target, resolved });
+  if (!binding.ok) return binding;
+  const ads = campaign.ads.map((ad, index) => translatedAd({ input: required, ad, index, resolved, callToAction: objective.value.callToAction }));
+  const excluded = exclusions({ ids: options?.excludedAudienceIds });
+  const audience = await translateAllowedAudience({ input: required, excluded }, optional);
+  if (!audience.ok) return audience;
+  const adsetMarker = digest({ value: [required.context.scope, target.accountId, target.connectionId, campaign.operationId] }).slice(0, 40);
+  const plan = parse({ schema: campaignDeploymentPlanSchema, input: {
+    campaign: { kind: "create-campaign", name: campaign.name, objective: objective.value.objective, ...declaredCategory({ campaign, resolved }) },
+    adset: { kind: "create-adset", name: `${campaign.name} [om:${adsetMarker}]`, campaignId: { from: "campaign" },
+      targeting: { ...audience.value.targeting, ...reviewedAges({ campaign, resolved }), ...excluded },
+      billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), ...(target.lifetimeBudget ? { lifetimeBudgetMinor: target.lifetimeBudget.minorUnits } : { dailyBudgetMinor: target.dailyBudget?.minorUnits }), schedule: requestedWindow },
+    ...(ads.length === 1 ? { ad: ads[0] } : { ads }),
+  } });
+  if (!plan.ok) return plan;
+  return { ...plan, review: pausedReview({ adset: plan.value.adset, currency: resolved.currency, campaign, audience: audience.value.review }) };
+}
+
+/** Everything that can be refused from the intent alone, before any read. */
+function checkIntent(required: CampaignTranslationInput): Outcome<{ options: z.infer<typeof targetOptionsSchema>; window: MetaPausedPlan["adset"]["schedule"] }> {
+  const { campaign, target } = required;
   if (unsupportedIntent(required)) return failure({ code: "not_implemented", message: "Meta requires single-link image ads without search terms" });
   const options = targetOptionsSchema.safeParse(target.options);
   if (!options.success) return failure({ code: "invalid_input", message: options.error.issues[0].message });
@@ -67,33 +96,19 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
   }
   const refused = campaign.specialCategory && categoryRefusal({ category: campaign.specialCategory, facts: audienceFacts(campaign) });
   if (refused) return failure({ code: "invalid_input", message: refused });
-  const objective = await objectiveOptions(required, optional);
-  if (!objective.ok) return objective;
-  const metadata = await campaignMetadata(required, optional);
-  if (!metadata.ok) return metadata;
-  const resolved = metadata.value;
-  const binding = validateResolvedBinding({ campaign, target, resolved });
-  if (!binding.ok) return binding;
-  const ads = campaign.ads.map((ad, index) => translatedAd({ input: required, ad, index, resolved, callToAction: objective.value.callToAction }));
-  const excluded = exclusions(options.data?.excludedAudienceIds);
-  const audience = await translateAllowedAudience({ input: required, excluded }, optional);
-  if (!audience.ok) return audience;
-  const adsetMarker = digest({ value: [required.context.scope, target.accountId, target.connectionId, campaign.operationId] }).slice(0, 40);
-  const plan = parse({ schema: campaignDeploymentPlanSchema, input: {
-    campaign: { kind: "create-campaign", name: campaign.name, objective: objective.value.objective, ...declaredCategory({ campaign, resolved }) },
-    adset: { kind: "create-adset", name: `${campaign.name} [om:${adsetMarker}]`, campaignId: { from: "campaign" },
-      targeting: { ...audience.value.targeting, ...reviewedAges({ campaign, resolved }), ...excluded },
-      billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), ...(target.lifetimeBudget ? { lifetimeBudgetMinor: target.lifetimeBudget.minorUnits } : { dailyBudgetMinor: target.dailyBudget?.minorUnits }), schedule: schedule.data },
-    ...(ads.length === 1 ? { ad: ads[0] } : { ads }),
-  } });
-  if (!plan.ok) return plan;
-  const { dailyBudgetMinor, lifetimeBudgetMinor, schedule: window, targeting } = plan.value.adset;
-  const amount = lifetimeBudgetMinor === undefined ? { dailyBudget: { minorUnits: dailyBudgetMinor!, currency: resolved.currency } }
-    : { lifetimeBudget: { minorUnits: lifetimeBudgetMinor, currency: resolved.currency } };
+  return { ok: true, value: { options: options.data, window: schedule.data } };
+}
+
+/** What the approver sees: the money, dates and audience exactly as the plan will send them. */
+function pausedReview({ adset, currency, campaign, audience }: { adset: MetaPausedPlan["adset"]; currency: "USD";
+  campaign: CampaignTranslationInput["campaign"]; audience: { gender?: "female" | "male"; interests?: string[] } }): NonNullable<ReviewedPlan["review"]> {
+  const { dailyBudgetMinor, lifetimeBudgetMinor, schedule: window, targeting } = adset;
+  const amount = lifetimeBudgetMinor === undefined ? { dailyBudget: { minorUnits: dailyBudgetMinor!, currency } }
+    : { lifetimeBudget: { minorUnits: lifetimeBudgetMinor, currency } };
   const radius = targeting.custom_locations?.map(location => `${location.radius} km around ${location.latitude}, ${location.longitude}`).join(", ");
   const effectiveGeography = radius ?? targeting.countries?.join(", ") ?? `Postal keys ${targeting.zips!.map(zip => zip.key).join(", ")}`;
-  return { ...plan, review: { state: "paused", ...amount,
-    window, ages: { min: targeting.age_min, max: targeting.age_max }, ...audience.value.review, ...(campaign.specialCategory && { specialCategory: campaign.specialCategory }), geography: effectiveGeography + exclusionLabel(targeting.excluded_custom_audiences) } };
+  return { state: "paused", ...amount, window, ages: { min: targeting.age_min, max: targeting.age_max }, ...audience,
+    ...(campaign.specialCategory && { specialCategory: campaign.specialCategory }), geography: effectiveGeography + exclusionLabel({ audiences: targeting.excluded_custom_audiences }) };
 }
 
 function audienceFacts({ audience }: CampaignTranslationInput["campaign"]): AudienceFacts {
@@ -113,7 +128,7 @@ function reviewedAges({ campaign, resolved }: { campaign: CampaignTranslationInp
   return specialCategory && specialCategory !== "politics" ? { age_min: 18, age_max: 65 } : { age_min: resolved.ageMin, age_max: resolved.ageMax };
 }
 /** People in these custom audiences are not shown the ads; sorted so the readback compares exactly. */
-function exclusions(ids: string | undefined): { excluded_custom_audiences?: { id: string }[] } {
+function exclusions({ ids }: { ids?: string }): { excluded_custom_audiences?: { id: string }[] } {
   return ids === undefined ? {} : { excluded_custom_audiences: [...new Set(ids.split(","))].sort().map(id => ({ id })) };
 }
 /** The audience filters, refused first when the category does not allow one of the excluded audiences. */
@@ -128,7 +143,7 @@ async function allowedExclusions({ input, excluded }: { input: CampaignTranslati
   const session = targetingSearch(input);
   return session.ok ? refuseLookalikes({ ...session.value, audienceIds: ids }, optional) : session;
 }
-function exclusionLabel(audiences: readonly { id: string }[] | undefined): string {
+function exclusionLabel({ audiences }: { audiences?: readonly { id: string }[] }): string {
   return audiences === undefined ? "" : `; excluding custom audiences ${audiences.map(audience => audience.id).join(", ")}`;
 }
 

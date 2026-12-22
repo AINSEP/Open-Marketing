@@ -4,7 +4,3 @@ import { RemixIcon } from '@jini-ai/ui';
 export function DocsGlyph({ name }: { name: string }) {
     return <RemixIcon name={name} size={16} />;
 }
-
-export function withDocsIcons<Options extends object, Editor>({ adapter }: { adapter: { mountEditor(options: Options): Editor } }) {
-    return { ...adapter, mountEditor: (options: Options) => adapter.mountEditor({ ...options, Glyph: DocsGlyph }) };
-}

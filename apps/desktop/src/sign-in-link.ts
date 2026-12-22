@@ -8,10 +8,10 @@ const replySchema = z.object({ om: z.literal("signin"), t: z.literal("link"), ur
  */
 export function requestSignInLink(required: { channel: ServerChannel }, optional: { timeoutMs?: number } = {}): Promise<string | undefined> {
  return new Promise(resolve => {
-  const finish = (url?: string) => { clearTimeout(timer); unsubscribe(); resolve(url); };
+  const finish = ({ url }: { url?: string } = {}) => { clearTimeout(timer); unsubscribe(); resolve(url); };
   const unsubscribe = required.channel.onMessage({ listener: ({ message }) => {
    const reply = replySchema.safeParse(message);
-   if (reply.success) finish(reply.data.url);
+   if (reply.success) finish({ url: reply.data.url });
   } });
   const timer = setTimeout(() => finish(), optional.timeoutMs ?? 5000);
   required.channel.send({ message: { om: "signin", t: "new" } });

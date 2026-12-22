@@ -1,13 +1,13 @@
 import { useFileDropTarget } from '@jini-ai/ui/browser';
 import { useEffect, useState } from 'react';
+import { z } from 'zod';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 import { describeError, useLibraryAction } from './office-library.hooks.js';
 import { librarySignals, listLibraryFiles, uploadLibraryFiles } from './office-library.js';
+import type { OfficeTranslation } from './office-module.js';
 import { downloadOfficeFile, type PieceConnection } from './office-piece.js';
 
 type SlidesConnection = Pick<PieceConnection, 'api' | 'signal' | 'session'>;
-/** Read when a message is shown, so the owner's current language is used without reopening the page. */
-type Translation = { readonly current: (key: string) => string };
 type LibraryFiles = Awaited<ReturnType<typeof listLibraryFiles>>;
 type Listener = { listener(): void };
 /** Chat calls that can add, rename or remove a Library file. */
@@ -15,7 +15,7 @@ const libraryWrites = /^(?:.*__)?om_(?:media_(?!(?:list|evidence)$)[a-z_]{1,40}|
 const sheetExtensions = { csv: /\.(csv|tsv)$/iu, xlsx: /\.xlsx$/iu };
 
 /** The Library ports Jini's Slides page needs for pictures, imported presentations, chart spreadsheets and dropped files. */
-export function slidesLibrary({ connection, translate }: { connection: SlidesConnection; translate: Translation }) {
+export function slidesLibrary({ connection, translate }: { connection: SlidesConnection; translate: OfficeTranslation }) {
     const changed = librarySignals();
     const library = {
         /** Jini asks for pictures by kind and for imported presentations by a '.pptx' name filter. */
@@ -37,11 +37,12 @@ export function slidesLibrary({ connection, translate }: { connection: SlidesCon
     };
     const ui = {
         useFileDrop: useSlidesFileDrop, useLibraryAction, useLibraryQuery,
-        async dropLibraryFiles(_library: unknown, files: File[]) {
+        // Jini's page passes its library port and then the files.
+        dropLibraryFiles: z.function({ input: z.tuple([z.unknown(), z.custom<File[]>()], z.unknown()) }).implementAsync(async (_library, files) => {
             const ids = (await uploadLibraryFiles({ connection, files })).map(({ path }) => path);
             changed.emit();
             return { imported: ids.length, ids, failed: [] as { message: string }[] };
-        },
+        }),
         importMessage: ({ imported }: { imported: number }) => translate.current('Presentations imported: {count}.').replace('{count}', String(imported)),
     };
     return { library: { library, sheets }, ui };
@@ -54,10 +55,12 @@ export function libraryPage({ files, query = '', offset = 0, limit = 24 }: { fil
     return { items: found.slice(offset, offset + limit), more: found.length > offset + limit };
 }
 
-function useSlidesFileDrop(onFiles: (files: File[]) => unknown, disabled?: boolean) {
-    const { draggingFiles, onDragEnter, onDragOver, onDragLeave, onDrop } = useFileDropTarget(onFiles, { disabled, mode: 'native-files' });
-    return { over: draggingFiles, handlers: { onDragEnter, onDragOver, onDragLeave, onDrop } };
-}
+/** Jini calls this hook with the drop handler and then whether dropping is off. */
+const useSlidesFileDrop = z.function({ input: z.tuple([z.custom<Parameters<typeof useFileDropTarget>[0]>(), z.custom<boolean>().optional()], z.unknown()) })
+    .implement((onFiles, disabled) => {
+        const { draggingFiles, onDragEnter, onDragOver, onDragLeave, onDrop } = useFileDropTarget(onFiles, { disabled, mode: 'native-files' });
+        return { over: draggingFiles, handlers: { onDragEnter, onDragOver, onDragLeave, onDrop } };
+    });
 
 type LibraryQuery<Data> = { bridge: { onChanged(input: Listener): () => void }; read(): Promise<Data> };
 

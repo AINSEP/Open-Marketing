@@ -2,8 +2,9 @@
 import type { slidesLibrary } from './office-slides-library.js';
 import type { renderDeck } from '@jini-ai/office/slides/react';
 import { createPluginPageHost } from '../../../shared/api/plugin-page.js';
-import type { PluginPageBrowser, PluginPageHost } from '../../../shared/api/plugin-page.js';
+import type { PluginPageBrowser } from '../../../shared/api/plugin-page.js';
 import { officeDeclaredPieces } from './office-assets.js';
+import { exported, type StudioOfficeHost } from './office-module.js';
 import type { OfficeRoute, OfficeSaveFailure, officeInvoke } from './office.js';
 
 interface SlidesOptions { deleteDeck(required: { deckId: string; expectedRevision: number }): Promise<void>; onChanged(required: { listener: () => void }): () => void }
@@ -19,7 +20,7 @@ type MountOffice = (target: { root: HTMLElement; invoke: ReturnType<typeof offic
 const renderStructured: typeof renderDeck = async (...request) => (await import('@jini-ai/office/slides/react')).renderDeck(...request);
 type LoadSlidesPage = () => Promise<SlidesAdapter>;
 export type { MountedOffice, SlidesOptions };
-export type StudioOfficeHost = PluginPageHost<unknown>;
+export type { StudioOfficeHost };
 
 /** @example createBrowserOfficeHost({ document, runtime, baseUrl: location.origin, importModule: ({ url }) => import(url) }); */
 export function createBrowserOfficeHost(browser: PluginPageBrowser): StudioOfficeHost {
@@ -50,10 +51,4 @@ export async function mountSlidesPage(required: SlidesOptions & {
             return { mount: context => page.mount({ ...context, deleteDeck, onChanged, library: files.library, ui: { renderStructured, ...files.ui } }) };
         } },
     });
-}
-
-export function exported<T>({ module, name }: { module: unknown; name: string }): T {
-    const value = typeof module === 'object' && module !== null ? (module as Record<string, unknown>)[name] : undefined;
-    if (typeof value !== 'function') throw new Error('The Office plugin module does not export ' + name);
-    return value as T;
 }

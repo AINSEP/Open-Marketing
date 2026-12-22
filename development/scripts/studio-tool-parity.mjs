@@ -11,6 +11,8 @@ const ingress = new Map([
   ['POST /api/runs', ['start']], ['POST /api/runs/:id/surfaces', ['acknowledgeSurface']],
   ['POST /api/safety/approvals/:id/answer', ['approve']],
   ['POST /api/addons/v1/integrations/token', ['connect']], ['POST /api/addons/v1/integrations/token-paste', ['tokenPaste']],
+  // The owner types a private notification link; the server lists this route as secret-once too.
+  ['POST /api/addons/v1/budget-alerts/link', ['setLink']],
   // Office page reads: a POST only because an unsaved slide is too long for a URL. Edits run the om_* tools.
   ['POST /api/addons/v1/office-command', ['officeCommand']],
 ]);

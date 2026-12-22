@@ -91,10 +91,10 @@ it("limits a Monday-to-Sunday week only when a weekly cap is set", () => {
  const reservations = [exposure({ amount: 8000, start: monday, end: monday + DAY_MS })];
  const input = { ...base, reservations, candidate };
  const limits = cap({ daily: 8000, monthly: 100000 });
- const weekly = (minorUnits: number) => ({ ...limits, weekly: { minorUnits, currency: "USD" } });
+ const weekly = ({ minorUnits }: { minorUnits: number }) => ({ ...limits, weekly: { minorUnits, currency: "USD" } });
  expect(capDecision({ ...input, cap: limits })).toEqual({ allowed: true });
- expect(capDecision({ ...input, cap: weekly(14000) })).toEqual({ allowed: true });
- expect(capDecision({ ...input, cap: weekly(13999) })).toEqual({ allowed: false, period: "weekly", remaining: 5999, needed: 6000,
+ expect(capDecision({ ...input, cap: weekly({ minorUnits: 14000 }) })).toEqual({ allowed: true });
+ expect(capDecision({ ...input, cap: weekly({ minorUnits: 13999 }) })).toEqual({ allowed: false, period: "weekly", remaining: 5999, needed: 6000,
   message: "Workspace weekly ad-spend cap: 59.99 USD left on the week of 2026-11-30; this needs 60.00 USD" });
 });
 

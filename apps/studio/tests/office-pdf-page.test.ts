@@ -65,7 +65,8 @@ it.each(['Q1/Q2 plan', 'Q1\\Q2 plan', 'x'.repeat(241)])('says what is wrong with
 });
 
 it('leaves out only the share toggle, since the assistant already reads every Library PDF', () => {
-    const scope = { root: { ownerDocument: { documentElement: { lang: 'en' } } }, t: (key: string) => key };
+    const t: Parameters<typeof pdfUiSlots>[0]['t'] = key => key;
+    const scope = { root: { ownerDocument: { documentElement: { lang: 'en' } } }, t };
     const { IconButton } = pdfUiSlots(scope as unknown as Parameters<typeof pdfUiSlots>[0]);
     expect(IconButton({ label: 'Share', icon: 'sparkling-2-line' })).toBeNull();
     expect(IconButton({ label: 'Stop sharing', icon: 'sparkling-2-fill' })).toBeNull();

@@ -4,34 +4,34 @@ import { createLocalAuth } from '../src/composition/local-auth.js';
 import { serveSignInLinks, stopWithLauncher } from '../src/composition/sign-in-channel.js';
 
 const origin = 'http://127.0.0.1:4000';
-const token = (letter: string) => letter.repeat(64);
+const token = ({ letter }: { letter: string }) => letter.repeat(64);
 function setup() {
     let now = 1000;
-    const auth = createLocalAuth({ mode: () => 'locked', clock: { now: () => now }, bootstrapToken: token('a'), studioToken: token('b'), mcpToken: token('c') });
-    const open = (link: string) => auth.sessionResponse({ origin, request: { method: 'GET', path: '/bootstrap', headers: {},
+    const auth = createLocalAuth({ mode: () => 'locked', clock: { now: () => now }, bootstrapToken: token({ letter: 'a' }), studioToken: token({ letter: 'b' }), mcpToken: token({ letter: 'c' }) });
+    const open = ({ link }: { link: string }) => auth.sessionResponse({ origin, request: { method: 'GET', path: '/bootstrap', headers: {},
         query: { token: new URL(link).searchParams.get('token')! } } });
-    return { auth, open, first: auth.studioUrl({ origin }), advance: (ms: number) => { now += ms; } };
+    return { auth, open, first: auth.studioUrl({ origin }), advance: ({ ms }: { ms: number }) => { now += ms; } };
 }
 
 it('issues a new single-use link and refuses the older and used ones without signing anyone out', () => {
     const { auth, open, first } = setup();
-    const signedIn = open(first)!;
+    const signedIn = open({ link: first })!;
     const cookie = signedIn.headers!['set-cookie'].split(';')[0];
-    const unused = auth.renewLink({ origin, token: token('d') });
-    const newest = auth.renewLink({ origin, token: token('e') });
-    expect(open(first)?.status).toBe(401);
-    expect(open(unused)?.status).toBe(401);
-    expect(open(newest)?.status).toBe(303);
-    expect(open(newest)?.status).toBe(401);
+    const unused = auth.renewLink({ origin, token: token({ letter: 'd' }) });
+    const newest = auth.renewLink({ origin, token: token({ letter: 'e' }) });
+    expect(open({ link: first })?.status).toBe(401);
+    expect(open({ link: unused })?.status).toBe(401);
+    expect(open({ link: newest })?.status).toBe(303);
+    expect(open({ link: newest })?.status).toBe(401);
     expect(auth.verify({ origin, request: { method: 'GET', path: '/api/x', headers: { cookie } }, requireCredentials: true }).ok).toBe(true);
 });
 
 it('expires a new link after three minutes', () => {
     const { auth, open, advance } = setup();
-    advance(600_000);
-    const link = auth.renewLink({ origin, token: token('d') });
-    advance(180_000);
-    expect(open(link)?.status).toBe(401);
+    advance({ ms: 600_000 });
+    const link = auth.renewLink({ origin, token: token({ letter: 'd' }) });
+    advance({ ms: 180_000 });
+    expect(open({ link })?.status).toBe(401);
 });
 
 it('answers only a sign-in request from the parent channel', () => {

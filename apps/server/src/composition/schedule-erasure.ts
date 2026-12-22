@@ -11,7 +11,7 @@ type Scrub = { scheduler: Scheduler; matcher: PersonMatcher };
 function mustPause(required: { routine: Routine; matcher: PersonMatcher }): boolean {
     const { routine, matcher } = required;
     if (routine.job?.kind !== 'reminder') return true;
-    const text = JSON.stringify((matcher.scrubValue(routine.job.input) as { text?: unknown } | undefined)?.text ?? '');
+    const text = JSON.stringify((matcher.scrubValue({ value: routine.job.input }) as { text?: unknown } | undefined)?.text ?? '');
     return !/[\p{L}\p{N}]/u.test(text.split(erasedMark).join(''));
 }
 
@@ -30,7 +30,7 @@ async function allRuns(required: { scheduler: Scheduler; routineId: string }): P
 async function scrubRoutine(required: Scrub & { routine: Routine }): Promise<void> {
     const { scheduler, matcher, routine } = required;
     const before = { name: routine.name, prompt: routine.prompt, ...(routine.job ? { job: routine.job } : {}) };
-    if (!matcher.mentions(before)) return;
+    if (!matcher.mentions({ value: before })) return;
     // A run already under way still holds the old words.
     if (routine.job?.kind !== 'reminder') {
         for (const run of await allRuns({ scheduler, routineId: routine.id })) {
@@ -42,20 +42,20 @@ async function scrubRoutine(required: Scrub & { routine: Routine }): Promise<voi
         await scheduler.store.setEnabled({ id: routine.id, enabled: false });
         scheduler.service.rescheduleOne({ routineId: routine.id });
     }
-    await scheduler.store.update({ id: routine.id, patch: matcher.scrubValue(before) });
+    await scheduler.store.update({ id: routine.id, patch: matcher.scrubValue({ value: before }) });
 }
 
 /** Results still waiting to be delivered would otherwise put the details into a new notice. */
 function scrubPendingDeliveries({ scheduler, matcher }: Scrub): void {
     for (const run of scheduler.persistence.listPendingDeliveryRuns?.() ?? []) {
         const before = { summary: run.summary, error: run.error, ...(run.refs ? { refs: run.refs } : {}) };
-        if (matcher.mentions(before)) scheduler.persistence.updatePendingDelivery?.({ id: run.id, patch: matcher.scrubValue(before) });
+        if (matcher.mentions({ value: before })) scheduler.persistence.updatePendingDelivery?.({ id: run.id, patch: matcher.scrubValue({ value: before }) });
     }
 }
 
 async function runStillMentions(required: Scrub & { run: RoutineRun }): Promise<boolean> {
     const entries = await required.scheduler.store.listRunEntries?.({ runId: required.run.id }) ?? [];
-    return required.matcher.mentions([required.run, entries]);
+    return required.matcher.mentions({ value: [required.run, entries] });
 }
 
 /** Scrubs live schedules and returns how many run records still name the person.

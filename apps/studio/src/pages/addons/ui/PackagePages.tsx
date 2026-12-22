@@ -11,7 +11,8 @@ import { usePackages, usePackageRow, usePackageModal, usePackageInspection } fro
 import type { InstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
 import { addonDescription, addonName } from '../model/presentation.rules.js';
 import type { PackagePageProps, PackageRowProps } from '../model/packages.hooks.js';
-import { PluginSkills, usePluginSkills } from './PluginSkills.js';
+import { PluginSkills } from './PluginSkills.js';
+import { usePluginSkills } from '../model/plugin-skills.hooks.js';
 
 /** Plugins, agent plugins and skills use the same install flow. */
 export function PackagePage(props: PackagePageProps) {

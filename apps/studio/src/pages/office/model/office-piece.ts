@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { goToRoute } from '../../../shared/ui/route-location.js';
 import type { PluginPageChat } from '../../../shared/api/plugin-page.js';
-import { exported, type StudioOfficeHost } from './browser.js';
+import { exported, type OfficeTranslation, type StudioOfficeHost } from './office-module.js';
 import { officePageAsset } from './office-assets.js';
 import { officeValue } from './office.js';
 import type { SheetChartSource } from './office-sheet-charts.js';
@@ -16,7 +16,7 @@ export type PieceScope = { root: HTMLElement; route: PieceRoute; signal: AbortSi
 export type PieceAdapter = { mount(input: PieceScope & Record<string, unknown>): Promise<(() => void) | void> | (() => void) | void };
 export type PieceConnection = { host: StudioOfficeHost; api: StudioApiPort; runtime: StudioRuntime; signal: AbortSignal; page: OfficePage; session: PluginPageChat;
     /** Spreadsheets only: chart plugins, the chat box and the current translation. */
-    charts?: SheetChartSource; onAsk?: (input: { text: string }) => void; translate?: { readonly current: (key: string) => string } };
+    charts?: SheetChartSource; onAsk?: (input: { text: string }) => void; translate?: OfficeTranslation };
 export function officePieceRoute({ piece, hash }: { piece: OfficePiece; hash: string }): PieceRoute {
     const [route, ref, action] = hash.replace(/^#\/?/u, '').split('?')[0]!.split('/');
     const declaredPiece = officePaths[piece].slice(1);
