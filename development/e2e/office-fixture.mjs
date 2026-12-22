@@ -3,7 +3,7 @@
 export function formPdf() {
   const page = ({ contents, annots = '' }) => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] '
     + '/Resources << /Font << /F1 3 0 R >> >> /Contents ' + contents + ' 0 R' + annots + ' >>';
-  const text = value => {
+  const text = ({ value }) => {
     const stream = 'BT /F1 12 Tf 50 300 Td (' + value + ') Tj ET\n';
     return '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream';
   };
@@ -14,9 +14,9 @@ export function formPdf() {
     page({ contents: 7 }),
     page({ contents: 8, annots: ' /Annots [10 0 R]' }),
     page({ contents: 9 }),
-    text('Campaign brief'),
-    text('Payment terms'),
-    text('Appendix'),
+    text({ value: 'Campaign brief' }),
+    text({ value: 'Payment terms' }),
+    text({ value: 'Appendix' }),
     '<< /Type /Annot /Subtype /Widget /FT /Tx /T (advertiser) /F 4 /Rect [50 100 250 150] /P 5 0 R /DA (/F1 12 Tf 0 g) >>',
   ];
   let body = '%PDF-1.4\n';
