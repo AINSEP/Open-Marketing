@@ -218,7 +218,8 @@ it.each(['agent', 'owner'] as const)('Higgsfield %s-first discovery recovers aft
     f.controls.saved = 'oauth-completed';
     cooldown.abort();
     const list = { query: 'job_status', limit: 5 };
-    // The first lookup after the cooldown waits for the retry, so it already has the commands.
+    // The retry runs behind the request that starts it, so its commands arrive on a later lookup.
+    await vi.waitFor(async () => expect(value({ result: await f.tools.list({ ...list, context }) }).items).toHaveLength(1));
     const firstResult = value({ result: await f.tools.list({ ...list, context }) }).items;
     expect(value({ result: await f.tools.list({ ...list, context: first === 'agent' ? f.context : f.agent }) }).items).toEqual(firstResult);
     const name = firstResult[0].name;
@@ -778,7 +779,8 @@ it('enabled hosted tools recover after cold discovery using the saved connection
     expect(access).toHaveBeenCalledTimes(1);
     expect(f.calls).toHaveLength(0);
     cooldown.abort();
-    expect(value({ result: await discover() })[0].unavailableReason).toBeUndefined();
+    await discover();
+    await vi.waitFor(async () => expect(value({ result: await discover() })[0].unavailableReason).toBeUndefined());
     const [one, two] = await Promise.all([discover(), discover()]);
     expect(value({ result: one })[0]).toMatchObject({ policy: 'read' });
     expect(value({ result: one })[0].unavailableReason).toBeUndefined();
