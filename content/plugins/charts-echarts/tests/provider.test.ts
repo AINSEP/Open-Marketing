@@ -303,3 +303,32 @@ it.each([
   expect(xAxis.axisLabel.formatter(weeks[0], 0)).toBe(first);
   instance.destroy({});
 });
+
+it('uses the distinguishing part of crowded campaign names while retaining the tooltip categories', () => {
+  const host = element();
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(185);
+  const campaigns = ['Brand awareness | Prospecting | North', 'Brand awareness | Prospecting | South'];
+  const instance = mount({ element: host, theme, spec: spec({ overrides: {
+    kind: 'bar', categoryKey: 'campaign', series: [{ key: 'spend', label: 'Spend (USD)' }],
+    data: campaigns.map(campaign => ({ campaign, spend: 98.15 })),
+  } }) });
+  const { xAxis, tooltip } = vendor.setOption.mock.lastCall![0];
+  expect(xAxis.data).toEqual(campaigns);
+  expect(tooltip.trigger).toBe('axis');
+  expect(campaigns.map(xAxis.axisLabel.formatter)).toEqual(['…North', '…South']);
+  instance.destroy({});
+});
+
+it('distinguishes labels that also share a longer prefix with one neighbor', () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(185);
+  const campaigns = ['Brand awareness | Prospecting | Western region | France',
+    'Brand awareness | Prospecting | Western region | Spain',
+    'Brand awareness | Prospecting | Eastern region | Poland'];
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'bar', categoryKey: 'campaign', series: [{ key: 'spend', label: 'Spend (USD)' }],
+    data: campaigns.map(campaign => ({ campaign, spend: 98.15 })),
+  } }) });
+  const tick = vendor.setOption.mock.lastCall![0].xAxis.axisLabel.formatter;
+  expect(campaigns.map(campaign => tick(campaign).slice(0, 5))).toEqual(['…Fran', '…Spai', '…East']);
+  instance.destroy({});
+});
