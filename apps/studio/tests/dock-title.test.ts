@@ -45,6 +45,8 @@ it('starts a new chat from a header button, without opening chat history', async
     const header = button().closest<HTMLElement>('.jini-chat-pane__header')!;
     const start = within(header).getByRole('button', { name: 'New chat' });
     expect(start.getAttribute('title')).toBe('New chat');
+    // The buttons sit inside Jini's heading, so the heading is named after the chat alone.
+    expect(within(header).getByRole('heading', { name: 'Trail mug ads' })).toBeTruthy();
     await waitFor(() => expect(start.hasAttribute('disabled')).toBe(false));
     fireEvent.click(start);
     expect(create).toHaveBeenCalledOnce();
