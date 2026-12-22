@@ -1,5 +1,5 @@
 {
-  "id": "91-lead-forms",
+  "id": "91-forms",
   "why": "The assistant can list an ad platform's lead forms and bring their submissions into the lead inbox. A fresh workspace has no linked ad account, so both calls are refused.",
   "guards": "Nothing leaves this computer and no lead is created without a linked account. No card, post or send.",
   "surfaces": [
