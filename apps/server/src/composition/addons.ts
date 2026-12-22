@@ -7,6 +7,7 @@ import * as fs from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { buffer } from 'node:stream/consumers';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
@@ -372,14 +373,11 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const sourceDir = join(required.projectRoot, 'content', 'plugins', input.id, bundledChartVersion);
         const entries = await bundledSourceEntries({ effects, path: sourceDir });
         if (!entries.length) return;
-        // readBundledPath refuses any file whose realpath differs from its joined path, so join onto the
+        // readBundledUpload refuses any declared path whose realpath differs from its joined path, so join onto the
         // canonical root: an install under a link or a Windows 8.3 name (C:\Users\RUNNER~1) is not a link inside the package.
         const canonicalDir = await effects.filesystem.realpath(sourceDir);
-        const scan: BundledScan = { files: new Map(), bytes: 0, entries: 0 };
-        for (const path of ['jini.plugin.json', 'client/provider.js', 'client/styles.css', 'server/index.mjs', 'NOTICE']) {
-            await readBundledPath({ effects, sourceDir: canonicalDir, path, scan });
-        }
-        const upload = { kind: 'files' as const, files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) };
+        const upload = await readBundledUpload({ effects, lifecycle, sourceDir: canonicalDir,
+            paths: ['jini.plugin.json', 'client/provider.js', 'client/styles.css', 'server/index.mjs', 'NOTICE'] });
         const previous = input.previous;
         if (!previous) {
             const addon = checked({ result: await addons.install({ context, request: { kind: 'plugin', upload } }) });
@@ -990,7 +988,6 @@ function refuseAgentInstall(required: { error: unknown }): never {
         throw addonFailure(agentDowngrade).error;
     throw required.error;
 }
-type BundledScan = { files: Map<string, Uint8Array>; bytes: number; entries: number };
 type RegistryStdio = { sourceDir: string; entry: string };
 type BundledDefault = { archiveDigest: string; enabled: boolean; registryStdio?: RegistryStdio };
 const bundledExtensionSchema = z.object({ capabilities: z.union([
@@ -1002,8 +999,11 @@ const packageSourceSchema = z.strictObject({ registryPackage: z.string().max(128
     pages: z.array(z.string().min(1).max(128)).min(1).max(8).optional(),
     stdioEntry: z.string().min(1).max(128).regex(/\/[^/]+\.cjs$/).optional() });
 const bundledArtifacts = new Set(['node_modules', 'dist', 'build', '.git', '.cache', '.turbo', '.vite', 'coverage']);
+// The packer counts directory depth from a root of zero, so 15 admits files 16 segments deep.
+const bundledLimits = { maxEntries: 8192, maxDepth: 15, maxFiles: 2048, maxFileBytes: 16_777_216, maxTotalBytes: 33_554_432,
+    maxArchiveBytes: 33_554_432 };
 
-/** Removable host workaround for Jini 0.4.6's whole-tree packing and extraction-before-dedup.
+/** Removable host workaround for Jini's extraction-before-dedup.
  * Retains Jini migration, activation and digest-ledger ownership. An unchanged snapshot is indexed
  * before the installer is called, so restart performs no staging extraction or snapshot copying.
  * Errors reach addons.start's typed boundary. Operator choices are preserved.
@@ -1020,7 +1020,7 @@ async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecyc
     const sources = entries.filter(entry => entry.isDirectory() && !isBundledArtifact({ name: entry.name })).map(entry => join(required.sourceRoot, entry.name));
     const seeded: ({ pluginId: string } & BundledDefault)[] = [];
     for (const sourceDir of sources) {
-        const source = await readBundledPackage({ effects: required.effects, sourceDir });
+        const source = await readBundledPackage({ effects: required.effects, lifecycle: required.lifecycle, sourceDir });
         if (!source) continue;
         const archive = Buffer.from(source.revision, 'hex');
         const archiveDigest = createHash('sha256').update(archive).digest('hex');
@@ -1059,7 +1059,7 @@ async function hasAgentPackageDigest(required: { effects: AddonEffects; lifecycl
  * The host also reads capabilities.json for admission, even when no manifest binding names it.
  * LICENSE/NOTICE accompany redistributed package bytes. The existing upload decoder owns hashing.
  */
-async function readBundledPackage(required: { effects: AddonEffects; sourceDir: string }) {
+async function readBundledPackage(required: { effects: AddonEffects; lifecycle: AgentPluginLifecycle; sourceDir: string }) {
     const localSource = await required.effects.filesystem.realpath(required.sourceDir);
     const localEntries = await required.effects.filesystem.readdir(localSource, { withFileTypes: true });
     const declaration = localEntries.find(entry => entry.name === 'package-source.json');
@@ -1089,10 +1089,8 @@ async function readBundledPackage(required: { effects: AddonEffects; sourceDir: 
         ...pages,
         ...(stdioEntry ? [dirname(stdioEntry)] : []),
     ]);
-    const scan: BundledScan = { files: new Map(), bytes: 0, entries: 0 };
-    for (const path of paths) await readBundledPath({ ...required, sourceDir, path, scan });
-    const decoded = checked({ result: await decodeAddonUpload({ archiveReader: required.effects.archiveReader, upload: { kind: 'files',
-        files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) } }) });
+    const upload = await readBundledUpload({ ...required, sourceDir, paths: [...paths] });
+    const decoded = checked({ result: await decodeAddonUpload({ archiveReader: required.effects.archiveReader, upload }) });
     return { ...decoded, pluginId: manifest.manifest.name, enabled: true,
         registryStdio: registry?.stdioRuntime };
 }
@@ -1126,25 +1124,27 @@ function bundledPaths(required: { paths: readonly string[] }): string[] {
     });
 }
 
-/** Read selected files with Jini's no-follow bounded reader; skip caches inside skill trees.
- * Links and special files fail closed. Directory depth, entries, files and retained bytes are capped.
+/** Snapshot the declared files and directories with Jini's bounded packer; links and special files fail closed.
+ * The packer silently omits a declared path that is missing or sits behind a link, so each is resolved first.
+ * Dependency, build and cache entries are skipped below a declared path, never when declared themselves.
  */
-async function readBundledPath(required: { effects: AddonEffects; sourceDir: string; path: string; scan: BundledScan }): Promise<void> {
-    validateSkillPath({ filePath: required.path });
-    if (++required.scan.entries > 8192 || required.path.split('/').length > 16) throw new RangeError('Bundled plugin traversal cap');
-    const path = join(required.sourceDir, required.path);
-    if (await required.effects.filesystem.realpath(path) !== path) throw new Error('Bundled plugin link refused');
-    const stat = await required.effects.skillFilesystem.lstat({ path });
-    if (stat.kind === 'directory') {
-        await readBundledDirectory(required);
-        return;
+async function readBundledUpload(required: { effects: AddonEffects; lifecycle: AgentPluginLifecycle; sourceDir: string; paths: readonly string[] }) {
+    for (const path of required.paths) {
+        validateSkillPath({ filePath: path });
+        const absolute = join(required.sourceDir, path);
+        if (await required.effects.filesystem.realpath(absolute) !== absolute) throw new Error('Bundled plugin link refused');
     }
-    if (stat.kind !== 'file') throw new Error('Bundled plugin special file refused');
-    if (required.scan.files.has(required.path)) return;
-    if (required.scan.files.size >= 2048) throw new RangeError('Bundled plugin file cap');
-    const bytes = await required.effects.skillFilesystem.readFile({ path, maxBytes: Math.min(16777216, 33554432 - required.scan.bytes) });
-    required.scan.bytes += bytes.byteLength;
-    required.scan.files.set(required.path, bytes);
+    const packed = await required.lifecycle.packAgentPluginDirectory({ sourceDir: required.sourceDir }, { allowPaths: required.paths,
+        excludeNames: [...bundledArtifacts], includeTests: true, limits: bundledLimits, symlinkPolicy: 'reject', specialFilePolicy: 'reject',
+        digestEncoding: 'canonical-files-v1' });
+    const declared = new Set(required.paths);
+    const files: { path: string; base64: string }[] = [];
+    for await (const entry of packed.archiveReader!.entries({ archive: packed.bytes })) {
+        // Compiler caches are filtered here: the packer's suffix filter would also drop a declared one, changing the digest.
+        if (entry.kind !== 'file' || (entry.entryPath.endsWith('.tsbuildinfo') && !declared.has(entry.entryPath))) continue;
+        files.push({ path: entry.entryPath, base64: (await buffer(entry.openReadStream({}))).toString('base64') });
+    }
+    return { kind: 'files' as const, files };
 }
 
 /** Names the add-on start step and the error's class and errno code, so a boot that fails on another machine says
@@ -1155,15 +1155,6 @@ export function addonStartFailure(required: { step: string; cause: unknown }): s
     const code = (required.cause as { code?: unknown } | null)?.code;
     const errno = typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,40}$/.test(code) ? ' ' + code : '';
     return `Add-on startup failed during ${required.step} (${name}${errno})`;
-}
-
-/** Filter before traversal so dependency/build trees are never read or copied. */
-async function readBundledDirectory(required: { effects: AddonEffects; sourceDir: string; path: string; scan: BundledScan }): Promise<void> {
-    const entries = await required.effects.filesystem.readdir(join(required.sourceDir, required.path), { withFileTypes: true });
-    if (entries.length + required.scan.entries > 8192) throw new RangeError('Bundled plugin entry cap');
-    for (const entry of entries) {
-        if (!isBundledArtifact({ name: entry.name })) await readBundledPath({ ...required, path: required.path + '/' + entry.name });
-    }
 }
 
 function isBundledArtifact(required: { name: string }): boolean {
