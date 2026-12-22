@@ -15,7 +15,17 @@ export class ChartProviderError extends Error {
   }
 }
 
-const defaults = ['#007A52', '#B7791F', '#D14343', '#64748B', '#8B5CF6', '#0891B2'];
+const lightPalette = [
+  '#007A52', '#B7791F', '#D14343', '#64748B', '#8B5CF6', '#0891B2',
+  '#8A254F', '#556B2F', '#684CA0', '#B35800', '#13665D', '#A83623',
+  '#284971', '#A04C89', '#196BA5', '#755E27',
+];
+const darkPalette = [
+  '#35D29C', '#E2AA1D', '#EA643D', '#C6D4E0', '#B99AFC', '#6CD0EA',
+  '#EF729E', '#AED36E', '#EABEF4', '#FFA15F', '#328F8F', '#FFAE9B',
+  '#909AEA', '#D284C1', '#6EACFF', '#D3C87B',
+];
+const linePatterns = [[], [7, 4], [2, 3]];
 type Kind = Extract<ChartType, 'line' | 'bar'>;
 type RenderInput = { spec: ChartSpec; theme: ChartRenderInput['theme'] };
 
@@ -62,7 +72,10 @@ function color({ element, value }: { element: HTMLElement; value: string }): str
 /** Refresh tokens before resolving colors; keep this plugin independent of other providers. */
 function appearance({ element, input }: { element: HTMLElement; input: ChartRenderInput }) {
   applyChartTheme({ element, theme: input.theme });
-  const dark = input.theme.mode === 'dark';
+  const scheme = element.closest('[data-color-scheme]')?.getAttribute('data-color-scheme');
+  const mode = input.theme.mode === 'auto' ? scheme ?? (element.ownerDocument.defaultView?.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : input.theme.mode;
+  const dark = mode === 'dark';
+  const defaults = dark ? darkPalette : lightPalette;
   return {
     palette: defaults.map((fallback, index) => color({ element, value: `var(--jini-chart-${index + 1}, var(--jini-chart-default-${index + 1}, ${fallback}))` })),
     text: color({ element, value: `var(--jini-chart-text, ${dark ? '#E2E8F0' : '#172033'})` }),
@@ -92,8 +105,8 @@ function configuration({ spec, element, input }: { spec: ChartSpec & { kind: Kin
     data: {
       labels: rows.map(row => xFormat({ value: row[spec.categoryKey!] })),
       datasets: series.map((item, index) => {
-        const ink = color({ element, value: item.color ?? theme.palette[index % theme.palette.length]! });
-        return { label: item.label ?? item.key, data: rows.map(row => row[item.key] as number | null), backgroundColor: ink, borderColor: ink };
+        const ink = item.color ? color({ element, value: item.color }) : theme.palette[index]!;
+        return { label: item.label ?? item.key, data: rows.map(row => row[item.key] as number | null), backgroundColor: ink, borderColor: ink, borderDash: linePatterns[Math.floor(index / 6)] };
       }),
     },
     options: {

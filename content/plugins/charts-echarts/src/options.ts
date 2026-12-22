@@ -7,8 +7,17 @@ import type { ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts
 
 // Separate hue and lightness under protanopia, deuteranopia and tritanopia.
 // Keep the accent first and at least 3:1 contrast on the corresponding base surface.
-const lightPalette = ['#007A52', '#284971', '#A28B15', '#9132AF', '#74351B', '#3394C1'];
-const darkPalette = ['#35D29C', '#909AEA', '#E2AA1D', '#EABEF4', '#EA643D', '#328F8F'];
+const lightPalette = [
+  '#007A52', '#284971', '#A28B15', '#9132AF', '#74351B', '#3394C1',
+  '#8A254F', '#556B2F', '#684CA0', '#B35800', '#13665D', '#A83623',
+  '#586274', '#A04C89', '#196BA5', '#755E27',
+];
+const darkPalette = [
+  '#35D29C', '#909AEA', '#E2AA1D', '#EABEF4', '#EA643D', '#328F8F',
+  '#EF729E', '#AED36E', '#B99AFC', '#FFA15F', '#6CD0EA', '#FFAE9B',
+  '#C6D4E0', '#D284C1', '#6EACFF', '#D3C87B',
+];
+const linePatterns = ['solid', 'dashed', 'dotted'] as const;
 
 type Series = { key: string; label?: string; color?: string };
 type Spec = Pick<ChartSpec, 'kind' | 'categoryKey' | 'title' | 'axes' | 'format'> & {
@@ -226,7 +235,7 @@ function cartesianSeries({ spec, index, theme, color, width, lineY }: SeriesInpu
     }),
   };
   return { type: 'line', name, tooltip, yAxisIndex: combo ? 1 : 0, smooth: 0.24, symbol: 'circle', symbolSize: 7,
-    lineStyle: { width: 2.5 }, itemStyle: { color, borderWidth: 2, borderColor: theme.surface },
+    lineStyle: { width: 2.5, type: linePatterns[Math.floor(index / 6)] }, itemStyle: { color, borderWidth: 2, borderColor: theme.surface },
     areaStyle: spec.series.length === 1 ? { color, opacity: 0.09 } : undefined,
     data: spec.data.map(row => row[item.key] as number | null),
   };

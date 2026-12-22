@@ -354,3 +354,15 @@ it('labels an all-zero pie instead of leaving the plot blank', () => {
   expect(graphic.elements[0].children[0].style.text).toBe('All values are zero');
   instance.destroy({});
 });
+
+it.each(['light', 'dark'] as const)('distinguishes 16 line series in %s mode', mode => {
+  const channels = ['Search', 'Social', 'Display', 'Shopping', 'Video', 'Email', 'Affiliates', 'Referral',
+    'Direct', 'Organic social', 'Organic search', 'Audio', 'Programmatic', 'Retargeting', 'Native', 'Partner'];
+  const series = channels.map(label => ({ key: label, label }));
+  const data = [{ week: '2026-12-01', ...Object.fromEntries(channels.map((channel, index) => [channel, index + 1])) }];
+  const instance = mount({ element: element(), theme: { mode }, spec: spec({ overrides: { categoryKey: 'week', series, data } }) });
+  const datasets: { itemStyle: { color: string }; lineStyle: { type: string } }[] = vendor.setOption.mock.lastCall![0].series;
+  expect(new Set(datasets.map(({ itemStyle }) => itemStyle.color)).size).toBe(16);
+  expect(new Set(datasets.map(({ lineStyle }) => lineStyle.type)).size).toBeGreaterThan(1);
+  instance.destroy({});
+});

@@ -119,3 +119,15 @@ it.each(['$1,234', '12%'])('names the row and column that contain formatted text
   expect(() => mount({ element: element(), theme, spec: spec({ overrides: { ...weeklySpend, data } }) }))
     .toThrow(/Row 2, column "spend"/);
 });
+
+it.each(['light', 'dark'] as const)('distinguishes 16 line series in %s mode', mode => {
+  const channels = ['Search', 'Social', 'Display', 'Shopping', 'Video', 'Email', 'Affiliates', 'Referral',
+    'Direct', 'Organic social', 'Organic search', 'Audio', 'Programmatic', 'Retargeting', 'Native', 'Partner'];
+  const series = channels.map(label => ({ key: label, label }));
+  const data = [{ week: '2026-12-01', ...Object.fromEntries(channels.map((channel, index) => [channel, index + 1])) }];
+  const instance = mount({ element: element(), theme: { mode }, spec: spec({ overrides: { categoryKey: 'week', series, data } }) });
+  const datasets: { borderColor: string; borderDash: number[] }[] = vendor.construct.mock.lastCall![1].data.datasets;
+  expect(new Set(datasets.map(({ borderColor }) => borderColor)).size).toBe(16);
+  expect(new Set(datasets.map(({ borderDash }) => JSON.stringify(borderDash))).size).toBeGreaterThan(1);
+  instance.destroy({});
+});
