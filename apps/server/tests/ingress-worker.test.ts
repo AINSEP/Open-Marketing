@@ -1103,8 +1103,9 @@ it('waits longer after a failed phase and finishes once it recovers', async () =
         f.native.exec("CREATE TRIGGER fail_purge BEFORE UPDATE ON contact_identifier BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
         await tick({ f, workers });
         expect(stored({ f, requestId })).toEqual({ phase: 'purgeLocal', status: 'failed' });
-        // Deferred, not failed, and not due again straight away.
-        expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
+        // Deferred (stored as a retry with the attempt refunded), not failed, and not due again straight away.
+        expect(erasureJobs({ f })).toEqual([{ state: 'retry' }]);
+        expect(f.native.prepare("SELECT attempts FROM job WHERE operation='privacy.advance'").get()).toEqual({ attempts: 0 });
         expect(await tick({ f, workers, ms: 24 * 60 * 60 * 1000 })).toBe('idle');
         f.native.exec('DROP TRIGGER fail_purge');
         await tick({ f, workers });
@@ -1135,7 +1136,7 @@ it('stays unfinished while a past lead alert names the person, with the lead dat
         if (!request.ok) throw new Error('Missing request');
         expect(describeErasure({ request: request.value }).waiting).toEqual([{ participantId: 'schedules',
             reason: 'Past alerts or scheduled reminders still name this person, or could not be checked.' }]);
-        expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
+        expect(erasureJobs({ f })).toEqual([{ state: 'retry' }]);
 
         // Sent after the purge: no contact comes back, whatever the form answers the sender.
         const late = (await form({ fixture: f })).fields;
@@ -1157,6 +1158,7 @@ it('queues a request left without a runnable job, at start', async () => {
         await resume();
         expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
         // Recorded before requests were queued.
+        f.native.exec("DELETE FROM job_attempt WHERE job_id IN (SELECT id FROM job WHERE operation='privacy.advance')");
         f.native.exec("DELETE FROM job WHERE operation='privacy.advance'");
         await resume();
         expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
