@@ -35,14 +35,14 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_5152790e278eb89039f8bfaa354b944e",
+            "toolId": "addon_agent_plugin_calendar_5152790e",
             "input": {"skill": "calendar"}
           }
         }
       ]
     },
     {
-      "after": "addon_agent_plugin_5152790e278eb89039f8bfaa354b944e",
+      "after": "addon_agent_plugin_calendar_5152790e",
       "resultIncludes": ["name: calendar", "calendar_list_events"],
       "text": ["I read the installed Calendar guidance."]
     },
@@ -51,14 +51,14 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_a1f88ed96997755f9cd591bb26d8e108",
+            "toolId": "addon_agent_plugin_google_workspace_a1f88ed9",
             "input": {"skill": "google-workspace"}
           }
         }
       ]
     },
     {
-      "after": "addon_agent_plugin_a1f88ed96997755f9cd591bb26d8e108",
+      "after": "addon_agent_plugin_google_workspace_a1f88ed9",
       "resultIncludes": ["name: google-workspace"],
       "text": ["I read the installed Google Workspace guidance."]
     },
@@ -67,7 +67,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_9c9cbce8ea14c711055bf795187124ca",
+            "toolId": "addon_agent_plugin_yandex_direct_9c9cbce8",
             "input": {"skill": "yandex-direct"}
           }
         }
@@ -75,17 +75,17 @@
     },
     {
       "text": ["I read the installed yandex-direct guidance."],
-      "after": "addon_agent_plugin_9c9cbce8ea14c711055bf795187124ca",
+      "after": "addon_agent_plugin_yandex_direct_9c9cbce8",
       "resultIncludes": ["name: yandex-direct"]
     },
     {
       "calls": [{
         "name": "execute_readonly_delegated_tool",
-        "input": { "toolId": "addon_agent_plugin_eb2bfd49b36e1ae41253c74bd57dabe4", "input": { "skill": "spreadsheets" } }
+        "input": { "toolId": "addon_agent_plugin_spreadsheets_eb2bfd49", "input": { "skill": "spreadsheets" } }
       }]
     },
     {
-      "after": "addon_agent_plugin_eb2bfd49b36e1ae41253c74bd57dabe4",
+      "after": "addon_agent_plugin_spreadsheets_eb2bfd49",
       "resultIncludes": ["name: spreadsheets", "spreadsheet_describe", "jiniAttachmentId"],
       "calls": [{"name": "search_tools", "input": {"query": "spreadsheet_tables", "limit": 3}}]
     },
@@ -98,7 +98,7 @@
   "expect": {
     "calls": [
       {
-        "name": "addon_agent_plugin_5152790e278eb89039f8bfaa354b944e",
+        "name": "addon_agent_plugin_calendar_5152790e",
         "input": {"skill": "calendar"},
         "result": {
           "status": "completed",
@@ -107,7 +107,7 @@
         "receipt": {"status": "completed"}
       },
       {
-        "name": "addon_agent_plugin_a1f88ed96997755f9cd591bb26d8e108",
+        "name": "addon_agent_plugin_google_workspace_a1f88ed9",
         "input": {"skill": "google-workspace"},
         "result": {
           "status": "completed",
@@ -120,7 +120,7 @@
         "receipt": {"status": "completed"}
       },
       {
-        "name": "addon_agent_plugin_9c9cbce8ea14c711055bf795187124ca",
+        "name": "addon_agent_plugin_yandex_direct_9c9cbce8",
         "input": {"skill": "yandex-direct"},
         "result": {
           "status": "completed",
@@ -128,7 +128,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_eb2bfd49b36e1ae41253c74bd57dabe4",
+        "name": "addon_agent_plugin_spreadsheets_eb2bfd49",
         "input": { "skill": "spreadsheets" },
         "result": {
           "status": "completed",

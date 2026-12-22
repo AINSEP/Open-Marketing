@@ -45,7 +45,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_e2f8da415cfacc2a4faa80f27740a9c9",
+            "toolId": "addon_agent_plugin_microsoft_ads_e2f8da41",
             "input": {"skill": "microsoft-ads"}
           }
         }
@@ -53,7 +53,7 @@
     },
     {
       "text": ["I read the installed microsoft-ads guidance."],
-      "after": "addon_agent_plugin_e2f8da415cfacc2a4faa80f27740a9c9",
+      "after": "addon_agent_plugin_microsoft_ads_e2f8da41",
       "resultIncludes": ["name: microsoft-ads"]
     },
     {
@@ -61,7 +61,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_627ef2d2af85a968aa7800bedd5ea844",
+            "toolId": "addon_agent_plugin_naver_ads_627ef2d2",
             "input": {"skill": "naver-ads"}
           }
         }
@@ -69,7 +69,7 @@
     },
     {
       "text": ["I read the installed naver-ads guidance."],
-      "after": "addon_agent_plugin_627ef2d2af85a968aa7800bedd5ea844",
+      "after": "addon_agent_plugin_naver_ads_627ef2d2",
       "resultIncludes": ["name: naver-ads"]
     },
     {
@@ -77,7 +77,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_bd6478f1b980f4f4189a884c30419d7b",
+            "toolId": "addon_agent_plugin_pinterest_ads_bd6478f1",
             "input": {"skill": "pinterest-ads"}
           }
         }
@@ -85,7 +85,7 @@
     },
     {
       "text": ["I read the installed pinterest-ads guidance."],
-      "after": "addon_agent_plugin_bd6478f1b980f4f4189a884c30419d7b",
+      "after": "addon_agent_plugin_pinterest_ads_bd6478f1",
       "resultIncludes": ["name: pinterest-ads"]
     },
     {
@@ -93,7 +93,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_955703a1b32e3e9fdb03e3b45e548d6d",
+            "toolId": "addon_agent_plugin_reddit_ads_955703a1",
             "input": {"skill": "reddit-ads"}
           }
         }
@@ -101,7 +101,7 @@
     },
     {
       "text": ["I read the installed reddit-ads guidance."],
-      "after": "addon_agent_plugin_955703a1b32e3e9fdb03e3b45e548d6d",
+      "after": "addon_agent_plugin_reddit_ads_955703a1",
       "resultIncludes": ["name: reddit-ads"]
     },
     {
@@ -109,7 +109,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_760cb964dd16c8387050d63066a2728a",
+            "toolId": "addon_agent_plugin_resend_email_760cb964",
             "input": {"skill": "resend-email"}
           }
         }
@@ -117,7 +117,7 @@
     },
     {
       "text": ["I read the installed resend-email guidance."],
-      "after": "addon_agent_plugin_760cb964dd16c8387050d63066a2728a",
+      "after": "addon_agent_plugin_resend_email_760cb964",
       "resultIncludes": ["name: resend-email"]
     },
     {
@@ -125,7 +125,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_30f50f7fa4fa466a13861ff1f48759cb",
+            "toolId": "addon_agent_plugin_seo_30f50f7f",
             "input": {"skill": "seo"}
           }
         }
@@ -133,14 +133,14 @@
     },
     {
       "text": ["I read the installed seo guidance."],
-      "after": "addon_agent_plugin_30f50f7fa4fa466a13861ff1f48759cb",
+      "after": "addon_agent_plugin_seo_30f50f7f",
       "resultIncludes": ["name: seo"]
     }
   ],
   "expect": {
     "calls": [
       {
-        "name": "addon_agent_plugin_e2f8da415cfacc2a4faa80f27740a9c9",
+        "name": "addon_agent_plugin_microsoft_ads_e2f8da41",
         "input": {"skill": "microsoft-ads"},
         "result": {
           "status": "completed",
@@ -148,7 +148,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_627ef2d2af85a968aa7800bedd5ea844",
+        "name": "addon_agent_plugin_naver_ads_627ef2d2",
         "input": {"skill": "naver-ads"},
         "result": {
           "status": "completed",
@@ -156,7 +156,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_bd6478f1b980f4f4189a884c30419d7b",
+        "name": "addon_agent_plugin_pinterest_ads_bd6478f1",
         "input": {"skill": "pinterest-ads"},
         "result": {
           "status": "completed",
@@ -164,7 +164,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_955703a1b32e3e9fdb03e3b45e548d6d",
+        "name": "addon_agent_plugin_reddit_ads_955703a1",
         "input": {"skill": "reddit-ads"},
         "result": {
           "status": "completed",
@@ -172,7 +172,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_760cb964dd16c8387050d63066a2728a",
+        "name": "addon_agent_plugin_resend_email_760cb964",
         "input": {"skill": "resend-email"},
         "result": {
           "status": "completed",
@@ -180,7 +180,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_30f50f7fa4fa466a13861ff1f48759cb",
+        "name": "addon_agent_plugin_seo_30f50f7f",
         "input": {"skill": "seo"},
         "result": {
           "status": "completed",

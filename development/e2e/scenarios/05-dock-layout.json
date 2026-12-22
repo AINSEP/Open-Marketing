@@ -55,7 +55,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "{{search.addon_agent_plugin_36cf56786e10c47c168ce586d4199365}}",
+            "toolId": "{{search.addon_agent_plugin_ainsep_browser_36cf5678}}",
             "input": {
               "skill": "ainsep-browser"
             }
@@ -83,7 +83,7 @@
             }
           }
         },
-        "name": "addon_agent_plugin_36cf56786e10c47c168ce586d4199365",
+        "name": "addon_agent_plugin_ainsep_browser_36cf5678",
         "input": {
           "skill": "ainsep-browser"
         }

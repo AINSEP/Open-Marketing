@@ -45,7 +45,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_c601682136e3d0cb8ef876e68fcd001f",
+            "toolId": "addon_agent_plugin_amazon_ads_c6016821",
             "input": {"skill": "amazon-ads"}
           }
         }
@@ -53,7 +53,7 @@
     },
     {
       "text": ["I read the installed amazon-ads guidance."],
-      "after": "addon_agent_plugin_c601682136e3d0cb8ef876e68fcd001f",
+      "after": "addon_agent_plugin_amazon_ads_c6016821",
       "resultIncludes": ["name: amazon-ads"]
     },
     {
@@ -61,7 +61,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_4d159939eeac2dab2cd5536b5255ae76",
+            "toolId": "addon_agent_plugin_amazon_ses_4d159939",
             "input": {"skill": "amazon-ses"}
           }
         }
@@ -69,7 +69,7 @@
     },
     {
       "text": ["I read the installed amazon-ses guidance."],
-      "after": "addon_agent_plugin_4d159939eeac2dab2cd5536b5255ae76",
+      "after": "addon_agent_plugin_amazon_ses_4d159939",
       "resultIncludes": ["name: amazon-ses"]
     },
     {
@@ -77,7 +77,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_f7bb36e3c7b79ab7e1494b3bbc80040f",
+            "toolId": "addon_agent_plugin_apple_search_ads_f7bb36e3",
             "input": {"skill": "apple-search-ads"}
           }
         }
@@ -85,7 +85,7 @@
     },
     {
       "text": ["I read the installed apple-search-ads guidance."],
-      "after": "addon_agent_plugin_f7bb36e3c7b79ab7e1494b3bbc80040f",
+      "after": "addon_agent_plugin_apple_search_ads_f7bb36e3",
       "resultIncludes": ["name: apple-search-ads"]
     },
     {
@@ -93,7 +93,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_b9c31bb95a75fffb98529bad30376309",
+            "toolId": "addon_agent_plugin_browser_playwright_b9c31bb9",
             "input": {"skill": "inapp-browser"}
           }
         }
@@ -101,7 +101,7 @@
     },
     {
       "text": ["I read the installed browser-playwright guidance."],
-      "after": "addon_agent_plugin_b9c31bb95a75fffb98529bad30376309",
+      "after": "addon_agent_plugin_browser_playwright_b9c31bb9",
       "resultIncludes": ["name: inapp-browser"]
     },
     {
@@ -109,7 +109,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_f558d43f3dab3f15ea1a167669d7bbf6",
+            "toolId": "addon_agent_plugin_email_lifecycle_f558d43f",
             "input": {"skill": "email-lifecycle"}
           }
         }
@@ -117,7 +117,7 @@
     },
     {
       "text": ["I read the installed email-lifecycle guidance."],
-      "after": "addon_agent_plugin_f558d43f3dab3f15ea1a167669d7bbf6",
+      "after": "addon_agent_plugin_email_lifecycle_f558d43f",
       "resultIncludes": ["name: email-lifecycle"]
     },
     {
@@ -125,7 +125,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_b17f86d62b42620bd7bbe0a9446f3225",
+            "toolId": "addon_agent_plugin_google_ads_b17f86d6",
             "input": {"skill": "google-ads"}
           }
         }
@@ -133,14 +133,14 @@
     },
     {
       "text": ["I read the installed google-ads guidance."],
-      "after": "addon_agent_plugin_b17f86d62b42620bd7bbe0a9446f3225",
+      "after": "addon_agent_plugin_google_ads_b17f86d6",
       "resultIncludes": ["name: google-ads"]
     }
   ],
   "expect": {
     "calls": [
       {
-        "name": "addon_agent_plugin_c601682136e3d0cb8ef876e68fcd001f",
+        "name": "addon_agent_plugin_amazon_ads_c6016821",
         "input": {"skill": "amazon-ads"},
         "result": {
           "status": "completed",
@@ -148,7 +148,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_4d159939eeac2dab2cd5536b5255ae76",
+        "name": "addon_agent_plugin_amazon_ses_4d159939",
         "input": {"skill": "amazon-ses"},
         "result": {
           "status": "completed",
@@ -156,7 +156,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_f7bb36e3c7b79ab7e1494b3bbc80040f",
+        "name": "addon_agent_plugin_apple_search_ads_f7bb36e3",
         "input": {"skill": "apple-search-ads"},
         "result": {
           "status": "completed",
@@ -167,7 +167,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_b9c31bb95a75fffb98529bad30376309",
+        "name": "addon_agent_plugin_browser_playwright_b9c31bb9",
         "input": {"skill": "inapp-browser"},
         "result": {
           "status": "completed",
@@ -178,7 +178,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_f558d43f3dab3f15ea1a167669d7bbf6",
+        "name": "addon_agent_plugin_email_lifecycle_f558d43f",
         "input": {"skill": "email-lifecycle"},
         "result": {
           "status": "completed",
@@ -186,7 +186,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_b17f86d62b42620bd7bbe0a9446f3225",
+        "name": "addon_agent_plugin_google_ads_b17f86d6",
         "input": {"skill": "google-ads"},
         "result": {
           "status": "completed",
