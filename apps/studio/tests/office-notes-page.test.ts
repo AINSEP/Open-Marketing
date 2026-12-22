@@ -29,6 +29,19 @@ it('removes a note by moving it to the trash through the note tool', async () =>
     expect(run.mock.calls.map(([call]) => [call.name, call.input])).toEqual([['om_note_trash', { id, revision: 3 }]]);
 });
 
+it('says the editor holds the whole text when it updates a note', async () => {
+    const draft = { id, title: 'Plan', body: 'Text', tags: [], links: [], revision: 4 };
+    const run = vi.fn(async (_input: { name: string; input: unknown }) => ({ ok: false as const, error: { code: 'conflict', message: 'Stop here.' } }));
+    const connection = {
+        api: { toolOperations: { run } }, runtime: { abort: () => new AbortController(), ids: { next: () => id } },
+        signal: new AbortController().signal, session: {},
+    } as unknown as Parameters<typeof notesBridge>[0];
+
+    await expect(notesBridge(connection).mutate({ operation: 'update', ...draft })).rejects.toThrow('Stop here.');
+
+    expect(run.mock.calls.map(([call]) => call.input)).toEqual([expect.objectContaining({ replaceWholeText: true })]);
+});
+
 it('translates the same Notes text in every language', () => {
     const [first, ...others] = Object.values(notesI18n).map(copy => Object.keys(copy!));
     expect(others.filter(keys => keys.join('\n') !== first!.join('\n'))).toEqual([]);

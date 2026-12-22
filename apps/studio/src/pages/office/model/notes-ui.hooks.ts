@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NotesOperations } from '@jini-ai/office/notes/wire';
+import { announceDraft } from './notes-draft.js';
 
 type ReadState<T> = { value?: T; error?: string };
 type ReadInput<T> = { bridge: NotesOperations; read(): Promise<T>; live?: boolean | undefined };
@@ -21,6 +22,26 @@ export function useNotesRead<T>({ bridge, read, live }: ReadInput<T>): ReadState
     const [state, setState] = useState<ReadState<T>>();
     useEffect(() => watchRead({ bridge, read, live, publish: setState }), [bridge, read, live]);
     return state;
+}
+
+/** Run a confirmed action as soon as it appears, once. */
+export function useConfirmOnce({ onConfirm }: { onConfirm(): Promise<void> }): void {
+    const asked = useRef(false);
+    useEffect(() => {
+        if (asked.current) return;
+        asked.current = true;
+        void onConfirm();
+    }, [onConfirm]);
+}
+
+/** Report each editor change from the editor's own element. */
+export function useDraftChange<T>({ onChange }: { onChange(change: T): void }) {
+    const ref = useRef<HTMLDivElement>(null);
+    const changed = useCallback((change: T) => {
+        if (ref.current) announceDraft({ target: ref.current, event: 'edit' });
+        onChange(change);
+    }, [onChange]);
+    return { ref, onChange: changed };
 }
 
 export function noteErrorText({ error }: { error: unknown }): string {

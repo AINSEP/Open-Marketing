@@ -51,3 +51,7 @@
 .om-office__plugin .jini-office-note-list time { margin-inline-start: auto }
 /* The editor paints its toolbar gray. */
 .om-office__plugin .document-editor-toolbar { background: transparent; border: var(--jini-border-width, 1px) solid var(--jini-border) }
+.om-office__trash { display: grid; justify-items: start; gap: var(--jini-space-2, 8px) }
+.om-office__trash ul { display: grid; gap: var(--jini-space-2, 8px); margin: 0; padding: 0; list-style: none }
+.om-office__trash li { display: flex; align-items: center; gap: var(--jini-space-3, 12px) }
+.om-office__trash p { margin: 0 }

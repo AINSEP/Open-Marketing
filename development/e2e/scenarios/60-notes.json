@@ -1,6 +1,6 @@
 {
   "id": "60-notes",
-  "why": "Find a launch note, add a line to it, approve moving it to Trash and bring it back, then open it on the Notes page, rename it there and reload.",
+  "why": "Find a launch note, add a line to it, approve moving it to Trash and bring it back, then open it on the Notes page, leave unsaved typing, rename it, trash and restore it there, and write a new one.",
   "guards": "Only the synthetic note in this disposable workspace can receive the exact Trash approval.",
   "surfaces": [
     "web"
@@ -58,6 +58,11 @@
         "css": ".jini-office-notes-page [contenteditable=true]:has-text('Film it in natural light.')"
       }
     },
+    {"do": "fill", "target": {"css": ".jini-office-notes-page label:has-text('Title') input"}, "value": "Unsaved title"},
+    {"do": "click", "target": {"role": "link", "name": "Back to notes"}},
+    {"do": "visible", "target": {"text": "Discard changes?"}},
+    {"do": "click", "target": {"role": "button", "name": "Keep editing"}},
+    {"do": "value", "target": {"css": ".jini-office-notes-page label:has-text('Title') input"}, "value": "Unsaved title"},
     {
       "do": "fill",
       "target": {
@@ -93,7 +98,17 @@
       "target": {
         "css": ".jini-office-notes-page [contenteditable=true]:has-text('Film it in natural light.')"
       }
-    }
+    },
+    {"do": "click", "target": {"role": "button", "name": "Move to Trash"}},
+    {"do": "click", "target": {"role": "button", "name": "Allow", "within": "dialog.operation-review[open]"}},
+    {"do": "click", "target": {"role": "button", "name": "Trash"}},
+    {"do": "click", "target": {"role": "button", "name": "Restore"}},
+    {"do": "value", "target": {"css": ".jini-office-notes-page label:has-text('Title') input"}, "value": "Lumen Beauty launch ideas for spring"},
+    {"do": "navigate", "route": "/notes"},
+    {"do": "click", "target": {"role": "button", "name": "New note"}},
+    {"do": "fill", "target": {"css": ".jini-office-notes-page label:has-text('Title') input"}, "value": "Clipkit creator brief"},
+    {"do": "click", "target": {"role": "button", "name": "Save note"}},
+    {"do": "visible", "target": {"text": "Note saved."}}
   ],
   "modelTurns": [
     {

@@ -3,6 +3,11 @@ import type { Locale } from '@open-marketing/contracts';
 /** English source text is the lookup key and the English fallback. */
 export const officeI18n = {
   "es": {
+    "Restore": "Restaurar",
+    "Trash is empty.": "La papelera está vacía.",
+    "Discard changes?": "¿Descartar los cambios?",
+    "Discard changes": "Descartar cambios",
+    "Keep editing": "Seguir editando",
     "All documents": "Todos los documentos",
     "All spreadsheets": "Todas las hojas de cálculo",
     "Docs": "Documentos",
@@ -40,6 +45,11 @@ export const officeI18n = {
     "Your slides could not open.": "No se pudieron abrir tus presentaciones."
   },
   "id": {
+    "Restore": "Pulihkan",
+    "Trash is empty.": "Sampah kosong.",
+    "Discard changes?": "Buang perubahan?",
+    "Discard changes": "Buang perubahan",
+    "Keep editing": "Lanjutkan mengedit",
     "All documents": "Semua dokumen",
     "All spreadsheets": "Semua spreadsheet",
     "Docs": "Dokumen",
@@ -77,6 +87,11 @@ export const officeI18n = {
     "Your slides could not open.": "Presentasi Anda tidak dapat dibuka."
   },
   "de": {
+    "Restore": "Wiederherstellen",
+    "Trash is empty.": "Der Papierkorb ist leer.",
+    "Discard changes?": "Änderungen verwerfen?",
+    "Discard changes": "Änderungen verwerfen",
+    "Keep editing": "Weiter bearbeiten",
     "All documents": "Alle Dokumente",
     "All spreadsheets": "Alle Tabellen",
     "Docs": "Dokumente",
@@ -114,6 +129,11 @@ export const officeI18n = {
     "Your slides could not open.": "Deine Präsentationen konnten nicht geöffnet werden."
   },
   "zh-CN": {
+    "Restore": "恢复",
+    "Trash is empty.": "废纸篓是空的。",
+    "Discard changes?": "要放弃更改吗？",
+    "Discard changes": "放弃更改",
+    "Keep editing": "继续编辑",
     "All documents": "所有文档",
     "All spreadsheets": "所有电子表格",
     "Docs": "文档",
@@ -151,6 +171,11 @@ export const officeI18n = {
     "Your slides could not open.": "无法打开幻灯片。"
   },
   "zh-TW": {
+    "Restore": "還原",
+    "Trash is empty.": "垃圾桶是空的。",
+    "Discard changes?": "要捨棄變更嗎？",
+    "Discard changes": "捨棄變更",
+    "Keep editing": "繼續編輯",
     "All documents": "所有文件",
     "All spreadsheets": "所有試算表",
     "Docs": "文件",
@@ -188,6 +213,11 @@ export const officeI18n = {
     "Your slides could not open.": "無法開啟簡報。"
   },
   "pt-BR": {
+    "Restore": "Restaurar",
+    "Trash is empty.": "A lixeira está vazia.",
+    "Discard changes?": "Descartar alterações?",
+    "Discard changes": "Descartar alterações",
+    "Keep editing": "Continuar editando",
     "All documents": "Todos os documentos",
     "All spreadsheets": "Todas as planilhas",
     "Docs": "Documentos",
@@ -225,6 +255,11 @@ export const officeI18n = {
     "Your slides could not open.": "Não foi possível abrir suas apresentações."
   },
   "ru": {
+    "Restore": "Восстановить",
+    "Trash is empty.": "Корзина пуста.",
+    "Discard changes?": "Отменить изменения?",
+    "Discard changes": "Отменить изменения",
+    "Keep editing": "Продолжить редактирование",
     "All documents": "Все документы",
     "All spreadsheets": "Все таблицы",
     "Docs": "Документы",
@@ -262,6 +297,11 @@ export const officeI18n = {
     "Your slides could not open.": "Не удалось открыть презентации."
   },
   "fa": {
+    "Restore": "بازیابی",
+    "Trash is empty.": "سطل زباله خالی است.",
+    "Discard changes?": "تغییرات دور ریخته شود؟",
+    "Discard changes": "دور ریختن تغییرات",
+    "Keep editing": "ادامه ویرایش",
     "All documents": "همهٔ اسناد",
     "All spreadsheets": "همهٔ صفحه‌گسترده‌ها",
     "Docs": "اسناد",
@@ -299,6 +339,11 @@ export const officeI18n = {
     "Your slides could not open.": "ارائه‌های شما باز نشد."
   },
   "ar": {
+    "Restore": "استعادة",
+    "Trash is empty.": "سلة المهملات فارغة.",
+    "Discard changes?": "هل تريد تجاهل التغييرات؟",
+    "Discard changes": "تجاهل التغييرات",
+    "Keep editing": "متابعة التحرير",
     "All documents": "كل المستندات",
     "All spreadsheets": "كل جداول البيانات",
     "Docs": "المستندات",
@@ -336,6 +381,11 @@ export const officeI18n = {
     "Your slides could not open.": "تعذّر فتح عروضك التقديمية."
   },
   "ja": {
+    "Restore": "復元",
+    "Trash is empty.": "ゴミ箱は空です。",
+    "Discard changes?": "変更を破棄しますか？",
+    "Discard changes": "変更を破棄",
+    "Keep editing": "編集を続ける",
     "All documents": "すべてのドキュメント",
     "All spreadsheets": "すべてのスプレッドシート",
     "Docs": "ドキュメント",
@@ -373,6 +423,11 @@ export const officeI18n = {
     "Your slides could not open.": "スライドを開けませんでした。"
   },
   "ko": {
+    "Restore": "복원",
+    "Trash is empty.": "휴지통이 비어 있습니다.",
+    "Discard changes?": "변경 사항을 버릴까요?",
+    "Discard changes": "변경 사항 버리기",
+    "Keep editing": "계속 편집",
     "All documents": "모든 문서",
     "All spreadsheets": "모든 스프레드시트",
     "Docs": "문서",
@@ -410,6 +465,11 @@ export const officeI18n = {
     "Your slides could not open.": "슬라이드를 열 수 없습니다."
   },
   "pl": {
+    "Restore": "Przywróć",
+    "Trash is empty.": "Kosz jest pusty.",
+    "Discard changes?": "Odrzucić zmiany?",
+    "Discard changes": "Odrzuć zmiany",
+    "Keep editing": "Edytuj dalej",
     "All documents": "Wszystkie dokumenty",
     "All spreadsheets": "Wszystkie arkusze",
     "Docs": "Dokumenty",
@@ -447,6 +507,11 @@ export const officeI18n = {
     "Your slides could not open.": "Nie udało się otworzyć prezentacji."
   },
   "hu": {
+    "Restore": "Visszaállítás",
+    "Trash is empty.": "A kuka üres.",
+    "Discard changes?": "Elveted a módosításokat?",
+    "Discard changes": "Módosítások elvetése",
+    "Keep editing": "Szerkesztés folytatása",
     "All documents": "Összes dokumentum",
     "All spreadsheets": "Összes táblázat",
     "Docs": "Dokumentumok",
@@ -484,6 +549,11 @@ export const officeI18n = {
     "Your slides could not open.": "A prezentációk megnyitása nem sikerült."
   },
   "fr": {
+    "Restore": "Restaurer",
+    "Trash is empty.": "La corbeille est vide.",
+    "Discard changes?": "Abandonner les modifications ?",
+    "Discard changes": "Abandonner les modifications",
+    "Keep editing": "Continuer la modification",
     "All documents": "Tous les documents",
     "All spreadsheets": "Toutes les feuilles de calcul",
     "Docs": "Documents",
@@ -521,6 +591,11 @@ export const officeI18n = {
     "Your slides could not open.": "Impossible d’ouvrir vos présentations."
   },
   "uk": {
+    "Restore": "Відновити",
+    "Trash is empty.": "Кошик порожній.",
+    "Discard changes?": "Відхилити зміни?",
+    "Discard changes": "Відхилити зміни",
+    "Keep editing": "Продовжити редагування",
     "All documents": "Усі документи",
     "All spreadsheets": "Усі таблиці",
     "Docs": "Документи",
@@ -558,6 +633,11 @@ export const officeI18n = {
     "Your slides could not open.": "Не вдалося відкрити презентації."
   },
   "tr": {
+    "Restore": "Geri yükle",
+    "Trash is empty.": "Çöp kutusu boş.",
+    "Discard changes?": "Değişiklikler atılsın mı?",
+    "Discard changes": "Değişiklikleri at",
+    "Keep editing": "Düzenlemeye devam et",
     "All documents": "Tüm belgeler",
     "All spreadsheets": "Tüm e-tablolar",
     "Docs": "Belgeler",
@@ -595,6 +675,11 @@ export const officeI18n = {
     "Your slides could not open.": "Sunumlarınız açılamadı."
   },
   "th": {
+    "Restore": "กู้คืน",
+    "Trash is empty.": "ถังขยะว่างเปล่า",
+    "Discard changes?": "ทิ้งการเปลี่ยนแปลงหรือไม่",
+    "Discard changes": "ทิ้งการเปลี่ยนแปลง",
+    "Keep editing": "แก้ไขต่อ",
     "All documents": "เอกสารทั้งหมด",
     "All spreadsheets": "สเปรดชีตทั้งหมด",
     "Docs": "เอกสาร",
@@ -632,6 +717,11 @@ export const officeI18n = {
     "Your slides could not open.": "เปิดสไลด์ของคุณไม่ได้"
   },
   "it": {
+    "Restore": "Ripristina",
+    "Trash is empty.": "Il cestino è vuoto.",
+    "Discard changes?": "Annullare le modifiche?",
+    "Discard changes": "Annulla modifiche",
+    "Keep editing": "Continua a modificare",
     "All documents": "Tutti i documenti",
     "All spreadsheets": "Tutti i fogli di calcolo",
     "Docs": "Documenti",
@@ -669,6 +759,11 @@ export const officeI18n = {
     "Your slides could not open.": "Impossibile aprire le presentazioni."
   },
   "hi": {
+    "Restore": "पुनर्स्थापित करें",
+    "Trash is empty.": "ट्रैश खाली है।",
+    "Discard changes?": "बदलाव छोड़ें?",
+    "Discard changes": "बदलाव छोड़ें",
+    "Keep editing": "संपादन जारी रखें",
     "All documents": "सभी दस्तावेज़",
     "All spreadsheets": "सभी स्प्रेडशीट",
     "Docs": "दस्तावेज़",
@@ -706,6 +801,11 @@ export const officeI18n = {
     "Your slides could not open.": "आपकी स्लाइड नहीं खुल सकीं।"
   },
   "ur": {
+    "Restore": "بحال کریں",
+    "Trash is empty.": "ردی خالی ہے۔",
+    "Discard changes?": "تبدیلیاں رد کریں؟",
+    "Discard changes": "تبدیلیاں رد کریں",
+    "Keep editing": "ترمیم جاری رکھیں",
     "All documents": "تمام دستاویزات",
     "All spreadsheets": "تمام اسپریڈشیٹس",
     "Docs": "دستاویزات",
@@ -743,6 +843,11 @@ export const officeI18n = {
     "Your slides could not open.": "آپ کی سلائیڈز نہیں کھل سکیں۔"
   },
   "bn": {
+    "Restore": "পুনরুদ্ধার করুন",
+    "Trash is empty.": "ট্র্যাশ খালি।",
+    "Discard changes?": "পরিবর্তন বাতিল করবেন?",
+    "Discard changes": "পরিবর্তন বাতিল করুন",
+    "Keep editing": "সম্পাদনা চালিয়ে যান",
     "All documents": "সব নথি",
     "All spreadsheets": "সব স্প্রেডশিট",
     "Docs": "নথি",

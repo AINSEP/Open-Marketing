@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useT } from '@jini-ai/ui';
 import { z } from 'zod';
 import { campaignEditReceiptSchema } from '@open-marketing/campaign-wire';
@@ -9,6 +9,7 @@ import type { StudioApiPort, StudioRow, StudioRuntime } from '../../../shared/ap
 import { campaignHref, campaignsHref, editFields, objectives, updateInput, type EditFields } from './CampaignDetail.rules.js';
 import { knownCallToAction } from './ad-preview.rules.js';
 import { currentRoute, goToRoute } from '../../../shared/ui/route-location.js';
+import { useDiscardGuard } from '../../../shared/ui/discard-guard.hooks.js';
 
 type Props = { row: StudioRow; api: StudioApiPort; runtime: StudioRuntime; refresh(): void; startEditing?: boolean };
 type Editor = { row: StudioRow; original: EditFields; fields: EditFields };
@@ -127,44 +128,9 @@ function useCampaignImages({ api, runtime, editing }: Omit<Props, 'row' | 'refre
   return items;
 }
 
-/** Guard in-app hash navigation with one discard dialog. The Jini dirty guard owns browser unload. */
+/** Leaving an edited campaign asks before the edits are dropped. */
 export function useCampaignDiscard({ dirty, busy, id, close }: { dirty: boolean; busy: boolean; id: string; close(): void }) {
-  const [destination, setDestination] = useState<string | null>(null);
-  const here = campaignHref({ id });
-  const confirmedHash = useRef<string | null>(null);
-  useEffect(() => {
-    if (!dirty) return;
-    function linked(event: MouseEvent) {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const href = event.target instanceof Element ? event.target.closest('a[href^="#"]')?.getAttribute('href') : undefined;
-      if (!href || href === here) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!busy) setDestination(href);
-    }
-    function changed(event: HashChangeEvent) {
-      const next = currentRoute();
-      if (next === here || next === confirmedHash.current) return;
-      goToRoute({ route: here }, { replace: true });
-      event.stopImmediatePropagation();
-      if (!busy) setDestination(next || campaignsHref);
-    }
-    window.addEventListener('hashchange', changed, true);
-    document.addEventListener('click', linked, true);
-    return () => {
-      document.removeEventListener('click', linked, true);
-      window.removeEventListener('hashchange', changed, true);
-    };
-  }, [busy, dirty, here]);
-
-  function cancel() { if (dirty) setDestination(''); else close(); }
-  function keep() { setDestination(null); }
-  function confirm() {
-    close();
-    keep();
-    if (destination) { confirmedHash.current = destination; goToRoute({ route: destination }); }
-  }
-  return { open: destination !== null, cancel, keep, confirm };
+  return useDiscardGuard({ dirty, busy, close, here: campaignHref({ id }), fallback: campaignsHref });
 }
 
 export function imageOptions({ items, selected, none }: { items: readonly MediaItem[]; selected?: string; none: string }) {
