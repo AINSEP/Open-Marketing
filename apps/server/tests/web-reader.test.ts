@@ -17,6 +17,12 @@ it('keeps the reason when the search engine fails', async () => {
         error: { code: 'unavailable', message: 'Search provider returned HTTP 503.' } });
 });
 
+it('says plainly that the search engine refused', async () => {
+    const web = createWebReader({ loadSearch: async () => ({ default: { invoke: async () => { throw new Error('Search provider returned an unrecognized results page.'); } } }) });
+    await expect(web.search({ query: 'spring offers' })).resolves.toMatchObject({ ok: false,
+        error: { code: 'unavailable', message: 'The public search engine refused an automated search.' } });
+});
+
 it('refuses to read an address on this computer', async () => {
     const web = createWebReader({ loadSearch: async () => ({}) });
     await expect(web.fetchPage({ page: { url: 'http://127.0.0.1/' }, workspaceId: 'workspace' }))

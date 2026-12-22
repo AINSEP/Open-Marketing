@@ -39,12 +39,17 @@ export function createWebReader(required: { loadSearch(): Promise<Record<string,
     };
 }
 
+/** Jini's keyless provider reports a human check only as an unreadable page. */
+const refusedPage = 'Search provider returned an unrecognized results page.';
+const refused = 'The public search engine refused an automated search.';
+
 /** Jini writes these messages for the caller, so the assistant gets the real reason. */
 async function readWeb({ work }: { work(): Promise<unknown> }): Promise<Outcome<unknown>> {
     try {
         return { ok: true, value: await work() };
     } catch (error) {
         const code = error instanceof ToolInputError ? 'invalid_input' : 'unavailable';
-        return localFailure({ code, message: (error instanceof Error ? error.message : String(error)).slice(0, 1024) });
+        const message = error instanceof Error ? error.message : String(error);
+        return localFailure({ code, message: message === refusedPage ? refused : message.slice(0, 1024) });
     }
 }

@@ -1,6 +1,6 @@
 {
   "id": "90-web",
-  "why": "The assistant has its own web page reader and search, so API-key models can use the public web.",
+  "why": "The assistant has its own web page reader and search, so API-key models can use the public web. Page reading works; keyless search was refused on this Mac on 12-22, so no search result is expected here.",
   "guards": "A private address and an over-long search are refused before anything leaves this computer. No card and no post.",
   "surfaces": [
     "web"
