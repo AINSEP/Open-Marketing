@@ -37,6 +37,7 @@ export const coverage = {
   '/inbox': [['25'], {}],
   '/spreadsheets': [['25'], {}],
   '/pdf': [['25'], {}],
+  '/notes': [['25', '60-notes'], {}],
   '/docs': [['25'], {}],
   '/slides': [['25'], {}],
   '/automations': [['25'], {}],

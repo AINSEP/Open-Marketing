@@ -8,9 +8,9 @@ import { exported, type StudioOfficeHost } from './browser.js';
 import { officePageAsset } from './office-assets.js';
 import { officeValue } from './office.js';
 
-const officePaths = { docs: '/docs', spreadsheet: '/spreadsheets', pdf: '/pdf' } as const;
+const officePaths = { docs: '/docs', spreadsheet: '/spreadsheets', pdf: '/pdf', notes: '/notes' } as const;
 export type OfficePiece = keyof typeof officePaths;
-export type PieceRoute = { piece: string; view: 'list' | 'editor' | 'viewer' | 'signing'; params?: { ref: string } };
+export type PieceRoute = { piece: string; view: 'list' | 'editor' | 'viewer' | 'signing'; params?: { ref: string; id?: string } };
 export type PieceScope = { root: HTMLElement; route: PieceRoute; signal: AbortSignal; t: ReturnType<typeof import('@jini-ai/ui').useT> };
 export type PieceAdapter = { mount(input: PieceScope & Record<string, unknown>): Promise<(() => void) | void> | (() => void) | void };
 export type PieceConnection = { host: StudioOfficeHost; api: StudioApiPort; runtime: StudioRuntime; signal: AbortSignal; page: OfficePage; session: PluginPageChat };
@@ -18,7 +18,10 @@ export function officePieceRoute({ piece, hash }: { piece: OfficePiece; hash: st
     const [route, ref, action] = hash.replace(/^#\/?/u, '').split('?')[0]!.split('/');
     const declaredPiece = officePaths[piece].slice(1);
     if (route !== declaredPiece || !ref) return { piece: declaredPiece, view: 'list' };
-    return { piece: declaredPiece, view: piece === 'pdf' ? (action === 'sign' ? 'signing' : 'viewer') : 'editor', params: { ref: decodeURIComponent(ref) } };
+    const record = decodeURIComponent(ref);
+    // Jini's Notes page reads its record from `id`, the other pages from `ref`.
+    const params = piece === 'notes' ? { ref: record, id: record } : { ref: record };
+    return { piece: declaredPiece, view: piece === 'pdf' ? (action === 'sign' ? 'signing' : 'viewer') : 'editor', params };
 }
 
 export function openOfficeRecord({ piece, ref, view }: { piece: OfficePiece; ref?: string; view?: string }) {
@@ -54,7 +57,8 @@ type OfficeToolName =
     | 'om_doc_rename' | 'om_doc_restore' | 'om_doc_trash' | 'om_doc_undo'
     | 'om_sheet_accept' | 'om_sheet_create' | 'om_sheet_export' | 'om_sheet_import'
     | 'om_sheet_undo' | 'om_sheet_write_cells'
-    | 'om_pdf_fill' | 'om_pdf_reorder_pages' | 'om_pdf_rotate_pages' | 'om_media_trash';
+    | 'om_pdf_fill' | 'om_pdf_reorder_pages' | 'om_pdf_rotate_pages' | 'om_media_trash'
+    | 'om_note_create' | 'om_note_update' | 'om_note_trash' | 'om_note_restore';
 
 export async function runOfficeTool({ api, runtime, signal, name, input }: Pick<PieceConnection, 'api' | 'runtime' | 'signal'> & { name: OfficeToolName; input: unknown }) {
     const operations = api.toolOperations;

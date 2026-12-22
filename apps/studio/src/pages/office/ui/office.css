@@ -23,7 +23,35 @@
 }
 /* A white PDF page on a white viewer needs its own edge. */
 .om-office__plugin .jini-office-pdf-paper { outline: var(--jini-border-width, 1px) solid var(--jini-border) }
+/* TODO: replace with Jini's "signing off" setting (planned for 0.7.47). Open Marketing stores no signatures yet, so the
+   Sign button and its field palette would lead nowhere. Form filling is separate and stays. */
+.om-office__plugin :is(.jini-office-sign-trigger, .jini-office-sign-palette) { display: none }
 
 .om-office__controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jini-space-3, 12px); margin-block-end: var(--jini-space-4, 16px) }
 .om-office__controls label { display: grid; gap: var(--jini-space-1, 4px) }
 .om-office__controls [role=status]:empty { display: none }
+
+/* Jini ships the Notes page without styles of its own. */
+.om-office__plugin .jini-office-notes-page { display: grid; gap: var(--jini-space-4, 16px); max-width: 880px }
+.om-office__plugin .jini-office-notes-page h2 { margin: 0; margin-inline-end: auto }
+.om-office__plugin :is(.jini-office-note-search, .jini-office-note-fields label) { display: grid; gap: var(--jini-space-1, 4px) }
+.om-office__plugin :is(.jini-office-note-editor, .jini-office-note-fields) { display: grid; gap: var(--jini-space-3, 12px); min-width: 0 }
+.om-office__plugin :is(.jini-office-note-search, .jini-office-note-fields, .jini-office-note-links) :is(input, select) {
+  font: inherit; color: inherit; background: transparent; min-width: 0; padding: var(--jini-space-1, 4px) var(--jini-space-2, 8px);
+  border: var(--jini-border-width, 1px) solid var(--jini-border); border-radius: var(--jini-radius-sm, 8px);
+}
+.om-office__plugin .jini-office-note-links { display: grid; gap: var(--jini-space-2, 8px); min-width: 0; margin: 0; border: 0; padding: 0 }
+.om-office__plugin .jini-office-page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jini-space-2, 8px) }
+.om-office__plugin .jini-office-note-list { display: grid; margin: 0; padding: 0; list-style: none }
+.om-office__plugin .jini-office-note-list li {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--jini-space-3, 12px); padding-block: var(--jini-space-3, 12px);
+  border-bottom: var(--jini-border-width, 1px) solid var(--jini-border);
+}
+.om-office__plugin .jini-office-note-list :is(time, span) { color: var(--jini-muted); font-size: var(--jini-font-size-xs) }
+.om-office__plugin .jini-office-note-list time { margin-inline-start: auto }
+/* The editor paints its toolbar gray. */
+.om-office__plugin .document-editor-toolbar { background: transparent; border: var(--jini-border-width, 1px) solid var(--jini-border) }
+.om-office__trash { display: grid; justify-items: start; gap: var(--jini-space-2, 8px) }
+.om-office__trash ul { display: grid; gap: var(--jini-space-2, 8px); margin: 0; padding: 0; list-style: none }
+.om-office__trash li { display: flex; align-items: center; gap: var(--jini-space-3, 12px) }
+.om-office__trash p { margin: 0 }

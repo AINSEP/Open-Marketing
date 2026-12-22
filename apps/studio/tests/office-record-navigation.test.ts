@@ -15,6 +15,7 @@ const office = [
   { page: 'docs', type: 'doc', read: 'doc.get', url: '/docs/rec-1', editor: '<section data-piece="docs" data-view="editor"></section>' },
   { page: 'spreadsheets', type: 'spreadsheet', read: 'sheet.get', url: '/spreadsheets/rec-1', editor: '<section data-piece="spreadsheets" data-view="editor"></section>' },
   { page: 'pdf', type: 'pdf', read: 'pdf.inspect', url: '/pdf/rec-1', editor: '<section data-piece="pdf" data-view="viewer"></section>' },
+  { page: 'notes', type: 'note', read: 'note.get', url: '/notes/rec-1', editor: '<section data-piece="notes" data-view="editor"></section>' },
 ] as const;
 
 afterEach(() => { window.history.replaceState(null, '', '/'); });

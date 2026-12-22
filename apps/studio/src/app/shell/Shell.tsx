@@ -68,6 +68,7 @@ export function Shell(props: ShellProps) {
         {shell.target === "/calendar" && <CalendarPage api={props.api} runtime={props.runtime} session={props.session} host={props.calendar} revision={props.addonRevision ?? props.reconnectVersion} />}
         {(shell.target === "/docs" || shell.target === "/spreadsheets") && <OfficePage piece={shell.target === "/docs" ? "docs" : "spreadsheet"} api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
         {shell.target === "/pdf" && <OfficePage piece="pdf" api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
+        {shell.target === "/notes" && <OfficePage piece="notes" api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
         {shell.target === "/slides" && <OfficePage api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
         <WorkspaceRoute shell={shell} host={props} />
       </div>

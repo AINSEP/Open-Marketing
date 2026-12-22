@@ -4,6 +4,7 @@ import type { AppError } from '@open-marketing/contracts';
 import { useOfficePage } from '../model/office.hooks.js';
 import type { OfficePageProps } from '../model/office.hooks.js';
 import { officeProblemTitle } from '../model/office.js';
+import { NotesExtras } from './NotesExtras.js';
 import './office.css';
 
 /** The Office agent plugin's Slides page, mounted from its trusted fragment. */
@@ -15,6 +16,7 @@ export function OfficePage(props: Omit<OfficePageProps, 'locale'>) {
     {page.view.kind === 'loading' && <p role="status">{t(props.piece ? 'Opening Office…' : 'Opening your slides…')}</p>}
     {page.view.kind === 'failed' && <OfficeProblem error={page.view.error} off={page.view.off} piece={props.piece} retry={page.retry} />}
     <div ref={page.container} className="om-office__plugin" hidden={page.view.kind === 'failed'} />
+    {props.piece === 'notes' && page.view.kind !== 'failed' && <NotesExtras {...props} container={page.container} />}
   </div>;
 }
 
