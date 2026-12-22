@@ -1,4 +1,5 @@
 import "./layers.css";
+import { observabilityBrowserSpansPath } from "@open-marketing/contracts";
 import { createRoot } from "react-dom/client";
 import { REMIXICON_STYLESHEET_MARKER } from "@jini-ai/ui";
 import remixiconCss from "@jini-ai/ui/remixicon.css?inline";
@@ -11,6 +12,7 @@ import { createBrowserOfficeHost } from './pages/office/index.js';
 import { createHttpStudioApi, createStudioToolOperations } from "./shared/api/index.js";
 import { faviconSvg } from "./shared/ui/index.js";
 import { installCleanRoutes } from "./shared/ui/route-location.js";
+import { createStudioObservability, tracedFetch } from "./shared/observability/index.js";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/dm-sans";
 import "./styles.css";
@@ -33,13 +35,19 @@ if (element) {
   installCleanRoutes();
   const runtime = browserRuntime({ host: window, now: () => Date.now(), nextId: () => crypto.randomUUID() });
   const configured = document.querySelector<HTMLMetaElement>('meta[name="om-server-url"]')?.content;
-  const browserFetch = window.fetch.bind(window);
+  const rawFetch = window.fetch.bind(window);
   const observer = { observe: (event: Parameters<import('@open-marketing/contracts').ObserverPort['observe']>[0]) => console.info(event) };
   const baseUrl = configured === '/' ? window.location.origin : configured;
+  // Spans are sent with the untraced fetch, so sending them is never traced itself.
+  const observability = baseUrl === undefined ? undefined : createStudioObservability({ host: window, send: rawFetch,
+    url: new URL(observabilityBrowserSpansPath, baseUrl).href });
+  // Replaced on the window so embedded editors and plugin modules are timed and traced too.
+  if (observability && baseUrl) window.fetch = tracedFetch({ send: rawFetch, base: baseUrl, observability });
+  const browserFetch = window.fetch.bind(window);
   const api = baseUrl === undefined ? undefined : createHttpStudioApi({
     baseUrl, fetch: browserFetch, runtime, observer, toolOperations: createStudioToolOperations(),
   });
-  createStudioApp({ root: createRoot(element), browser: browserRoutes({ host: window }), runtime, api, observer,
+  createStudioApp({ root: createRoot(element), browser: browserRoutes({ host: window }), runtime, api, observer, observability,
     charts: api ? createBrowserChartHost({ document, api, runtime,
       importModule: ({ url }) => import(/* @vite-ignore */ url) }) : undefined,
     calendar: api && baseUrl ? createBrowserCalendarHost({ document, runtime, baseUrl,

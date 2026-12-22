@@ -1,0 +1,65 @@
+/** Pure shaping of the observability answers: page names, sort order, durations and the waterfall. */
+import type { ObservabilityGroup, TraceSpan } from '@open-marketing/contracts';
+import { pageLabel } from '../../../shared/observability/index.js';
+import { ROUTES } from '../../../shared/navigation/index.js';
+
+export type View = 'pages' | 'actions';
+export type SortKey = 'p50Ms' | 'p90Ms' | 'p95Ms' | 'p99Ms' | 'count' | 'failures';
+export interface WaterfallRow { readonly span: TraceSpan; readonly depth: number; readonly left: number; readonly width: number }
+
+/** The sidebar names, keyed the way `page.open` labels pages. */
+const pageNames = new Map(Object.entries(ROUTES).map(([route, page]) => [pageLabel({ page: route }), page.label]));
+
+const kinds: Readonly<Record<string, string>> = {
+  'page.open': 'Page load', 'api.call': 'App request', http: 'Server request', 'server.tool.call': 'Assistant action',
+  'server.plugin.call': 'Plugin', 'db.query': 'Database', 'outbound.call': 'Outside service', 'server.boot': 'Startup',
+  'server.boot.phase': 'Startup step', 'job.run': 'Background task', 'agent.run': 'AI run',
+};
+
+/** Translation key of the kind of work a span measured. */
+export function kindName(required: { name: string }): string { return kinds[required.name] ?? required.name; }
+
+/** A page shows its sidebar name (translated); everything else its fixed label. */
+export function spanTitle(required: { name: string; label: string; t: (key: string) => string }): string {
+  const page = required.name === 'page.open' ? pageNames.get(required.label) : undefined;
+  return page ? required.t(page) : required.label;
+}
+
+export function groupKey(required: { group: ObservabilityGroup }): string { return required.group.name + ' ' + required.group.label; }
+
+/** Pages or everything else, largest value of the chosen column first. */
+export function visibleGroups(required: { groups: readonly ObservabilityGroup[]; view: View; sort: SortKey }): ObservabilityGroup[] {
+  const pages = required.view === 'pages';
+  return required.groups.filter(group => (group.name === 'page.open') === pages)
+    .sort((first, second) => second[required.sort] - first[required.sort]);
+}
+
+/** Under half a second in milliseconds ("240 ms"), otherwise seconds ("0.8 s"). */
+export function duration(required: { ms: number; locale: string }): string {
+  const short = required.ms < 500;
+  const value = new Intl.NumberFormat(required.locale, { maximumFractionDigits: short ? 0 : 1 }).format(short ? required.ms : required.ms / 1000);
+  return value + (short ? ' ms' : ' s'); // SI symbols read the same in every language; Intl spells seconds "sec".
+}
+
+/** Spans in call order, each under its parent, with its bar as percentages of the whole trace.
+ * @complexity O(n log n), n <= 500 spans. */
+export function waterfall(required: { spans: readonly TraceSpan[] }): WaterfallRow[] {
+  const spans = [...required.spans].sort((first, second) => first.startedAt - second.startedAt);
+  const known = new Set(spans.map(span => span.spanId));
+  const children = new Map<string, TraceSpan[]>();
+  for (const span of spans) {
+    const parent = span.parentSpanId && known.has(span.parentSpanId) ? span.parentSpanId : '';
+    children.set(parent, [...(children.get(parent) ?? []), span]);
+  }
+  const from = spans[0]?.startedAt ?? 0;
+  const total = Math.max(1, ...spans.map(span => span.startedAt - from + (span.durationMs ?? 0)));
+  const rows: WaterfallRow[] = [];
+  const pending = (children.get('') ?? []).map(span => ({ span, depth: 0 })).reverse();
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    const { span, depth } = next;
+    rows.push({ span, depth, left: (span.startedAt - from) / total * 100, width: (span.durationMs ?? 0) / total * 100 });
+    pending.push(...(children.get(span.spanId) ?? []).map(child => ({ span: child, depth: depth + 1 })).reverse());
+    children.delete(span.spanId); // A parent cycle in bad data is drawn once.
+  }
+  return rows;
+}

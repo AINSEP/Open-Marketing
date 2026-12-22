@@ -105,6 +105,11 @@ export interface StudioApiPort {
     setSwitch(required: { request: { pauseOnAlert: boolean }; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').BudgetAlertSettings>>;
     setLink(required: { request: import('@open-marketing/contracts').BudgetAlertLink; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').BudgetAlertSettings>>;
   };
+  /** Read-only timings recorded on this computer. */
+  readonly observability?: {
+    summary(required: { window: import('@open-marketing/contracts').ObservabilityWindow; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').ObservabilitySummary>>;
+    trace(required: { traceId: string; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').TraceDetail>>;
+  };
   /** Owner upload/connection forms use this surface; plaintext never enters chat. */
   readonly addons?: {
     conversionSettings(required: { pluginId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<ConversionSettingsStatus>>;
