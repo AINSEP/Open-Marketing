@@ -25,6 +25,13 @@ it('sends OAuth sign-in to the owner\'s everyday browser, not OM\'s browser', ()
   expect(connect).not.toMatch(/integrations_oauth_start`\. Open the returned URL with `om_browser_tabs`/);
 });
 
+it('keeps a campaign-level match from being reported as proof about one ad', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const results = skill.slice(skill.indexOf('## Read Campaign Results'), skill.indexOf('## Reuse last week'));
+  expect(results).toContain('do not infer the specific ad from campaign-level attribution');
+  expect(results).toContain('If the requested ad-to-lead link is unverified, leave the stage unchanged and say which link is missing.');
+});
+
 const bundledDirectories = readdirSync(bundledRoot, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
 const localPlugins = bundledDirectories.filter(name => existsSync(new URL(name + '/plugin.json', bundledRoot)));
 const registryPlugins = bundledDirectories.filter(name => existsSync(new URL(name + '/package-source.json', bundledRoot)));
