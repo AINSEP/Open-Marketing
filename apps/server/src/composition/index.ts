@@ -106,7 +106,8 @@ import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader 
 import { bindOffice } from './office.js';
 import { bindOfficeDocuments } from './office-docs.js';
 import { officeDocumentTools } from './office-doc-tools.js';
-import { bindOfficeDocumentFiles, bindOfficeFiles, openChromeCapture } from './office-files.js';
+import { bindOfficeSheets, officeSheetTools } from './office-sheets.js';
+import { bindOfficeDocumentFiles, bindOfficeFiles, bindOfficeLibrary, openChromeCapture } from './office-files.js';
 import { officePluginId } from './office-package.js';
 import { handleOfficePageRequest, officeAssetPrefix, officeEntryPath } from '../inbound/office-page.js';
 import { createPluginPage, type PluginPageReader } from '../inbound/plugin-page.js';
@@ -1091,10 +1092,11 @@ function bootOffice(required: { office?: BundledOffice; addons: BootResources['a
     const office = bindOffice({ db: required.native, unit: required.database.unit, ids: required.ids, files: bindOfficeFiles({ media: required.media, openCapture }) });
     const documents = bindOfficeDocuments({ ...required.database, ids: required.ids });
     const documentTools = officeDocumentTools({ documents, files: bindOfficeDocumentFiles({ media: required.media, env: process.env, platform: process.platform }) });
+    const sheets = officeSheetTools({ sheets: bindOfficeSheets(required.database), library: bindOfficeLibrary(required), ids: required.ids });
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId: officePluginId });
     const page = createPluginPage({ reader: { ...bundled.page, findVerdict }, entryPath: officeEntryPath, assetPrefix: officeAssetPrefix });
     return {
-        definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await findVerdict(input) ? [...office.definitions, ...documentTools] : [] }),
+        definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await findVerdict(input) ? [...office.definitions, ...documentTools, ...sheets] : [] }),
         handleRequest: (input: { request: HttpRequest; context: CallContext }) => handleOfficePageRequest({ ...input, page, findVerdict, run: office.run, observer: required.observer }),
     };
 }

@@ -58,7 +58,7 @@ it('round trips Word exports through the workspace Library and reports missing C
         return { ok: true as const, value: { record: { id: '11111111-1111-4111-8111-111111111111' } } };
     });
     const readPublishedAttachment = vi.fn(async () => ({
-        ok: true as const, value: { asset: { record: { originalFilename: 'November report.docx' } }, bytes: written[0] },
+        ok: true as const, value: { asset: { record: { originalFilename: 'November report.docx', source: { contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' } } }, bytes: written[0] },
     }));
     const files = bindOfficeDocumentFiles({
         media: { uploadAttachment, readPublishedAttachment } as unknown as Parameters<typeof bindOfficeDocumentFiles>[0]['media'],

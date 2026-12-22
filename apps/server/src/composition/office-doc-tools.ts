@@ -29,7 +29,7 @@ export function officeDocumentTools({ documents, files }: {
     function define<T>(tool: { name: string; capability: string; schema: z.ZodType<T>; policy: 'read' | 'write';
         work(input: { docs: Documents; value: T; context: CallContext; signal?: AbortSignal }): Promise<unknown> }) {
         return serviceDefinition({ ...tool, name: 'om_doc_' + tool.name,
-            invoke: async input => attempt({ work: async () => tool.work({ ...input, docs: await documents(input) }) }) });
+            invoke: async input => officeToolAttempt({ work: async () => tool.work({ ...input, docs: await documents(input) }) }) });
     }
 
     return [
@@ -83,7 +83,7 @@ function summary({ doc }: { doc: DocSnapshot }) {
     return { id: doc.target.ref, title: doc.title, revision: doc.revision, canUndo: doc.canUndo };
 }
 
-async function attempt({ work }: { work(): Promise<unknown> }): Promise<Outcome<unknown>> {
+export async function officeToolAttempt({ work }: { work(): Promise<unknown> }): Promise<Outcome<unknown>> {
     try {
         return { ok: true, value: await work() };
     } catch (error) {

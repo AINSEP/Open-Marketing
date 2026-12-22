@@ -1,5 +1,6 @@
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { OfficeFile } from '@jini-ai/office/export';
 import type { DocExport, DocSnapshot } from '@jini-ai/office/docs';
 import { pointsFrom, type ChartSource } from '@jini-ai/office/slides';
 import type { registerSlidesTools } from '@jini-ai/office/slides/tools';
@@ -103,20 +104,31 @@ function fileExists({ path }: { path: string }): Promise<boolean> {
     return access(path).then(() => true, () => false);
 }
 
+export function bindOfficeLibrary({ media }: Pick<Parameters<typeof bindOfficeFiles>[0], 'media'>) {
+    return {
+        async read({ context, reference }: { context: CallContext; reference: string }): Promise<OfficeFile> {
+            const assetId = reference.replace(/^LIB:/, '');
+            const { asset, bytes } = libraryValue(await media.readPublishedAttachment({ context, assetId, maxBytes: assetMaxBytes }));
+            return { name: asset.record.originalFilename ?? reference, mimeType: asset.record.source.contentType ?? 'application/octet-stream', bytes };
+        },
+        save: ({ context, signal, file }: { context: CallContext; signal?: AbortSignal; file: OfficeFile }) =>
+            saveExport({ media, context, signal, file: { ...file, mime: file.mimeType } }),
+    };
+}
+
 export type OfficeDocumentFiles = ReturnType<typeof bindOfficeDocumentFiles>;
 
 export function bindOfficeDocumentFiles(required: Pick<Parameters<typeof bindOfficeFiles>[0], 'media'> & ChromeEnvironment) {
+    const library = bindOfficeLibrary(required);
     return {
         async importWord({ context, reference, signal }: { context: CallContext; reference: string; signal?: AbortSignal }) {
-            const assetId = reference.replace(/^LIB:/, '');
-            const { asset, bytes } = libraryValue(await required.media.readPublishedAttachment({ context, assetId, maxBytes: assetMaxBytes }));
             const codec = await documentWordCodec();
-            return codec.importWord({ name: asset.record.originalFilename ?? reference, mimeType: 'application/octet-stream', bytes }, signal);
+            return codec.importWord(await library.read({ context, reference }), signal);
         },
         async exportDocument({ context, doc, format, signal }: { context: CallContext; doc: DocSnapshot; format: DocExport['format']; signal?: AbortSignal }) {
             const source = { html: doc.html, title: doc.title, signal };
             const file = format === 'docx' ? await (await documentWordCodec()).exportDocx(source) : await printDocument({ ...source, format, chrome: required });
-            return saveExport({ media: required.media, context, file: { ...file, mime: file.mimeType }, signal });
+            return library.save({ context, file, signal });
         },
     };
 }
