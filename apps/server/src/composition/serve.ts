@@ -27,7 +27,7 @@ import { loadBundledCalendar } from './calendar-package.js';
 import { loadBundledOffice } from './office-package.js';
 import { createWebReader } from './web-reader.js';
 import { processChannel } from './desktop-bridge.js';
-import { serveSignInLinks } from './sign-in-channel.js';
+import { serveSignInLinks, stopWithLauncher } from './sign-in-channel.js';
 import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
 import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
 /** The bundled Jini Calendar, loaded through this file's URL import; absent unless OM declares it. */
@@ -195,6 +195,7 @@ async function main(): Promise<void> {
     function onSignal() { void stop(); }
     process.on('SIGTERM', onSignal);
     process.on('SIGINT', onSignal);
+    const launcher = process.env.OM_SIGNIN_CHANNEL === 'launcher';
     const devUrl = studioDevUrl({ env: process.env });
     if (!devUrl.ok) { process.stderr.write(devUrl.error.message + '\n'); process.exitCode = 1; return; }
     const io = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../../', import.meta.url)),
@@ -204,7 +205,7 @@ async function main(): Promise<void> {
         } }, { studioDevUrl: devUrl.value });
     const channel = processChannel({ process });
     // The browser launcher uses the channel for sign-in links only; it has no in-app browser to drive.
-    const desktop = process.env.OM_SIGNIN_CHANNEL === 'launcher' ? undefined : channel;
+    const desktop = launcher ? undefined : channel;
     const result = await bootServer({ env: { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
         OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
         { desktop });
@@ -216,8 +217,13 @@ async function main(): Promise<void> {
         return;
     }
     owned = result.value;
-    if (channel) stopSignInLinks = serveSignInLinks({ channel, renew: () => result.value.renewSignInLink({}) });
-    if (stopping) await stop();
+    if (channel) {
+        const stopLinks = serveSignInLinks({ channel, renew: () => result.value.renewSignInLink({}) });
+        const stopWatching = stopWithLauncher({ events: process, launcher, stop: onSignal });
+        stopSignInLinks = () => { stopLinks(); stopWatching(); };
+    }
+    // A launcher that died during startup closed the channel before anything was listening.
+    if (stopping || (launcher && !process.connected)) await stop();
 }
 
 // Node 24.2's entry-point flag also works through the package's symlinked om bin.

@@ -1,6 +1,7 @@
+import { EventEmitter } from 'node:events';
 import { expect, it, vi } from 'vitest';
 import { createLocalAuth } from '../src/composition/local-auth.js';
-import { serveSignInLinks } from '../src/composition/sign-in-channel.js';
+import { serveSignInLinks, stopWithLauncher } from '../src/composition/sign-in-channel.js';
 
 const origin = 'http://127.0.0.1:4000';
 const token = (letter: string) => letter.repeat(64);
@@ -41,3 +42,17 @@ it('answers only a sign-in request from the parent channel', () => {
     listener({ message: { om: 'signin', t: 'new' } });
     expect(send.mock.calls).toEqual([[{ message: { om: 'signin', t: 'link', url: 'link' } }]]);
 });
+
+it('stops itself when a browser launcher goes away, and never in the desktop app', () => {
+    const events = new EventEmitter();
+    const stop = vi.fn();
+    stopWithLauncher({ events, launcher: false, stop });
+    events.emit('disconnect');
+    expect(stop).not.toHaveBeenCalled();
+    const off = stopWithLauncher({ events, launcher: true, stop });
+    events.emit('disconnect');
+    expect(stop).toHaveBeenCalledOnce();
+    off();
+    expect(events.listenerCount('disconnect')).toBe(0);
+});
+

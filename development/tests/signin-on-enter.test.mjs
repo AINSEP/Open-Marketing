@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { expect, it, vi } from 'vitest';
-import { hasTerminal, signInOnEnter } from '../scripts/signin-on-enter.mjs';
+import { hasTerminal, signInOnRequest, forwardStopSignals } from '../scripts/signin-on-enter.mjs';
 
 function setup({ noOpen = false } = {}) {
     let now = 0;
@@ -8,8 +8,9 @@ function setup({ noOpen = false } = {}) {
     const server = Object.assign(new EventEmitter(), { connected: true, send: vi.fn() });
     const open = vi.fn();
     const print = vi.fn();
-    signInOnEnter({ input, server, open, print, noOpen }, { now: () => now });
-    return { input, server, open, print, advance: ms => { now += ms; } };
+    const signals = new EventEmitter();
+    signInOnRequest({ input, signals, server, open, print, noOpen }, { now: () => now });
+    return { input, signals, server, open, print, advance: ms => { now += ms; } };
 }
 const link = { om: 'signin', t: 'link', url: 'http://127.0.0.1:43120/bootstrap?token=secret' };
 
@@ -39,3 +40,24 @@ it('reads Enter only from a terminal in the foreground', () => {
     expect(hasTerminal({ input: { isTTY: true }, pid: 1 }, { processState: () => 'S' })).toBe(false);
     expect(hasTerminal({ input: {}, pid: 1 }, { processState: () => 'S+' })).toBe(false);
 });
+
+it('opens a new link on SIGUSR2 without printing it, even with --no-open, and ignores repeats', () => {
+    const { signals, input, server, open, print } = setup({ noOpen: true });
+    signals.emit('SIGUSR2');
+    signals.emit('SIGUSR2');
+    input.emit('data', '\n');
+    server.emit('message', link);
+    expect(server.send).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledWith(link.url);
+    expect(print.mock.calls.flat().join(' ')).not.toContain('secret');
+});
+
+it('hands SIGINT and SIGTERM on to the server', () => {
+    const signals = new EventEmitter();
+    const server = { kill: vi.fn() };
+    forwardStopSignals({ signals, server });
+    signals.emit('SIGTERM');
+    signals.emit('SIGINT');
+    expect(server.kill.mock.calls).toEqual([['SIGTERM'], ['SIGINT']]);
+});
+
