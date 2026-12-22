@@ -7,7 +7,7 @@ import * as fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { removeStateRoot } from './state-root.js';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { createAgentPluginLayout } from '@jini-ai/agent-plugins/lifecycle';
 import type { ArchiveEntry, ArchiveReaderPort } from '@jini-ai/agentic/skills/install';
@@ -683,6 +683,41 @@ it('recreates a missing digest snapshot while keeping the same catalog revision'
         value({ result: await bindServerAddons(f.dependencies).start() });
         expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toEqual(first);
         expect(await fs.readFile(join(snapshot, 'skills/fixture-skill/SKILL.md'), 'utf8')).toBe(markdown);
+    } finally { await f.dispose(); }
+});
+
+// Computed outside the code under test: sha256 of sha256 over each sorted [path, byteLength] header and its bytes.
+// A change here reinstalls every bundled plugin at the owner's next start.
+const pinnedDigest = 'e3a5c2392545d42d63ec1d9a66b519f5e8539ae29390e8f87f196b3f6203349a';
+const pinnedMetadata = 'io.github.ainsep.openmarketing';
+const pinnedFiles = {
+    'plugin.json': '{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"fixture-agent","version":"1.0.0","description":"Pinned package","extensions":{"io.github.ainsep.openmarketing":{"capabilities":[{"effects":["read"]}]}}}',
+    LICENSE: 'Fixture license',
+    'skills/fixture-skill/SKILL.md': '---\n{"name":"fixture-skill","description":"Fixture instructions"}\n---\nPinned instructions.',
+    'skills/fixture-skill/Z.md': 'upper',
+    'skills/fixture-skill/a.test.md': 'kept test',
+    [pinnedMetadata + '/dist/index.mjs']: 'export {};',
+    [pinnedMetadata + '/dist/declared.tsbuildinfo']: 'shipped',
+};
+
+it('keeps the bundled digest of an unchanged package', async () => {
+    const f = await fixture({});
+    try {
+        await writeBundledFixture({ root: f.root, files: { ...pinnedFiles, 'node_modules/cache.txt': 'ignored',
+            'skills/fixture-skill/cache.tsbuildinfo': 'ignored' } });
+        value({ result: await f.binding.start() });
+        expect(basename(await bundledSnapshot({ root: f.root }))).toBe(pinnedDigest);
+    } finally { await f.dispose(); }
+});
+
+it.each(['skills/fixture-skill/linked.md', 'LICENSE'])('refuses a bundled symlink at %s', async path => {
+    const f = await fixture({});
+    try {
+        const source = await writeBundledFixture({ root: f.root, files: agentFiles({}) });
+        await fs.writeFile(join(f.root, 'outside.md'), 'outside');
+        await fs.symlink(join(f.root, 'outside.md'), join(source, path));
+        expect(await f.binding.start()).toMatchObject({ ok: false });
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
     } finally { await f.dispose(); }
 });
 

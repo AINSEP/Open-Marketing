@@ -1,3 +1,4 @@
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { createHash } from "node:crypto";
 import { signSigV4 } from "@jini-ai/platform";
 import type { AppError, CallOptions, EffectEnvelope, Outcome } from "@open-marketing/contracts";
@@ -106,20 +107,10 @@ function responseCode(required: { status: number }): AppError["code"] {
 /** Count streamed bytes before JSON decoding, ignoring untrusted Content-Length. @complexity O(b), b<=1MiB. */
 async function readBody(required: { response: Response }): Promise<Outcome<unknown>> {
   if (!required.response.body) return failure({ code: "protocol_mismatch" });
-  const reader = required.response.body.getReader();
-  const buffer = Buffer.alloc(1048576);
-  let bytes = 0;
   try {
-    while (true) {
-      const part = await reader.read();
-      if (part.done) break;
-      if (part.value.byteLength > buffer.length - bytes) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      buffer.set(part.value, bytes);
-      bytes += part.value.byteLength;
-    }
-    return { ok: true, value: JSON.parse(buffer.toString("utf8", 0, bytes)) as unknown };
-  } catch { return failure({ code: "protocol_mismatch" }); }
-  finally { reader.releaseLock(); }
+    const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: 1048576, result: "details" });
+    return { ok: true, value: JSON.parse(text) as unknown };
+  } catch (error) { return failure({ code: error instanceof ResponseLimitExceededError ? "limit_exceeded" : "protocol_mismatch" }); }
 }
 
 /** Project only validated fields. Domain readiness is verification/DKIM only, never send authority.

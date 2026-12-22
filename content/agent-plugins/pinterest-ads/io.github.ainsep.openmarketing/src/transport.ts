@@ -1,3 +1,4 @@
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import type { PluginCapabilitiesFactory, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { context, envelope, account as metricsAccount, campaign as statusCampaign, projectMetrics, projectStatus } from "./metrics-status.js";
 import { createHash } from "node:crypto";
@@ -163,25 +164,15 @@ function statusFailure(required: { status: number }): Outcome<never> {
 /** Abort also cancels stalled response streams; Content-Length is never trusted. @complexity O(b), b<=1MiB. */
 async function readBody(required: { response: Response; signal: AbortSignal; exactMetrics?: true }): Promise<Outcome<unknown>> {
   if (!required.response.body) return failure({ code: "protocol_mismatch" });
-  const reader = required.response.body.getReader();
-  const cancel = () => { void reader.cancel().catch(() => undefined); };
-  required.signal.addEventListener("abort", cancel, { once: true });
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
   try {
-    while (!required.signal.aborted) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      chunks.push(chunk.value);
-    }
+    const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: 1048576, signal: required.signal, result: "details" });
     if (required.signal.aborted) return failure({ code: "unavailable" });
-    const text = Buffer.concat(chunks).toString("utf8");
     if (required.exactMetrics) return parseExactIntegerJson({ text }, { numericTextKeys: ["SPEND_IN_MICRO_DOLLAR", "TOTAL_IMPRESSION", "TOTAL_CLICKTHROUGH", "TOTAL_CONVERSIONS"] });
     return { ok: true, value: JSON.parse(text) as unknown };
-  } catch { return failure({ code: "protocol_mismatch" }); }
-  finally { required.signal.removeEventListener("abort", cancel); reader.releaseLock(); }
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded" });
+    return failure({ code: required.signal.aborted ? "unavailable" : "protocol_mismatch" });
+  }
 }
 
 /** Reject a whole page for duplicate/foreign records, strip unconsumed fields and return only cursor.

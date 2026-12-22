@@ -1,3 +1,4 @@
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { z } from "zod";
 import { callContextSchema, digestSchema, effectEnvelopeSchema, epochSchema, idSchema, parseBoundary, parseExactIntegerJson, pluginConfigurationSchema, scopeSchema } from "@open-marketing/contracts";
 import type { AppError, CallOptions, EffectEnvelope, Outcome, PluginCapabilityDependencies, PluginToolsFactory } from "@open-marketing/contracts";
@@ -231,21 +232,14 @@ function vendorRejection(required: { status: number }): Outcome<never> {
 /** Consume bytes before parsing; never trust Content-Length or provider links. @complexity O(b), b<=1MiB. */
 async function readBody(required: { response: Response; numericText?: true }): Promise<Outcome<unknown>> {
   if (!required.response.body) return { ok: true, value: null };
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      chunks.push(chunk.value);
-    }
-    if (bytes === 0) return { ok: true, value: null };
-    const text = Buffer.concat(chunks).toString("utf8");
+    const { text, byteLength } = await readFetchResponseText({ response: required.response, maxResponseBytes: 1048576, result: "details" });
+    if (byteLength === 0) return { ok: true, value: null };
     return required.numericText ? parseExactIntegerJson({ text }, { numericTextKeys: ["id", "costInLocalCurrency", "conversionValueInLocalCurrency", "externalWebsiteConversions", "impressions", "clicks"] }) : { ok: true, value: JSON.parse(text) as unknown };
-  } finally { reader.releaseLock(); }
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded" });
+    throw error;
+  }
 }
 
 /** Documented create ACKs and 204 patches are acknowledged; group IDs stay candidates.
