@@ -60,8 +60,8 @@ export { modelProviderSchema } from './addons/index.js';
 export type { ModelProvider } from './addons/index.js';
 export { metricGrainSchema, metricValuesSchema, metricMappingSchema, metricBatchSchema, ratioResultSchema, deriveMetricRatios, decimalToMicros } from './metrics/index.js';
 export type { MetricGrain, MetricValues, MetricMapping, MetricBatch, RatioResult, MetricRatios } from './metrics/index.js';
-export { campaignValidateInputSchema, campaignValidateOutputSchema, campaignValidationEvidenceSchema, capabilityIdSchema, capabilityCatalog, reportMetricsInputSchema, campaignStatusInputSchema, campaignStatusOutputSchema, trackingDestinationUrlSchema, trackingTagInputSchema, trackingTagOutputSchema, effectiveCapabilityEffects, pluginConfigurationSchema, pluginConnectionConfigurationSchema } from './capabilities/index.js';
-export type { CampaignValidateOutput, CampaignValidationEvidence, CapabilityId, CallableCapabilityId, CapabilityInput, CapabilityOutput, PluginCapability, PluginCapabilityDependencies, PluginCapabilities, PluginCapabilitiesFactory, PluginConfiguration, PluginConnectionConfiguration, ReportMetricsInput, CampaignStatusOutput, TrackingTagInput, TrackingTagOutput } from './capabilities/index.js';
+export { leadSubmissionsInputSchema, leadFormsListOutputSchema, leadSubmissionsOutputSchema, campaignValidateInputSchema, campaignValidateOutputSchema, campaignValidationEvidenceSchema, capabilityIdSchema, capabilityCatalog, reportMetricsInputSchema, campaignStatusInputSchema, campaignStatusOutputSchema, trackingDestinationUrlSchema, trackingTagInputSchema, trackingTagOutputSchema, effectiveCapabilityEffects, pluginConfigurationSchema, pluginConnectionConfigurationSchema } from './capabilities/index.js';
+export type { CampaignValidateInput, CampaignValidateOutput, CampaignValidationEvidence, CapabilityId, CallableCapabilityId, CapabilityInput, CapabilityOutput, PluginCapability, PluginCapabilityDependencies, PluginCapabilities, PluginCapabilitiesFactory, PluginConfiguration, PluginConnectionConfiguration, ReportMetricsInput, CampaignStatusInput, CampaignStatusOutput, TrackingTagInput, TrackingTagOutput } from './capabilities/index.js';
 export { campaignKeySchema, encodeCampaignKey, parseCampaignKey, approverRefSchema, dispatchDecisionSchema, serviceContextSchema, parseExactIntegerJson, canonicalizeArguments } from './values/index.js';
 export type { CampaignKey, ApproverRef, DispatchDecision } from './values/index.js';
 export { holdsOpaqueToken, mayHoldToken, oneWordLineRuns, redactKeepingSafeIds, wrappedWordRuns } from './values/chat-secret-shape.js';
@@ -98,6 +98,7 @@ export type { BrowserCapabilities, BrowserTab, BrowserTabsRequest, BrowserTabsRe
 export { mediaShareExpirySchema, mediaShareInputSchema, mediaShareUrlSchema, mediaShareLinkSchema,
   mediaShareRecordSchema, mediaShareStatusSchema, mediaShareRevokeSchema } from './api/media-share.js';
 export { declaredLeadConsentSchema, manualLeadAddSchema, manualLeadProfileSchema, type ManualLeadAdd } from "./api/manual-lead.js";
+export { budgetAlertSettingsSchema, budgetAlertSwitchSchema, budgetAlertLinkSchema, type BudgetAlertSettings, type BudgetAlertLink } from "./api/budget-alerts.js";
 export { teamRoleSchema, teamMemberSchema, teamInviteSchema, approverContextSchema, mayAnswerCard } from "./team/index.js";
 export type { TeamRole, TeamMember, TeamInvite, ApproverContext, ApprovalCardClass } from "./team/index.js";
 export { localAccessPath, localAccessStatusSchema, localAccessLockSchema, localAccessGetTool, localAccessSetTool, type LocalAccess } from "./values/index.js";

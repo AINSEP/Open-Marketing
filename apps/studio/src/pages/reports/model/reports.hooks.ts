@@ -19,6 +19,7 @@ const listSchema = z.object({ items: z.array(savedReportSchema).max(100), cursor
 const csvSchema = z.object({ reportId: idSchema, filename: z.string().min(1).max(100), csv: z.string().max(70_000), rows: z.number().int().nonnegative() });
 const deletedSchema = z.object({ reportId: idSchema, deleted: z.literal(true) });
 const failed = 'Could not finish that report action.';
+const unlisted = 'Reports unavailable.';
 
 type ToolInput = Parameters<NonNullable<StudioApiPort['tool']>>[0]['call']['input'];
 type ReportToolName = 'om_reports_list' | 'om_reports_get' | 'om_reports_export_csv';
@@ -74,7 +75,12 @@ export function useReports(required: ReportsProps) {
     const page = await call({ api, runtime, name: 'om_reports_list', input: { limit: 50 }, schema: listSchema, signal: input.signal });
     if (input.signal.aborted) return;
     setBusy(false);
-    if (page) setItems(page.items); else setError('Reports unavailable.');
+    if (page) setItems(page.items); else setError(unlisted);
+  }
+  /** Only a failed list read can be retried as is; a failed action is pressed again on its own card. */
+  function retry() {
+    const controller = active.current;
+    if (controller) void load({ signal: controller.signal });
   }
   async function act<T>(input: { name: ReportToolName; arguments: ToolInput; schema: z.ZodType<T> }): Promise<T | null> {
     const controller = active.current;
@@ -101,5 +107,5 @@ export function useReports(required: ReportsProps) {
   }
   const cards = items.map(report => ({ report, spec: chartSpec({ report }), busy: busy || operation.waiting, onRefresh: () => void refresh({ report }),
     onExport: () => void exportCsv({ report }), onDelete: () => void remove({ report }) }));
-  return { cards, busy: busy || operation.waiting, error };
+  return { cards, busy: busy || operation.waiting, error, retry: error === unlisted ? retry : undefined };
 }

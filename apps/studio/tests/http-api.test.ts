@@ -350,4 +350,7 @@ it('gives the Office page a minute and marks a server that never answers as wort
     expect(settled).toBe(false);
     host.advance({ ms: 45_000 });
     expect(await reading).toMatchObject({ ok: false, error: { code: 'expired', retryable: true } });
+    const calendar = api.calendarPage!({ signal: new AbortController().signal });
+    host.advance({ ms: 60_000 });
+    expect(await calendar).toMatchObject({ ok: false, error: { code: 'expired', retryable: true } });
 });

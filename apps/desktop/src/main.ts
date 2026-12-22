@@ -230,6 +230,11 @@ async function start(): Promise<void> {
   checkForUpdates: () => { void updates?.checkNow(); },
   openExternal: ({ url }) => { void shell.openExternal(url); },
   openLogsFolder: openLogFolder,
+  ...(process.env.OM_MODE === "remote" ? {} : { openInBrowser: () => {
+   void desktop?.signInLink().then(url => url ? shell.openExternal(url) : undefined)
+    // The error may quote the link, so it is not logged.
+    .catch(() => log.error({ message: "could not open the sign-in link" }));
+  } }),
  } })));
  const env = app.isPackaged ? { ...process.env, ...packagedEnv({ resourcesPath: process.resourcesPath, home: app.getPath("home") }, { platform: process.platform }) } : process.env;
  const composed = composeDesktop({

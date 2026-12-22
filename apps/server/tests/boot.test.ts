@@ -141,7 +141,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(native.pragma('journal_mode', { simple: true })).toBe('wal');
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
-        expect(migrationManifest.slice(-14)).toEqual([
+        expect(migrationManifest.slice(-16)).toEqual([
             { version: 28, feature: 'measure', local: 5, path: 'features/measure/migrations/0005_measurement_grants.sql' },
             { version: 29, feature: 'measure', local: 6, path: 'features/measure/migrations/0006_metrics_partition.sql' },
             { version: 30, feature: 'server', local: 7, path: 'apps/server/migrations/0007_workspace_account_identity.sql' },
@@ -157,6 +157,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
             { version: 40, feature: 'server', local: 14, path: 'apps/server/migrations/0014_assistant_event_log.sql' },
             { version: 41, feature: 'server', local: 15, path: 'apps/server/migrations/0015_hosted_connectors.sql' },
             { version: 42, feature: 'server', local: 16, path: 'apps/server/migrations/0016_post_drafts.sql' },
+            { version: 43, feature: 'leads', local: 4, path: 'features/leads/migrations/0004_enquiry_profile.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
         expect(native.prepare('SELECT id FROM om_connector_vault_migrations').all()).toEqual([{ id: '0000_secrets_vault_schema' }]);
@@ -325,7 +326,8 @@ it('shows sign-in recovery in a second browser without issuing an owner cookie',
             expect(recovery.headers.get('set-cookie')).toBeNull();
             const body = await recovery.text();
             expect(body).toContain('Get a new sign-in link');
-            expect(body).toContain('npm run desktop:dev -- --browser --no-open');
+            expect(body).toContain('Run the same start command again.');
+            expect(body).not.toContain('desktop:dev');
             expect(body).toContain('var(--jini-text)');
             expect(body).not.toContain(new URL(studioUrl).searchParams.get('token'));
         }

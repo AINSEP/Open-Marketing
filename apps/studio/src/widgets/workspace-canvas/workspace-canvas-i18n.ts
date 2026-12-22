@@ -270,6 +270,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Una campaña en pausa local se queda aquí. Una campaña en pausa en una plataforma ya se ha enviado, pero sigue apagada. Activar los anuncios requiere otra aprobación.",
     "Paused · at ad platform": "En pausa · en la plataforma publicitaria",
     "Paused · saved here only": "En pausa · guardada solo aquí",
+    "Budget pause": "Pausa por presupuesto",
+    "Paused because it passed its budget.": "Se pausó porque superó su presupuesto.",
+    "Not paused: it was already paused.": "No se pausó: ya estaba en pausa.",
+    "Not paused: it has ended.": "No se pausó: ya ha finalizado.",
+    "Not paused: it is no longer over its budget.": "No se pausó: ya no supera su presupuesto.",
+    "Not paused: current figures could not be checked.": "No se pausó: no se pudieron comprobar las cifras actuales.",
+    "Not paused: its spend is in a different currency from its budget.": "No se pausó: el gasto está en una moneda distinta a la del presupuesto.",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "No se pausó: la plataforma publicitaria no lo confirmó. Revisa allí la campaña."
   },
   "id": {
     "Halted": "Dihentikan",
@@ -540,6 +548,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Kampanye yang dijeda secara lokal tetap di sini. Kampanye yang dijeda di platform iklan sudah dikirim tetapi masih nonaktif. Mengaktifkan iklan memerlukan persetujuan terpisah.",
     "Paused · at ad platform": "Dijeda · di platform iklan",
     "Paused · saved here only": "Dijeda · hanya tersimpan di sini",
+    "Budget pause": "Jeda anggaran",
+    "Paused because it passed its budget.": "Dijeda karena melampaui anggarannya.",
+    "Not paused: it was already paused.": "Tidak dijeda: sudah dijeda sebelumnya.",
+    "Not paused: it has ended.": "Tidak dijeda: sudah berakhir.",
+    "Not paused: it is no longer over its budget.": "Tidak dijeda: sudah tidak melampaui anggaran.",
+    "Not paused: current figures could not be checked.": "Tidak dijeda: angka terbaru tidak dapat diperiksa.",
+    "Not paused: its spend is in a different currency from its budget.": "Tidak dijeda: mata uang pengeluaran berbeda dari anggaran.",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "Tidak dijeda: platform iklan tidak mengonfirmasi. Periksa kampanye di sana."
   },
   "de": {
     "Halted": "Gestoppt",
@@ -810,6 +826,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Eine lokal pausierte Kampagne bleibt hier. Eine auf einer Werbeplattform pausierte Kampagne wurde gesendet, ist aber weiterhin aus. Das Einschalten der Anzeigen erfordert eine separate Genehmigung.",
     "Paused · at ad platform": "Pausiert · auf der Werbeplattform",
     "Paused · saved here only": "Pausiert · nur hier gespeichert",
+    "Budget pause": "Budget-Pause",
+    "Paused because it passed its budget.": "Pausiert, weil das Budget überschritten wurde.",
+    "Not paused: it was already paused.": "Nicht pausiert: War bereits pausiert.",
+    "Not paused: it has ended.": "Nicht pausiert: Bereits beendet.",
+    "Not paused: it is no longer over its budget.": "Nicht pausiert: Liegt nicht mehr über dem Budget.",
+    "Not paused: current figures could not be checked.": "Nicht pausiert: Aktuelle Zahlen konnten nicht geprüft werden.",
+    "Not paused: its spend is in a different currency from its budget.": "Nicht pausiert: Ausgaben und Budget haben verschiedene Währungen.",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "Nicht pausiert: Die Werbeplattform hat es nicht bestätigt. Prüfe die Kampagne dort."
   },
   "zh-CN": {
     "Halted": "已停止",
@@ -1080,6 +1104,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "在本地暂停的营销活动会留在这里。在广告平台暂停的营销活动已发送，但尚未开启。开启广告需要另行批准。",
     "Paused · at ad platform": "已暂停 · 在广告平台",
     "Paused · saved here only": "已暂停 · 仅保存在此处",
+    "Budget pause": "预算暂停",
+    "Paused because it passed its budget.": "因超出预算而暂停。",
+    "Not paused: it was already paused.": "未暂停：它已处于暂停状态。",
+    "Not paused: it has ended.": "未暂停：它已结束。",
+    "Not paused: it is no longer over its budget.": "未暂停：它已不再超出预算。",
+    "Not paused: current figures could not be checked.": "未暂停：无法核实当前数据。",
+    "Not paused: its spend is in a different currency from its budget.": "未暂停：支出与预算的货币不同。",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "未暂停：广告平台未确认。请在平台上检查该广告系列。"
   },
   "zh-TW": {
     "Halted": "已停止",
@@ -1350,6 +1382,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "在本機暫停的行銷活動會留在這裡。在廣告平台暫停的行銷活動已傳送，但仍未開啟。開啟廣告需要另行核准。",
     "Paused · at ad platform": "已暫停 · 在廣告平台",
     "Paused · saved here only": "已暫停 · 僅儲存於此",
+    "Budget pause": "預算暫停",
+    "Paused because it passed its budget.": "因超出預算而暫停。",
+    "Not paused: it was already paused.": "未暫停：它已經是暫停狀態。",
+    "Not paused: it has ended.": "未暫停：它已結束。",
+    "Not paused: it is no longer over its budget.": "未暫停：它已不再超出預算。",
+    "Not paused: current figures could not be checked.": "未暫停：無法核實目前的數據。",
+    "Not paused: its spend is in a different currency from its budget.": "未暫停：支出與預算的幣別不同。",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "未暫停：廣告平台未確認。請到平台檢查該廣告活動。"
   },
   "pt-BR": {
     "Halted": "Interrompida",
@@ -1620,6 +1660,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Uma campanha pausada localmente fica aqui. Uma campanha pausada na plataforma de anúncios já foi enviada, mas continua desligada. Ativar os anúncios exige uma aprovação separada.",
     "Paused · at ad platform": "Pausada · na plataforma de anúncios",
     "Paused · saved here only": "Pausada · salva apenas aqui",
+    "Budget pause": "Pausa por orçamento",
+    "Paused because it passed its budget.": "Pausada porque ultrapassou o orçamento.",
+    "Not paused: it was already paused.": "Não pausada: já estava pausada.",
+    "Not paused: it has ended.": "Não pausada: já terminou.",
+    "Not paused: it is no longer over its budget.": "Não pausada: já não ultrapassa o orçamento.",
+    "Not paused: current figures could not be checked.": "Não pausada: não foi possível verificar os números atuais.",
+    "Not paused: its spend is in a different currency from its budget.": "Não pausada: o gasto está em moeda diferente do orçamento.",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "Não pausada: a plataforma de anúncios não confirmou. Verifique a campanha lá."
   },
   "ru": {
     "Halted": "Остановлено",
@@ -1890,6 +1938,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Кампания, приостановленная локально, остаётся здесь. Приостановленная на рекламной платформе кампания уже отправлена, но всё ещё выключена. Включение объявлений требует отдельного одобрения.",
     "Paused · at ad platform": "На паузе · на рекламной платформе",
     "Paused · saved here only": "На паузе · сохранено только здесь",
+    "Budget pause": "Пауза по бюджету",
+    "Paused because it passed its budget.": "Приостановлена: бюджет превышен.",
+    "Not paused: it was already paused.": "Не приостановлена: уже была на паузе.",
+    "Not paused: it has ended.": "Не приостановлена: уже завершена.",
+    "Not paused: it is no longer over its budget.": "Не приостановлена: бюджет больше не превышен.",
+    "Not paused: current figures could not be checked.": "Не приостановлена: не удалось проверить текущие данные.",
+    "Not paused: its spend is in a different currency from its budget.": "Не приостановлена: расходы и бюджет в разных валютах.",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "Не приостановлена: рекламная платформа это не подтвердила. Проверьте кампанию там."
   },
   "fa": {
     "Halted": "متوقف‌شده",
@@ -2160,6 +2216,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "کمپینی که به‌صورت محلی متوقف شده، اینجا می‌ماند. کمپین متوقف‌شده در پلتفرم تبلیغاتی ارسال شده اما هنوز خاموش است. روشن کردن تبلیغات به تأیید جداگانه نیاز دارد.",
     "Paused · at ad platform": "متوقف · در پلتفرم تبلیغاتی",
     "Paused · saved here only": "متوقف · فقط اینجا ذخیره شده",
+    "Budget pause": "توقف به دلیل بودجه",
+    "Paused because it passed its budget.": "چون از بودجه فراتر رفت متوقف شد.",
+    "Not paused: it was already paused.": "متوقف نشد: از قبل متوقف بود.",
+    "Not paused: it has ended.": "متوقف نشد: پایان یافته است.",
+    "Not paused: it is no longer over its budget.": "متوقف نشد: دیگر از بودجه فراتر نیست.",
+    "Not paused: current figures could not be checked.": "متوقف نشد: ارقام فعلی قابل بررسی نبود.",
+    "Not paused: its spend is in a different currency from its budget.": "متوقف نشد: ارز هزینه با ارز بودجه متفاوت است.",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "متوقف نشد: پلتفرم تبلیغاتی آن را تأیید نکرد. کمپین را آنجا بررسی کنید."
   },
   "ar": {
     "Halted": "متوقف",
@@ -2430,6 +2494,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "تبقى الحملة الموقوفة مؤقتاً محلياً هنا. الحملة الموقوفة مؤقتاً على منصة الإعلانات أُرسلت لكنها لا تزال متوقفة. يتطلب تشغيل الإعلانات موافقة منفصلة.",
     "Paused · at ad platform": "متوقفة مؤقتاً · على منصة الإعلانات",
     "Paused · saved here only": "متوقفة مؤقتاً · محفوظة هنا فقط",
+    "Budget pause": "إيقاف بسبب الميزانية",
+    "Paused because it passed its budget.": "أُوقفت مؤقتًا لأنها تجاوزت ميزانيتها.",
+    "Not paused: it was already paused.": "لم تُوقف: كانت متوقفة بالفعل.",
+    "Not paused: it has ended.": "لم تُوقف: لقد انتهت.",
+    "Not paused: it is no longer over its budget.": "لم تُوقف: لم تعد تتجاوز ميزانيتها.",
+    "Not paused: current figures could not be checked.": "لم تُوقف: تعذّر التحقق من الأرقام الحالية.",
+    "Not paused: its spend is in a different currency from its budget.": "لم تُوقف: عملة الإنفاق تختلف عن عملة الميزانية.",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "لم تُوقف: لم تؤكد المنصة الإعلانية ذلك. تحقّق من الحملة هناك."
   },
   "ja": {
     "Halted": "停止中",
@@ -2700,6 +2772,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "ローカルで一時停止したキャンペーンはここに残ります。広告プラットフォームで一時停止したキャンペーンは送信済みですが、広告はオフのままです。広告をオンにするには別途承認が必要です。",
     "Paused · at ad platform": "一時停止中 · 広告プラットフォーム上",
     "Paused · saved here only": "一時停止中 · ここにのみ保存",
+    "Budget pause": "予算による一時停止",
+    "Paused because it passed its budget.": "予算を超えたため一時停止しました。",
+    "Not paused: it was already paused.": "一時停止していません：すでに一時停止中でした。",
+    "Not paused: it has ended.": "一時停止していません：すでに終了しています。",
+    "Not paused: it is no longer over its budget.": "一時停止していません：もう予算を超えていません。",
+    "Not paused: current figures could not be checked.": "一時停止していません：最新の数値を確認できませんでした。",
+    "Not paused: its spend is in a different currency from its budget.": "一時停止していません：支出と予算の通貨が異なります。",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "一時停止していません：広告プラットフォームで確認できませんでした。そちらでキャンペーンをご確認ください。"
   },
   "ko": {
     "Halted": "중지됨",
@@ -2970,6 +3050,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "로컬에서 일시중지한 캠페인은 여기에 남습니다. 광고 플랫폼에서 일시중지한 캠페인은 전송되었지만 광고는 아직 꺼져 있습니다. 광고를 켜려면 별도 승인이 필요합니다.",
     "Paused · at ad platform": "일시중지 · 광고 플랫폼에 있음",
     "Paused · saved here only": "일시중지 · 여기에만 저장됨",
+    "Budget pause": "예산 일시중지",
+    "Paused because it passed its budget.": "예산을 초과하여 일시중지했습니다.",
+    "Not paused: it was already paused.": "일시중지하지 않음: 이미 일시중지되어 있었습니다.",
+    "Not paused: it has ended.": "일시중지하지 않음: 이미 종료되었습니다.",
+    "Not paused: it is no longer over its budget.": "일시중지하지 않음: 더 이상 예산을 초과하지 않습니다.",
+    "Not paused: current figures could not be checked.": "일시중지하지 않음: 최신 수치를 확인할 수 없었습니다.",
+    "Not paused: its spend is in a different currency from its budget.": "일시중지하지 않음: 지출과 예산의 통화가 다릅니다.",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "일시중지하지 않음: 광고 플랫폼에서 확인되지 않았습니다. 해당 플랫폼에서 캠페인을 확인하세요."
   },
   "pl": {
     "Halted": "Wstrzymane",
@@ -3240,6 +3328,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Lokalnie wstrzymana kampania pozostaje tutaj. Kampania wstrzymana na platformie reklamowej została wysłana, ale nadal jest wyłączona. Włączenie reklam wymaga osobnego zatwierdzenia.",
     "Paused · at ad platform": "Wstrzymana · na platformie reklamowej",
     "Paused · saved here only": "Wstrzymana · zapisana tylko tutaj",
+    "Budget pause": "Wstrzymanie z powodu budżetu",
+    "Paused because it passed its budget.": "Wstrzymano, ponieważ przekroczono budżet.",
+    "Not paused: it was already paused.": "Nie wstrzymano: kampania była już wstrzymana.",
+    "Not paused: it has ended.": "Nie wstrzymano: kampania się zakończyła.",
+    "Not paused: it is no longer over its budget.": "Nie wstrzymano: budżet nie jest już przekroczony.",
+    "Not paused: current figures could not be checked.": "Nie wstrzymano: nie udało się sprawdzić aktualnych danych.",
+    "Not paused: its spend is in a different currency from its budget.": "Nie wstrzymano: wydatki są w innej walucie niż budżet.",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "Nie wstrzymano: platforma reklamowa tego nie potwierdziła. Sprawdź tam kampanię."
   },
   "hu": {
     "Halted": "Leállítva",
@@ -3510,6 +3606,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "A helyben szüneteltetett kampány itt marad. A hirdetési platformon szüneteltetett kampányt elküldték, de még ki van kapcsolva. A hirdetések bekapcsolásához külön jóváhagyás szükséges.",
     "Paused · at ad platform": "Szünetel · a hirdetési platformon",
     "Paused · saved here only": "Szünetel · csak itt lett mentve",
+    "Budget pause": "Költségkeret miatti szüneteltetés",
+    "Paused because it passed its budget.": "Szüneteltettük, mert túllépte a költségkeretét.",
+    "Not paused: it was already paused.": "Nem szüneteltettük: már szünetelt.",
+    "Not paused: it has ended.": "Nem szüneteltettük: már véget ért.",
+    "Not paused: it is no longer over its budget.": "Nem szüneteltettük: már nem lépi túl a költségkeretet.",
+    "Not paused: current figures could not be checked.": "Nem szüneteltettük: a jelenlegi adatokat nem sikerült ellenőrizni.",
+    "Not paused: its spend is in a different currency from its budget.": "Nem szüneteltettük: a költés pénzneme eltér a költségkeretétől.",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "Nem szüneteltettük: a hirdetési platform nem igazolta vissza. Ellenőrizd ott a kampányt."
   },
   "fr": {
     "Halted": "Suspendu",
@@ -3780,6 +3884,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Une campagne mise en pause localement reste ici. Une campagne mise en pause sur une plateforme publicitaire a été envoyée, mais reste désactivée. L’activation des annonces nécessite une approbation distincte.",
     "Paused · at ad platform": "En pause · sur la plateforme publicitaire",
     "Paused · saved here only": "En pause · enregistrée ici uniquement",
+    "Budget pause": "Pause budgétaire",
+    "Paused because it passed its budget.": "Mise en pause car elle a dépassé son budget.",
+    "Not paused: it was already paused.": "Non mise en pause : elle l’était déjà.",
+    "Not paused: it has ended.": "Non mise en pause : elle est terminée.",
+    "Not paused: it is no longer over its budget.": "Non mise en pause : elle ne dépasse plus son budget.",
+    "Not paused: current figures could not be checked.": "Non mise en pause : les chiffres actuels n’ont pas pu être vérifiés.",
+    "Not paused: its spend is in a different currency from its budget.": "Non mise en pause : la dépense et le budget sont dans des devises différentes.",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "Non mise en pause : la plateforme publicitaire ne l’a pas confirmé. Vérifiez la campagne sur place."
   },
   "uk": {
     "Halted": "Зупинено",
@@ -4050,6 +4162,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Кампанія, призупинена локально, залишається тут. Призупинену на рекламній платформі кампанію надіслано, але вона досі вимкнена. Увімкнення оголошень потребує окремого схвалення.",
     "Paused · at ad platform": "Призупинено · на рекламній платформі",
     "Paused · saved here only": "Призупинено · збережено лише тут",
+    "Budget pause": "Пауза через бюджет",
+    "Paused because it passed its budget.": "Призупинено, бо бюджет перевищено.",
+    "Not paused: it was already paused.": "Не призупинено: вже була на паузі.",
+    "Not paused: it has ended.": "Не призупинено: вже завершена.",
+    "Not paused: it is no longer over its budget.": "Не призупинено: бюджет уже не перевищено.",
+    "Not paused: current figures could not be checked.": "Не призупинено: не вдалося перевірити поточні дані.",
+    "Not paused: its spend is in a different currency from its budget.": "Не призупинено: витрати й бюджет у різних валютах.",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "Не призупинено: рекламна платформа це не підтвердила. Перевірте кампанію там."
   },
   "tr": {
     "Halted": "Durduruldu",
@@ -4320,6 +4440,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Yerel olarak duraklatılan kampanya burada kalır. Reklam platformunda duraklatılan kampanya gönderilmiştir ancak hâlâ kapalıdır. Reklamları açmak ayrı onay gerektirir.",
     "Paused · at ad platform": "Duraklatıldı · reklam platformunda",
     "Paused · saved here only": "Duraklatıldı · yalnızca burada kayıtlı",
+    "Budget pause": "Bütçe duraklatması",
+    "Paused because it passed its budget.": "Bütçesini aştığı için duraklatıldı.",
+    "Not paused: it was already paused.": "Duraklatılmadı: zaten duraklatılmıştı.",
+    "Not paused: it has ended.": "Duraklatılmadı: sona ermiş.",
+    "Not paused: it is no longer over its budget.": "Duraklatılmadı: artık bütçesini aşmıyor.",
+    "Not paused: current figures could not be checked.": "Duraklatılmadı: güncel rakamlar kontrol edilemedi.",
+    "Not paused: its spend is in a different currency from its budget.": "Duraklatılmadı: harcama ile bütçenin para birimi farklı.",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "Duraklatılmadı: reklam platformu onaylamadı. Kampanyayı orada kontrol edin."
   },
   "th": {
     "Halted": "หยุดแล้ว",
@@ -4590,6 +4718,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "แคมเปญที่พักไว้ในเครื่องจะอยู่ที่นี่ แคมเปญที่พักไว้บนแพลตฟอร์มโฆษณาถูกส่งแล้ว แต่ยังปิดอยู่ การเปิดโฆษณาต้องได้รับอนุมัติแยกต่างหาก",
     "Paused · at ad platform": "พักไว้ · บนแพลตฟอร์มโฆษณา",
     "Paused · saved here only": "พักไว้ · บันทึกที่นี่เท่านั้น",
+    "Budget pause": "หยุดพักเพราะงบประมาณ",
+    "Paused because it passed its budget.": "หยุดพักเพราะใช้เกินงบประมาณ",
+    "Not paused: it was already paused.": "ไม่ได้หยุดพัก: หยุดพักอยู่แล้ว",
+    "Not paused: it has ended.": "ไม่ได้หยุดพัก: สิ้นสุดแล้ว",
+    "Not paused: it is no longer over its budget.": "ไม่ได้หยุดพัก: ไม่ได้ใช้เกินงบประมาณแล้ว",
+    "Not paused: current figures could not be checked.": "ไม่ได้หยุดพัก: ตรวจสอบตัวเลขปัจจุบันไม่ได้",
+    "Not paused: its spend is in a different currency from its budget.": "ไม่ได้หยุดพัก: สกุลเงินของค่าใช้จ่ายไม่ตรงกับงบประมาณ",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "ไม่ได้หยุดพัก: แพลตฟอร์มโฆษณาไม่ยืนยัน โปรดตรวจสอบแคมเปญที่นั่น"
   },
   "it": {
     "Halted": "Sospeso",
@@ -4860,6 +4996,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Una campagna in pausa in locale rimane qui. Una campagna in pausa su una piattaforma pubblicitaria è stata inviata, ma resta spenta. L’attivazione degli annunci richiede un’approvazione separata.",
     "Paused · at ad platform": "In pausa · sulla piattaforma pubblicitaria",
     "Paused · saved here only": "In pausa · salvata solo qui",
+    "Budget pause": "Pausa per budget",
+    "Paused because it passed its budget.": "Messa in pausa perché ha superato il budget.",
+    "Not paused: it was already paused.": "Non messa in pausa: lo era già.",
+    "Not paused: it has ended.": "Non messa in pausa: è terminata.",
+    "Not paused: it is no longer over its budget.": "Non messa in pausa: non supera più il budget.",
+    "Not paused: current figures could not be checked.": "Non messa in pausa: impossibile verificare i dati attuali.",
+    "Not paused: its spend is in a different currency from its budget.": "Non messa in pausa: la spesa è in una valuta diversa dal budget.",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "Non messa in pausa: la piattaforma pubblicitaria non l’ha confermato. Controlla lì la campagna."
   },
   "hi": {
     "Halted": "रोक दिया गया",
@@ -5130,6 +5274,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "स्थानीय रूप से रुका अभियान यहीं रहता है। विज्ञापन प्लेटफ़ॉर्म पर रुका अभियान भेजा जा चुका है, लेकिन अभी बंद है। विज्ञापन चालू करने के लिए अलग मंज़ूरी चाहिए।",
     "Paused · at ad platform": "रुका हुआ · विज्ञापन प्लेटफ़ॉर्म पर",
     "Paused · saved here only": "रुका हुआ · केवल यहीं सहेजा गया",
+    "Budget pause": "बजट के कारण रोक",
+    "Paused because it passed its budget.": "बजट पार करने के कारण रोका गया।",
+    "Not paused: it was already paused.": "नहीं रोका गया: पहले से रुका हुआ था।",
+    "Not paused: it has ended.": "नहीं रोका गया: यह समाप्त हो चुका है।",
+    "Not paused: it is no longer over its budget.": "नहीं रोका गया: अब यह बजट से ऊपर नहीं है।",
+    "Not paused: current figures could not be checked.": "नहीं रोका गया: मौजूदा आँकड़े जाँचे नहीं जा सके।",
+    "Not paused: its spend is in a different currency from its budget.": "नहीं रोका गया: खर्च और बजट की मुद्रा अलग है।",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "नहीं रोका गया: विज्ञापन प्लेटफ़ॉर्म ने पुष्टि नहीं की। वहाँ अभियान जाँचें।"
   },
   "ur": {
     "Halted": "روک دیا گیا",
@@ -5400,6 +5552,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "مقامی طور پر موقوف مہم یہیں رہتی ہے۔ اشتہاری پلیٹ فارم پر موقوف مہم بھیجی جا چکی ہے لیکن اب بھی بند ہے۔ اشتہارات چلانے کے لیے الگ منظوری درکار ہے۔",
     "Paused · at ad platform": "موقوف · اشتہاری پلیٹ فارم پر",
     "Paused · saved here only": "موقوف · صرف یہیں محفوظ",
+    "Budget pause": "بجٹ کی وجہ سے وقفہ",
+    "Paused because it passed its budget.": "بجٹ سے تجاوز کرنے کی وجہ سے روک دیا گیا۔",
+    "Not paused: it was already paused.": "نہیں روکا گیا: پہلے ہی رکی ہوئی تھی۔",
+    "Not paused: it has ended.": "نہیں روکا گیا: یہ ختم ہو چکی ہے۔",
+    "Not paused: it is no longer over its budget.": "نہیں روکا گیا: اب یہ بجٹ سے اوپر نہیں ہے۔",
+    "Not paused: current figures could not be checked.": "نہیں روکا گیا: موجودہ اعداد و شمار جانچے نہیں جا سکے۔",
+    "Not paused: its spend is in a different currency from its budget.": "نہیں روکا گیا: خرچ اور بجٹ کی کرنسی مختلف ہے۔",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "نہیں روکا گیا: اشتہاری پلیٹ فارم نے تصدیق نہیں کی۔ وہاں مہم چیک کریں۔"
   },
   "bn": {
     "Halted": "বন্ধ করা হয়েছে",
@@ -5670,6 +5830,14 @@ const existing = {
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "স্থানীয়ভাবে স্থগিত ক্যাম্পেইন এখানেই থাকে। বিজ্ঞাপন প্ল্যাটফর্মে স্থগিত ক্যাম্পেইন পাঠানো হয়েছে, তবে এখনও বন্ধ। বিজ্ঞাপন চালু করতে আলাদা অনুমোদন লাগে।",
     "Paused · at ad platform": "স্থগিত · বিজ্ঞাপন প্ল্যাটফর্মে",
     "Paused · saved here only": "স্থগিত · শুধু এখানে সংরক্ষিত",
+    "Budget pause": "বাজেটজনিত বিরতি",
+    "Paused because it passed its budget.": "বাজেট ছাড়িয়ে যাওয়ায় বিরতি দেওয়া হয়েছে।",
+    "Not paused: it was already paused.": "বিরতি দেওয়া হয়নি: আগেই বিরতিতে ছিল।",
+    "Not paused: it has ended.": "বিরতি দেওয়া হয়নি: এটি শেষ হয়ে গেছে।",
+    "Not paused: it is no longer over its budget.": "বিরতি দেওয়া হয়নি: এটি আর বাজেটের বেশি নয়।",
+    "Not paused: current figures could not be checked.": "বিরতি দেওয়া হয়নি: বর্তমান হিসাব যাচাই করা যায়নি।",
+    "Not paused: its spend is in a different currency from its budget.": "বিরতি দেওয়া হয়নি: খরচ ও বাজেটের মুদ্রা আলাদা।",
+    "Not paused: the ad platform did not confirm it. Check the campaign there.": "বিরতি দেওয়া হয়নি: বিজ্ঞাপন প্ল্যাটফর্ম নিশ্চিত করেনি। সেখানে ক্যাম্পেইনটি দেখুন।"
   }
 } as const;
 

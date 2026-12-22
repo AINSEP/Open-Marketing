@@ -26,7 +26,7 @@ function readFixtureResponse(required: { url: string; rows: Map<string, object>;
 function createFixtureResponse(required: { body: Record<string, string>; id: string; rows: Map<string, object>; badAck?: boolean }): Response {
   const { body, id, rows } = required;
   const row: Record<string, unknown> = { ...body, id, account_id: "123", configured_status: body.status };
-  for (const key of ["targeting", "special_ad_categories", "creative", "promoted_object"]) if (body[key]) row[key] = JSON.parse(body[key]);
+  for (const key of ["targeting", "special_ad_categories", "special_ad_category_country", "creative", "promoted_object"]) if (body[key]) row[key] = JSON.parse(body[key]);
   if (body.creative) row.creative = { id: JSON.parse(body.creative).creative_id };
   delete row.status; delete row.bid_strategy; rows.set(id, row);
   return Response.json(required.badAck ? { id: "bad" } : { id });
@@ -138,6 +138,17 @@ it.each([{ failPost: 2 }, { checkpointFail: 2 }])("retains first ID and stops on
   const f = fixture(options); expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "unknown", references: { campaign: "201" } } });
   expect(f.counts().posts).toBe(options.failPost ? 2 : 1);
 });
+it("sends excluded custom audiences beside geography and accepts the reordered, named readback", async () => {
+  const geo = { countries: ["US"] };
+  const f = fixture({ change: { targeting: { geo_locations: geo, age_min: 18, age_max: 65,
+    excluded_custom_audiences: [{ id: "902", name: "Customers" }, { id: "901", name: "Trial users" }] } } });
+  const plan = f.input.plan as typeof basePlan;
+  const excluded_custom_audiences = [{ id: "901" }, { id: "902" }];
+  f.input.plan = { ...plan, adset: { ...plan.adset, targeting: { ...geo, excluded_custom_audiences, age_min: 18, age_max: 65 } } };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "acknowledged" } });
+  expect(JSON.parse(f.calls[2].body.targeting)).toEqual({ geo_locations: geo, age_min: 18, age_max: 65, excluded_custom_audiences, targeting_automation: { advantage_audience: 0 } });
+});
+
 it("recovers the uniquely marked ad set after a committed 503 without creating again", async () => {
   const options: FixtureOptions = { committedPost: 2 };
   const f = fixture(options);
@@ -390,4 +401,51 @@ it("keeps readback of created ads and distinguishes an uncertain write from an u
   } });
   expect(f.counts().posts).toBe(4);
   expect(f.calls.filter(call => call.method === "POST").every(({ body }) => body.status === "PAUSED")).toBe(true);
+});
+
+it("sends a lifetime budget as lifetime_budget and reads it back", async () => {
+  const f = fixture();
+  const { dailyBudgetMinor: _daily, ...adset } = plan.adset;
+  const result = await deployCampaignPaused({ ...f.input, plan: { ...plan, adset: { ...adset, lifetimeBudgetMinor: 9000 } } });
+  expect(result).toMatchObject({ ok: true, value: { status: "acknowledged" } });
+  expect(f.calls[2].body.lifetime_budget).toBe("9000"); expect(f.calls[2].body.daily_budget).toBeUndefined();
+});
+
+it.each([{ lifetimeBudgetMinor: 9000 }, { dailyBudgetMinor: undefined }])("refuses a plan without exactly one ad set budget: %j", change => {
+  expect(campaignDeploymentPlanSchema.safeParse({ ...plan, adset: { ...plan.adset, ...change } }).success).toBe(false);
+});
+
+it("refuses a plan without an end time", () => {
+  const schedule = { start: plan.adset.schedule.start };
+  expect(campaignDeploymentPlanSchema.safeParse({ ...plan, adset: { ...plan.adset, schedule } }).success).toBe(false);
+});
+
+it.each([
+  { labelled: true, status: "acknowledged" },
+  { labelled: false, status: "unknown" },
+])("labels a political creative and reads the label back: $labelled", async ({ labelled, status }) => {
+  const f = fixture(); const writes: Record<string, string>[] = []; const rows = new Map<string, object>();
+  f.input.plan = { ...plan, campaign: { ...plan.campaign, specialAdCategories: ["ISSUES_ELECTIONS_POLITICS"], specialAdCategoryCountry: ["US"] },
+    ad: { kind: "create-ad", name: "Traffic", adsetId: { from: "adset" }, destinationUrl: plan.ad.destinationUrl,
+      assetId: "asset", digest: imageDigest, pageId: "456", instagramUserId: "789", callToAction: "LEARN_MORE", message: "Hello", headline: "Headline", description: "Free shipping", link: plan.ad.destinationUrl } };
+  f.input.assets = { readImage: async () => ({ ok: true, value: { bytes: imageBytes } }) };
+  f.input.dependencies = { ...f.input.dependencies, fetch: async (url, init) => {
+    if (init?.method === "GET") return readFixtureResponse({ url: String(url), rows, options: {} });
+    const body = init?.body instanceof FormData ? {} : Object.fromEntries(new URLSearchParams(String(init?.body)));
+    writes.push(body);
+    if (new URL(String(url)).pathname.endsWith("/adimages")) return Response.json({ images: { image: { hash: "hash" } } });
+    const stored: Record<string, string> = { ...body };
+    if (!labelled) delete stored.authorization_category;
+    return createFixtureResponse({ body: stored, id: String(200 + writes.length), rows });
+  } };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status } });
+  expect(writes[1].authorization_category).toBe("POLITICAL");
+  expect(JSON.parse(writes[2].special_ad_category_country)).toEqual(["US"]);
+});
+it("rejects a hand-written plan that declares a category without its targeting rules", () => {
+  const declared = { ...plan, campaign: { ...plan.campaign, specialAdCategories: ["HOUSING"], specialAdCategoryCountry: ["US"] } };
+  expect(campaignDeploymentPlanSchema.safeParse(declared).success).toBe(true);
+  expect(campaignDeploymentPlanSchema.safeParse({ ...declared, adset: { ...plan.adset, targeting: { countries: ["US"], age_min: 25, age_max: 65 } } }).success).toBe(false);
+  expect(campaignDeploymentPlanSchema.safeParse({ ...declared, adset: { ...plan.adset, targeting: { countries: ["DE"], age_min: 18, age_max: 65 } } }).success).toBe(false);
+  expect(campaignDeploymentPlanSchema.safeParse({ ...plan, campaign: { ...plan.campaign, specialAdCategories: ["HOUSING"] } }).success).toBe(false);
 });

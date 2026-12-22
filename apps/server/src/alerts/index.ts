@@ -1,5 +1,9 @@
 /** Server-local alerts public API; construction and imports perform no I/O. */
 export { alertCandidates, accountLocalDay, dailyPacingEvidence, lifetimePacingEvidence } from './rules.js';
+export { budgetPausePayloadSchema, budgetPauseJob, readPauseOnBudget, writePauseOnBudget, readPauseSent, writePauseSent } from './budget-pause-job.js';
+export type { BudgetPausePayload } from './budget-pause-job.js';
+export { runBudgetPause } from './budget-pause.js';
+export type { BudgetPausePorts, CampaignPacingReading } from './budget-pause.js';
 export type { AlertEvidence, AlertCandidate, PacingEvidence } from './rules.js';
 export { listAlerts, appendAlerts, acknowledgeAlert, alertQuerySchema } from './store.js';
 export { ALERT_EVALUATION_INTERVAL_MS, alertEvaluationPayloadSchema, alertEvaluationJob, enqueueAlertEvaluation, evaluateAlerts } from './jobs.js';

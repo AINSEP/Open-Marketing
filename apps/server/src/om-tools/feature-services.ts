@@ -8,11 +8,13 @@ import type { FormSettings } from './form-settings.js';
 import type { FormsService } from '@open-marketing/forms';
 import type { bindOrganicSchedules } from '../composition/organic-schedules.js';
 import type { bindPostDrafts } from '../composition/post-drafts.js';
+import type { WebReader } from '../composition/web-reader.js';
 import type { WorkspaceMemory } from './workspace-memory.js';
 import type { ReadLocalImport } from '../composition/local-import.js';
 import type { LeadEntry } from './lead-entry.js';
 import type { LeadsService } from '@open-marketing/leads';
 import type { bindTracking } from '../composition/tracking.js';
+import type { bindLeadForms } from '../composition/lead-forms.js';
 import type { pauseSentCampaign } from '../composition/campaign-pause.js';
 import type { bindMeasurementGrants } from '../composition/conversions.js';
 import type { WebEventService } from '@open-marketing/web-events';
@@ -33,10 +35,12 @@ import type { Audience } from '../composition/audience-segments.js';
 /** Composition supplies public feature services. The catalog lists tools for the supplied services. */
 export interface OmFeatureServices {
     alerts?: Pick<ReturnType<typeof bindAlerts>, 'list' | 'acknowledge'>;
+    budgetAlerts?: import('../inbound/budget-alerts.js').BudgetAlertSettingsPort;
     brand?: { repo: BrandRepoPort; clock: ClockPort };
     media?: MediaLibrary;
     readLocalImport?: ReadLocalImport;
     workspaceMemory?: WorkspaceMemory;
+    web?: WebReader;
     mediaSharing?: ReturnType<typeof createMediaSharing>;
     creative?: CreativeToolBinding;
     contacts?: ContactService;
@@ -44,6 +48,7 @@ export interface OmFeatureServices {
     formSettings?: FormSettings;
     leads?: LeadsService;
     leadEntry?: LeadEntry;
+    leadForms?: ReturnType<typeof bindLeadForms>;
     organicSchedules?: ReturnType<typeof bindOrganicSchedules>;
     postDrafts?: ReturnType<typeof bindPostDrafts>;
     webEvents?: WebEventService;

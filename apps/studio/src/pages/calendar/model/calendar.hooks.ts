@@ -23,6 +23,7 @@ type OpenInput = Pick<CalendarPageProps, 'api' | 'runtime' | 'locale' | 'host'> 
 export function useCalendarPage(props: CalendarPageProps) {
     const container = useRef<HTMLDivElement>(null);
     const [view, setView] = useState<CalendarView>({ kind: 'loading' });
+    const [attempt, setAttempt] = useState(0);
     const { api, runtime, session, host, revision, locale } = props;
     useEffect(() => {
         const element = container.current;
@@ -42,8 +43,8 @@ export function useCalendarPage(props: CalendarPageProps) {
                 setView({ kind: 'ready' });
             });
         return () => { controller.abort(); stopWatching(); mounted?.destroy(); for (const remove of release) remove(); element.replaceChildren(); };
-    }, [api, runtime, session, host, revision, locale]);
-    return { container, view };
+    }, [api, runtime, session, host, revision, locale, attempt]);
+    return { container, view, retry: () => setAttempt(count => count + 1) };
 }
 
 async function openCalendar(input: OpenInput): Promise<Outcome<MountedCalendar>> {

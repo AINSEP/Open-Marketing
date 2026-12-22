@@ -41,8 +41,11 @@ export const adCopySchema = z.strictObject({
 export type AdCallToAction = z.infer<typeof adCallToActionSchema>;
 const target = z.strictObject({
   options: z.record(z.string(), z.string()).optional().describe("Optional targeting or placement settings defined by the destination plugin."),
-  pluginId: idSchema.describe("Installed ad platform plugin ID."), connectionId: idSchema.describe("Saved integration connection ID."), accountId: idSchema.describe("Ad account ID bound to the connection."), dailyBudget: positiveMoney.describe("Requested daily budget for this account."), expectedExposure: positiveMoney.describe("Projected exposure for this destination over the campaign flight."),
-}).refine(value => value.dailyBudget.currency === value.expectedExposure.currency);
+  pluginId: idSchema.describe("Installed ad platform plugin ID."), connectionId: idSchema.describe("Saved integration connection ID."), accountId: idSchema.describe("Ad account ID bound to the connection."), dailyBudget: positiveMoney.optional().describe("Requested daily budget for this account. Give this or lifetimeBudget, never both."),
+  lifetimeBudget: positiveMoney.optional().describe("Total budget for the whole flight, on platforms that support it. It can be spent in one day, so it counts in full against the spend cap."),
+  expectedExposure: positiveMoney.describe("Projected exposure for this destination over the campaign flight. Equals lifetimeBudget when that is used."),
+}).refine(value => (value.dailyBudget === undefined) !== (value.lifetimeBudget === undefined), { message: "Give exactly one of dailyBudget or lifetimeBudget" })
+  .refine(value => [value.dailyBudget, value.lifetimeBudget].every(budget => !budget || budget.currency === value.expectedExposure.currency), { message: "Budget and expected exposure must use one currency" });
 /** V2 intent, never deployment authority. Per-account exposure is not a hard cap or FX conversion.
  * Strict JSON <=64 KiB; each ad carries its explicit HTTP(S) destination and optional neutral copy. No v1 decoder.
  * @example neutralCampaignLaunchSchema.safeParse({ schemaVersion: 2, ...intent })
@@ -50,11 +53,17 @@ const target = z.strictObject({
 export const neutralCampaignLaunchSchema = z.preprocess((value, context) => boundLaunchJson({ value, context }), z.strictObject({
   schemaVersion: z.literal(2).describe("Version of the vendor-neutral campaign plan."), operationId: idSchema.describe("Stable identifier of the new campaign plan."), name: z.string().trim().min(1).max(200).describe("Name shown in the saved campaign list."),
   objective: z.enum(["traffic", "leads", "sales"]).describe("Primary goal of the campaign."),
+  specialCategory: z.enum(["housing", "employment", "financial_services", "politics"]).optional()
+    .describe("Set when the ads are about housing, jobs, credit or other financial offers, or elections and social issues. Ad platforms limit targeting for these. Leave out otherwise."),
   schedule: z.strictObject({ window: timeWindowSchema.refine(value => value.end <= 8640000000000000).describe("Start and end of the campaign flight."),
     timezone: z.string().min(1).max(100).refine(value => validTimezone({ value })).describe("IANA time zone for presenting the schedule.") }).describe("Campaign dates and local time zone."),
   audience: z.strictObject({ countries: countries.describe("Country codes for the target audience."), localTargeting: localTargeting.optional().describe("Optional radius or postal-code targeting."),
     ageRange: z.strictObject({ min: z.int().positive().describe("Minimum age in years."), max: z.int().positive().describe("Maximum age in years.") })
       .refine(value => value.min <= value.max, { message: "Minimum age must not exceed maximum age" }).optional().describe("Optional audience age range."),
+    gender: z.enum(["female", "male"]).optional().describe("Optional single gender to show the ads to. Leave out to reach everyone."),
+    interests: z.array(z.string().trim().min(1).max(80)).min(1).max(10)
+      .refine(values => new Set(values.map(value => value.toLowerCase())).size === values.length).optional()
+      .describe("Optional distinct interest names exactly as the ad platform spells them. People matching any one are reached."),
     searchTerms: z.array(z.string().trim().min(1).max(80)).min(1).max(50)
       .refine(values => new Set(values.map(value => value.toLowerCase())).size === values.length).optional().describe("Optional distinct search terms for search advertising."),
   }).refine(value => value.localTargeting?.kind !== "postal" || value.countries.length === 1).describe("Audience geography and optional targeting details."),

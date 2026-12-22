@@ -33,8 +33,10 @@ export function translateCampaign(required: CampaignTranslationInput): Outcome<T
   const bindings = resolvedLocations({ campaign, target, resolved });
   if (!bindings.ok) return bindings;
   const locations = bindings.value;
-  const budget = target.dailyBudget.minorUnits / 100;
-  if (!Number.isSafeInteger(target.dailyBudget.minorUnits) || Math.round(budget * 100) !== target.dailyBudget.minorUnits) return failure({ code: "invalid_input", message: "TikTok budget cannot be represented exactly" });
+  const minorUnits = target.dailyBudget?.minorUnits;
+  if (minorUnits === undefined) return failure({ code: "invalid_input", message: "TikTok campaigns use a daily budget" });
+  const budget = minorUnits / 100;
+  if (!Number.isSafeInteger(minorUnits) || Math.round(budget * 100) !== minorUnits) return failure({ code: "invalid_input", message: "TikTok budget cannot be represented exactly" });
   const schedule = utcSchedule({ window: campaign.schedule.window });
   if (!schedule.ok) return schedule;
   return parseBoundary({ schema: campaignDeploymentPlanSchema, input: {
@@ -47,7 +49,7 @@ export function translateCampaign(required: CampaignTranslationInput): Outcome<T
  * mismatched destination is unsupported. No inferred vendor locations. O(c) for <=20 countries. */
 function resolvedLocations(required: { campaign: CampaignTranslationInput["campaign"]; target: CampaignTranslationInput["target"]; resolved: z.infer<typeof resolvedSchema> }): Outcome<Map<string, string>> {
   const { campaign, target, resolved } = required;
-  if (target.accountId !== resolved.accountId || target.dailyBudget.currency !== resolved.currency || campaign.schedule.timezone !== resolved.timezone) return failure({ code: "conflict", message: "TikTok account, currency or timezone differs" });
+  if (target.accountId !== resolved.accountId || target.dailyBudget?.currency !== resolved.currency || campaign.schedule.timezone !== resolved.timezone) return failure({ code: "conflict", message: "TikTok account, currency or timezone differs" });
   if (campaign.ads[0].creativeId !== resolved.creativeId || campaign.creativeDigest !== resolved.creativeDigest) return failure({ code: "conflict", message: "TikTok creative differs from intent" });
   if (campaign.ads[0].destinationUrl !== resolved.creative.landingPageUrl) return failure({ code: "not_implemented", message: "TikTok resolved landing URL differs from the requested destination" });
   const locations = new Map(resolved.locations.map(location => [location.country, location.id]));

@@ -13,7 +13,7 @@ type Calendar = { timezone: string; calendar?: SafetyCalendarPort };
 type Accounting = Calendar & { reservations: Reservations; now: number };
 type DayRange = { first: number; last: number };
 type Flight = DayRange & { share: bigint; ceiling?: bigint; currency: string };
-type Period = "daily" | "monthly";
+type Period = "daily" | "weekly" | "monthly";
 type Denial = { allowed: false; period: Period; remaining: number; needed: number; message: string };
 
 /** Project onto local date ordinals so DST hours do not change the count of calendar days. */
@@ -26,6 +26,12 @@ function monthAt(required: { day: number }): DayRange {
  const date = new Date(required.day * DAY_MS);
  const next = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
  return { first: required.day - date.getUTCDate() + 1, last: Number.isFinite(next) ? next / DAY_MS - 1 : LAST_DATE_MS / DAY_MS };
+}
+
+/** Monday to Sunday. Day ordinal 0 (1970-01-01) was a Thursday. */
+function weekAt(required: { day: number }): DayRange {
+ const first = required.day - ((((required.day + 3) % 7) + 7) % 7);
+ return { first, last: first + 6 };
 }
 
 /** Flights are half-open. Use an evidenced daily ceiling when present, or the legacy elapsed-day share. */
@@ -87,11 +93,15 @@ function checkPeriod(required: { flights: readonly Flight[]; candidate: Flight; 
  const room = BigInt(limit.minorUnits) - (used ?? 0n);
  if (used !== null && needed <= room) return null;
  const date = new Date(range.first * DAY_MS).toISOString().split("T")[0];
- const label = period === "daily" ? date : date.slice(0, -3);
+ const label = { daily: date, weekly: `the week of ${date}`, monthly: date.slice(0, -3) }[period];
  const prefix = `Workspace ${period} ad-spend cap`;
  if (used === null) return { allowed: false, period, remaining: 0, needed: Number(needed), message: `${prefix}: currency mismatch on ${label}` };
  const remaining = room < 0n ? 0n : room;
  return { allowed: false, period, remaining: Number(remaining), needed: Number(needed), message: `${prefix}: ${formatAmount({ amount: remaining, currency })} left on ${label}; this needs ${formatAmount({ amount: needed, currency })}` };
+}
+
+function mixedCurrency({ cap, candidate }: { cap: AdSpendCap; candidate: Exposure }): boolean {
+ return [candidate.amount, cap.monthly, cap.weekly ?? cap.daily].some(amount => amount.currency !== cap.daily.currency);
 }
 
 /** v1 counts only OM reservations, including unknown outcomes through their full windows.
@@ -102,13 +112,20 @@ export function capDecision(required: Accounting & { cap: AdSpendCap | null; can
  if (!cap || !candidate) return { allowed: true };
  const denied = { allowed: false, period: "daily", remaining: 0, needed: candidate.amount.minorUnits } as const;
  const prefix = "Workspace daily ad-spend cap";
- if (candidate.amount.currency !== cap.daily.currency || cap.daily.currency !== cap.monthly.currency) return { ...denied, message: `${prefix}: currency mismatch` };
+ if (mixedCurrency({ cap, candidate })) return { ...denied, message: `${prefix}: currency mismatch` };
  if (!validTimezone(required)) return { ...denied, message: `${prefix}: invalid owner timezone` };
  if (candidate.window.end - candidate.window.start > 400 * DAY_MS) return { ...denied, message: `${prefix}: flight exceeds 400 days` };
  const flight = flightFor({ exposure: candidate, timezone, calendar: required.calendar });
  const flights = reservedFlights(required);
  if (!flight || !flights) return { ...denied, message: `${prefix}: invalid flight window` };
- return checkFlight({ cap, flight, flights });
+ return explainLifetime({ decision: checkFlight({ cap, flight, flights }), candidate });
+}
+
+/** Meta and similar platforms may spend a whole lifetime budget in one day, so say why the total counts. */
+function explainLifetime(required: { decision: { allowed: true } | Denial; candidate: Exposure }): { allowed: true } | Denial {
+ const { decision, candidate } = required;
+ if (decision.allowed || !candidate.lifetimeBudget) return decision;
+ return { ...decision, message: `${decision.message}. A lifetime budget can be spent in one day, so it counts in full against the ${decision.period} cap. Raise the cap or use a daily budget.` };
 }
 
 function checkFlight(required: { cap: AdSpendCap; flight: Flight; flights: readonly Flight[] }): { allowed: true } | Denial {
@@ -117,13 +134,20 @@ function checkFlight(required: { cap: AdSpendCap; flight: Flight; flights: reado
   const denial = checkPeriod({ flights, candidate: flight, range: { first: day, last: day }, limit: cap.daily, period: "daily" });
   if (denial) return denial;
  }
+ const weekly = cap.weekly && checkRanges({ flight, flights, rangeAt: weekAt, limit: cap.weekly, period: "weekly" });
+ return weekly || checkRanges({ flight, flights, rangeAt: monthAt, limit: cap.monthly, period: "monthly" }) || { allowed: true };
+}
+
+/** Every calendar week or month the flight touches must have room. */
+function checkRanges(required: { flight: Flight; flights: readonly Flight[]; rangeAt(input: { day: number }): DayRange; limit: Money; period: Period }): Denial | null {
+ const { flight, flights, rangeAt, limit, period } = required;
  for (let day = flight.first; day <= flight.last;) {
-  const range = monthAt({ day });
-  const denial = checkPeriod({ flights, candidate: flight, range, limit: cap.monthly, period: "monthly" });
+  const range = rangeAt({ day });
+  const denial = checkPeriod({ flights, candidate: flight, range, limit, period });
   if (denial) return denial;
   day = range.last + 1;
  }
- return { allowed: true };
+ return null;
 }
 
 export function adSpendCapView(required: Accounting & { cap: AdSpendCap | null }): Outcome<AdSpendCapView | null> {
@@ -135,8 +159,11 @@ export function adSpendCapView(required: Accounting & { cap: AdSpendCap | null }
  if (!flights || !Number.isFinite(day)) return failure({ code: "unavailable", message: "Ad-spend calendar unavailable" });
  const currency = cap.daily.currency;
  const today = reservedUsage({ flights, currency, range: { first: day, last: day } });
+ /* A week can reach into last month, so it is only counted when a weekly cap is set. */
+ const thisWeek = cap.weekly ? reservedUsage({ flights, currency, range: weekAt({ day }) }) : 0n;
  const thisMonth = reservedUsage({ flights, currency, range: monthAt({ day }) });
- if (today === null || thisMonth === null) return failure({ code: "unavailable", message: "Ad-spend reservations use a different currency" });
- if (!Number.isSafeInteger(Number(today)) || !Number.isSafeInteger(Number(thisMonth))) return failure({ code: "unavailable", message: "Ad-spend usage exceeds the supported amount" });
- return success({ value: { ...cap, usedToday: { currency, minorUnits: Number(today) }, usedThisMonth: { currency, minorUnits: Number(thisMonth) } } });
+ if (today === null || thisWeek === null || thisMonth === null) return failure({ code: "unavailable", message: "Ad-spend reservations use a different currency" });
+ if ([today, thisWeek, thisMonth].some(used => !Number.isSafeInteger(Number(used)))) return failure({ code: "unavailable", message: "Ad-spend usage exceeds the supported amount" });
+ return success({ value: { ...cap, usedToday: { currency, minorUnits: Number(today) },
+  ...(cap.weekly ? { usedThisWeek: { currency, minorUnits: Number(thisWeek) } } : {}), usedThisMonth: { currency, minorUnits: Number(thisMonth) } } });
 }

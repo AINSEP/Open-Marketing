@@ -3,6 +3,7 @@ import { Badge, Select } from '@jini-ai/ui-kit/react';
 import type { ReactNode } from 'react';
 import type { AssistantSettings } from '@open-marketing/contracts';
 import { PageTabs } from '../../shared/ui/PageTabs.js';
+import { RetryButton } from '../../shared/ui/RetryButton.js';
 import { pickerId, type Runtime } from '../../widgets/om-chat/index.js';
 import { useAgentRuntimes, type AgentRuntimeProps } from './ai-agents.hooks.js';
 import { cliDiagnostic, modelStatusLabel, pluginSetupHref, readinessLabel } from './runtime.rules.js';
@@ -45,7 +46,7 @@ export function AgentRuntimes(props: AgentRuntimeProps & { addons: ReactNode }) 
 function StartChat({ page }: { page: ReturnType<typeof useAgentRuntimes> }) {
   const t = useT();
   return <div className="ai-agents-actions">
-    {page.error && <p role="alert" className="error-notice">{page.error}</p>}
+    {page.error && <><p role="alert" className="error-notice">{page.error}</p><RetryButton onRetry={page.start} /></>}
     <button type="button" data-agent-element="ai-agents-start-chat" disabled={page.disabled} onClick={page.start}>{t('Start chat')}</button>
   </div>;
 }

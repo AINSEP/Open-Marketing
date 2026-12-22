@@ -33,6 +33,7 @@ import { bindServerAddons, type AddonEffects, type SyncAddonOAuth } from './addo
 import { readAddonCatalog } from '../addon-tools.js';
 import type { Addons } from '../addons.js';
 import { createSqlToolOperationStore } from '../tool-operations.js';
+import type { WebReader } from './web-reader.js';
 import { buildOmToolDefinitions, createOmTools, runCancelDefinition, runCancelToolName, savedResultsDefinition, savedResultsToolName } from '../om-tools.js';
 import { withProjectionInvalidation } from '../om-tools/projection-invalidation.js';
 import { runOmSiteGuide, siteGuideDefinition } from '../site-guide.js';
@@ -81,11 +82,14 @@ import { createNoteStore, type NoteStoreFilesystemPort } from '@jini-ai/memory';
 import { bindLocalImport } from './local-import.js';
 import type { GuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { bindLeadImport } from './lead-import.js';
+import { bindLeadForms } from './lead-forms.js';
 import { bindForms, seedSandboxForm } from './forms.js';
 import { bindReporting } from './reporting.js';
 import { bindSavedReports } from './saved-reports.js';
 import { bindAudience } from './audience-segments.js';
 import { bindAlerts } from './alerts.js';
+import { bindBudgetPause } from './budget-pause.js';
+import { handleBudgetAlertsRequest } from '../inbound/budget-alerts.js';
 import { bindIdentity, createVisitTokens, localKey, observedCampaignMembership } from './identity.js';
 import { bindTracking } from './tracking.js';
 import { createSqlContactRepo } from '@open-marketing/contacts';
@@ -174,6 +178,8 @@ export interface ServerBootIo extends HttpEffects {
     readonly calendar?: { plugin: CalendarPlugin; page?: Omit<CalendarPageReader, 'findVerdict'> };
     /** Page readers for the bundled Jini Office plugin; `openCapture` replaces Google Chrome for slide export in tests. */
     readonly office?: BundledOffice;
+    /** Public web search and page reading for assistant runs; serve.ts supplies it. */
+    readonly web?: WebReader;
     readonly connectorRegistryFetch?: RegistryFetch;
     readonly oauth?: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     readonly loadCredentialMaster?: (required: { configuration: KeyringConfiguration; masterHex?: string }) => Promise<Outcome<Uint8Array>>;
@@ -181,7 +187,10 @@ export interface ServerBootIo extends HttpEffects {
     readonly studioAsset?: StudioAssetSource;
 }
 /** Explicit owned lifecycle returned after successful boot. stop is idempotent and closes SQLite last. */
-export interface BootedServer { readonly studioUrl: string; stop(required: Record<string, never>): Promise<Outcome<void>> }
+export interface BootedServer { readonly studioUrl: string;
+    /** For the process that started the server only. Never log or store the returned link. */
+    renewSignInLink(required: Record<string, never>): string;
+    stop(required: Record<string, never>): Promise<Outcome<void>> }
 interface BootResources { trace?: Awaited<ReturnType<typeof bindSqliteTrace>>; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
@@ -350,6 +359,8 @@ function handleOwnerApi(required: {
         if (!required.providerSettings) return Promise.resolve({ status: 503, body: localFailure({ message: 'Provider settings unavailable' }) });
         return handleProviderSettingsRequest({ ...required.providerSettings, request: required.request, context: required.context });
     }
+    if (required.request.path.startsWith('/api/addons/v1/budget-alerts'))
+        return handleBudgetAlertsRequest({ request: required.request, context: required.context, settings: required.services.budgetAlerts });
     if (required.request.path.startsWith('/api/addons/v1/integrations')) return handleIntegrationRequest(required);
     return handleOwnerRequest(required);
 }
@@ -594,16 +605,20 @@ export async function bootServer(required: {
         Object.assign(services, { safety: { ...services.safety, halt: halt.halt, resume: halt.safety.resumeAccount },
             accountLabel: bindAccountLabel({ bindings: catalogScope.accountBindings, host: pluginBackends, ids: required.ids }), campaignPause: halt.pause });
         const ownerSettings = bootOwnerSettings({ addons: resources.addons, unit: database.unit, timezone: config.value.timezone, ownerEmail: config.value.ownerEmail, pluginBackends });
-        const alerts = bindAlerts({ unit: database.unit, clock: required.clock, ids: required.ids, confirmations: resources.confirmations, approver: services.approver!,
+        const alertDependencies = { unit: database.unit, clock: required.clock, ids: required.ids, confirmations: resources.confirmations, approver: services.approver!,
             accountBindings: catalogScope.accountBindings, db: campaignDb, reporting, host: pluginBackends, schedule: required.io.schedule, observer: required.observer,
-            intervalMs: required.io.alertEvaluationIntervalMs });
+            intervalMs: required.io.alertEvaluationIntervalMs };
+        const alerts = bindAlerts(alertDependencies);
         services.alerts = alerts;
+        const budgetPause = bindBudgetPause({ ...alertDependencies, integrations, campaigns: services.campaigns, deployedCampaign: halt.stopTargets,
+            pause: pluginBackends?.pauseCampaign });
+        services.budgetAlerts = budgetPause;
         const organicSchedules = bindOrganicSchedules({ ...required, unit: database.unit, owner: context,
             definitions: input => pluginBackends?.definitions(input) ?? Promise.resolve({ ok: true as const, value: [] }),
             dispatch: input => resources.tools!.dispatch(input), operation: input => resources.tools!.operation(input) });
         services.organicSchedules = organicSchedules;
         services.postDrafts = bindPostDrafts({ unit: database.unit, clock: required.clock });
-        resources.workers = createFormWorkers({ organicSchedules, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule });
+        resources.workers = createFormWorkers({ organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule });
         phase = 'alert seeding';
         await alerts.seed({ context });
         const authorize: Parameters<typeof createOmTools>[0]['authorize'] = input => input.context.principal.kind === 'owner'
@@ -652,6 +667,7 @@ export async function bootServer(required: {
                 return { ok: true, value };
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
+        services.leadForms = bindLeadForms({ host: pluginBackends, manual: services.leadEntry! });
         resources.tools = createOmTools({ store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }), clock: required.clock, observer: required.observer,
             confirmations: resources.confirmations, testSelfApproval, authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
         phase = 'tool recovery';
@@ -678,18 +694,20 @@ export async function bootServer(required: {
         const studioUrl = auth.studioUrl({ origin });
         required.io.ready({ studioUrl });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
-        return { ok: true, value: { studioUrl, stop: () => stopResources({ resources }) } };
+        return { ok: true, value: { studioUrl, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),
+            stop: () => stopResources({ resources }) } };
     } catch (error) {
         return failedBoot({ resources, context, observer: required.observer, phase, cause: error });
     }
 }
 
 /** An automatically selected port can be reused when the same workspace restarts. */
-function bindWorkspaceFileServices(required: { io: Pick<ServerBootIo, 'memoryFiles' | 'importFiles'>; stateRoot: string;
+function bindWorkspaceFileServices(required: { io: Pick<ServerBootIo, 'memoryFiles' | 'importFiles' | 'web'>; stateRoot: string;
     clock: ClockPort; ids: IdPort; services: OmFeatureServices; runScope: Parameters<typeof bindLocalImport>[0]['runScope'] }): void {
     const { io, stateRoot, services, runScope } = required;
     if (io.memoryFiles) services.workspaceMemory = { stateRoot, notes: createNoteStore({ validTypes: ['fact'], defaultType: 'fact' },
         { filesystem: io.memoryFiles, now: () => required.clock.now({}), ids: () => required.ids.next({}) }) };
+    services.web = io.web;
     if (io.importFiles) services.readLocalImport = bindLocalImport({ stateRoot, filesystem: io.importFiles, runScope });
 }
 
@@ -1002,7 +1020,7 @@ function bindBootHalt(required: { services: OwnerServices; audit: Parameters<typ
     const jobs = bindAgentPluginJobs(required);
     return { ...bindAgentPluginHaltJobs({ ...required, safety,
         targets: input => required.pluginBackends ? buildHaltTargets({ ...ports, ...input }) : Promise.resolve({ ok: true, value: [] }),
-        stop: input => required.pluginBackends?.haltStop(input) ?? unavailable() }), safety,
+        stop: input => required.pluginBackends?.haltStop(input) ?? unavailable() }), safety, stopTargets: jobs.campaignStopTargets,
         // A hand pause reuses the same deployment evidence and connection list as the halt targets.
         pause: (input: { context: CallContext; campaignId: string; operationId: string }, optional?: CallOptions) => pauseSentCampaign({ ...input,
             listConnections: ports.listConnections, deployedCampaign: (read, options) => jobs.campaignStopTargets({ context: read.context, campaignId: read.campaignId }, options),

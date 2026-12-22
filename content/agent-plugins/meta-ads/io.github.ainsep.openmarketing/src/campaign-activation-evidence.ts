@@ -53,7 +53,7 @@ function spendingEvidence(required: { input: CapabilityInput<"campaign.activatio
   const dailyCeiling = money({ amount: cap.data, currency, roundUp: true });
   const accountCap = money({ amount: spend_cap, currency, roundUp: true });
   const material = { accountId, campaignId: campaign.id, timezone, coverage: budget.coverage, configuredBudget: budget.configuredBudget,
-    dailyCeiling, flightCeiling: dailyCeiling };
+    dailyCeiling, flightCeiling: dailyCeiling, ...(budget.budgetKind && { budgetKind: budget.budgetKind }) };
   const materialDigest = digest({ value: { ...material, accountCap, billingProof: required.billingProof, version: adsGraphVersion, budgets: budget.budgets,
     entities: entities.map(({ effective: _effective, ...entity }) => entity) } });
   const accountLimit = { scope: "account", semantics: "resettable_cumulative", cap: accountCap,
@@ -85,22 +85,27 @@ function fixedBudget(required: { campaign: Entity; sets: Entity[]; currency: str
   if (!expected.success) return;
   const budgets: [string, string][] = [];
   let total = 0n;
+  const budgetKind = sets.every(set => isUnset({ value: set.daily_budget })) ? "lifetime" as const : undefined;
   for (const set of sets) {
     const window = schedule.safeParse(set);
-    const amount = units.safeParse(set.daily_budget);
-    if (!window.success || !amount.success || amount.data === 0n || !unsetBudget({ row: set, adSet: true })) return;
+    const amount = units.safeParse(budgetKind ? set.lifetime_budget : set.daily_budget);
+    const other = budgetKind ? set.daily_budget : set.lifetime_budget;
+    if (!window.success || !amount.success || amount.data === 0n || set.is_budget_schedule_enabled !== false || !isUnset({ value: other })) return;
     if (window.data.start !== expected.data.start || window.data.end !== expected.data.end) return;
     budgets.push([set.id, String(amount.data)]);
     total += amount.data;
   }
   const configuredBudget = money({ amount: total, currency, roundUp: true });
   if (configuredBudget.minorUnits !== money({ amount: total, currency, roundUp: false }).minorUnits) return;
-  return { budgets: budgets.sort(), coverage: expected.data, configuredBudget };
+  return { budgets: budgets.sort(), coverage: expected.data, configuredBudget, budgetKind };
 }
 
-function unsetBudget({ row, adSet }: { row: Entity; adSet?: boolean }): boolean {
-  const unset = new Set([undefined, "0"]);
-  return row.is_budget_schedule_enabled === false && unset.has(row.lifetime_budget) && (adSet || unset.has(row.daily_budget));
+function unsetBudget({ row }: { row: Entity }): boolean {
+  return row.is_budget_schedule_enabled === false && isUnset({ value: row.lifetime_budget }) && isUnset({ value: row.daily_budget });
+}
+
+function isUnset({ value }: { value: string | undefined }): boolean {
+  return value === undefined || value === "0";
 }
 
 /** Use exact integer arithmetic. The contract rejects out-of-range results before they can authorize spend. */

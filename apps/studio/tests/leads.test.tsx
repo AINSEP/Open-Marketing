@@ -89,6 +89,18 @@ it('shows an empty inbox, disables erased rows, and rejects malformed tool outpu
   await screen.findByText('Lead inbox unavailable.');
 });
 
+it('reads the inbox again on Try again, with the filter unchanged', async () => {
+  const f = fixture({ items: [] });
+  vi.mocked(f.tool).mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Fixture', retryable: true } });
+  render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
+  await screen.findByText('Lead inbox unavailable.');
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await screen.findByText('No leads yet.');
+  expect(f.tool).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(f.tool).mock.calls[1]![0].call.input).toEqual(vi.mocked(f.tool).mock.calls[0]![0].call.input);
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});
+
 it('sends a wire-safe email-only lead and refreshes the list', async () => {
   const f = fixture({ items: [] });
   const tool = vi.fn<NonNullable<StudioApiPort['tool']>>().mockResolvedValue({
@@ -105,6 +117,34 @@ it('sends a wire-safe email-only lead and refreshes the list', async () => {
   const call = tool.mock.calls[1][0].call;
   expect(call.name).toBe('om_leads_add');
   expect(call.input).toStrictEqual({ name: 'Taylor Moss', email: 'taylor@example.test', source: 'Manual referral', consent: 'unknown' });
+});
+
+it('asks the enquiry time only for a call or booking and sends it with its zone', async () => {
+  const f = fixture({ items: [] });
+  const tool = vi.fn<NonNullable<StudioApiPort['tool']>>().mockResolvedValue({
+    ok: true, value: { status: 'completed', output: { items: [], cursor: null } },
+  });
+  render(<LeadsPage api={{ ...f.api, tool }} runtime={f.host.runtime} />);
+  await screen.findByText('No leads yet.');
+  expect(screen.queryByLabelText('Enquiry time')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Enquiry type'), { target: { value: 'call' } });
+  fireEvent.change(screen.getByLabelText('Enquiry time'), { target: { value: '2026-05-04T14:30' } });
+  fireEvent.change(screen.getByLabelText('Lead name'), { target: { value: 'Taylor Moss' } });
+  fireEvent.change(screen.getByLabelText('Lead email'), { target: { value: 'taylor@example.test' } });
+  fireEvent.change(screen.getByLabelText('Lead source'), { target: { value: 'Front desk' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add lead' }));
+  await screen.findByText('No leads yet.');
+  expect(tool.mock.calls[1][0].call.input).toStrictEqual({ name: 'Taylor Moss', email: 'taylor@example.test', source: 'Front desk', consent: 'unknown',
+    kind: 'call', enquiredAt: new Date('2026-05-04T14:30').toISOString() });
+});
+
+it('says plainly when a call has no ad click behind it', async () => {
+  const f = fixture({ items: [{ ...unattributed, source: { kind: 'call', ref: 'entry-1' },
+    manual: { name: 'Riley Finch', source: 'Front desk', consent: 'unknown' } }] });
+  render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
+  const row = (await screen.findByText('Riley Finch')).closest('li')!;
+  expect(within(row).getByText('No ad click found for this contact')).toBeTruthy();
+  expect(within(row).getByText('Phone enquiry')).toBeTruthy();
 });
 
 it('lists an imported lead compactly: name, visible source chip, tags, stage and date, without per-row consent noise', async () => {

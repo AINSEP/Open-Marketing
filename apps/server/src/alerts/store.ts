@@ -4,6 +4,7 @@ import { approverRefSchema, callContextSchema, epochSchema, idSchema, pageQueryS
 import type { ApproverRef, CallContext, ClockPort, IdPort, Outcome, Page, PageQuery, UnitOfWork } from '@open-marketing/contracts';
 import { alertFailure, alertCandidateSchema, type AlertCandidate } from './rules.js';
 import { ALERT_EMAIL_DEFINITION_DIGEST, enqueueAlertEmail } from './email.js';
+import { enqueueBudgetPause } from './budget-pause-job.js';
 
 const acknowledgementActor = z.union([approverRefSchema, principalSchema.options[1]]);
 export const alertNoticeSchema = z.strictObject({ noticeId: idSchema, createdAt: epochSchema, candidate: alertCandidateSchema,
@@ -79,6 +80,7 @@ export async function listAlerts(required: { context: CallContext; query: PageQu
     } catch { return alertFailure({ code: 'unavailable', message: 'Alert listing unavailable' }); }
 }
 /** Append once, retaining dedup identity after acknowledgement. A supplied session joins its root.
+ * A real overspend also queues that campaign's pause job here, in the same transaction.
  * Returns inserted count, invalid_input or unavailable; any failed batch rolls back.
  * Bound emails enqueue in the SAME transaction; any failed enqueue rolls the entire batch back.
  * @example appendAlerts({ context, candidates, unit, clock, ids }, { email: { senderConnectionId } })
@@ -93,6 +95,12 @@ export async function appendAlerts(required: { context: CallContext; candidates:
         return await required.unit.transaction({ work: async ({ session }): Promise<Outcome<number>> => {
             let inserted = 0;
             for (const candidate of candidates) {
+                // Queued before the dedup check: an earlier projection notice may already hold today's key.
+                if (candidate.kind === 'pacing' && candidate.overspent) {
+                    const pause = await enqueueBudgetPause({ ...required, context, unit: session,
+                        payload: { campaign: candidate.campaign, localDay: candidate.localDay } });
+                    if (!pause.ok) return pause;
+                }
                 const noticeId = idSchema.parse(required.ids.next({}));
                 const row = await session.query({ text: `INSERT INTO server_alert_notice
                     (owner_id,workspace_id,notice_id,dedup_key,created_at,candidate) VALUES ($1,$2,$3,$4,$5,$6)

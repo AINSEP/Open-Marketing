@@ -58,7 +58,7 @@ async function captureAcceptanceEvidence(required: {
 
 /** Select the first projected paid claim in newest-first repository order; a page without
  * one stays unattributed. O(n) time, O(1) space, n <=100. */
-function latestPaidTouch(required: { touches: readonly AttributionTouch[] }): LeadAttribution {
+export function latestPaidTouch(required: { touches: readonly AttributionTouch[] }): LeadAttribution {
     for (const touch of required.touches) {
         const campaign = parseCampaignKey({ value: touch.campaignId });
         if (campaign.ok) return { campaign: campaign.value, touchId: touch.touchId, touchedAt: touch.occurredAt, modelVersion: 'last_paid_touch_30d.v1' };

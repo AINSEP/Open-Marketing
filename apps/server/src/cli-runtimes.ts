@@ -59,18 +59,24 @@ function unavailableReason(required: { declared: Declared; runtime?: CliRuntime;
  if (!runtime.models.length) return 'No concrete model is available from this CLI.';
  return undefined;
 }
+/** Names only: a key the owner selected that resolved to no value. The runtime stays selectable. */
+function missingKeyReason({ names }: { names: readonly string[] }): string | undefined {
+ if (!names.length) return undefined;
+ return ('Provider key not set: ' + names.join(', ') + '. Add it to your shell profile, then Rescan.').slice(0, 200);
+}
 /** CLI ids occupy their own picker namespace; the saved provider remains the owning plugin id. */
 function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime }): Runtime {
  const { declared, runtime } = required;
  const discoveryPending = runtime?.discoveryPending === true;
  const reason = unavailableReason({ ...required, discoveryPending });
+ const diagnostic = reason ?? missingKeyReason({ names: runtime?.missingProviderEnv ?? [] });
  return { id: 'cli:' + declared.declaration.runtimeId, provider: declared.id, mode: 'cli', runtimeId: declared.declaration.runtimeId,
   // Omit, never undefined: tool receipts are strict JSON and reject undefined values.
   ...(runtime?.supportsNativeBrowserExtension && declared.declaration.nativeBrowserLabel ? { nativeBrowserLabel: declared.declaration.nativeBrowserLabel } : {}),
   name: declared.declaration.label ?? runtime?.name ?? declared.declaration.runtimeId, discoveryPending, supportsSubagents: runtime?.supportsSubagents === true, available: reason === undefined,
   ...(runtime ? { installed: runtime.installed } : {}), authStatus: runtime?.authStatus ?? 'unknown', modelsSource: runtime?.modelsSource ?? 'unknown',
   ...launchableChoices({ declaration: declared.declaration, runtime }), fullAccessOnly: runtime?.fullAccessOnly === true || declared.declaration.fullAccessOnly === true || runtime?.supportsNativeToolAccess === false,
-  ...((runtime?.notice ?? declared.declaration.notice) ? { notice: runtime?.notice ?? declared.declaration.notice } : {}), ...(reason ? { diagnostic: reason } : {}) };
+  ...((runtime?.notice ?? declared.declaration.notice) ? { notice: runtime?.notice ?? declared.declaration.notice } : {}), ...(diagnostic ? { diagnostic } : {}) };
 }
 /** Without an effort carrier the plugin cannot launch a chosen effort, so only the CLI default stays selectable. */
 function launchableChoices(required: { declaration: CliDeclaration; runtime?: CliRuntime }): Pick<Runtime, 'models' | 'reasoningOptions'> {

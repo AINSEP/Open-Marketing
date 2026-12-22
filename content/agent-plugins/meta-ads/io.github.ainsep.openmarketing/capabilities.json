@@ -16,7 +16,7 @@
       "capabilityId": "campaign.activate-exact.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "7af7d652cf4d194c222aa264abc661b7ec9e8cc38561c080eb9ab811ded2ceaf",
+      "schemaFingerprint": "373ac85cf2d65531d94a69237154063a329d89541ab481e8fc97a23b9a06aec3",
       "admitted": true,
       "effects": [
         "ad_spend"
@@ -26,7 +26,7 @@
       "capabilityId": "campaign.cut.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "7af7d652cf4d194c222aa264abc661b7ec9e8cc38561c080eb9ab811ded2ceaf",
+      "schemaFingerprint": "373ac85cf2d65531d94a69237154063a329d89541ab481e8fc97a23b9a06aec3",
       "admitted": true,
       "effects": [
         "write"
@@ -36,7 +36,7 @@
       "capabilityId": "campaign.stop-only.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "7af7d652cf4d194c222aa264abc661b7ec9e8cc38561c080eb9ab811ded2ceaf",
+      "schemaFingerprint": "373ac85cf2d65531d94a69237154063a329d89541ab481e8fc97a23b9a06aec3",
       "admitted": true,
       "effects": [
         "halt_stop"
@@ -46,7 +46,7 @@
       "capabilityId": "campaign.activation-evidence.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "a5bddfa7ba728d7cd75825d7a450da4621573c41007438d89aedeebf6393bb44",
+      "schemaFingerprint": "2f1facc81b7eb3299694bbdb23f9a9c1e5ba8eba67aff5cb5c73a685644322b3",
       "admitted": true,
       "effects": [
         "read"
@@ -157,6 +157,26 @@
       "version": 1,
       "pluginId": "meta-ads",
       "schemaFingerprint": "6c114dece28a02d8d1c1be5a777fb40a3744ffc5d7a5b4a68ab87d7cbc3a06b6",
+      "admitted": true,
+      "effects": [
+        "read"
+      ]
+    },
+    {
+      "capabilityId": "lead.forms-list.v1",
+      "version": 1,
+      "pluginId": "meta-ads",
+      "schemaFingerprint": "746b2e5bc0f7495605a18ee421711ee200bf194fd45bac5e76fe85a7f5b38325",
+      "admitted": true,
+      "effects": [
+        "read"
+      ]
+    },
+    {
+      "capabilityId": "lead.submissions-read.v1",
+      "version": 1,
+      "pluginId": "meta-ads",
+      "schemaFingerprint": "746b2e5bc0f7495605a18ee421711ee200bf194fd45bac5e76fe85a7f5b38325",
       "admitted": true,
       "effects": [
         "read"

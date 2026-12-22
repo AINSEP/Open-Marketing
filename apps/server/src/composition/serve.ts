@@ -15,7 +15,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createNodeGuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { homedir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as waitFor } from 'node:timers/promises';
 import type { ClockPort, Outcome } from '@open-marketing/contracts';
 import type { KeyringConfiguration } from '@open-marketing/credentials';
@@ -26,7 +26,9 @@ import { oauthCallbackPath } from '../integration-oauth-contracts.js';
 import { bootServer, type BootedServer, type ServerBootIo } from './index.js';
 import { loadBundledCalendar } from './calendar-package.js';
 import { loadBundledOffice } from './office-package.js';
+import { createWebReader } from './web-reader.js';
 import { processChannel } from './desktop-bridge.js';
+import { serveSignInLinks, stopWithLauncher } from './sign-in-channel.js';
 import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
 import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
 /** The bundled Jini Calendar, loaded through this file's URL import; absent unless OM declares it. */
@@ -69,6 +71,7 @@ export function createNodeBootIo(required: { projectRoot: string; studioRoot: st
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
         addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}),
+        web: createWebReader({ loadSearch: () => loadPluginModule({ moduleUrl: pathToFileURL(require.resolve('@jini-ai/agent-plugins/web-search/search.mjs')).href }) }),
         connectorRegistryFetch: ({ url, signal }) => fetch(url, { signal, redirect: 'error' }),
         mediaSharePlugins: ({ env }) => loadMediaSharePlugins({ ...required, env, fetch: optional.mediaShareFetch ?? fetch,
             entries: ({ path }) => fs.readdir(path), read: async ({ path }) => Buffer.from(await readLocalFile({ fs, path, maxBytes: 4096 })).toString('utf8'),
@@ -179,10 +182,12 @@ async function main(): Promise<void> {
     const observer = createLogObserver({ clock, write: ({ text }) => { process.stderr.write(text); } });
     let stopping = false;
     let owned: BootedServer | undefined;
+    let stopSignInLinks = () => {};
     /** Node signal ABI; duplicate signals share the idempotent resource stop. */
     async function stop(): Promise<void> {
         stopping = true;
         if (!owned) return;
+        stopSignInLinks();
         const result = await owned.stop({});
         if (!result.ok) { process.stderr.write(result.error.message + '\n'); process.exitCode = 1; }
         process.off('SIGTERM', onSignal);
@@ -191,6 +196,7 @@ async function main(): Promise<void> {
     function onSignal() { void stop(); }
     process.on('SIGTERM', onSignal);
     process.on('SIGINT', onSignal);
+    const launcher = process.env.OM_SIGNIN_CHANNEL === 'launcher';
     const devUrl = studioDevUrl({ env: process.env });
     if (!devUrl.ok) { process.stderr.write(devUrl.error.message + '\n'); process.exitCode = 1; return; }
     const io = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../../', import.meta.url)),
@@ -198,9 +204,12 @@ async function main(): Promise<void> {
             if (stopping) throw new Error('Startup cancelled');
             process.stdout.write('OM_READY ' + JSON.stringify(value) + '\n');
         } }, { studioDevUrl: devUrl.value });
+    const channel = processChannel({ process });
+    // The browser launcher uses the channel for sign-in links only; it has no in-app browser to drive.
+    const desktop = launcher ? undefined : channel;
     const result = await bootServer({ env: { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
         OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
-        { desktop: processChannel({ process }) });
+        { desktop });
     if (!result.ok) {
         process.off('SIGTERM', onSignal);
         process.off('SIGINT', onSignal);
@@ -209,7 +218,13 @@ async function main(): Promise<void> {
         return;
     }
     owned = result.value;
-    if (stopping) await stop();
+    if (channel) {
+        const stopLinks = serveSignInLinks({ channel, renew: () => result.value.renewSignInLink({}) });
+        const stopWatching = stopWithLauncher({ events: process, launcher, stop: onSignal });
+        stopSignInLinks = () => { stopLinks(); stopWatching(); };
+    }
+    // A launcher that died during startup closed the channel before anything was listening.
+    if (stopping || (launcher && !process.connected)) await stop();
 }
 
 // Node 24.2's entry-point flag also works through the package's symlinked om bin.

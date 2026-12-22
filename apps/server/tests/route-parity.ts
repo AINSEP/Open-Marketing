@@ -11,6 +11,7 @@ import { frontendRouteKeys } from '../src/inbound/frontend.js';
 import { integrationRoutes } from '../src/inbound/integrations.js';
 import { mediaActions } from '../src/inbound/media.js';
 import { providerRoutes } from '../src/inbound/provider-settings.js';
+import { budgetAlertRoutes } from '../src/inbound/budget-alerts.js';
 import { publicRouteKeys } from '../src/inbound/public.js';
 import { destructiveRoutes, routeDispositions, routeVariants } from '../src/inbound/route-parity.js';
 import { oauthCallbackPath } from '../src/integration-oauth-contracts.js';
@@ -30,6 +31,7 @@ const sourceFiles: RouteSource[] = [
     { file: 'inbound/addons.ts', constants: qualifiedRoutes({ name: 'addonRoutes', routes: addonRoutes }) },
     { file: 'inbound/integrations.ts', constants: qualifiedRoutes({ name: 'integrationRoutes', routes: integrationRoutes }) },
     { file: 'inbound/provider-settings.ts', constants: qualifiedRoutes({ name: 'providerRoutes', routes: providerRoutes }) },
+    { file: 'inbound/budget-alerts.ts', constants: qualifiedRoutes({ name: 'budgetAlertRoutes', routes: budgetAlertRoutes }) },
     { file: 'inbound/media.ts', constants: qualifiedRoutes({ name: 'mediaActions', routes: mediaActions, prefix: '/api/media/:id/' }) },
 ];
 

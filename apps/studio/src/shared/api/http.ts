@@ -1,7 +1,7 @@
 import { conversationMoveSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccessStatusSchema, memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
-import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
+import { budgetAlertSettingsSchema, budgetAlertSwitchSchema, budgetAlertLinkSchema, tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
 import { z } from 'zod';
 import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, pageQuerySchema } from '@open-marketing/contracts';
@@ -48,7 +48,8 @@ function baseOrigin(required: { baseUrl: string }): Outcome<string> {
 }
 
 /** What one request may take; a call that moves whole files states its own numbers. */
-interface RequestLimits { readonly timeoutMs: number; readonly maxBytes: number }
+/** `unansweredExpires` marks a read that got no answer as `expired`, apart from the server's `unavailable` refusal. */
+interface RequestLimits { readonly timeoutMs: number; readonly maxBytes: number; readonly unansweredExpires?: boolean }
 const defaultLimits: RequestLimits = { timeoutMs: 15000, maxBytes: 262144 };
 
 /** Enforce the byte limit while streaming, including malformed UTF-8/JSON; always release the reader.
@@ -102,12 +103,15 @@ const unknownWrite = 'Write response unavailable; outcome unknown.';
 const noResponse = 'Server response unavailable';
 const brokenResponse = 'Server response interrupted';
 
-function interruptedRequest(required: { method: RequestMethod; aborted: boolean; ownerAborted: boolean; received: boolean }) {
+function interruptedRequest(required: { method: RequestMethod; aborted: boolean; ownerAborted: boolean; received: boolean; unansweredExpires?: boolean }) {
     if (required.method === 'READ_POST' && required.aborted && !required.ownerAborted) {
         return failure({ code: 'expired', message: 'Loading saved results timed out. Select Load to try again.' });
     }
     const readMessage = required.received ? brokenResponse : noResponse;
     const write = required.method === 'POST' || required.method === 'DELETE';
+    if (required.unansweredExpires && !write && !required.ownerAborted) {
+        return { ok: false as const, error: { code: 'expired' as const, message: readMessage, retryable: true } };
+    }
     return failure({ code: required.ownerAborted ? 'cancelled' : 'unavailable', message: write ? withRefreshHint({ message: unknownWrite }) : readMessage });
 }
 
@@ -119,7 +123,7 @@ function unclearWriteError({ code, status }: { code: AppError['code']; status: n
 /** A failed acknowledgement can follow a committed write. Classify it before formatting diagnostics
  * so assistant run reconciliation does not depend on the text shown to the owner.
  */
-function transportResult<T>(required: { result: Outcome<T>; method: RequestMethod; status: number; aborted: boolean; ownerAborted: boolean; runStart: boolean }): StudioStartResult<T> {
+function transportResult<T>(required: { result: Outcome<T>; method: RequestMethod; status: number; aborted: boolean; ownerAborted: boolean; runStart: boolean; unansweredExpires?: boolean }): StudioStartResult<T> {
     const { result, method, status, runStart } = required;
     const acceptance = runStart ? { acceptanceUnknown: true as const } : {};
     if (required.aborted) return { ...interruptedRequest({ ...required, received: true }), ...acceptance };
@@ -173,7 +177,8 @@ async function request<T>(required: {
     const { timeoutMs, maxBytes } = required.limits ?? defaultLimits;
     const { correlationId, traceId, signal, finish } = beginRequest({ runtime: required.dependencies.runtime, timeoutMs, signal: required.signal, trace: required.trace });
     const method = required.method === 'READ_POST' ? 'POST' : required.method;
-    const interruption = () => ({ method: required.method, aborted: signal.aborted, ownerAborted: required.signal?.aborted ?? false });
+    const interruption = () => ({ method: required.method, aborted: signal.aborted, ownerAborted: required.signal?.aborted ?? false,
+        unansweredExpires: required.limits?.unansweredExpires });
     const runStart = required.path === '/api/runs';
     let outcome = 'unavailable';
     let startDispatched = false;
@@ -204,14 +209,8 @@ async function request<T>(required: {
 
 /** Slide pictures and exported files travel in the reply, and Chrome draws an export slide by slide. */
 const officeLimits: RequestLimits = { timeoutMs: 300_000, maxBytes: 64 * 1024 * 1024 };
-/** Opening Office checks the installed plugins first, which a busy computer can take far longer than 15 s to do. */
-const officeOpenLimits: RequestLimits = { timeoutMs: 60_000, maxBytes: defaultLimits.maxBytes };
-/** A read with no answer is not a refusal: its own code keeps it apart from the server's `unavailable`, which for a
- * plugin page means not installed, and marks that the next try may well succeed. */
-function worthRetrying<T>(result: Outcome<T>): Outcome<T> {
-    const unanswered = !result.ok && (result.error.message === noResponse || result.error.message === brokenResponse);
-    return unanswered ? { ok: false, error: { ...result.error, code: 'expired', retryable: true } } : result;
-}
+/** Opening a plugin page checks the installed plugins first, which a busy computer can take far longer than 15 s to do. */
+const pluginPageLimits: RequestLimits = { timeoutMs: 60_000, maxBytes: defaultLimits.maxBytes, unansweredExpires: true };
 /** Inert owner transport; poll cursors for incremental text, activity and terminal evidence.
  * No sample fallback and no automatic write retries.
  * @example createHttpStudioApi({ baseUrl: location.origin, fetch, runtime, observer });
@@ -241,9 +240,9 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         browserState: input => request({ dependencies: required, origin, path: '/api/browser/state', method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserOwnerStateSchema, input: value.input }) }),
         calendarPage: input => request({ dependencies: required, origin, path: '/api/addons/v1/calendar-page', method: 'GET', signal: input.signal,
-            parse: value => parseBoundary({ schema: calendarPageSchema, input: value.input }) }),
-        officePage: async input => worthRetrying(await request({ dependencies: required, origin, path: '/api/addons/v1/office-page', method: 'GET',
-            signal: input.signal, limits: officeOpenLimits, parse: value => parseBoundary({ schema: officePageSchema, input: value.input }) })),
+            limits: pluginPageLimits, parse: value => parseBoundary({ schema: calendarPageSchema, input: value.input }) }),
+        officePage: input => request({ dependencies: required, origin, path: '/api/addons/v1/office-page', method: 'GET',
+            signal: input.signal, limits: pluginPageLimits, parse: value => parseBoundary({ schema: officePageSchema, input: value.input }) }),
         // A read sent as POST because a draft slide to preview is too long for a URL.
         async officeCommand({ name, input, signal }) {
             const result = await request({ dependencies: required, origin, path: '/api/addons/v1/office-command', method: 'READ_POST',
@@ -292,6 +291,11 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             }),
         approvalCard: input => request({ dependencies: required, origin, path: '/api/safety/approvals/' + encodeURIComponent(input.cardId), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: confirmationCardSchema, input: value.input }) }),
+        budgetAlerts: {
+            read: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/budget-alerts', schema: budgetAlertSettingsSchema, querySchema: z.strictObject({}), query: {}, signal: input.signal }),
+            setSwitch: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/budget-alerts', schema: budgetAlertSettingsSchema, inputSchema: budgetAlertSwitchSchema }),
+            setLink: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/budget-alerts/link', schema: budgetAlertSettingsSchema, inputSchema: budgetAlertLinkSchema }),
+        },
         acknowledgeAlert: ({ noticeId, ...options }) => action({ ...options, name: 'om_alerts_acknowledge', input: { noticeId }, schema: acknowledgedSchema }),
         async acknowledgeSurface(input) {
             const result = parseBoundary({ schema: surfaceAcknowledgementSchema, input: input.result });

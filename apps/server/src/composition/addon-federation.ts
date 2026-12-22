@@ -215,30 +215,42 @@ function unresolvedStdioEntry({ server }: { server: Parameters<AddonFederationEf
   return [server.command, ...server.args ?? []].some(value => value.startsWith('./') || value.startsWith('${PLUGIN_ROOT}/'));
 }
 
+/** How long a tool list waits for a connection that has never answered. */
+const firstDiscoveryWaitMs = 2000;
+
 /** Bounded descriptors join the same catalog. Only current enabled bindings are discovered.
  * Cached discovery is connection-owned and discarded by reload/close; invocation checks fresh schemas.
  * @complexity <=100 connections; no tool count cap. Failed discovery backs off per binding.
  */
 async function federationDefinitions(required: { dependencies: Dependencies; context: CallContext; bindings: Map<string, Binding> }): Promise<Outcome<readonly OmToolDefinition[]>> {
   if (!sameScope({ context: required.context, expected: required.dependencies.context })) return denied();
-  const definitions: OmToolDefinition[] = [];
-  for (const binding of required.bindings.values()) {
-    definitions.push(...await bindingDefinitions({ ...required, binding }));
-  }
-  return { ok: true, value: definitions };
+  const found = await Promise.all([...required.bindings.values()].map(binding => bindingDefinitions({ ...required, binding })));
+  return { ok: true, value: found.flat() };
 }
 /** One connection's descriptors; stale and disabled bindings are skipped. */
 async function bindingDefinitions(required: Parameters<typeof federationDefinitions>[0] & { binding: Binding }): Promise<OmToolDefinition[]> {
   const { binding } = required;
   if (!await currentBinding(required)) return [];
   if (required.bindings.get(binding.connection.connectionId) !== binding) return [];
-  if (binding.retryAfter?.aborted) {
-    binding.catalog = undefined;
-    binding.retryAfter = undefined;
-  }
+  if (binding.retryAfter?.aborted) retryInBackground(required);
   binding.catalog ??= discoverDefinitions(required);
-  const tools = await binding.catalog;
+  const tools = await withinFirstWait({ catalog: binding.catalog, late: () => [unreachableDefinition(required)] });
   return required.bindings.get(binding.connection.connectionId) === binding ? tools : [];
+}
+/** The last known list stays served while one retry runs; its result replaces the list when it arrives. */
+function retryInBackground(required: Parameters<typeof bindingDefinitions>[0]): void {
+  const { binding } = required;
+  const known = binding.catalog;
+  binding.retryAfter = undefined;
+  const next = discoverDefinitions(required);
+  void next.then(() => { if (binding.catalog === known) binding.catalog = next; });
+}
+/** A connection that is still answering counts as unreachable for this request only; discovery keeps running. */
+async function withinFirstWait(required: { catalog: Promise<OmToolDefinition[]>; late(): OmToolDefinition[] }): Promise<OmToolDefinition[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<OmToolDefinition[]>(resolve => { timer = setTimeout(() => resolve(required.late()), firstDiscoveryWaitMs); });
+  try { return await Promise.race([required.catalog, late]); }
+  finally { clearTimeout(timer); }
 }
 /** Cache failures during a short cooldown. The deadline permits a later lookup to start one retry. */
 async function discoverDefinitions(required: Parameters<typeof bindingDefinitions>[0]): Promise<OmToolDefinition[]> {
@@ -254,8 +266,13 @@ async function discoverDefinitions(required: Parameters<typeof bindingDefinition
     const { binding } = required;
     binding.retryAfter = AbortSignal.timeout(1000 * 2 ** binding.failures);
     binding.failures = Math.min(binding.failures + 1, 5);
+    return [unreachableDefinition(required)];
+  }
+}
+/** The one entry shown for a connection whose commands are not known yet. */
+function unreachableDefinition(required: Parameters<typeof bindingDefinitions>[0]): OmToolDefinition {
     const message = 'MCP discovery unavailable; retry discovery shortly';
-    return [{ name: 'mcp_' + sha({ value: required.binding.connection.connectionId }).slice(0, 16) + '_unavailable',
+    return { name: 'mcp_' + sha({ value: required.binding.connection.connectionId }).slice(0, 16) + '_unavailable',
       description: `Report that the external MCP server's commands could not be discovered.
 Use when: A catalog entry indicates that this connection needs another discovery attempt.
 Don't use when: You need to check the connected integration inventory — use integrations_list instead.
@@ -265,8 +282,7 @@ Side effects: None. This entry never contacts the remote server.
 Fails when: Remote command discovery for the connection has failed (unavailable).`, capability: 'External MCP ' + required.binding.connection.connectionId, effects: ['write'], policy: 'write',
       revision: required.binding.connection.revision, inputSchema: { type: 'object' }, unavailableReason: message,
       parse: () => ({ ok: false, error: { code: 'unavailable', message, retryable: false } }),
-      invoke: async () => ({ ok: false, error: { code: 'unavailable', message, retryable: false } }) }];
-  }
+      invoke: async () => ({ ok: false, error: { code: 'unavailable', message, retryable: false } }) };
 }
 async function discoveredDefinitions(required: Parameters<typeof bindingDefinitions>[0] & { tools: RemoteTool[] }): Promise<OmToolDefinition[]> {
   const { binding } = required;

@@ -25,15 +25,17 @@ import { brandDefinitions } from './brand.js';
 import { organicPostDefinitions } from './organic-posts.js';
 import { postDraftDefinitions } from './post-drafts.js';
 import { leadEntryDefinitions } from './lead-entry.js';
+import { leadFormDefinitions } from './lead-forms.js';
 import { formSettingsDefinitions } from './form-settings.js';
 import { leadDefinitions, contactDefinitions, formDefinitions, privacyDefinitions } from './contacts.js';
 import { creativeDefinitions } from './creative.js';
-import { auditDefinitions, alertDefinitions, jobDefinitions } from './activity.js';
+import { auditDefinitions, alertDefinitions, budgetAlertDefinitions, jobDefinitions } from './activity.js';
 import { readRunAttachmentToolName, runAttachmentDefinition, type ReadRunAttachmentFile } from './run-attachments.js';
 import { savedResultsDefinition, reportingDefinitions, savedResultsToolName } from './reporting.js';
 import { dataDescribeDefinitions } from './data-describe.js';
 import { savedReportDefinitions } from './reports.js';
 import { audienceDefinitions, contactListDefinitions } from './audience.js';
+import { webDefinitions } from './web.js';
 import { collectionsDefinitions } from './collections.js';
 
 /** Current enabled instruction sources are reloaded on discovery and again at dispatch.
@@ -75,6 +77,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...brandDefinitions({ brand: services.brand }),
         ...leadDefinitions({ leads: services.leads }),
         ...leadEntryDefinitions(services),
+        ...leadFormDefinitions(services),
         ...organicPostDefinitions(services),
         ...postDraftDefinitions(services),
         ...creativeDefinitions({ creative: services.creative }),
@@ -95,12 +98,14 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...accountBindingDefinitions({ services }),
         ...auditDefinitions({ services }),
         ...alertDefinitions({ services }),
+        ...budgetAlertDefinitions({ services }),
         ...workspaceListDefinitions({ services }),
         ...jobDefinitions({ services }),
         ...paidSendingDefinitions({ services }),
         ...measurementGrantDefinitions({ grants: services.measurementGrants }),
         ...dataDescribeDefinitions({ reader: services.dataSchema }),
         ...collectionsDefinitions({ collections: services.collections }),
+        ...webDefinitions({ web: services.web }),
         ...buildUiToolDefinitions({ runtime: services.ui?.runtime ?? null, frontend: services.ui?.frontend }),
     ];
     if (required.services.browser) definitions.push(...await browserToolDefinitions({ context: required.context, browser: required.services.browser }));

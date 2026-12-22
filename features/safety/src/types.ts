@@ -22,9 +22,12 @@ export type SafetySnapshot = { readonly scope: Scope; readonly revision: number;
 export type DispatchAdmission = { readonly maximum: Money | null; readonly window: { readonly start: number; readonly end: number } | null; readonly expiresAt: number; readonly cumulativePluginId?: string };
 /** Active owner authorization for one connection and account. */
 export type CutMandate = { readonly connectionId: string; readonly accountId: string; readonly granted: boolean; readonly updatedAt: number };
-export type AdSpendCap = { readonly daily: Money; readonly monthly: Money; readonly revision: number };
+/** `weekly` is optional: there is no weekly limit unless the owner sets one. Weeks start on Monday. */
+export type AdSpendCap = { readonly daily: Money; readonly weekly?: Money; readonly monthly: Money; readonly revision: number };
 export type AdSpendCapSettings = Omit<AdSpendCap, "revision"> & { readonly expectedRevision: number };
-export type AdSpendCapView = AdSpendCap & { readonly usedToday: Money; readonly usedThisMonth: Money };
+/** Removes the whole cap, after which there is no limit. */
+export type AdSpendCapRemoval = { readonly remove: true; readonly expectedRevision: number };
+export type AdSpendCapView = AdSpendCap & { readonly usedToday: Money; readonly usedThisWeek?: Money; readonly usedThisMonth: Money };
 export type GenerationReservation = { readonly reservationId: string; readonly operationId: string; readonly quoteId: string; readonly dispatchDay: string; readonly allowanceRevision: number; readonly amount: Money; readonly kind: "normal_write" | "exact_spend" };
 /** Observations are append-only. A correction names the prior observation it replaces. */
 export type GenerationSettlement = { readonly reservationId: string; readonly observationId: string; readonly actual: Money; readonly correctsObservationId?: string };
