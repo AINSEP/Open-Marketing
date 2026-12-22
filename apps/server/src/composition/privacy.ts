@@ -58,6 +58,13 @@ export function bindPrivacy(required: {
     const participants = createErasureParticipantRegistry({});
     const plan = bindErasurePhasePlan({ clock: required.clock });
     const leadsRepo = createSqlLeadsRepo({ unitOfWork: required.unit });
+    /** Requests whose schedules check last failed. It runs first on every pass, and what it searches
+     * with (identifiers, and names from form answers and leads) is kept until it succeeds. */
+    const unchecked = new Set<string>();
+    const afterCheck = (participant: ErasureParticipantPort): ErasureParticipantPort => ({ id: participant.id, async run(input, options) {
+        if (input.phase === 'purgeLocal' && unchecked.has(input.requestId)) return { ok: true, value: { complete: false, removedCount: 0 } };
+        return participant.run(input, options);
+    } });
     const contacts = phaseParticipant({ id: 'contacts', phase: 'purgeLocal', async run(input) {
         const result = await required.identity.contactsRepo.purgeIdentifiers({ context: input.context, subjectId: input.subjectId });
         return result.ok ? { ok: true, value: { complete: true, removedCount: 0 } } : result;
@@ -74,14 +81,16 @@ export function bindPrivacy(required: {
     const schedules = phaseParticipant({ id: 'schedules', phase: 'purgeLocal', async run(input) {
         const subjects = await subjectIds({ identity: required.identity, input });
         if (!subjects.ok) return subjects;
-        return eraseScheduledMentions({ context: input.context, subjectId: input.subjectId, subjectIds: subjects.value,
+        const check = await eraseScheduledMentions({ context: input.context, subjectId: input.subjectId, subjectIds: subjects.value,
             contacts: required.identity.contactsRepo, leads: leadsRepo, subjects: required.subjects, unit: required.unit }, optional);
+        if (check === 'unchecked') unchecked.add(input.requestId); else unchecked.delete(input.requestId);
+        return { ok: true, value: { complete: check === 'clear', removedCount: 0 } };
     } });
-    const inventory = [schedules, contacts, policy, jobs,
-        localParticipant({ id: 'forms', identity: required.identity, purge: input => required.subjects.purgeSubject(input) }),
+    const inventory = [schedules, afterCheck(contacts), policy, jobs,
+        afterCheck(localParticipant({ id: 'forms', identity: required.identity, purge: input => required.subjects.purgeSubject(input) })),
         localParticipant({ id: 'web-events', identity: required.identity, purge: input => required.identity.webRepo.purgeSubject(input) }),
         localParticipant({ id: 'measure', identity: required.identity, purge: input => required.measure.purgeSubject(input) }),
-        localParticipant({ id: 'leads', identity: required.identity, purge: input => leadsRepo.purgeSubject(input) }),
+        afterCheck(localParticipant({ id: 'leads', identity: required.identity, purge: input => leadsRepo.purgeSubject(input) })),
     ];
     for (const participant of inventory) {
         const result = participants.register({ participant });

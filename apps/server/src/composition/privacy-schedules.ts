@@ -54,23 +54,25 @@ async function noticesNaming(required: { context: CallContext; unit: UnitOfWork;
     return { ok: true, value: count };
 }
 
-/** `complete: false` leaves the request unfinished while later participants still run, and so does any
- * failure here: a failed participant would hold back the purges after it. It stays so once contacts has
- * erased the identifiers, because what remains can no longer be checked.
+/** 'remaining' means the person is still named somewhere, or can no longer be looked up. 'unchecked' means
+ * the check itself failed, so whatever it searches with must be kept for the retry. */
+export type MentionCheck = 'clear' | 'remaining' | 'unchecked';
+
+/** Never fails: a failed participant would hold back the purges after it.
  * @example eraseScheduledMentions({ context, subjectId, subjectIds, contacts, leads, subjects, unit }, { schedules }) */
 export async function eraseScheduledMentions(required: Sources & Subject & { unit: UnitOfWork },
-    optional: { schedules?: ScheduleErasurePort } = {}): Promise<Outcome<{ complete: boolean; removedCount: number }>> {
-    const gone = await mentionsGone(required, optional).catch(() => false);
-    return { ok: true, value: { complete: gone, removedCount: 0 } };
+    optional: { schedules?: ScheduleErasurePort } = {}): Promise<MentionCheck> {
+    return checkMentions(required, optional).catch(() => 'unchecked' as const);
 }
 
-/** True only when the person could be matched and nothing that names them is left. */
-async function mentionsGone(required: Sources & Subject & { unit: UnitOfWork },
-    optional: { schedules?: ScheduleErasurePort }): Promise<boolean> {
+async function checkMentions(required: Sources & Subject & { unit: UnitOfWork },
+    optional: { schedules?: ScheduleErasurePort }): Promise<MentionCheck> {
     const matcher = await personMatcher(required);
-    if (!matcher.ok) return false;
-    if (matcher.value.empty) return true;
+    // Forbidden means contacts already erased the identifiers, so there is nothing left to keep.
+    if (!matcher.ok) return matcher.error.code === 'forbidden' ? 'remaining' : 'unchecked';
+    if (matcher.value.empty) return 'clear';
     const scheduled = await optional.schedules?.({ matcher: matcher.value });
     const notices = await noticesNaming({ context: required.context, unit: required.unit, matcher: matcher.value });
-    return notices.ok && !scheduled?.left && notices.value === 0;
+    if (!notices.ok) return 'unchecked';
+    return scheduled?.left || notices.value > 0 ? 'remaining' : 'clear';
 }
