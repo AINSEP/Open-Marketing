@@ -9,12 +9,16 @@ const campaign: NeutralCampaignLaunch = {
   creativeDigest: "f".repeat(64), targets: [],
 };
 
+// A draft can only be saved with an ad account chosen.
+const targets = [{ pluginId: "fixture", connectionId: "c", accountId: "a",
+  dailyBudget: { currency: "USD", minorUnits: 500 }, expectedExposure: { currency: "USD", minorUnits: 500 } }];
+
 async function savedCampaign({ sent = false, localState }: { sent?: boolean; localState?: "paused" }) {
   const env = await fixture();
   const service = createCampaignService({ ...env,
     async localImage({ assetId }) { return { ok: true, value: { sha256: (assetId === "workspace-image" ? "f" : "b").repeat(64) } }; },
     async deployed() { return { ok: true, value: sent }; } });
-  const { campaignId } = value({ outcome: await service.saveLocal({ context, campaign, localState }) });
+  const { campaignId } = value({ outcome: await service.saveLocal({ context, campaign: localState ? campaign : { ...campaign, targets }, localState }) });
   const read = async () => value({ outcome: await service.getLocal({ context, campaignId }) });
   return { service, campaignId, read };
 }
@@ -38,7 +42,7 @@ it("refreshes the image digest when the ads change", async () => {
 it("refuses a daily limit on a draft that is not saved as Paused", async () => {
   const { service, campaignId, read } = await savedCampaign({});
   const patch = { dailySpendCap: { currency: "USD", minorUnits: 500 } };
-  expect(await service.updateLocal({ context, campaignId, expectedRevision: 0, patch })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+  expect(await service.updateLocal({ context, campaignId, expectedRevision: 0, patch })).toMatchObject({ ok: false, error: { code: "invalid_input", message: "Save this draft as Paused before adding a daily limit" } });
   expect((await read())?.dailySpendCap).toBeUndefined();
 });
 
