@@ -3,6 +3,7 @@ import type { Locale } from '@open-marketing/contracts';
 export const observabilityI18n = {
   "es": {
     "See how long pages and requests take on this computer, and whether recording is on.": "Consulta cuánto tardan las páginas y las solicitudes en este equipo y si el registro está activado.",
+    "Show": "Mostrar",
     "Pages": "Páginas",
     "Requests": "Solicitudes",
     "Jobs": "Tareas",
@@ -55,6 +56,7 @@ export const observabilityI18n = {
   },
   "id": {
     "See how long pages and requests take on this computer, and whether recording is on.": "Lihat berapa lama halaman dan permintaan diproses di komputer ini, dan apakah pencatatan aktif.",
+    "Show": "Tampilkan",
     "Pages": "Halaman",
     "Requests": "Permintaan",
     "Jobs": "Tugas",
@@ -107,6 +109,7 @@ export const observabilityI18n = {
   },
   "de": {
     "See how long pages and requests take on this computer, and whether recording is on.": "Sieh, wie lange Seiten und Anfragen auf diesem Computer dauern und ob die Aufzeichnung läuft.",
+    "Show": "Anzeigen",
     "Pages": "Seiten",
     "Requests": "Anfragen",
     "Jobs": "Aufgaben",
@@ -159,6 +162,7 @@ export const observabilityI18n = {
   },
   "zh-CN": {
     "See how long pages and requests take on this computer, and whether recording is on.": "查看页面和请求在这台电脑上耗时多久，以及是否正在记录。",
+    "Show": "显示",
     "Pages": "页面",
     "Requests": "请求",
     "Jobs": "任务",
@@ -211,6 +215,7 @@ export const observabilityI18n = {
   },
   "zh-TW": {
     "See how long pages and requests take on this computer, and whether recording is on.": "查看頁面和請求在這台電腦上花多久時間，以及是否正在記錄。",
+    "Show": "顯示",
     "Pages": "頁面",
     "Requests": "請求",
     "Jobs": "工作",
@@ -263,6 +268,7 @@ export const observabilityI18n = {
   },
   "pt-BR": {
     "See how long pages and requests take on this computer, and whether recording is on.": "Veja quanto tempo páginas e solicitações levam neste computador e se o registro está ativado.",
+    "Show": "Mostrar",
     "Pages": "Páginas",
     "Requests": "Solicitações",
     "Jobs": "Tarefas",
@@ -315,6 +321,7 @@ export const observabilityI18n = {
   },
   "ru": {
     "See how long pages and requests take on this computer, and whether recording is on.": "Узнайте, сколько времени занимают страницы и запросы на этом компьютере и включена ли запись.",
+    "Show": "Показать",
     "Pages": "Страницы",
     "Requests": "Запросы",
     "Jobs": "Задачи",
@@ -367,6 +374,7 @@ export const observabilityI18n = {
   },
   "fa": {
     "See how long pages and requests take on this computer, and whether recording is on.": "ببینید صفحه‌ها و درخواست‌ها روی این رایانه چقدر طول می‌کشند و آیا ثبت روشن است.",
+    "Show": "نمایش",
     "Pages": "صفحه‌ها",
     "Requests": "درخواست‌ها",
     "Jobs": "کارها",
@@ -419,6 +427,7 @@ export const observabilityI18n = {
   },
   "ar": {
     "See how long pages and requests take on this computer, and whether recording is on.": "اطّلع على المدة التي تستغرقها الصفحات والطلبات على هذا الكمبيوتر، وما إذا كان التسجيل قيد التشغيل.",
+    "Show": "عرض",
     "Pages": "الصفحات",
     "Requests": "الطلبات",
     "Jobs": "المهام",
@@ -471,6 +480,7 @@ export const observabilityI18n = {
   },
   "ja": {
     "See how long pages and requests take on this computer, and whether recording is on.": "このコンピューターでのページやリクエストの所要時間と、記録がオンかどうかを確認します。",
+    "Show": "表示",
     "Pages": "ページ",
     "Requests": "リクエスト",
     "Jobs": "ジョブ",
@@ -523,6 +533,7 @@ export const observabilityI18n = {
   },
   "ko": {
     "See how long pages and requests take on this computer, and whether recording is on.": "이 컴퓨터에서 페이지와 요청에 걸리는 시간과 기록이 켜져 있는지 확인하세요.",
+    "Show": "표시",
     "Pages": "페이지",
     "Requests": "요청",
     "Jobs": "작업",
@@ -575,6 +586,7 @@ export const observabilityI18n = {
   },
   "pl": {
     "See how long pages and requests take on this computer, and whether recording is on.": "Sprawdź, ile trwają strony i żądania na tym komputerze i czy zapisywanie jest włączone.",
+    "Show": "Pokaż",
     "Pages": "Strony",
     "Requests": "Żądania",
     "Jobs": "Zadania",
@@ -627,6 +639,7 @@ export const observabilityI18n = {
   },
   "hu": {
     "See how long pages and requests take on this computer, and whether recording is on.": "Nézd meg, mennyi ideig tartanak az oldalak és a kérések ezen a gépen, és be van-e kapcsolva a rögzítés.",
+    "Show": "Megjelenítés",
     "Pages": "Oldalak",
     "Requests": "Kérések",
     "Jobs": "Feladatok",
@@ -679,6 +692,7 @@ export const observabilityI18n = {
   },
   "fr": {
     "See how long pages and requests take on this computer, and whether recording is on.": "Voyez combien de temps prennent les pages et les requêtes sur cet ordinateur, et si l’enregistrement est activé.",
+    "Show": "Afficher",
     "Pages": "Pages",
     "Requests": "Requêtes",
     "Jobs": "Tâches",
@@ -731,6 +745,7 @@ export const observabilityI18n = {
   },
   "uk": {
     "See how long pages and requests take on this computer, and whether recording is on.": "Дізнайтеся, скільки часу займають сторінки та запити на цьому комп’ютері й чи ввімкнено запис.",
+    "Show": "Показати",
     "Pages": "Сторінки",
     "Requests": "Запити",
     "Jobs": "Завдання",
@@ -783,6 +798,7 @@ export const observabilityI18n = {
   },
   "tr": {
     "See how long pages and requests take on this computer, and whether recording is on.": "Bu bilgisayarda sayfaların ve isteklerin ne kadar sürdüğünü ve kaydın açık olup olmadığını görün.",
+    "Show": "Göster",
     "Pages": "Sayfalar",
     "Requests": "İstekler",
     "Jobs": "İşler",
@@ -835,6 +851,7 @@ export const observabilityI18n = {
   },
   "th": {
     "See how long pages and requests take on this computer, and whether recording is on.": "ดูว่าหน้าและคำขอใช้เวลานานเท่าใดบนคอมพิวเตอร์เครื่องนี้ และเปิดการบันทึกอยู่หรือไม่",
+    "Show": "แสดง",
     "Pages": "หน้า",
     "Requests": "คำขอ",
     "Jobs": "งาน",
@@ -887,6 +904,7 @@ export const observabilityI18n = {
   },
   "it": {
     "See how long pages and requests take on this computer, and whether recording is on.": "Scopri quanto tempo richiedono pagine e richieste su questo computer e se la registrazione è attiva.",
+    "Show": "Mostra",
     "Pages": "Pagine",
     "Requests": "Richieste",
     "Jobs": "Attività",
@@ -939,6 +957,7 @@ export const observabilityI18n = {
   },
   "hi": {
     "See how long pages and requests take on this computer, and whether recording is on.": "देखें कि इस कंप्यूटर पर पेज और अनुरोध कितना समय लेते हैं, और रिकॉर्डिंग चालू है या नहीं।",
+    "Show": "दिखाएँ",
     "Pages": "पेज",
     "Requests": "अनुरोध",
     "Jobs": "कार्य",
@@ -991,6 +1010,7 @@ export const observabilityI18n = {
   },
   "ur": {
     "See how long pages and requests take on this computer, and whether recording is on.": "دیکھیں کہ اس کمپیوٹر پر صفحات اور درخواستیں کتنا وقت لیتی ہیں، اور ریکارڈنگ آن ہے یا نہیں۔",
+    "Show": "دکھائیں",
     "Pages": "صفحات",
     "Requests": "درخواستیں",
     "Jobs": "کام",
@@ -1043,6 +1063,7 @@ export const observabilityI18n = {
   },
   "bn": {
     "See how long pages and requests take on this computer, and whether recording is on.": "এই কম্পিউটারে পৃষ্ঠা ও অনুরোধে কত সময় লাগে এবং রেকর্ডিং চালু আছে কি না দেখুন।",
+    "Show": "দেখান",
     "Pages": "পৃষ্ঠা",
     "Requests": "অনুরোধ",
     "Jobs": "কাজ",

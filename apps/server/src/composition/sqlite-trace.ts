@@ -33,7 +33,7 @@ const traceEnv = z.object({
 });
 
 // The always-on local log: names, timing and codes only, pruned by age and size.
-const metadataLimits = { capture: 'metadata', maxAgeMs: 14 * 24 * 60 * 60 * 1000, maxBytes: 50 * 1024 * 1024 } as const;
+const metadataLimits = { capture: 'metadata', maxAgeMs: 60 * 24 * 60 * 60 * 1000, maxBytes: 250 * 1024 * 1024 } as const;
 
 export function traceConfiguration({ env, appDb }: { env: Readonly<Record<string, string | undefined>>; appDb: string }) {
     if (env.OM_TRACE === 'off') return { ok: true as const, value: undefined };

@@ -66,10 +66,12 @@ function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): vo
     }
 }
 
-/** Both answers come from the time index, without reading the rows. */
+/** Neither answer walks the file: the count is the span of row ids (near enough, since the oldest rows are pruned
+ * first) and the last time comes from the end of the time index. */
 function storedRecords({ db }: { db: Database.Database | undefined }): { records: number; lastRecordAt: number | null } {
     return db?.prepare<[], { records: number; lastRecordAt: number | null }>(
-        'SELECT (SELECT COUNT(*) FROM spans) AS records, (SELECT MAX(started_at) FROM spans) AS lastRecordAt').get()
+        `SELECT COALESCE((SELECT MAX(rowid) FROM spans) - (SELECT MIN(rowid) FROM spans) + 1, 0) AS records,
+            (SELECT MAX(started_at) FROM spans) AS lastRecordAt`).get()
         ?? { records: 0, lastRecordAt: null };
 }
 

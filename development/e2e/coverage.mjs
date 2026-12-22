@@ -36,9 +36,6 @@ async function soon({ scope }) {
 }
 
 const tabChecks = {
-  async timings({ scope }) {
-    await scope.getByRole('table').or(scope.getByText('Nothing has been timed in this range yet.', { exact: true })).first().waitFor();
-  },
   async brand({ scope }) {
     await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
     await exact({ scope, text: 'No brand profile yet' }).waitFor();
@@ -156,6 +153,10 @@ routeChecks['/audience'] = async ({ scope }) => {
 routeChecks['/reports'] = async ({ scope }) => {
   await scope.getByRole('region', { name: 'Saved reports' }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Reports fell back to a planned sketch');
+};
+// Observability always settles on its table or its empty note.
+routeChecks.observability = async ({ scope }) => {
+  await scope.getByRole('table').or(scope.getByText('Nothing has been timed in this range yet.', { exact: true })).first().waitFor();
 };
 // Calendar is the Calendar agent plugin's own page: its mounted fragment, or a note that sends the owner to Agent Plugins.
 routeChecks['/calendar'] = async ({ scope }) => {

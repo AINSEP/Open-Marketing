@@ -3,7 +3,6 @@ import type { CSSProperties } from 'react';
 import { IconButton, Notice, Spinner } from '@jini-ai/ui-kit/react';
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import type { ObservabilityGroup, ObservabilitySummary, TraceDetail } from '@open-marketing/contracts';
-import { PageTabs } from '../../../shared/ui/PageTabs.js';
 import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { useObservability, type ObservabilityHost, type ObservabilityModel } from '../model/observability.hooks.js';
 import { duration, groupKey, kindName, megabytes, rowCells, spanTitle, visibleGroups, waterfall, type SortKey, type View, type WaterfallRow } from '../model/observability.rules.js';
@@ -11,8 +10,8 @@ import './observability.css';
 
 const ModelContext = createContext<ObservabilityModel | null>(null);
 const windows = [{ value: '1h', label: 'Last hour' }, { value: '24h', label: 'Last 24 hours' }, { value: '7d', label: 'Last 7 days' }] as const;
-const views: readonly [{ id: View; label: string }, ...{ id: View; label: string }[]] = [{ id: 'pages', label: 'Pages' },
-  { id: 'requests', label: 'Requests' }, { id: 'database', label: 'Database' }, { id: 'jobs', label: 'Jobs' }, { id: 'assistant-runs', label: 'Assistant runs' }];
+const views: readonly { value: View; label: string }[] = [{ value: 'pages', label: 'Pages' }, { value: 'requests', label: 'Requests' },
+  { value: 'database', label: 'Database' }, { value: 'jobs', label: 'Jobs' }, { value: 'assistant-runs', label: 'Assistant runs' }];
 type Column = { readonly key: SortKey; readonly name: string; readonly label?: string };
 /** Percentile names are the same in every language; only the other two columns are translated. */
 const columns: readonly Column[] = [
@@ -27,13 +26,21 @@ export function ObservabilityPage(props: ObservabilityHost) {
   return <ModelContext value={model}>
     <section className="settings-card observability-page" aria-label={t('Observability')} aria-busy={summary.loading}>
       {summary.value && <Status summary={summary.value} />}
+      <Toolbar />
       <p className="observability-help">{t('P95: 95 of 100 loads were this fast or faster. P50, P90 and P99 work the same way.')}</p>
       {summary.failed && <><p role="alert">{t('Could not load the timings.')}</p><RetryButton onRetry={summary.retry} /></>}
       {summary.loading && !summary.value && <Spinner label={t('Loading timings…')} />}
-      <Tables />
+      <ViewTable />
     </section>
   </ModelContext>;
 }
+
+function ViewChoice({ value, label }: (typeof views)[number]) {
+  const t = useT();
+  const model = use(ModelContext)!;
+  return <button type="button" data-value={value} aria-pressed={model.view === value} onClick={model.chooseView}>{t(label)}</button>;
+}
+const viewChoice = (choice: (typeof views)[number]) => <ViewChoice key={choice.value} {...choice} />;
 
 function WindowChoice({ value, label }: (typeof windows)[number]) {
   const t = useT();
@@ -58,6 +65,7 @@ function Toolbar() {
   const t = useT();
   const model = use(ModelContext)!;
   return <div className="observability-toolbar">
+    <div className="observability-choices" role="group" aria-label={t('Show')}>{views.map(viewChoice)}</div>
     <div className="observability-choices" role="group" aria-label={t('Time range')}>{windows.map(windowChoice)}</div>
     <IconButton variant="ghost" className="om-icon-button" label={t('Refresh')} onPress={model.summary.retry} agentHandle="observability-refresh"><RemixIcon name="refresh-line" size={18} /></IconButton>
   </div>;
@@ -85,25 +93,14 @@ function Fact({ label, value }: { label: string; value: string }) {
   return <div><dt>{label}</dt><dd>{value}</dd></div>;
 }
 
-function section({ id, label, t }: { id: View; label: string; t: ReturnType<typeof useT> }) {
-  return { id, label: t(label), content: <ViewTable view={id} /> };
-}
-
-/** One table per kind of work; the chosen one is kept in the page address. */
-function Tables() {
-  const t = useT();
-  const [first, ...rest] = views;
-  return <PageTabs page="observability" tabs={[section({ ...first, t }), ...rest.map(view => section({ ...view, t }))]} toolbar={<Toolbar />} />;
-}
-
-function ViewTable({ view }: { view: View }) {
+function ViewTable() {
   const t = useT();
   const model = use(ModelContext)!;
   const summary = model.summary.value;
   if (!summary) return null;
-  const groups = visibleGroups({ groups: summary.groups, view, sort: model.sort });
+  const groups = visibleGroups({ groups: summary.groups, view: model.view, sort: model.sort });
   return <>
-    {view === 'database' && <p className="observability-help">{t('Only database queries that take 50 ms or longer are recorded.')}</p>}
+    {model.view === 'database' && <p className="observability-help">{t('Only database queries that take 50 ms or longer are recorded.')}</p>}
     {groups.length > 0 && <GroupTable groups={groups} />}
     {groups.length === 0 && summary.recording && <p>{t('Nothing has been timed in this range yet.')}</p>}
   </>;
