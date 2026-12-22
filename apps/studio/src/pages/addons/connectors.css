@@ -29,6 +29,13 @@
   border-radius: var(--jini-radius-md);
 }
 
+/* Studio's base button style boxes both view tabs alike; leave only the selected one boxed. */
+.jini-connectors-page [role="tab"][aria-selected="false"] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
 .jini-connectors-page__error {
   color: var(--jini-danger);
 }
