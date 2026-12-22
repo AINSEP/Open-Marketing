@@ -6,7 +6,7 @@
       "capabilityId": "campaign.create-paused.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "a989d2f05ca25d0ddfca81a2675744bf78303b9ca22a4538b1f885ac36aa3a61",
+      "schemaFingerprint": "37fa8f55e9d8607e1f326f11319442fec93f03a4ea751645fd5476244985d410",
       "admitted": true,
       "effects": [
         "write"
@@ -46,7 +46,7 @@
       "capabilityId": "campaign.activation-evidence.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "2f1facc81b7eb3299694bbdb23f9a9c1e5ba8eba67aff5cb5c73a685644322b3",
+      "schemaFingerprint": "d3b9ee99e2a1f29b9df1f841b204abdda2792197520b8dff9de06715fd0c4409",
       "admitted": true,
       "effects": [
         "read"
@@ -136,7 +136,7 @@
       "capabilityId": "report.metrics.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "6c114dece28a02d8d1c1be5a777fb40a3744ffc5d7a5b4a68ab87d7cbc3a06b6",
+      "schemaFingerprint": "a00f591fd501776f9d7b84b81b68f0f2f01d3e1663d44778bc00097ff643fb01",
       "admitted": true,
       "effects": [
         "read"
@@ -146,7 +146,7 @@
       "capabilityId": "campaign.status.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "6c114dece28a02d8d1c1be5a777fb40a3744ffc5d7a5b4a68ab87d7cbc3a06b6",
+      "schemaFingerprint": "a00f591fd501776f9d7b84b81b68f0f2f01d3e1663d44778bc00097ff643fb01",
       "admitted": true,
       "effects": [
         "read"
@@ -156,7 +156,7 @@
       "capabilityId": "tracking.tag.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "6c114dece28a02d8d1c1be5a777fb40a3744ffc5d7a5b4a68ab87d7cbc3a06b6",
+      "schemaFingerprint": "a00f591fd501776f9d7b84b81b68f0f2f01d3e1663d44778bc00097ff643fb01",
       "admitted": true,
       "effects": [
         "read"
@@ -166,7 +166,7 @@
       "capabilityId": "lead.forms-list.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "746b2e5bc0f7495605a18ee421711ee200bf194fd45bac5e76fe85a7f5b38325",
+      "schemaFingerprint": "0732efacf34a158333096ec2a16048e522248eab97a921d6ff45934be5fafa52",
       "admitted": true,
       "effects": [
         "read"
@@ -176,7 +176,7 @@
       "capabilityId": "lead.submissions-read.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "746b2e5bc0f7495605a18ee421711ee200bf194fd45bac5e76fe85a7f5b38325",
+      "schemaFingerprint": "0732efacf34a158333096ec2a16048e522248eab97a921d6ff45934be5fafa52",
       "admitted": true,
       "effects": [
         "read"
