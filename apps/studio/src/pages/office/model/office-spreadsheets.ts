@@ -22,6 +22,7 @@ export async function connectSpreadsheets(connection: PieceConnection) {
     return {
         invoke: async () => list.parse(await readOfficePiece({ ...connection, name: 'sheet.list' })).items,
         async mount(scope: PieceScope) {
+            if (scope.route.view === 'editor') await import('@jini-ai/office/spreadsheets/styles.css');
             const port = spreadsheetBindings({ ...connection, signal: scope.signal, root: scope.root });
             const open = (_piece: string, _view: string, params?: { ref: string }) => openOfficeRecord({ piece: 'spreadsheets', ref: params?.ref });
             const page = createSpreadsheetPageAdapter(port);
@@ -40,7 +41,7 @@ function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime'
         runOfficeTool({ ...connection, name: 'om_sheet_' + name, input: JSON.parse(JSON.stringify(input)) });
     return {
         async loadGrid() {
-            await Promise.all([import('@jini-ai/office/spreadsheets/styles.css'), import('@jini-ai/office/spreadsheets/univer.css')]);
+            await import('@jini-ai/office/spreadsheets/univer.css');
             const { mountSheetGrid } = await import('@jini-ai/office/spreadsheets/univer');
             const mount: MountGrid = options => {
                 const grid = mountSheetGrid(options);

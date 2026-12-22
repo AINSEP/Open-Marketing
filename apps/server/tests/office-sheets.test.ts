@@ -30,6 +30,13 @@ describe('Office Spreadsheets', () => {
             expect(updated.revision).toBe(2);
             const result = await own.readRange({ ref, range: 'A1:B2' });
             expect(result.values).toEqual([['Spend (USD)', 'Tax'], [1200, { formula: '=A2*0.05', value: null }]]);
+            const csv = await own.port.export({ ref, format: 'csv', expectedRevision: 2 });
+            expect(csv).toMatchObject({ name: 'Campaign spend.csv', mimeType: 'text/csv' });
+            expect(new TextDecoder().decode(csv.bytes)).toContain('Spend (USD),Tax');
+            const xlsx = await own.port.export({ ref, format: 'xlsx', expectedRevision: 2 });
+            expect(xlsx).toMatchObject({ name: 'Campaign spend.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+            const imported = await own.port.importFile({ ref: 'campaign-copy' as typeof ref, file: xlsx });
+            expect((await own.readRange({ ref: imported.ref, range: 'A1:B2' })).values).toEqual(result.values);
         } finally {
             native.close();
         }
