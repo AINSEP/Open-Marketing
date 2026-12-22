@@ -39,6 +39,9 @@ type Lister = (required: { context: CallContext }) => Promise<Outcome<BrowserBac
 const companionBackendId = 'ainsep-browser';
 const fallbackBackendId = defaultBrowserSettings.backendPluginId;
 const pickBrowser = 'Pick a browser in Settings → Browser';
+/** How long an automatic choice waits for AINSEP, and how long a "not connected" answer is remembered. */
+const companionCheckMs = 2_000;
+const companionRetryMs = 30_000;
 
 function ok<T>({ value }: { value: T }): Outcome<T> { return { ok: true, value }; }
 
@@ -196,6 +199,10 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
     const backends = createBackends({ load, db: required.db, stateRoot: required.stateRoot,
         openChannel: createStdioChannelOpener({ env: required.env }), openCdpRelay: desktop.open });
     const automaticByRun = new Map<string, Promise<boolean>>();
+    const companionChecks = new Map<string, Promise<boolean>>();
+    const notConnectedUntil = new Map<string, number>();
+    const workspaceKey = ({ context }: { context: CallContext }) => JSON.stringify([context.scope.ownerId, context.scope.workspaceId]);
+    const now = () => required.clock ? required.clock.now({}) : Date.now();
 
     /** Reads the companion's registration only; nothing is started. */
     async function companionInstalled({ context }: { context: CallContext }): Promise<boolean> {
@@ -207,20 +214,43 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         } catch { return false; }
     }
 
-    async function companionReachable({ context }: { context: CallContext }): Promise<boolean> {
+    async function companionReachable({ context }: { context: CallContext }, options: CallOptions): Promise<boolean> {
         try {
             if (!await companionInstalled({ context })) return false;
             const driver = await backends.port.resolve({ context, backendId: companionBackendId });
-            return driver.ok && (await checkReadiness({ driver: driver.value })).ok;
+            return driver.ok && (await checkReadiness({ driver: driver.value }, options)).ok;
         } catch { return false; }
     }
 
+    /** The driver cannot abort while it is still connecting, so the ceiling is raced rather than only signalled. */
+    async function companionReachableInTime(input: { context: CallContext }): Promise<boolean> {
+        const ceiling = new AbortController();
+        let timer: NodeJS.Timeout | undefined;
+        const expired = new Promise<boolean>(resolve => { timer = setTimeout(() => { ceiling.abort(); resolve(false); }, companionCheckMs); });
+        try { return await Promise.race([companionReachable(input, { signal: ceiling.signal }), expired]); }
+        finally { clearTimeout(timer); }
+    }
+
+    /** Callers share a running check. A failed one is not repeated for a short time; a connection made later is then seen. */
+    function checkCompanion(input: { context: CallContext }): Promise<boolean> {
+        const key = workspaceKey(input);
+        if ((notConnectedUntil.get(key) ?? 0) > now()) return Promise.resolve(false);
+        const running = companionChecks.get(key);
+        if (running) return running;
+        const check = companionReachableInTime(input).then(reachable => {
+            if (!reachable) notConnectedUntil.set(key, now() + companionRetryMs);
+            return reachable;
+        }).finally(() => companionChecks.delete(key));
+        companionChecks.set(key, check);
+        return check;
+    }
+
     function detectCompanion({ context }: { context: CallContext }): Promise<boolean> {
-        if (!context.runId) return companionReachable({ context });
+        if (!context.runId) return checkCompanion({ context });
         const key = JSON.stringify([context.scope.ownerId, context.scope.workspaceId, context.runId]);
         const cached = automaticByRun.get(key);
         if (cached) return cached;
-        const detected = companionReachable({ context });
+        const detected = checkCompanion({ context });
         automaticByRun.set(key, detected);
         // The local agent retains at most 32 runs. Keep room for recently finished runs as well.
         if (automaticByRun.size > 64) automaticByRun.delete(automaticByRun.keys().next().value!);
@@ -287,7 +317,10 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         if (!asked.ok) return asked;
         const checked = backendValues({ descriptor, input: asked.value });
         if (!checked.ok) return checked;
-        return backends.select({ context, backendId: pluginId, module: loaded.value, values: checked.value, save }, options);
+        const selected = await backends.select({ context, backendId: pluginId, module: loaded.value, values: checked.value, save }, options);
+        // Switching to AINSEP just proved it connected.
+        if (selected.ok && pluginId === companionBackendId) notConnectedUntil.delete(workspaceKey({ context }));
+        return selected;
     }
     /** Declared fields before choosing a backend. Saved values are read only with owner authority. */
     async function backend(input: { context: CallContext; pluginId: string }): Promise<Outcome<unknown>> {
