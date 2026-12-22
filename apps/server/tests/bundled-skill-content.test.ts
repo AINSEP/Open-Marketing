@@ -191,3 +191,9 @@ it('keeps swipe and competitor gap notes to what the owner supplied', () => {
   expect(notes).toContain('Use only what was supplied; do not scrape');
   expect(notes).toContain('`om_memory_save`');
 });
+
+it('keeps a Google negative keyword proposal with its query evidence for review', () => {
+  const skill = read({ path: 'google-ads/skills/google-ads/SKILL.md' });
+  expect(skill).toContain('save it with `om_memory_save`: campaign, ad group, date range');
+  expect(skill).toContain('marked as proposed and not');
+});

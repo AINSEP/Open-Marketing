@@ -59,6 +59,12 @@ OM also supports EXACT negatives at campaign or ad-group scope. Broad positive m
   a generic negative list. Call `add_negative_keyword({ target, text })` once per
   proposed negative, with its exact text and scope. Match
   type is always EXACT and is not an input option.
+- To keep a proposal for review, or when the owner does not decide in this chat,
+  save it with `om_memory_save`: campaign, ad group, date range, and for each
+  negative the search term, spend, clicks and reason, marked as proposed and not
+  applied. A fact holds 4000 characters; keep the costliest terms if it is longer.
+  Later, find it with `om_memory_list` and `om_memory_get` and read
+  `search_terms_report` again before applying anything.
 - Check each negative's scope and its own broad/phrase/exact matching rules for
   self-blocking. Negative broad requires all terms; negatives do not expand to
   close variants, so review synonyms and singular/plural coverage separately.
