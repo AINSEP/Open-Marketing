@@ -81,6 +81,7 @@ import { createNoteStore, type NoteStoreFilesystemPort } from '@jini-ai/memory';
 import { bindLocalImport } from './local-import.js';
 import type { GuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { bindLeadImport } from './lead-import.js';
+import { bindLeadForms } from './lead-forms.js';
 import { bindForms, seedSandboxForm } from './forms.js';
 import { bindReporting } from './reporting.js';
 import { bindSavedReports } from './saved-reports.js';
@@ -663,6 +664,7 @@ export async function bootServer(required: {
                 return { ok: true, value };
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
+        services.leadForms = bindLeadForms({ host: pluginBackends, manual: services.leadEntry! });
         resources.tools = createOmTools({ store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }), clock: required.clock, observer: required.observer,
             confirmations: resources.confirmations, testSelfApproval, authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
         phase = 'tool recovery';

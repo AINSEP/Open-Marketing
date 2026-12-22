@@ -1,0 +1,42 @@
+import { idSchema, leadSubmissionsInputSchema, type CallContext, type CallOptions, type Outcome } from '@open-marketing/contracts';
+import { z } from 'zod';
+import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
+import { localFailure } from './local-auth.js';
+import type { bindManualLeads } from './manual-leads.js';
+
+export const leadFormsAccountSchema = z.strictObject({ pluginId: idSchema.describe('Ad platform plugin with lead forms.'),
+    connectionId: idSchema.describe('Saved connection ID.'), accountId: idSchema.describe('Linked ad account ID.') });
+export const leadFormsImportSchema = leadFormsAccountSchema.extend(leadSubmissionsInputSchema.shape);
+type Account = z.infer<typeof leadFormsAccountSchema> & { context: CallContext };
+type Required = { host?: Pick<ReturnType<typeof bindAgentPluginBackends>, 'invokeCapability'>; manual: Pick<ReturnType<typeof bindManualLeads>, 'importRow'> };
+
+/** Read lead forms through the plugin and save submissions with the existing import path, so a contact
+ * who is already a lead is skipped and importing the same page again adds nothing. */
+export function bindLeadForms(required: Required) {
+    const unavailable = async () => localFailure<never>({ code: 'unavailable', message: 'Plugin host unavailable' });
+    function list({ context, pluginId, connectionId, accountId }: Account, options?: CallOptions) {
+        return required.host?.invokeCapability({ context, pluginId, capabilityId: 'lead.forms-list.v1', connection: { connectionId, accountId }, input: {} }, options) ?? unavailable();
+    }
+    async function importSubmissions(input: Account & z.infer<typeof leadSubmissionsInputSchema>, options?: CallOptions) {
+        const { context, pluginId, connectionId, accountId, formId, after } = input;
+        if (!required.host) return unavailable();
+        const page = await required.host.invokeCapability({ context, pluginId, capabilityId: 'lead.submissions-read.v1',
+            connection: { connectionId, accountId }, input: { formId, ...(after ? { after } : {}) } }, options);
+        if (!page.ok) return page;
+        const counts = { added: 0, skipped: 0, withoutContact: 0 };
+        const rejected: { submissionId: string; reason: string }[] = [];
+        for (const { submissionId, submittedAt, name, email, phone, consent } of page.value.submissions) {
+            if (options?.signal?.aborted) break;
+            if (!email && !phone) { counts.withoutContact++; continue; }
+            const row = { name: name?.slice(0, 160) || 'Lead form submission', source: `Lead form ${formId} (${pluginId})`.slice(0, 160), consent,
+                ...(email ? { email } : {}), ...(phone ? { phone } : {}) };
+            const saved = await required.manual.importRow({ context, row, occurredAt: submittedAt, sourceId: JSON.stringify(['lead-form', pluginId, submissionId]) }, options);
+            if (!saved.ok) rejected.push({ submissionId, reason: saved.error.code });
+            else counts[saved.value.lead ? 'added' : 'skipped']++;
+        }
+        const { nextCursor } = page.value;
+        const value = { ...counts, rejected, cancelled: options?.signal?.aborted === true, ...(nextCursor ? { nextCursor } : {}) };
+        return { ok: true, value } satisfies Outcome<typeof value>;
+    }
+    return { list, importSubmissions };
+}

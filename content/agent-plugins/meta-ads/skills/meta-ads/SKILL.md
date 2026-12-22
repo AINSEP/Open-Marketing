@@ -134,6 +134,14 @@ This guidance is advisory; use only tools listed in the OM catalog; any launch, 
 - Missing history leaves maturity unknown; it does not diagnose poor creative.
   Explain platform-attributed versus OM-attributed outcomes before judging sales.
 
+### Lead form submissions
+
+To bring a Meta lead form's sign-ups into the lead inbox, call `om_lead_forms_list`, then
+`om_lead_forms_import` with the form ID, repeating with `nextCursor` as `after`. The connection needs
+`leads_retrieval`, `pages_show_list`, `pages_read_engagement`, `pages_manage_ads` and `ads_management`.
+The default sign-in does not request the first and fourth, so grant them before calling this.
+Creating lead forms or lead form ads is not supported.
+
 Use om-playbook's strategy-and-brief for briefs, ad-copy-variants for copy field limits, creative-test-plan and creative-fatigue-review for creative methods, analytics-attribution-basics for attribution, and landing-page-cro for destination/message consistency.
 
 [Provenance](PROVENANCE.md)

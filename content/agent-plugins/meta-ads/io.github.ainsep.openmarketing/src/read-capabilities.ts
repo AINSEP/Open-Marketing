@@ -3,6 +3,7 @@ import { z } from "zod";
 import { capabilityCatalog, metricBatchSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, CampaignStatusOutput, CapabilityInput, CapabilityOutput, ClockPort, Outcome, PluginCapability, PluginCapabilityDependencies, PluginCapabilities, PluginCapabilitiesFactory, TrackingTagInput } from "@open-marketing/contracts";
 import { createAudienceCapabilities } from "./audiences.js";
+import { createLeadFormCapabilities } from "./lead-forms.js";
 import { campaignIdFilter, createCampaignControlCapabilities } from "./campaign-controls.js";
 import { boundedJson, digest, failure, parse } from "./boundary.js";
 import { vendorIdSchema } from "./commands.js";
@@ -34,20 +35,22 @@ type ReadCall = (required: { edge: string; parameters: Record<string, string> })
  * @complexity O(1) setup; handlers share the bounded reader's per-invocation limits.
  * @example createCapabilities({ fetch, credentials, clock, observer, wait, configuration })
  */
-export const createCapabilities = ((required: PluginCapabilityDependencies): Reads & PluginCapabilities & ReturnType<typeof createCampaignControlCapabilities> => {
+export const createCapabilities = ((required: PluginCapabilityDependencies): Reads & PluginCapabilities & ReturnType<typeof createCampaignControlCapabilities> & ReturnType<typeof createLeadFormCapabilities> => {
   const configured = createConfiguredDispatch(required);
   const audiences = createAudienceCapabilities({ configured });
   const controls = createCampaignControlCapabilities({ configured, clock: required.clock });
+  const leadForms = createLeadFormCapabilities({ configured, dependencies: required });
   if (!configured.ok) return {
     "report.metrics.v1": async () => configured,
     "campaign.status.v1": async () => configured,
     "tracking.tag.v1": async () => configured,
     ...audiences,
     ...controls,
+    ...leadForms,
   };
   const { configuration, dispatch } = configured.value;
   const { scope, connectionId, accountId } = configuration;
-  return { ...createReadCapabilities({ binding: { scope, connectionId, accountId }, dispatch, clock: required.clock }), ...audiences, ...controls };
+  return { ...createReadCapabilities({ binding: { scope, connectionId, accountId }, dispatch, clock: required.clock }), ...audiences, ...controls, ...leadForms };
 }) satisfies PluginCapabilitiesFactory;
 
 /** Bind only the activation handlers with the billing proof supplied by the eligible host. */

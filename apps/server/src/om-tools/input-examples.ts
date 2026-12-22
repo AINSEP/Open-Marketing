@@ -72,6 +72,8 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "om_halt_account": {"accountId": "account_123"},
     "om_jobs_cancel": {"jobId": "record_123"},
     "om_jobs_get": {"jobId": "record_123"},
+    "om_lead_forms_import": {"pluginId": "meta-ads","connectionId": "connection_123","accountId": "1234567890","formId": "900"},
+    "om_lead_forms_list": {"pluginId": "meta-ads","connectionId": "connection_123","accountId": "1234567890"},
     "om_leads_get": {"leadId": "record_123"},
     "om_leads_history": {"leadId": "record_123","page": {"limit": 10}},
     "om_leads_import": {"attachmentId": "example-attachment"},

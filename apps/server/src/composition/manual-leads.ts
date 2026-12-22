@@ -11,7 +11,7 @@ import { localFailure } from './local-auth.js';
 
 type Dependencies = Parameters<typeof bindIdentity>[0] & { reads: Parameters<typeof bindIdentity>[0]['unit']; language?: Parameters<typeof workspacePhone>[0]['language'] };
 type Entry = { context: CallContext; row: ManualLeadAdd; sourceId: string };
-type ImportEntry = Entry & { tag?: string };
+type ImportEntry = Entry & { tag?: string; occurredAt?: number };
 type PhoneWarning = { path: 'phone'; reason: typeof phoneValidationReason };
 type StoredLead = { lead: Lead | null; warnings?: PhoneWarning[] };
 type Target = { context: CallContext; identifiers: IdentifierInput[]; digestKey: Uint8Array };
@@ -114,7 +114,7 @@ async function captureNew(input: Capture, options?: CallOptions): Promise<Outcom
     if (!allowed.ok) return allowed;
     if (!allowed.value) return localFailure({ code: 'forbidden', message: 'Contact processing is blocked.' });
     const { name, source, consent, kind = 'manual', enquiredAt } = input.row;
-    const occurredAt = enquiredAt === undefined ? deps.clock.now({}) : Date.parse(enquiredAt);
+    const occurredAt = input.occurredAt ?? (enquiredAt === undefined ? deps.clock.now({}) : Date.parse(enquiredAt));
     const attribution = await enquiryAttribution({ identity, context, subjectId, kind, occurredAt }, options);
     const ref = createHash('sha256').update(input.sourceId).digest('hex');
     const result = await captureLeadWithAlert({ ...deps, session, capture: { context, subjectId,

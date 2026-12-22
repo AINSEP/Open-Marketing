@@ -13,6 +13,7 @@ import type { ReadLocalImport } from '../composition/local-import.js';
 import type { LeadEntry } from './lead-entry.js';
 import type { LeadsService } from '@open-marketing/leads';
 import type { bindTracking } from '../composition/tracking.js';
+import type { bindLeadForms } from '../composition/lead-forms.js';
 import type { pauseSentCampaign } from '../composition/campaign-pause.js';
 import type { bindMeasurementGrants } from '../composition/conversions.js';
 import type { WebEventService } from '@open-marketing/web-events';
@@ -46,6 +47,7 @@ export interface OmFeatureServices {
     formSettings?: FormSettings;
     leads?: LeadsService;
     leadEntry?: LeadEntry;
+    leadForms?: ReturnType<typeof bindLeadForms>;
     organicSchedules?: ReturnType<typeof bindOrganicSchedules>;
     webEvents?: WebEventService;
     tracking?: ReturnType<typeof bindTracking>;

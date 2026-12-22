@@ -163,6 +163,26 @@
       ]
     },
     {
+      "capabilityId": "lead.forms-list.v1",
+      "version": 1,
+      "pluginId": "meta-ads",
+      "schemaFingerprint": "cdb393b3dc0930150f2f713f3f2e2964af17a824559f2852d929ae46ddf584cb",
+      "admitted": true,
+      "effects": [
+        "read"
+      ]
+    },
+    {
+      "capabilityId": "lead.submissions-read.v1",
+      "version": 1,
+      "pluginId": "meta-ads",
+      "schemaFingerprint": "cdb393b3dc0930150f2f713f3f2e2964af17a824559f2852d929ae46ddf584cb",
+      "admitted": true,
+      "effects": [
+        "read"
+      ]
+    },
+    {
       "capabilityId": "audience.member.add.v1",
       "version": 1,
       "pluginId": "meta-ads",
