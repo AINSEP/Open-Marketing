@@ -5,8 +5,7 @@ import { redactUserText } from "@jini-ai/chat";
 import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema, mcpUiSurfaceFrameSchema, postGuardName, browserHandoffStateSchema } from "@open-marketing/contracts";
 import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contracts";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
-import type { A2uiSurfacePayload } from '@open-marketing/contracts';
-import { a2uiSlotName, surfaceSlotData } from './a2ui-slot.js';
+import { a2uiSlotName, surfaceSlotData, updateChatSurface, type ChatSurface } from './a2ui-slot.js';
 import { excludedAgentPluginLimit, cliFailureSchema, modelFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
 import type { ChatAttachmentRef, AssistantSettings, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/api/index.js";
@@ -24,7 +23,7 @@ import type { AssistantProvider } from '@open-marketing/contracts';
 export interface ChatState {
   /** Changes only on history/reset/hydration, never on run acceptance or stream updates. */
   readonly transcriptVersion: number;
-  readonly surfaces: readonly A2uiSurfacePayload[];
+  readonly surfaces: readonly ChatSurface[];
   readonly mcpSurfaces?: readonly McpUiSurfaceFrame[];
   readonly messages: readonly ChatMessage[];
   readonly cards: readonly ConfirmationCard[];
@@ -322,7 +321,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const payload = input.payload;
     if (payload.runId !== input.run.receipt.runId || payload.frontendSessionId !== input.run.frontendSessionId)
       throw new Error('Surface run/frontend mismatch');
-    update({ surfaces: [...state.surfaces.filter(surface => surface.surfaceId !== payload.surfaceId), payload].slice(-20) });
+    update({ surfaces: updateChatSurface({ surfaces: state.surfaces, payload }) });
   };
   const applyPayload = async (input: { payload: StudioPayload; run: ActiveRun }): Promise<void> => {
     const payload = input.payload;
@@ -725,7 +724,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (options?.canCommit() === false) { update({ notice: blocked }); return; }
     if (!saved) { update({ notice: historyLoadFailedNotice }); return; }
     const cached = state.activeConversation?.conversationId === input.conversationId ? state.activeConversation : state.conversations.find(row => row.conversationId === input.conversationId);
-    update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: input.conversationId, activeConversation: newestConversation({ cached, incoming: saved.conversation }), mcpSurfaces: [], surfaces: [], messages: saved.messages, cards: [], tools: [], status: 'idle', mode: null, turnOutcome: undefined,
+    update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: input.conversationId, activeConversation: newestConversation({ cached, incoming: saved.conversation }), mcpSurfaces: [], surfaces: saved.surfaces ?? [], messages: saved.messages, cards: [], tools: [], status: 'idle', mode: null, turnOutcome: undefined,
       notice: saved.cursor ? 'Saved conversation. Showing the first 100 messages.' : 'Saved conversation.' });
   }
   /** Validate the acknowledged receipt before admitting observation or scheduling expiry. */
@@ -858,7 +857,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       const runId = active?.receipt.runId ?? (state.status === 'starting' ? frontendRun?.runId : undefined);
       const frontendSessionId = active?.frontendSessionId ?? frontendRun?.frontendSessionId;
       if (!parsed.success || !runId || parsed.data.runId !== runId || parsed.data.frontendSessionId !== frontendSessionId) return;
-      update({ surfaces: [...state.surfaces.filter(surface => surface.surfaceId !== parsed.data.surfaceId), parsed.data].slice(-20) });
+      update({ surfaces: updateChatSurface({ surfaces: state.surfaces, payload: parsed.data }) });
     },
     addSurfaceApproval(input) {
       const parsed = confirmationCardSchema.safeParse(input.card);

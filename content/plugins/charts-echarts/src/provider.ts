@@ -15,8 +15,8 @@ use([LineChart, BarChart, FunnelChart, HeatmapChart, PieChart, GridComponent, To
 
 /** Boundary failure: the host retains its existing data table when a provider fails. */
 export class ChartProviderError extends Error {
-  constructor(readonly details: { code: 'invalid_spec' | 'render_failed'; cause?: unknown }) {
-    super(`ECharts provider: ${details.code}`, { cause: details.cause });
+  constructor(readonly details: { code: 'invalid_spec' | 'render_failed'; cause?: unknown; message?: string }) {
+    super(details.message ?? `ECharts provider: ${details.code}`, { cause: details.cause });
     this.name = 'ChartProviderError';
   }
 }
@@ -36,8 +36,13 @@ function validate({ spec }: { spec: ChartSpec }): ChartSpec {
   if (next.kind === 'combo' && next.series.length !== 2) throw new ChartProviderError({ code: 'invalid_spec' });
   if (next.data.length * next.series.length > 5000) throw new ChartProviderError({ code: 'invalid_spec' });
   if (isSingleSeries({ kind: next.kind }) && next.series.length !== 1) throw new ChartProviderError({ code: 'invalid_spec' });
-  for (const row of next.data) validateRow({ row, spec: next });
+  validateRows({ spec: next });
   return next;
+}
+
+function validateRows({ spec }: { spec: ChartSpec }): void {
+  if (spec.kind === 'heatmap' && spec.data.length === 0) throw missingHeatmapValue({ key: spec.series[0]!.key });
+  for (const row of spec.data) validateRow({ row, spec });
 }
 
 function validateRow({ row, spec }: { row: ChartSpec['data'][number]; spec: ChartSpec }): void {
@@ -45,9 +50,17 @@ function validateRow({ row, spec }: { row: ChartSpec['data'][number]; spec: Char
   if (typeof category !== 'string' && !(typeof category === 'number' && Number.isFinite(category))) throw new ChartProviderError({ code: 'invalid_spec' });
   for (const series of spec.series) {
     const value = row[series.key];
-    if (typeof value !== 'number' || !Number.isFinite(value)) throw new ChartProviderError({ code: 'invalid_spec' });
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidValue({ kind: spec.kind, key: series.key });
     if (isSingleSeries({ kind: spec.kind }) && value < 0) throw new ChartProviderError({ code: 'invalid_spec' });
   }
+}
+
+function missingHeatmapValue({ key }: { key: string }): ChartProviderError {
+  return new ChartProviderError({ code: 'invalid_spec', message: `Heatmap column "${key}" must contain numeric values.` });
+}
+
+function invalidValue({ kind, key }: { kind: ChartSpec['kind']; key: string }): ChartProviderError {
+  return kind === 'heatmap' ? missingHeatmapValue({ key }) : new ChartProviderError({ code: 'invalid_spec' });
 }
 
 function isSingleSeries({ kind }: { kind: ChartSpec['kind'] }): boolean {

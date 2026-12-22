@@ -48,6 +48,21 @@ it('keeps funnel stage order and zeros', () => {
   expect(vendor.setOption.mock.lastCall![0].series).toEqual([expect.objectContaining({ type: 'funnel', sort: 'none', data: [{ name: '2026-10-25', value: 0 }, { name: '2026-10-01', value: 3 }] })]);
   instance.destroy({});
 });
+it('makes small funnel stages visible and labels them with their actual values', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'funnel', categoryKey: 'stage', format: { locale: 'en-US' }, series: [{ key: 'count' }],
+    data: [{ stage: 'Impressions', count: 316000 }, { stage: 'Clicks', count: 9900 }, { stage: 'Orders', count: 424 }],
+  } }) });
+  const [funnel] = vendor.setOption.mock.lastCall![0].series;
+  expect(funnel.minSize).toBe('20%');
+  expect(funnel.data).toEqual([
+    { name: 'Impressions', value: 316000 }, { name: 'Clicks', value: 9900 }, { name: 'Orders', value: 424 },
+  ]);
+  expect(funnel.label.formatter(funnel.data[0])).toBe('Impressions: 316,000');
+  expect(funnel.label.formatter(funnel.data[1])).toBe('Clicks: 9,900');
+  expect(funnel.label.formatter(funnel.data[2])).toBe('Orders: 424');
+  instance.destroy({});
+});
 it('draws one nonnegative series as a donut with category labels and a total', () => {
   const instance = mount({ element: element(), theme, spec: spec({ overrides: { kind: 'pie', series: [{ key: 'a' }] } }) });
   expect(vendor.setOption.mock.lastCall![0]).toMatchObject({
@@ -68,6 +83,31 @@ it('maps every heatmap cell with stable row and column indices', () => {
     series: [{ type: 'heatmap', data: [[0, 0, 0], [1, 0, 3], [0, 1, 2], [1, 1, -1]] }],
     visualMap: { min: -1, max: 3 },
   }); instance.destroy({});
+});
+const revenueHeatmap: Partial<ChartSpec> = {
+  kind: 'heatmap', categoryKey: 'day', series: [{ key: 'revenue', label: 'Revenue' }],
+  axes: { y: { label: 'Channel' } },
+  data: [
+    { day: '2026-12-19', channel: 'Search', revenue: 125 },
+    { day: '2026-12-19', channel: 'Social', revenue: 0 },
+    { day: '2026-12-20', channel: 'Search', revenue: 75 },
+  ],
+};
+
+it('plots long heatmap rows at unique day and channel coordinates', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: revenueHeatmap }) });
+  expect(vendor.setOption.mock.lastCall![0]).toMatchObject({
+    xAxis: { data: ['2026-12-19', '2026-12-20'] },
+    yAxis: { data: ['Search', 'Social'], name: 'Channel' },
+    series: [{ data: [[0, 0, 125], [0, 1, 0], [1, 0, 75]] }],
+  });
+  instance.destroy({});
+});
+
+it('names a heatmap metric without numeric values before mounting', () => {
+  const input = spec({ overrides: { ...revenueHeatmap, data: [{ day: '2026-12-19', channel: 'Search' }] } });
+  expect(() => mount({ element: element(), theme, spec: input })).toThrow(/revenue/);
+  expect(vendor.init).not.toHaveBeenCalled();
 });
 it.each<Partial<ChartSpec>>([
   { kind: 'pie' }, { kind: 'pie', series: [{ key: 'b' }] }, { series: [] }, { categoryKey: undefined }, { series: Array.from({ length: 17 }, () => ({ key: 'a' })) },

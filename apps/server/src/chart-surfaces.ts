@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { parseAgentToRendererMessage, type WireComponent } from '@jini-ai/protocol/a2ui';
 import { ALL_MANIFESTS } from '@jini-ai/ui/interactive-ui/manifests';
 import { CHART_SPEC_COMPONENT_ID, chartCatalogManifests } from '@jini-ai/ui/charts';
-import { idSchema, type Outcome, type SurfaceAcknowledgement } from '@open-marketing/contracts';
+import { idSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema, type Outcome, type SurfaceAcknowledgement } from '@open-marketing/contracts';
 import { localFailure } from './composition/local-auth.js';
 
 // The browser owns provider selection. Reuse Jini's generic spec manifest in the headless catalog and live edits.
@@ -23,7 +23,7 @@ export type ChartSurfaceInput = z.infer<typeof chartSurfaceInputSchema>;
 type ChartEdit = Exclude<ChartSurfaceInput, { action: 'read' }>;
 type Rendered = Extract<SurfaceAcknowledgement, { status: 'rendered' }>;
 type ChartReadback = { surfaceId: string; revision: number; placement: NonNullable<Rendered['placement']>; charts: NonNullable<Rendered['charts']> };
-type Chart = { conversationId: string; receipt: ChartReadback; components: WireComponent[]; previous?: WireComponent[]; editing: boolean };
+type Chart = { conversationId: string; receipt: ChartReadback; components: WireComponent[]; previous?: WireComponent[]; origin: Rendered; editing: boolean };
 const chartTypes = new Set(assistantUiManifests.filter(manifest => manifest.capabilities.includes('chart')).map(manifest => manifest.id));
 
 /** The readback `read` returns, validated before a render follows it in place. */
@@ -41,9 +41,13 @@ export function chartRender({ components }: { components: readonly unknown[] }):
     return records?.some(component => chartTypes.has(String(component.component))) ? records : undefined;
 }
 
-function componentsFrom({ messages }: { messages: readonly unknown[] }): WireComponent[] {
-    const update = parseAgentToRendererMessage({ raw: messages[1] });
+function componentsFrom({ message }: { message: unknown }): WireComponent[] {
+    const update = parseAgentToRendererMessage({ raw: message });
     return update.ok && 'updateComponents' in update.message ? update.message.updateComponents.components : [];
+}
+
+export function surfaceHasChart({ messages }: { messages: readonly unknown[] }): boolean {
+    return Boolean(chartRender({ components: componentsFrom({ message: messages[1] }) }));
 }
 
 function removableText({ component }: { component: WireComponent }): boolean {
@@ -66,12 +70,41 @@ export function createLiveChartSurfaces() {
     const byId = new Map<string, Chart>();
 
     function remember({ conversationId, result, messages }: { conversationId: string; result: SurfaceAcknowledgement; messages: readonly unknown[] }) {
-        if (result.status !== 'rendered' || !result.placement || !result.charts?.length) return;
-        const components = componentsFrom({ messages });
-        if (!components.some(component => chartTypes.has(component.component))) return;
+        rememberComponents({ conversationId, result, components: componentsFrom({ message: messages[1] }) });
+    }
+
+    function rememberComponents({ conversationId, result, components }: { conversationId: string; result: SurfaceAcknowledgement; components: WireComponent[] }) {
+        if (result.status !== 'rendered' || !result.placement || !result.charts?.length || !chartRender({ components })) return;
         const receipt = { surfaceId: result.surfaceId, revision: 1, placement: result.placement, charts: result.charts };
-        byId.set(result.surfaceId, { conversationId, receipt, components, editing: false });
+        byId.set(result.surfaceId, { conversationId, receipt, components, origin: result, editing: false });
         if (byId.size > 20) byId.delete(byId.keys().next().value!);
+    }
+
+    function restore({ conversationId, operations }: { conversationId: string; operations: readonly unknown[] }) {
+        for (const operation of operations) {
+            const saved = savedChartOperation.safeParse(operation).data;
+            if (saved) replay({ conversationId, saved });
+        }
+    }
+
+    function replay({ conversationId, saved }: { conversationId: string; saved: z.output<typeof savedChartOperation> }) {
+        const { call, result } = saved;
+        if (result.status !== 'completed') return;
+        const acknowledgement = savedAcknowledgement({ output: result.output });
+        if (!acknowledgement) return;
+        const { ack, revision } = acknowledgement;
+        const input = chartOperationInput({ call, surfaceId: ack.surfaceId });
+        if (!input) return;
+        if (input.action === 'create') {
+            if (!byId.has(ack.surfaceId)) rememberComponents({ conversationId, result: ack, components: input.components });
+            return;
+        }
+        replayEdit({ chart: byId.get(ack.surfaceId), conversationId, ack, revision, input });
+    }
+
+    function snapshots({ conversationId }: { conversationId: string }) {
+        return [...byId.values()].filter(chart => chart.conversationId === conversationId && !chart.editing)
+            .map(({ origin, components }) => ({ origin, components }));
     }
 
     function read({ conversationId, surfaceId }: { conversationId: string; surfaceId?: string }) {
@@ -102,7 +135,46 @@ export function createLiveChartSurfaces() {
         }
     }
 
-    return { remember, read, applyEdit };
+    return { remember, restore, snapshots, read, applyEdit };
+}
+
+const savedChartOperation = z.object({ call: toolCallSchema, result: toolResultSchema });
+const savedRender = z.object({ components: z.array(z.unknown()).min(1).max(100), target: idSchema.optional() });
+const savedResult = z.looseObject({ revision: z.number().int().positive().optional() });
+
+function savedAcknowledgement({ output }: { output: unknown }) {
+    const fields = savedResult.safeParse(output).data;
+    if (!fields) return;
+    const { revision, ...rest } = fields;
+    const ack = surfaceAcknowledgementSchema.safeParse(rest).data;
+    if (ack?.status === 'rendered') return { ack, revision };
+}
+
+type SavedEdit = Omit<Extract<ChartEdit, { action: 'replace' }>, 'revision'> & { revision?: number } | ChartEdit;
+
+function replayEdit({ chart, conversationId, ack, revision, input }: {
+    chart?: Chart; conversationId: string; ack: Rendered; revision?: number; input: SavedEdit;
+}) {
+    if (!chart || chart.conversationId !== conversationId || chart.editing || revision !== chart.receipt.revision + 1) return;
+    const edit = { ...input, revision: input.revision ?? chart.receipt.revision };
+    const next = editedComponents({ chart, edit });
+    if (edit.revision !== chart.receipt.revision || !next.ok) return;
+    confirmReplacement({ chart, result: { ok: true, value: ack }, components: next.value,
+        previous: edit.action === 'undo' ? undefined : chart.components });
+}
+
+function chartOperationInput({ call, surfaceId }: { call: z.output<typeof toolCallSchema>; surfaceId: string }):
+    { action: 'create'; components: WireComponent[] } | SavedEdit | undefined {
+    if (call.name === 'assistant_chart_surface') {
+        const edit = chartSurfaceInputSchema.safeParse(call.input).data;
+        if (edit && edit.action !== 'read' && edit.surfaceId === surfaceId) return edit;
+        return;
+    }
+    if (call.name !== 'assistant_render_ui') return;
+    const render = savedRender.safeParse(call.input).data;
+    if (!render || (render.target && render.target !== surfaceId)) return;
+    const components = componentsFrom({ message: { version: 'v1.0', updateComponents: { surfaceId, components: render.components } } });
+    return render.target ? { action: 'replace', surfaceId, components } : { action: 'create', components };
 }
 
 function editedComponents({ chart, edit }: { chart: Chart; edit: ChartEdit }): Outcome<WireComponent[]> {
