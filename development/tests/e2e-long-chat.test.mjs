@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { loadScenarios } from '../e2e/scenario.mjs';
 
 const scenarios = await loadScenarios({ directory: fileURLToPath(new URL('../e2e/scenarios', import.meta.url)) });
