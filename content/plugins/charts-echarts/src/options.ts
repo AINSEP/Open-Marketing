@@ -299,12 +299,14 @@ function longHeatmapKey({ spec }: { spec: Spec }): string | undefined {
   return categorical.find(key => key.toLowerCase() === spec.axes?.y?.label?.toLowerCase());
 }
 
+type HeatCell = [x: number, y: number, value: number | null];
+
 function heatmapCells({ spec, categories }: { spec: Spec; categories: string[] }) {
   const key = longHeatmapKey({ spec });
   if (!key) return {
     categories,
     labels: spec.series.map(item => item.label ?? item.key),
-    data: spec.series.flatMap((item, y) => spec.data.map((row, x) => [x, y, row[item.key] as number])),
+    data: spec.series.flatMap((item, y) => spec.data.map((row, x): HeatCell => [x, y, row[item.key] as number | null])),
   };
   const ys = spec.data.map(row => row[key] as string);
   const x = new Map([...new Set(categories)].map((label, index) => [label, index]));
@@ -312,24 +314,44 @@ function heatmapCells({ spec, categories }: { spec: Spec; categories: string[] }
   const metric = spec.series[0]!.key;
   return {
     categories: [...x.keys()], labels: [...y.keys()],
-    data: spec.data.map((row, index) => [x.get(categories[index]!)!, y.get(ys[index]!)!, row[metric] as number]),
+    data: spec.data.map((row, index): HeatCell => [x.get(categories[index]!)!, y.get(ys[index]!)!, row[metric] as number | null]),
   };
 }
 
-/** Bound extrema and retain a nonzero visual range for all-zero heatmaps. */
+function heatScale({ data, theme, formatValue }: { data: HeatCell[]; theme: Theme; formatValue: ValueFormatter }) {
+  const present = data.filter((cell): cell is [number, number, number] => cell[2] !== null);
+  const values = present.map(cell => cell[2]);
+  const low = values.length ? Math.min(...values) : 0;
+  const high = values.length ? Math.max(...values) : 0;
+  const negative = theme.palette[9]!;
+  const positive = theme.palette[14]!;
+  const neutral = theme.grid;
+  const text = [formatValue({ value: high }), formatValue({ value: low })];
+  const scale = { text, bottom: 0, orient: 'horizontal' as const,
+    calculable: false, textStyle: { color: theme.text } };
+  if (low < 0 && high > 0) {
+    // Normalize each side independently to place zero at the neutral color.
+    // The original value stays in dimension 2 for the tooltip.
+    const points = present.map(([x, y, value]) => [x, y, value, value / (value < 0 ? -low : high)]);
+    return { points, visualMap: { ...scale, dimension: 3, min: -1, max: 1, inRange: { color: [negative, neutral, positive] } } };
+  }
+  const color = low < 0 ? [negative, neutral] : [neutral, positive];
+  return { points: present, visualMap: { ...scale, dimension: 2, min: low, max: high === low ? low + 1 : high, inRange: { color } } };
+}
+
+/** Leave missing squares empty and give zero its own neutral color. */
 function heatmap({ input, base, theme, categories, top }: {
   input: OptionsInput; base: EChartsOption; theme: Theme; categories: string[]; top: number;
 }): EChartsOption {
   const { spec } = input;
   const cells = heatmapCells({ spec, categories });
   const axes = cartesian({ input, theme, categories: cells.categories, top, bottom: 37 });
-  const values = cells.data.map(cell => cell[2]!);
+  const scale = heatScale({ data: cells.data, theme, formatValue: formatter({ format: spec.format }) });
   const name = axisNames({ spec }).y;
   return { ...base, ...axes,
     yAxis: { type: 'category', data: cells.labels, axisLabel: { color: theme.axis },
       ...axisTitle({ name, theme, limit: 200 }) },
-    visualMap: { min: Math.min(0, ...values), max: Math.max(1, ...values), bottom: 0, orient: 'horizontal',
-      calculable: false, textStyle: { color: theme.text }, inRange: { color: [theme.surface, theme.palette[0]!] } },
-    series: [{ type: 'heatmap', data: cells.data }],
+    visualMap: scale.visualMap,
+    series: [{ type: 'heatmap', data: scale.points, encode: { x: 0, y: 1, tooltip: [2] } }],
   };
 }

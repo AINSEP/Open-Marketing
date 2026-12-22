@@ -80,8 +80,8 @@ it('maps every heatmap cell with stable row and column indices', () => {
   const instance = mount({ element: element(), theme, spec: spec({ overrides: { kind: 'heatmap' } }) });
   expect(vendor.setOption.mock.lastCall![0]).toMatchObject({
     yAxis: { type: 'category', data: ['Visits', 'b'] },
-    series: [{ type: 'heatmap', data: [[0, 0, 0], [1, 0, 3], [0, 1, 2], [1, 1, -1]] }],
-    visualMap: { min: -1, max: 3 },
+    series: [{ type: 'heatmap', data: [[0, 0, 0, 0], [1, 0, 3, 1], [0, 1, 2, 2 / 3], [1, 1, -1, -1]] }],
+    visualMap: { min: -1, max: 1, text: ['3', '-1'] },
   }); instance.destroy({});
 });
 const revenueHeatmap: Partial<ChartSpec> = {
@@ -364,5 +364,21 @@ it.each(['light', 'dark'] as const)('distinguishes 16 line series in %s mode', m
   const datasets: { itemStyle: { color: string }; lineStyle: { type: string } }[] = vendor.setOption.mock.lastCall![0].series;
   expect(new Set(datasets.map(({ itemStyle }) => itemStyle.color)).size).toBe(16);
   expect(new Set(datasets.map(({ lineStyle }) => lineStyle.type)).size).toBeGreaterThan(1);
+  instance.destroy({});
+});
+
+it('shows real heatmap limits and centers the two colors at zero while leaving missing cells absent', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: { ...revenueHeatmap, data: [
+    { day: '2026-12-19', channel: 'Search', revenue: -50 },
+    { day: '2026-12-19', channel: 'Social', revenue: null },
+    { day: '2026-12-20', channel: 'Search', revenue: 125 },
+    { day: '2026-12-20', channel: 'Social', revenue: 0 },
+  ] } }) });
+  const { series, visualMap, tooltip } = vendor.setOption.mock.lastCall![0];
+  expect(visualMap).toMatchObject({ min: -1, max: 1, dimension: 3, text: ['125', '-50'] });
+  expect(visualMap.inRange.color).toHaveLength(3);
+  expect(visualMap.inRange.color[1]).not.toBe(tooltip.backgroundColor);
+  expect(series[0].data).toEqual([[0, 0, -50, -1], [1, 0, 125, 1], [1, 1, 0, 0]]);
+  expect(series[0].encode.tooltip).toEqual([2]);
   instance.destroy({});
 });

@@ -50,16 +50,18 @@ function validateRow({ row, spec, rowNumber }: { row: ChartSpec['data'][number];
   const category = row[categoryKey];
   if (typeof category !== 'string' && typeof category !== 'number')
     throw invalidCell({ rowNumber, key: categoryKey, expected: 'a category name or number' });
-  const allowsGap = spec.kind === 'line' || spec.kind === 'bar' || spec.kind === 'combo';
-  for (const { key } of spec.series) {
-    const value = row[key];
-    if (allowsGap && (value === null || (typeof value === 'string' && !value.trim()))) {
-      row[key] = null;
-      continue;
-    }
-    if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidCell({ rowNumber, key, expected: 'a number' });
-    if (isSingleSeries({ kind: spec.kind }) && value < 0) throw invalidCell({ rowNumber, key, expected: 'a nonnegative number' });
-  }
+  const nonnegative = isSingleSeries({ kind: spec.kind });
+  for (const { key } of spec.series)
+    row[key] = numericCell({ value: row[key], rowNumber, key, nonnegative });
+}
+
+function numericCell({ value, rowNumber, key, nonnegative }: {
+  value: ChartSpec['data'][number][string] | undefined; rowNumber: number; key: string; nonnegative: boolean;
+}): number | null {
+  if (!nonnegative && (value === null || (typeof value === 'string' && !value.trim()))) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidCell({ rowNumber, key, expected: 'a number' });
+  if (nonnegative && value < 0) throw invalidCell({ rowNumber, key, expected: 'a nonnegative number' });
+  return value;
 }
 
 function invalidCell({ rowNumber, key, expected }: { rowNumber: number; key: string; expected: string }): ChartProviderError {
