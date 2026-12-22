@@ -90,6 +90,12 @@ function formatter({ format }: { format: ChartSpec['format'] }) {
   return ({ value }: { value: unknown }): string => typeof value === 'number' ? number.format(value) : String(value);
 }
 
+/** Whole-number data gets whole-number ticks: half a click is not a thing. O(plotted values). */
+function countsOnly({ spec }: { spec: ChartSpec }): boolean {
+  const rows: Record<string, unknown>[] = spec.data;
+  return rows.every(row => spec.series.every(({ key }) => typeof row[key] !== 'number' || Number.isInteger(row[key])));
+}
+
 /** Translate only admitted numeric series; no mutation of host data. O(plotted values) space/time. */
 function configuration({ spec, element, input }: { spec: ChartSpec & { kind: Kind }; element: HTMLElement; input: ChartRenderInput }): ChartConfiguration<Kind, (number | null)[], string> {
   const theme = appearance({ element, input });
@@ -120,7 +126,7 @@ function configuration({ spec, element, input }: { spec: ChartSpec & { kind: Kin
       },
       scales: {
         x: { type: 'category', title: { display: Boolean(spec.axes?.x?.label), text: spec.axes?.x?.label ?? '', color: theme.axis }, ticks: { color: theme.axis }, grid: { color: theme.grid } },
-        y: { type: 'linear', beginAtZero: true, title: { display: Boolean(spec.axes?.y?.label), text: spec.axes?.y?.label ?? '', color: theme.axis }, ticks: { color: theme.axis, callback: tick }, grid: { color: theme.grid } },
+        y: { type: 'linear', beginAtZero: true, title: { display: Boolean(spec.axes?.y?.label), text: spec.axes?.y?.label ?? '', color: theme.axis }, ticks: { color: theme.axis, callback: tick, ...(countsOnly({ spec }) && { precision: 0 }) }, grid: { color: theme.grid } },
       },
     },
   };
