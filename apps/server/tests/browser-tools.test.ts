@@ -3,6 +3,7 @@ import { createOmTools } from '../src/om-tools.js';
 import { expect, it, vi } from 'vitest';
 import { createBrowserService, createMemoryBrowserDriver, createMemoryBrowserSettings } from '@open-marketing/browser';
 import { memoryPostingAccounts } from '@open-marketing/browser/testing';
+import type { FakePage } from '@open-marketing/browser/testing';
 import type { CallContext, ToolCall } from '@open-marketing/contracts';
 import { browserToolDefinitions } from '../src/browser-tools.js';
 import type { BrowserToolBinding } from '../src/browser-tools.js';
@@ -32,8 +33,8 @@ it('publishes the local Watch preference through page.fill and requires a bound 
     } finally { await frontend.dispose({}); }
 });
 
-function fixture(optional: { chooseBackend?: BrowserToolBinding['chooseBackend'] } = {}) {
-    const driver = createMemoryBrowserDriver({ pages: {} });
+function fixture(optional: { chooseBackend?: BrowserToolBinding['chooseBackend']; pages?: Record<string, FakePage> } = {}) {
+    const driver = createMemoryBrowserDriver({ pages: optional.pages ?? {} });
     const settings = createMemoryBrowserSettings({ value: { backendPluginId: 'memory', sites: {}, stopped: false } });
     const postingAccounts = memoryPostingAccounts();
     const service = createBrowserService({ settings, postingAccounts, digest: () => 'digest',
@@ -123,7 +124,7 @@ it('pages large browser state and returns an acknowledged compact settings recei
     expect(f.settings.current().sites['https://fixture.example']).toBe('read');
 });
 
-function dispatcher(required: { chooseBackend?: BrowserToolBinding['chooseBackend'] } = {}) {
+function dispatcher(required: Parameters<typeof fixture>[0] = {}) {
     const f = fixture(required);
     let now = 1000;
     const clock = { now: () => now };
@@ -249,6 +250,30 @@ it('saves on the first approval and rechecks the same draft without another card
     const switched = { ...recheck, observedAccount: { handle: 'bob', label: 'Bob' } };
     expect(await tools.dispatch({ context: agent, call: guardCall({ operationId: 'switched', input: switched }) })).toMatchObject({ ok: false, error: { message: expect.stringContaining('Switch to Alice') } });
     expect(capabilities).not.toHaveBeenCalled();
+});
+
+it('shows the signed-in account on a card before a browser publish, then clicks once it is allowed', async () => {
+    const url = 'https://social.example/compose';
+    const control = { role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://social.example', disabled: false };
+    const { tools, driver, postingAccounts } = dispatcher({ pages: { [url]: { url, title: 'Compose', text: '',
+        elements: [{ ...control, ref: 'account', name: '@alice' }, { ...control, ref: 'publish', name: 'Publish' }] } } });
+    async function run({ name, input }: Pick<ToolCall, 'name' | 'input'>) {
+        const result = await tools.dispatch({ context: agent, call: { name, input, operationId: crypto.randomUUID() } });
+        if (!result.ok || result.value.status !== 'completed') throw new Error('Expected a completed ' + name);
+        return result.value.output;
+    }
+    const { tabs } = await run({ name: 'om_browser_tabs', input: { op: 'open', url } }) as { tabs: { tabId: string }[] };
+    const tabId = tabs[0]!.tabId;
+    const { fields } = await run({ name: 'om_browser_look', input: { op: 'snapshot', tabId, includeText: false } }) as { fields: { ref: string; name: string }[] };
+    const refOf = ({ name }: { name: string }) => fields.find(field => field.name === name)!.ref;
+    const input = { operationId: 'publish', tabId, kind: 'publish', action: { kind: 'click', button: 'left', ref: refOf({ name: 'Publish' }) }, label: 'Publish',
+        summary: 'Publish the note', posting: { accountRef: refOf({ name: '@alice' }), destination: 'Feed', content: 'Hello', media: [] } };
+    expect(await tools.dispatch({ context: agent, call: { name: 'om_browser_commit', operationId: 'publish', input } })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    expect(await tools.card({ context: owner, operationId: 'publish' })).toMatchObject({ value: { arguments: { review: expect.stringContaining('Posting as @alice') } } });
+    expect(driver.calls).not.toContain('act:click');
+    await answerPost({ tools, operationId: 'publish', choice: 'allow' });
+    await vi.waitFor(() => expect(driver.calls).toContain('act:click'));
+    expect(await postingAccounts.get({ context: owner, origin: 'https://social.example' })).toMatchObject({ value: { handle: '@alice' } });
 });
 
 it('raises no card on a mismatch and stops when the owner declines the matching card', async () => {

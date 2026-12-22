@@ -73,8 +73,6 @@ export interface OwnerServices {
 }
 type OwnerInput = { request: HttpRequest; context: CallContext; services: OwnerServices };
 type CampaignRow = z.infer<typeof routes.campaigns.schema>["items"][number];
-const uploadRefusalCodes = new Set(['invalid_input', 'limit_exceeded']);
-
 /** Map Outcomes consistently; validate successes using the same schema the CLI reads. */
 function respond<T>(required: { outcome: Outcome<T>; schema: z.ZodType<T> }): HttpResponse {
     const result = required.outcome.ok ? parseBoundary({ schema: required.schema, input: required.outcome.value }) : required.outcome;
@@ -482,7 +480,7 @@ async function resourceRequest(required: OwnerInput): Promise<HttpResponse> {
 function mediaUnavailable(): HttpResponse { return { status: 503, body: localFailure({ message: 'Media unavailable on this server' }) }; }
 
 /** Owner authentication precedes this lazy raw read. File format admission ignores Content-Type.
- * @complexity One bounded upload, no retry; fixed failures never include filenames or upstream text.
+ * @complexity One bounded upload, no retry; a refused upload keeps the media service's real cause.
  */
 async function uploadAttachment(required: OwnerInput): Promise<HttpResponse> {
     const query = parseBoundary({ schema: z.strictObject({ name: chatAttachmentSchema.shape.name, batch: idSchema.optional(),
@@ -502,10 +500,8 @@ async function uploadAttachment(required: OwnerInput): Promise<HttpResponse> {
     const upload = provisional ? required.services.media.uploadAttachment?.({ ...input, kind, batchId: query.value.batch }, options)
         : required.services.media.uploadImage(input, options);
     return Promise.resolve(upload).then(asset => {
-        const unavailable = kind === 'document' ? 'Document upload unavailable' : 'Image upload unavailable';
-        if (!asset) return respond({ outcome: localFailure({ message: unavailable }), schema: chatAttachmentSchema });
-        if (!asset.ok) return respond({ outcome: localFailure({ code: asset.error.code,
-            message: uploadRefusalCodes.has(asset.error.code) ? asset.error.message : unavailable }), schema: chatAttachmentSchema });
+        if (!asset) return respond({ outcome: localFailure({ message: kind === 'document' ? 'Document upload unavailable' : 'Image upload unavailable' }), schema: chatAttachmentSchema });
+        if (!asset.ok) return respond({ outcome: localFailure({ code: asset.error.code, message: asset.error.message }), schema: chatAttachmentSchema });
         return respond({ outcome: { ok: true, value: { path: asset.value.record.id, name: asset.value.record.originalFilename ?? query.value.name,
             kind: kind === 'document' ? 'file' as const : 'image' as const, size: bytes.value.length } }, schema: chatAttachmentSchema });
     });
