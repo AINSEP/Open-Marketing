@@ -28,6 +28,14 @@ export function CampaignRepoPortSuite(required: { create: () => CampaignRepoPort
       expect(value({ outcome: await port.get({ context, campaignId: first.campaignId }) })).toBeNull();
       expect(await port.saveNeutral({ context, campaign }, { signal: AbortSignal.abort() })).toMatchObject({ ok: false, error: { code: 'cancelled' } });
     });
+    it("keeps a draft's target and offer when it is paused without repeating them", async () => {
+      const port = await required.create();
+      const extras = { targetCostPerLead: { minorUnits: 1500, currency: 'USD' }, offer: 'Starter kit' };
+      value({ outcome: await port.saveNeutral({ context, campaign: neutral, ...extras }) });
+      const paused = { context, campaign: neutral, localState: 'paused' as const };
+      expect(value({ outcome: await port.saveNeutral(paused) })).toMatchObject({ localState: 'paused', ...extras });
+      expect(await port.saveNeutral({ ...paused, offer: 'Other kit' })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    });
     it("promotes one local draft without overwriting its dates, cap, or other owners", async () => {
       const port = await required.create();
       const original = value({ outcome: await port.saveNeutral({ context, campaign: neutral }) });
