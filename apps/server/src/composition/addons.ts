@@ -342,7 +342,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         }
     }
 
-    /** Publish the enabled default for Jini boot restore. A changed bundle replaces the installed copy. */
+    /** Publish the enabled default for Jini boot restore. A changed bundle or missing files replace the installed copy. */
     async function seedChartPlugin(input: { id: string; previous?: AddonSummary; enabled: boolean }): Promise<void> {
         const { context, effects } = required;
         const sourceDir = join(required.projectRoot, 'content', 'plugins', input.id, bundledChartVersion);
@@ -360,7 +360,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             return;
         }
         const decoded = checked({ result: await decodeAddonUpload({ archiveReader: effects.archiveReader, upload }) });
-        if (decoded.revision === previous.revision) {
+        const installedDir = sitePluginRoot({ installDir: join(root, 'plugins'), id: previous.id, version: previous.version });
+        const installed = (await bundledSourceEntries({ effects, path: installedDir })).length > 0;
+        if (installed && decoded.revision === previous.revision) {
             if (previous.enabled !== input.enabled) await repo.save({ context, addon: { ...previous, enabled: input.enabled } });
         } else {
             const addon = await packages.plugin.replaceBundled({ ...decoded, context, previous });

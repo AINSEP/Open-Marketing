@@ -1,9 +1,9 @@
 import { currentRoute } from '../../../shared/ui/route-location.js';
 import { exported, type MountedOffice } from './browser.js';
 import { officeDeclaredPieces, officePageAsset } from './office-assets.js';
-import { officePieceRoute, type OfficePiece, type PieceAdapter, type PieceConnection, type PieceRoute } from './office-piece.js';
+import { officePieceRoute, type pieceInvoke, type OfficePiece, type PieceAdapter, type PieceConnection, type PieceRoute } from './office-piece.js';
 
-type MountPiece = (target: { root: HTMLElement; invoke(): Promise<unknown> }, options: {
+type MountPiece = (target: { root: HTMLElement; invoke: ReturnType<typeof pieceInvoke.implementAsync> }, options: {
     locale?: string; initial: PieceRoute; disabledPieces: string[]; loaders: Record<string, () => Promise<PieceAdapter>>;
 }) => MountedOffice;
 

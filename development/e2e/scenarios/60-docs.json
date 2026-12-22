@@ -24,7 +24,7 @@
       ]
     },
     {"do": "navigate", "route": "/docs"},
-    {"do": "click", "target": {"css": "button.jini-office-docs-action:has-text('Lumen Beauty launch brief draft')"}},
+    {"do": "click", "target": {"css": "button.jini-office-file-title:has-text('Lumen Beauty launch brief draft')"}},
     {"do": "visible", "target": {"css": ".jini-office-docs-title:has-text('Lumen Beauty launch brief draft')"}},
     {"do": "reload"},
     {"do": "visible", "target": {"css": ".jini-office-docs-title:has-text('Lumen Beauty launch brief draft')"}},

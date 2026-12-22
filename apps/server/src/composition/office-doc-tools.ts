@@ -161,14 +161,24 @@ function errorMessage({ error }: { error: unknown }): string {
     return error.cause === undefined ? error.message : error.message + ' ' + errorMessage({ error: error.cause });
 }
 
+const fileQuery = z.strictObject({ search: z.string().trim().max(240).default(''), trash: z.boolean().default(false) });
+type SavedFile = { ref: string; row: { title: string }; revision: number; trashed: boolean };
+
+/** Answer the file lists on the Docs and Spreadsheets pages. */
+export async function officeFileList({ value, list }: { value: unknown;
+    list(query: { includeTrashed: boolean }): Promise<{ items: readonly SavedFile[] }> }) {
+    const { search, trash } = fileQuery.parse(value);
+    const wanted = search.toLocaleLowerCase();
+    const { items } = await list({ includeTrashed: trash });
+    return { items: items.filter(({ row, trashed }) => trashed === trash && row.title.toLocaleLowerCase().includes(wanted))
+        .slice(0, 500).map(({ ref, row, revision, trashed }) => ({ id: ref, title: row.title, revision, trashed })) };
+}
+
 export function readOfficeDocument({ documents, command }: { documents: ReturnType<typeof bindOfficeDocuments>;
     command: { id: string; context: CallContext; value: unknown } }) {
     return officeToolAttempt({ work: async () => {
         const docs = await documents(command);
-        if (command.id === 'doc.list') {
-            const { items } = await docs.list({ limit: 500 });
-            return { items: items.map(({ ref, row, revision }) => ({ id: ref, title: row.title, revision })) };
-        }
+        if (command.id === 'doc.list') return officeFileList({ value: command.value, list: docs.list });
         const { id } = target.parse(command.value);
         return docs.open({ ref: id as DocRef });
     } });

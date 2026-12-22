@@ -82,3 +82,24 @@ it('shows chat edits on the open document and saves suggestions through the assi
         expect(listeners.size).toBe(0);
     } finally { toolOperations.dispose(); }
 });
+
+it('passes the list search on and moves files to Trash and back', async () => {
+    const { runtime } = testRuntime();
+    const toolOperations = createStudioToolOperations();
+    const run = vi.spyOn(toolOperations, 'run').mockResolvedValue({ ok: true, value: {} });
+    const file = { id: 'brief', title: 'Brief', revision: 3, trashed: false };
+    const officeCommand = vi.fn(async () => ({ ok: true as const, value: { kind: 'value' as const, value: { items: [file] } } }));
+    const { signal } = new AbortController();
+    try {
+        const { invoke } = await connectDocs({ runtime, signal, page: await installedOfficePage(),
+            session: { getSnapshot: () => ({ tools: [] }), subscribe: () => () => undefined },
+            api: { ...createSampleStudioApi({ runtime }), toolOperations, officeCommand },
+            host: { render: () => undefined, loadStylesheet: async () => () => undefined, importModule: async () => ({ createDocsPage: vi.fn() }) } });
+        expect(await invoke('doc_list', { search: 'bri' }, { signal })).toEqual([file]);
+        expect(officeCommand).toHaveBeenCalledWith(expect.objectContaining({ name: 'doc.list', input: { search: 'bri' } }));
+        for (const [trashed, name] of [[true, 'om_doc_trash'], [false, 'om_doc_restore']] as const) {
+            await invoke('doc_trash', { id: 'brief', revision: 3, trashed }, { signal });
+            expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ name, input: { id: 'brief', revision: 3 } }));
+        }
+    } finally { toolOperations.dispose(); }
+});

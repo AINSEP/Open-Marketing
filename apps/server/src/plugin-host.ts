@@ -98,6 +98,7 @@ Fails when: The selected ${preview.name} revision has changed (conflict), or the
             if (input.enabled) await assertClaims({ record, context: input.context, discovery });
             // Unregister immediately, even when persistence or Jini's disable callback fails.
             if (!input.enabled) detach({ pluginId: input.addon.id });
+            if (!input.enabled && !record) return clearActivation(input);
             await setPluginEnabled({ input: { workspaceId: input.context.scope.workspaceId, pluginId: input.addon.id, enabled: input.enabled },
                 deps: { clock: required.clock, repo: required.activations, discovery,
                     onEnabled: async () => { await enable({ record: record! }); },
@@ -129,6 +130,12 @@ Fails when: The selected ${preview.name} revision has changed (conflict), or the
     function detach(input: { pluginId: string }): void {
         required.browserProviders.remove(input);
         required.registry.detach(input);
+    }
+
+    /** Jini refuses to disable a plugin whose files are gone, and to install over an enabled record. */
+    async function clearActivation(input: { context: CallContext; addon: AddonSummary }): Promise<void> {
+        const activation = await required.activations.getActivation({ workspaceId: input.context.scope.workspaceId, pluginId: input.addon.id });
+        if (activation?.enabled) await required.activations.save({ ...activation, enabled: false, updatedAt: new Date(required.clock.nowMs()).toISOString() });
     }
 
     async function assertClaims(input: { record?: PluginDiscoveryRecord; context: CallContext; discovery: readonly PluginDiscoveryRecord[] }): Promise<void> {

@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import type PptxGenJs from 'pptxgenjs';
 import { expect, it } from 'vitest';
-import { runAttachmentDefinition, runFileResult } from '../src/om-tools/run-attachments.js';
+import { createRunFileReader, runAttachmentDefinition, runFileResult } from '../src/om-tools/run-attachments.js';
 
 const attachmentId = '52e3ad41-8900-4ce2-b641-4a00ec9930eb';
 const page = { header: ['segment', 'conversion'], rows: [['Mens E-Mail', '1']] };
@@ -31,4 +33,18 @@ it('tells the model to aggregate spreadsheets instead of paging them', async () 
     expect(definition.description).toContain('use spreadsheet_query');
     const playbook = await readFile(new URL('../../../content/agent-plugins/om-playbook/skills/om-playbook/SKILL.md', import.meta.url), 'utf8');
     expect(playbook).toContain('## Analyse an attached spreadsheet');
+});
+
+// Root: no PowerPoint extractor was registered, so an attached template could not be read (bug 7889).
+it('reads the slide text, colors and fonts of an attached PowerPoint file', async () => {
+    const PowerPoint = createRequire(import.meta.url)('pptxgenjs') as typeof PptxGenJs.default;
+    const deck = new PowerPoint();
+    deck.addSlide().addText('Autumn launch plan', { x: 1, y: 1, w: 5, h: 1 });
+    const bytes = new Uint8Array(await deck.write({ outputType: 'nodebuffer' }) as Buffer);
+    const result = await createRunFileReader({}).read({ attachmentId }, { attachments: { resolveAttachment: async () => ({ bytes, name: 'Launch.pptx',
+        mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }) } });
+    const outcome = JSON.stringify(runFileResult({ result, attachmentId }));
+    expect(outcome).toContain('Autumn launch plan');
+    expect(outcome).toContain('Colors: ');
+    expect(outcome).toContain('Fonts: ');
 });

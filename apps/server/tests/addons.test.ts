@@ -319,6 +319,26 @@ it('publishes bundled charts on first boot and keeps an owner-disabled provider 
     } finally { await restarted.dispose(); await f.dispose(); }
 });
 
+it('starts when installed add-on files are missing and reinstalls the bundled ones', async () => {
+    const f = await fixture({});
+    const restarted = bindServerAddons(f.dependencies);
+    const repository = createSqlAddonRepository({ db: f.db });
+    try {
+        await fs.cp(new URL('../../../content/plugins/', import.meta.url), join(f.root, 'content/plugins'), { recursive: true });
+        value({ result: await f.binding.start() });
+        const chart = (await repository.list({ context })).find(addon => addon.id === 'charts-echarts')!;
+        await repository.save({ context, addon: { ...chart, id: 'uploaded-gone', enabled: true } });
+        value({ result: await f.binding.dispose() });
+        const { rootDir } = await f.binding.packageDirectory({ context, query: { kind: 'plugin', id: chart.id } });
+        await fs.rm(join(rootDir, '..'), { recursive: true });
+        value({ result: await restarted.start() });
+        expect(value({ result: await restarted.listChartProviders({ context }) }).providers.map(provider => provider.pluginId)).toContain(chart.id);
+        const rows = await repository.list({ context });
+        expect(rows.find(addon => addon.id === chart.id)).toMatchObject({ enabled: true });
+        expect(rows.find(addon => addon.id === 'uploaded-gone')).toMatchObject({ enabled: false });
+    } finally { await restarted.dispose(); await f.dispose(); }
+});
+
 it('enables legacy seeded charts while honoring their recorded owner disables', async () => {
     const f = await fixture({});
     const pluginId = 'charts-chartjs';

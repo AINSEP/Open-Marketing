@@ -1,5 +1,7 @@
 import Papa from 'papaparse';
+import { detectUnicodeEncoding } from '@jini-ai/core/text';
 import { createFileReader, type FileContent, type FileReadLimits } from '@jini-ai/file-processor';
+import { detectCsvDelimiter } from '@jini-ai/file-processor/csv-dialect';
 import { xlsxExtractor } from '@jini-ai/file-processor/read/xlsx';
 import { idSchema, type CallContext, type CallOptions, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
@@ -97,17 +99,29 @@ async function readWorkbook(input: Request & { name: string; bytes: Uint8Array }
  * same bytes for contact fields only. Replace this bridge when Jini exposes its raw CSV port.
  */
 async function readCsv(input: Request & { name: string; bytes: Uint8Array }, options?: CallOptions) {
-    const checked = await csvReader.read({ attachmentId: input.attachmentId, ...(input.cursor ? { cursor: input.cursor } : {}) }, { signal: options?.signal,
+    const text = decodeText({ bytes: input.bytes });
+    if (text === undefined) return invalidFile();
+    const delimiter = detectCsvDelimiter(text);
+    const checked = await csvReader.read({ attachmentId: input.attachmentId, delimiter, ...(input.cursor ? { cursor: input.cursor } : {}) }, { signal: options?.signal,
         attachments: { resolveAttachment: () => ({ name: input.name, bytes: input.bytes }) } });
     if (!checked.ok) return localFailure<never>({ code: checked.code === 'too_large' ? 'limit_exceeded' : 'invalid_input', message: checked.message });
     if (checked.content.kind !== 'csv') return invalidFile();
     const parsed = parseTable({ content: checked.content });
     if (!parsed.ok) return parsed;
-    const csv = Papa.parse<string[]>(new TextDecoder('utf-8', { fatal: true }).decode(input.bytes), { delimiter: /\.tsv$/i.test(input.name) ? '\t' : ',', skipEmptyLines: true });
+    const csv = Papa.parse<string[]>(text, { delimiter, skipEmptyLines: true });
     const offset = Number(input.cursor ?? 0);
     if (csv.errors.length || csv.data.length < offset + parsed.value.table.rows.length + 1) return invalidFile();
     const rows = parsed.value.table.rows.map((row, index) => restoreContactCells({ row, raw: csv.data[offset + index + 1], header: parsed.value.header }));
     return { ok: true as const, value: { ...parsed.value, table: { ...parsed.value.table, rows } } };
+}
+
+/** Ad platforms and spreadsheet apps often export UTF-16. */
+function decodeText({ bytes }: { bytes: Uint8Array }) {
+    try {
+        return new TextDecoder(detectUnicodeEncoding({ bytes }), { fatal: true }).decode(bytes);
+    } catch {
+        return undefined;
+    }
 }
 
 function restoreContactCells(input: { row: readonly string[]; raw: readonly string[]; header: readonly string[] }) {

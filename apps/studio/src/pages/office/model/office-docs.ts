@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
-import { downloadOfficeFile, importOfficePage, officeAction, officeField, officeLibraryPicker, openOfficeRecord, readOfficePiece, runOfficeTool } from './office-piece.js';
+import { downloadOfficeFile, importOfficePage, officeAction, officeField, officeLibraryPicker, listOfficeFiles, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
 import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.js';
 
 const listenerSchema = z.function({ input: [z.unknown()] });
 const id = z.object({ id: z.string() });
-const documentList = z.object({ items: z.array(z.object({ id: z.string(), title: z.string() })) });
+const trashChange = z.object({ id: z.string(), revision: z.number(), trashed: z.boolean() });
 const documentSnapshot = z.object({ title: z.string(), revision: z.number() }).passthrough();
 const openDocument = z.function({ input: [z.string(), z.string(), z.object({ ref: z.string().optional() }).optional()] })
     .implement((_piece, _view, params) => openOfficeRecord({ piece: 'docs', ref: params?.ref }));
@@ -13,7 +13,7 @@ const openDocument = z.function({ input: [z.string(), z.string(), z.object({ ref
 export const docWrites = /^(?:.*__)?om_doc_(?!(?:list|read|export)$)[a-z_]{1,40}$/;
 const docCommands = {
     accept: 'om_doc_accept', create: 'om_doc_create', duplicate: 'om_doc_duplicate', edit: 'om_doc_edit', export: 'om_doc_export',
-    import_files: 'om_doc_import_files', rename: 'om_doc_rename', trash: 'om_doc_trash', undo: 'om_doc_undo',
+    import_files: 'om_doc_import_files', rename: 'om_doc_rename', restore: 'om_doc_restore', trash: 'om_doc_trash', undo: 'om_doc_undo',
 } as const;
 type DocCommand = keyof typeof docCommands;
 type DocTarget = { ref: string; expectedRevision: number };
@@ -23,7 +23,11 @@ type MountDocs = (hooks: Record<string, unknown>) => PieceAdapter;
 export async function connectDocs(connection: PieceConnection) {
     const createDocsPage = await importOfficePage<MountDocs>({ ...connection, piece: 'docs', name: 'createDocsPage' });
     return {
-        invoke: async () => documentList.parse(await readOfficePiece({ ...connection, name: 'doc.list' })).items,
+        invoke: pieceInvoke.implementAsync(async (name, input, _options) => {
+            if (name !== 'doc_trash') return listOfficeFiles({ connection, name: 'doc.list', query: input });
+            const { trashed, ...target } = trashChange.parse(input);
+            return docsTools(connection).run({ name: trashed ? 'trash' : 'restore', input: target });
+        }),
         async mount(scope: PieceScope) {
             const tools = docsTools({ ...connection, signal: scope.signal });
             let publish: ReturnType<typeof listenerSchema.parse> | undefined;
@@ -35,6 +39,8 @@ export async function connectDocs(connection: PieceConnection) {
             const ref = scope.route.params?.ref;
             const page = createDocsPage({
                 docs: tools.docPort,
+                // The toolbar above the list already creates, renames and duplicates.
+                tools: ['doc_trash'],
                 subscribe,
                 loadEditor: async () => {
                     await import('@jini-ai/office/docs/styles.css');
