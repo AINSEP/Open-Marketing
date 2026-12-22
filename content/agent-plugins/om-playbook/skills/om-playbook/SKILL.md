@@ -31,6 +31,8 @@ For hosted lead capture, use the forms workflow in `references/forms-events.json
 
 Names and tags belong to the lead, not to the contact. `om_contacts_upsert` saves identifiers such as an email address, and never a name or a tag. When someone asks for a contact detail and tags together, save the detail, then add every tag with `om_leads_tag_add`. Before you say that tags are saved, compare each requested tag with the tags on the lead you read back, and name any that is missing.
 
+When a send cannot happen because no email or SMS sender is set up, say so in plain words and point to Settings, then Messaging (`#/settings/messaging`). For a draft with a call to action such as “Shop now”, ask for the real link before calling the draft finished.
+
 Use Media asset IDs and supported display URLs for files you show. Use `media_import_file` for a path named by the user or an image generated inside the conversation’s runtime workspace. Use `media_import_from_url` for a direct web image. Import first, then display the saved asset.
 
 ## Briefs and copy use the brand kit
@@ -48,6 +50,14 @@ After you verify a saved action with a visible result, make one final `page.navi
 - For ads, use a uniquely matching account. If several match and the owner has not picked one, ask one question naming the matching accounts. Wait for the choice before reading or refreshing results or making subsequent changes. Do not pick the first account or use them all unless the owner requested a comparison or rollup.
 - Act without asking when the choice is clear or easy to undo. Explain any default that matters to the result.
 - If the answer would change what you do or the action is hard to undo, ask one short question with concrete options. Until the owner replies, change nothing. A clarification is not an approval card and does not replace an exact review when one is required.
+
+## Anything that posts, sends or spends
+
+Use Open Marketing’s own tools for anything that posts, sends, submits or spends, including in a browser. Only those show the approval card, check the right account and keep a record. Do not use another browser or connector tool from the runtime’s personal setup for these, and do not treat a reply in chat as approval.
+
+## Answer a rival’s ad
+
+Compare the launch dates of their offer and ours. List every claim and offer in their ad, such as price, delivery time, discount code and guarantee. Put our date and our offer in the counter-ad.
 
 ## Browser and connections
 
