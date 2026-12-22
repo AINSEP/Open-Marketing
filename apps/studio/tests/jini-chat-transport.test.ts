@@ -175,6 +175,16 @@ it.each([[new Error('Minified React error #185; reply text'), 'react_error_185 a
     expect(checkpoints.at(-1)).toEqual([{ kind: 'text', text: 'Hello' }]);
   } finally { session.dispose(); }
 });
+// Root: the session recovered from a rejected request and dropped the reason (bug 5852).
+it('logs why a chat could not be switched', async () => {
+  const host = testRuntime(), observed: unknown[] = [];
+  const api = { ...createSampleStudioApi({ runtime: host.runtime }), async conversation(): Promise<never> { throw new TypeError('saved text'); } };
+  const session = createChatSession({ api, runtime: host.runtime, observer: { observe(value) { observed.push(value); } }, async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
+  try {
+    await session.selectConversation({ conversationId: 'saved' });
+    expect(observed).toContainEqual({ operation: 'studio.chat.switch', outcome: 'TypeError', correlationId: 'studio.chat.switch', traceId: 'studio.chat.switch' });
+  } finally { session.dispose(); }
+});
 it('observing a reattached run does not expire it at the old five minute limit', async () => {
   const f = fixture({ kind: 'memory' }), r = recorder();
   try {

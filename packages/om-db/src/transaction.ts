@@ -183,10 +183,12 @@ async function releaseClient(required: { client: PgClient; destroy: boolean; pri
         }
 }
 
-/** Closed class names only; never expose driver messages, SQL, values or arbitrary error names. */
+/** Closed class names and SQLite result codes only; never expose driver messages, SQL, values or arbitrary error names. */
 function errorClass(required: { cause: unknown }): string {
     let cause = required.cause;
     for (let depth = 0; depth < 6 && cause instanceof Error && cause.cause; depth += 1) cause = cause.cause;
     if (!(cause instanceof Error)) return 'UnknownError';
-    return ['SqliteError', 'TypeError', 'RangeError', 'PgFoundationError', 'Error'].includes(cause.name) ? cause.name : 'UnknownError';
+    const name = ['SqliteError', 'TypeError', 'RangeError', 'PgFoundationError', 'Error'].includes(cause.name) ? cause.name : 'UnknownError';
+    const code = 'code' in cause && typeof cause.code === 'string' && /^SQLITE_[A-Z_]+$/.test(cause.code) ? cause.code : undefined;
+    return code ? `${name}.${code}` : name;
 }

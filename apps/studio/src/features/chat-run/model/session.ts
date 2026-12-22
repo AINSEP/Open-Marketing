@@ -284,12 +284,19 @@ export function createChatSession(required: Dependencies): ChatSession {
     clearRun();
     return { cards, mcpSurfaces: [], tools: state.tools.map(tool => tool.status === 'running' || tool.status === 'pending' ? { ...tool, status: 'cancelled' } : tool) };
   };
+  /** A rejection the session recovers from is still logged, so the reason is not lost. */
+  function dropped({ operation }: { operation: string }) {
+    return (error: unknown): undefined => {
+      try { required.observer?.observe({ operation, outcome: safeFailureCode({ error }), correlationId: operation, traceId: operation }); }
+      catch { /* Diagnostics cannot change recovery. */ }
+    };
+  }
   function expire({ runId }: { runId: string }): void {
     if (active?.receipt.runId !== runId) return;
     const after = active.sequence;
     update({ ...clearLocalRun(), status: 'expired', notice: 'Run expired. External outcomes remain unconfirmed.', turnOutcome: { kind: 'failed' } });
     finishDisplay();
-    void required.api.runStatus?.({ runId, after, signal: lifetime.signal }).catch(() => undefined);
+    void required.api.runStatus?.({ runId, after, signal: lifetime.signal }).catch(dropped({ operation: 'studio.chat.expired_status' }));
   }
   function observedRunId(): string | undefined {
     if (state.status === 'running' || state.status === 'starting') return active?.receipt.runId ?? frontendRun?.runId;
@@ -302,7 +309,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const controller = required.runtime.abort();
     cancelling.set(runId, controller);
     const signal = AbortSignal.any([lifetime.signal, controller.signal]);
-    const result = await required.api.cancel({ runId, reason: 'owner', signal }).catch(() => undefined);
+    const result = await required.api.cancel({ runId, reason: 'owner', signal }).catch(dropped({ operation: 'studio.chat.cancel' }));
     if (cancelling.get(runId) !== controller) return result;
     const current = !signal.aborted && selectedRunId() === runId;
     if (!current || !result?.ok || result.value.runId !== runId || result.value.status !== 'requested') cancelling.delete(runId);
@@ -645,7 +652,7 @@ export function createChatSession(required: Dependencies): ChatSession {
         catch { /* Diagnostics cannot affect delivery. */ }
       },
       post: current => Promise.race([interrupted.promise, required.api.start({ ...turn, ...required.watchTurn?.({ text: options.watchText }),
-        frontendSessionId: current.sessionId, frontendBindToken: current.bindToken }).catch(() => undefined)]),
+        frontendSessionId: current.sessionId, frontendBindToken: current.bindToken }).catch(dropped({ operation: 'studio.chat.send' }))]),
     });
     postSignal.removeEventListener('abort', interrupt);
     if (signal.aborted) return null;
@@ -665,7 +672,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     update({ notice: startingNotice, secureNotice: startingNotice });
     try {
       while (!signal.aborted) {
-        const recovered = await findAcceptedStart({ ...input, signal }).catch(() => undefined);
+        const recovered = await findAcceptedStart({ ...input, signal }).catch(dropped({ operation: 'studio.chat.find_accepted' }));
         if (recovered && !signal.aborted) return { ok: true, value: recovered };
         await required.runtime.timers.wait({ delayMs: 3000, signal });
       }
@@ -692,7 +699,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     for (let offset = 0; offset < input.chats.length && !input.signal.aborted; offset += 5) {
       const batch = input.chats.slice(offset, offset + 5);
       const receipts = await Promise.all(batch.map(({ conversationId }) =>
-        acceptedInHistory({ ...input, conversationId }).catch(() => undefined)));
+        acceptedInHistory({ ...input, conversationId }).catch(dropped({ operation: 'studio.chat.find_accepted' }))));
       const receipt = receipts.find(value => value !== undefined);
       if (receipt) return receipt;
     }
@@ -721,7 +728,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const blocked = 'The assistant could not switch chats. Your current chat is still open.';
     if (options?.canCommit() === false) { update({ notice: blocked }); return; }
     historyController?.abort(); const controller = required.runtime.abort(); historyController = controller;
-    const saved = await readConversation({ ...input, signal: controller.signal }).catch(() => undefined);
+    const saved = await readConversation({ ...input, signal: controller.signal }).catch(dropped({ operation: 'studio.chat.switch' }));
     if (controller.signal.aborted || disposed) return;
     if (options?.canCommit() === false) { update({ notice: blocked }); return; }
     if (!saved) { update({ notice: historyLoadFailedNotice }); return; }

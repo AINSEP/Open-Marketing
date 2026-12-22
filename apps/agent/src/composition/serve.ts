@@ -95,7 +95,7 @@ async function main(): Promise<void> {
     if (!config.ok) { process.stderr.write('Invalid sandbox agent environment\n'); process.exitCode = 1; return; }
     const clock: ClockPort = { now: () => Date.now() };
     const observer: ObserverPort = { observe(event) { process.stderr.write(JSON.stringify({ service: 'om-agent', ...event }) + '\n'); } };
-    const sandbox = createSandboxRuntime({ clock, ids: { next: () => randomUUID() }, contextClient: createContextClient({ config: config.value, fetch, observer }) });
+    const sandbox = createSandboxRuntime({ clock, ids: { next: () => randomUUID() }, contextClient: createContextClient({ config: config.value, fetch, observer }) }, { observer });
     const providerEnvSource = takeProviderEnvironment({ env: process.env });
     const hostEnv = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, process.env[key]])));
     const driverDirectory = config.value.OM_AGENT_EXTERNAL_DRIVER_DIR;

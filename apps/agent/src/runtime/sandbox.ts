@@ -1,5 +1,5 @@
 /** Deterministic local fixture runtime. No model, tool, database or vendor execution. */
-import type { ClockPort, IdPort, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
+import type { ClockPort, IdPort, ObserverPort, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import { parseBoundary, startRunSchema } from '@open-marketing/contracts';
 import type { JiniRuntimePort } from '../ports.js';
 
@@ -60,12 +60,23 @@ async function performRun(required: { state: SandboxRun; clock: ClockPort; ids: 
 }
 
 /** A callback failure before the run ends leaves one local error for control polling. */
-async function execute(required: { state: SandboxRun; clock: ClockPort; ids: IdPort; client: SandboxContextClient }): Promise<void> {
+async function execute(required: { state: SandboxRun; clock: ClockPort; ids: IdPort; client: SandboxContextClient; observer?: ObserverPort }): Promise<void> {
     const { state } = required;
     try { await performRun(required);
-    } catch {
+    } catch (cause) {
+        reportCause({ ...required, cause });
         await recordFailure(required);
     } finally { state.terminal = true; state.settled = true; }
+}
+
+/** Only this file's fixed reasons and error class names are logged, never a foreign message. */
+function reportCause(required: { state: SandboxRun; cause: unknown; observer?: ObserverPort }): void {
+    const { cause, state: { request } } = required;
+    const known = cause instanceof Error && ['Callback unavailable', 'Context unavailable'].includes(cause.message);
+    const outcome = cause instanceof Error ? known ? cause.message : cause.name : 'non_error';
+    try { required.observer?.observe({ operation: 'agent.sandbox.run', outcome, runId: request.runId,
+        correlationId: request.context.correlationId, traceId: request.context.traceId }); }
+    catch { /* Diagnostics cannot change how the run ends. */ }
 }
 
 /** Retain an error for polling even when its callback publication fails. */
@@ -81,7 +92,7 @@ async function recordFailure(required: { state: SandboxRun; ids: IdPort; client:
  * @example const runtime = createSandboxRuntime({ clock, ids, contextClient });
  * @complexity O(32*128) maximum retained space; subscriptions scan one capped event list.
  */
-export function createSandboxRuntime(required: { clock: ClockPort; ids: IdPort; contextClient: SandboxContextClient }): JiniRuntimePort & { dispose(required: Record<string, never>): Promise<void> } {
+export function createSandboxRuntime(required: { clock: ClockPort; ids: IdPort; contextClient: SandboxContextClient }, options: { observer?: ObserverPort } = {}): JiniRuntimePort & { dispose(required: Record<string, never>): Promise<void> } {
     const runs = new Map<string, SandboxRun>();
     let disposed = false;
     return {
@@ -99,7 +110,7 @@ export function createSandboxRuntime(required: { clock: ClockPort; ids: IdPort; 
             }
             const state: SandboxRun = { request: structuredClone({ ...run, prompt: '[sandbox prompt omitted]' }), events: [], controller: new AbortController(), terminal: false, settled: false };
             runs.set(run.runId, state);
-            state.work = execute({ state, clock: required.clock, ids: required.ids, client: required.contextClient });
+            state.work = execute({ state, clock: required.clock, ids: required.ids, client: required.contextClient, observer: options.observer });
             return { ok: true, value: { runId: run.runId, status: 'pending' } };
         },
         async cancelRun(input) {
