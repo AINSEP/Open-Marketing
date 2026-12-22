@@ -376,6 +376,18 @@ it('finishes an answer whose normal-sized output lines add up to more than 2 MB'
  } finally { await f.close(); }
 });
 
+it('names the text limit that stopped an answer, before the last stderr line', async () => {
+ const f = await cliFixture({ adapter: 'jini' });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  f.child.stderr.write('A misleading startup warning');
+  await f.emitNative({ event: 'agent', data: { type: 'text_delta', delta: 'x'.repeat(65_537) } });
+  await f.ended;
+  expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'cli_failed',
+   detail: expect.stringMatching(/^(?:Exit code 1\. )?The CLI sent a piece of text that is not valid or is longer than 65,536 characters\./u) } });
+ } finally { await f.close(); }
+});
+
 it('stops one unterminated line that is too long to read and names that limit', async () => {
  const f = await cliFixture({ adapter: 'jini' });
  try {
@@ -495,8 +507,9 @@ it('accepts the published OpenCode model argv and rejects a different model', ()
 it('a native success receipt without OM results or assistant text cannot establish a successful OM turn', async () => {
  const f = await cliFixture({ adapter: 'jini' });
  try {
-  await f.runtime.startRun(f.request); await f.entered; await f.nativeReceipt(); await f.finish();
-  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { category: 'cli_failed' } }] }));
+  await f.runtime.startRun(f.request); await f.entered; f.child.stderr.write('A misleading startup warning'); await f.nativeReceipt(); await f.finish();
+  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' },
+   { kind: 'error', payload: { category: 'cli_failed', detail: expect.stringMatching(/^The CLI finished without writing an answer\./u) } }] }));
  } finally { await f.close(); }
 });
 
@@ -506,7 +519,8 @@ it('the actual Jini adapter rejects mismatched effort at the spawn boundary with
   Object.assign(f.context.settings, { effort: 'high' });
   Object.assign(f.context.cliLaunch, { effortArgv: ['-c', 'model_reasoning_effort="low"'] });
   await f.runtime.startRun(f.request);
-  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { category: 'unsupported_model' } }] }));
+  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' },
+   { kind: 'error', payload: { category: 'unsupported_model', detail: 'The CLI command does not carry the effort you chose.' } }] }));
   expect(f.launches).toEqual([]);
  } finally { await f.close(); }
 });
@@ -597,7 +611,7 @@ it('removes staged images when bridge setup fails before any CLI launch', async 
   expect(workspace).toMatch(/^\.om-session-/);
   expect(await attachmentFiles.readdir(join(f.root, workspace))).toEqual([]);
   expect(f.launches).toEqual([]);
-  expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'bridge_failed' } });
+  expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'bridge_failed', detail: 'private bridge failure' } });
  } finally { await f.close(); }
 });
 
@@ -622,7 +636,8 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' contains an unknow
  const finish = vi.spyOn(f.lifecycle, 'finish').mockRejectedValueOnce(new Error('RunLifecycle: unknown run "run"'));
  try {
   await f.runtime.startRun(f.request); await f.entered; await f.emitText({ text: 'Before eviction' }); await f.finish();
-  await vi.waitFor(() => expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'cli_failed' } }));
+  await vi.waitFor(() => expect(f.publications.at(-1)).toMatchObject({ kind: 'error',
+   payload: { category: 'cli_failed', detail: expect.stringContaining('unknown run') } }));
   expect(f.publications.some(event => event.kind === 'ended')).toBe(false);
  } finally { finish.mockRestore(); await f.close(); }
 });
@@ -693,7 +708,8 @@ it('interrupts a native child that exits without closing its pipes after four br
   f.child.emit('exit', 1, null);
   expect(f.publications.at(-1)?.kind).toBe('tool_result');
   lost.abort();
-  await vi.waitFor(() => expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'cli_failed' } }), { timeout: 600 });
+  await vi.waitFor(() => expect(f.publications.at(-1)).toMatchObject({ kind: 'error',
+   payload: { category: 'cli_failed', detail: expect.stringContaining('its output stayed open') } }), { timeout: 600 });
   const stages = trace.mock.calls.map(([event]) => event.outcome);
   expect(stages.filter(stage => stage === 'tool_completed')).toHaveLength(4);
   expect(stages).toContain('bridge_ready');
