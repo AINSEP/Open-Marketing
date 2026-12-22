@@ -11,6 +11,7 @@ import { usePackages, usePackageRow, usePackageModal, usePackageInspection } fro
 import type { InstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
 import { addonDescription, addonName } from '../model/presentation.rules.js';
 import type { PackagePageProps, PackageRowProps } from '../model/packages.hooks.js';
+import { PluginSkills } from './PluginSkills.js';
 
 /** Plugins, agent plugins and skills use the same install flow. */
 export function PackagePage(props: PackagePageProps) {
@@ -133,7 +134,9 @@ export function AgentPluginsPage(props: Omit<PackagePageProps, 'kind'>) {
   const mail = useMailProvider(props);
   return <><PackagePage {...props} kind="agent-plugin" integrations={integrations} mail={mail} />{integrations.notice && <p role="status">{integrations.notice}</p>}</>;
 }
-export function SkillsPage(props: Omit<PackagePageProps, 'kind'>) { return <PackagePage {...props} kind="skill" />; }
+export function SkillsPage(props: Omit<PackagePageProps, 'kind'>) {
+  return <><PackagePage {...props} kind="skill" /><PluginSkills api={props.api} runtime={props.runtime} revision={props.reconnectVersion} /></>;
+}
 
 /** The AI Agents page reuses package rows and inspection with management links. */
 export function InstalledAgentAddons({ catalog, api, runtime, revision }: Pick<PackagePageProps, 'api' | 'runtime'> & { catalog: InstalledAddons; revision?: number }) {
