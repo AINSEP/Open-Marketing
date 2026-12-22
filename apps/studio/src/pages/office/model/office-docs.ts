@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { failure, downloadOfficeFile, importOfficePage, officeAction, officeField, officeLibraryPicker, openOfficeRecord, readOfficePiece, runOfficeTool } from './office-piece.js';
+import { watchChatWrites } from '../../../shared/api/plugin-page.js';
+import { downloadOfficeFile, importOfficePage, officeAction, officeField, officeLibraryPicker, openOfficeRecord, readOfficePiece, runOfficeTool } from './office-piece.js';
 import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.js';
 
 const listenerSchema = z.function({ input: [z.unknown()] });
@@ -8,12 +9,15 @@ const documentList = z.object({ items: z.array(z.object({ id: z.string(), title:
 const documentSnapshot = z.object({ title: z.string(), revision: z.number() }).passthrough();
 const openDocument = z.function({ input: [z.string(), z.string(), z.object({ ref: z.string().optional() }).optional()] })
     .implement((_piece, _view, params) => openOfficeRecord({ piece: 'docs', ref: params?.ref }));
+/** Reads and exports leave a document as it is; every other completed om_doc_* call changes one. */
+export const docWrites = /^(?:.*__)?om_doc_(?!(?:list|read|export)$)[a-z_]{1,40}$/;
 const docCommands = {
-    create: 'om_doc_create', duplicate: 'om_doc_duplicate', edit: 'om_doc_edit', export: 'om_doc_export',
+    accept: 'om_doc_accept', create: 'om_doc_create', duplicate: 'om_doc_duplicate', edit: 'om_doc_edit', export: 'om_doc_export',
     import_files: 'om_doc_import_files', rename: 'om_doc_rename', trash: 'om_doc_trash', undo: 'om_doc_undo',
 } as const;
 type DocCommand = keyof typeof docCommands;
 type DocTarget = { ref: string; expectedRevision: number };
+type DocPagePatch = { html: string; review?: boolean };
 type MountDocs = (hooks: Record<string, unknown>) => PieceAdapter;
 
 export async function connectDocs(connection: PieceConnection) {
@@ -28,6 +32,7 @@ export async function connectDocs(connection: PieceConnection) {
                 return () => { publish = undefined; };
             });
             const controls = await documentControls({ scope, tools, connection, changed: ({ value }) => { publish?.(value); } });
+            const ref = scope.route.params?.ref;
             const page = createDocsPage({
                 docs: tools.docPort,
                 subscribe,
@@ -39,7 +44,17 @@ export async function connectDocs(connection: PieceConnection) {
             });
             const release = await page.mount({ ...scope, open: openDocument });
             scope.root.prepend(controls);
-            return release;
+            if (!ref) return release;
+            // Jini's page keeps unsaved typing and offers the newer revision instead of replacing it.
+            const unwatch = watchChatWrites({ session: connection.session, changes: docWrites, refresh: () => {
+                void tools.open({ ref }).then(value => {
+                    if (scope.signal.aborted) return;
+                    showTitle({ controls, title: documentSnapshot.parse(value).title });
+                    publish?.(value);
+                })
+                    .catch((error: unknown) => { if (!scope.signal.aborted) officeStatus({ controls, error }); });
+            } });
+            return () => { unwatch(); if (typeof release === 'function') release(); };
         },
     };
 }
@@ -52,14 +67,26 @@ function docsTools(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal
         return open(target);
     };
     return { open, run, docPort: {
-        open, edit: ({ patch, ...target }: DocTarget & { patch: { html: string; review?: boolean } }) => {
-            if (patch.review) throw failure({ code: 'missing-capability', message: 'Open Marketing does not save document suggestions.' });
-            return update({ name: 'edit', target, fields: { html: patch.html } });
-        },
+        open, edit: ({ patch, ref, expectedRevision }: DocTarget & { patch: DocPagePatch }) =>
+            update({ name: 'edit', target: { ref, expectedRevision }, fields: { html: patch.html, suggest: patch.review } }),
+        accept: (target: DocTarget) => update({ name: 'accept', target }),
+        // Suggestions are stored when they are made, so saving them again has nothing to write.
+        save: open,
         undo: (target: DocTarget) => update({ name: 'undo', target }),
         export: ({ ref, expectedRevision, format }: DocTarget & { format: string }) =>
             run({ name: 'export', input: { id: ref, revision: expectedRevision, format } }),
     } };
+}
+
+/** Follow a rename made in chat, but keep a title that the owner is typing. */
+function showTitle({ controls, title }: { controls: HTMLElement; title: string }) {
+    const input = controls.querySelector<HTMLInputElement>('input[name="title"]')!;
+    if (input.value === input.defaultValue) input.value = title;
+    input.defaultValue = title;
+}
+
+function officeStatus({ controls, error }: { controls: HTMLElement; error: unknown }) {
+    controls.querySelector('[role="status"]')!.textContent = error instanceof Error ? error.message : String(error);
 }
 
 async function documentControls({ scope, tools, connection, changed }: {
@@ -73,7 +100,7 @@ async function documentControls({ scope, tools, connection, changed }: {
     const title = officeField({ root, label: t('Document title'), name: 'title' });
     const ref = route.params?.ref;
     const snapshot = ref ? documentSnapshot.parse(await tools.open({ ref })) : undefined;
-    title.input.value = snapshot?.title ?? '';
+    title.input.defaultValue = snapshot?.title ?? '';
     const open = ({ value }: { value: unknown }) => openOfficeRecord({ piece: 'docs', ref: id.parse(value).id });
     if (ref) toolbar.append(officeAction({ root, label: t('All documents'), run: () => openOfficeRecord({ piece: 'docs' }) }));
     const submit = ({ name, input }: { name: DocCommand; input(): unknown }) => () => {

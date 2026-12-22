@@ -91,6 +91,38 @@ it('changes one part of a document and leaves the rest as the owner wrote it', a
     }
 });
 
+it('keeps suggestions apart from the accepted text until the owner accepts or undoes them', async () => {
+    const { officeDocumentTools } = await import('../src/composition/office-doc-tools.js');
+    const native = new Database(':memory:');
+    try {
+        const context = owner({ workspaceId: 'workspace-a' });
+        const database = bindServerDatabase({ native, context, observer: { observe: vi.fn() } });
+        const documents = bindOfficeDocuments({ ...database, ids: { next: () => 'offer' } });
+        const exportDocument = vi.fn(async (_input: { doc: { html: string } }) => ({ libraryId: 'saved', name: 'Offer.docx', reference: 'LIB:saved', path: '/api/media/saved/content' }));
+        const tools = officeDocumentTools({ documents, files: { importWord: vi.fn(), exportDocument } });
+        const call = ({ name, input }: { name: string; input: object }) =>
+            tools.find(tool => tool.name === 'om_doc_' + name)!.invoke({ input: { id: 'offer', ...input }, context });
+        const docs = await documents({ context });
+        const { target } = await docs.create({ title: 'Offer', markdown: 'Save 10% in March.' });
+        expect(await call({ name: 'accept', input: { revision: 1 } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(await call({ name: 'replace_text', input: { revision: 1, suggest: true, find: '10%', replace: '15%' } })).toMatchObject({ ok: true, value: { revision: 2, pending: 1 } });
+        expect(await call({ name: 'replace_text', input: { revision: 2, suggest: true, find: 'March', replace: 'April' } })).toMatchObject({ ok: true, value: { revision: 3, pending: 2 } });
+        expect(await docs.open(target)).toMatchObject({ html: expect.stringContaining('15% in April'), pending: 2, acceptedRevision: 1 });
+        expect(await call({ name: 'insert', input: { revision: 3, markdown: 'Ends soon.' } })).toMatchObject({
+            ok: false, error: { code: 'invalid_input', message: expect.stringContaining('Accept or undo the suggestions') } });
+        expect(await call({ name: 'export', input: { revision: 3, format: 'docx' } })).toMatchObject({ ok: true, value: { reference: 'LIB:saved', pending: 2 } });
+        expect(exportDocument.mock.calls[0]![0].doc.html).toContain('10% in March');
+        expect(await call({ name: 'undo', input: { revision: 3 } })).toMatchObject({ ok: true, value: { revision: 4, pending: 1 } });
+        const accepted = await call({ name: 'accept', input: { revision: 4 } });
+        expect(accepted).toMatchObject({ ok: true, value: { revision: 5 } });
+        expect(accepted).not.toHaveProperty('value.pending');
+        expect(await docs.open(target)).toMatchObject({ html: expect.stringContaining('15% in March'), pending: 0, acceptedRevision: 5 });
+        expect(await call({ name: 'insert', input: { revision: 5, markdown: 'Ends soon.' } })).toMatchObject({ ok: true, value: { revision: 6 } });
+    } finally {
+        native.close();
+    }
+});
+
 it('round trips Word exports through the workspace Library and reports missing Chrome', async () => {
     const { bindOfficeDocumentFiles } = await import('../src/composition/office-files.js');
     const context = owner({ workspaceId: 'workspace-a' });

@@ -15,6 +15,8 @@ const textOffset = z.number().int().nonnegative().optional().describe('Pass the 
 const textPageSize = 10_000;
 const maxSections = 100;
 const markdown = z.string().trim().min(1).max(60_000);
+export const suggest = z.boolean().optional()
+    .describe('Save this as a suggestion that the owner accepts or undoes on the page. Omit it to change the text directly.');
 const section = z.number().int().positive().describe('Section number from om_doc_read.');
 
 export function pageDocument({ document, offset }: { document: DocumentText; offset: number }) {
@@ -39,11 +41,11 @@ export function officeDocumentTools({ documents, files }: {
     }
 
     /** Change part of the document and leave the rest as the owner wrote it. */
-    function edit<T extends z.input<typeof revision>>(tool: { name: string; capability: string; schema: z.ZodType<T>;
-        patch(input: { fields: Omit<T, 'id' | 'revision'> }): DocumentPatch }) {
+    function edit<T extends z.input<typeof revision> & { suggest?: boolean }>(tool: { name: string; capability: string; schema: z.ZodType<T>;
+        patch(input: { fields: Omit<T, 'id' | 'revision' | 'suggest'> }): DocumentPatch }) {
         return define({ ...tool, policy: 'write', work: async ({ docs, value }) => {
-            const { id, revision, ...fields } = value;
-            return summary({ doc: await docs.edit({ ...revisionTarget({ id, revision }), patch: tool.patch({ fields }) }) });
+            const { id, revision, suggest, ...fields } = value;
+            return summary({ doc: await docs.edit({ ...revisionTarget({ id, revision }), suggestion: suggest, patch: tool.patch({ fields }) }) });
         } });
     }
 
@@ -59,31 +61,28 @@ export function officeDocumentTools({ documents, files }: {
             work: async ({ docs, value }) => {
                 const doc = await docs.open({ ref: value.id as DocRef });
                 if (value.revision !== undefined && value.revision !== doc.revision) throw new OfficeError('stale-revision', 'The document changed. Read the latest revision from offset zero.');
-                return { id: value.id, ...pageDocument({ document: { ...doc, ...readDocument(doc) }, offset: value.offset ?? 0 }) };
+                return { id: value.id, ...pendingNote(doc), ...pageDocument({ document: { ...doc, ...readDocument(doc) }, offset: value.offset ?? 0 }) };
             } }),
         define({ name: 'create', capability: 'Create a document from Markdown', policy: 'write',
             schema: z.strictObject({ title, markdown: z.string().max(60_000).default('') }),
             work: async ({ docs, value }) => summary({ doc: await docs.create(value) }) }),
-        define({ name: 'edit', capability: 'Replace the contents of a document with editor HTML or Markdown', policy: 'write',
-            schema: revision.extend({ html: z.string().max(60_000).optional(), markdown: z.string().max(60_000).optional() })
+        edit({ name: 'edit', capability: 'Replace the contents of a document with editor HTML or Markdown',
+            schema: revision.extend({ suggest, html: z.string().max(60_000).optional(), markdown: z.string().max(60_000).optional() })
                 .refine(input => (input.html === undefined) !== (input.markdown === undefined), 'Supply either HTML or Markdown.'),
-            work: async ({ docs, value }) => {
-                const patch = { op: 'doc.edit' as const, html: value.html ?? fromMarkdown(value.markdown ?? '') };
-                return summary({ doc: await docs.edit({ ...revisionTarget(value), patch }) });
-            } }),
+            patch: ({ fields }) => ({ op: 'doc.edit', html: fields.html ?? fromMarkdown(fields.markdown ?? '') }) }),
         edit({ name: 'insert', capability: 'Add Markdown to a document at the start, after a section or at the end',
-            schema: revision.extend({ markdown, afterSection: z.number().int().nonnegative().optional()
+            schema: revision.extend({ suggest, markdown, afterSection: z.number().int().nonnegative().optional()
                 .describe('Section number from om_doc_read. Use 0 for the start, or omit it for the end.') }),
             patch: ({ fields }) => ({ op: 'doc.insert', ...fields }) }),
         edit({ name: 'replace_section', capability: 'Rewrite one numbered section of a document in Markdown',
-            schema: revision.extend({ section, markdown: markdown.describe('New section text. Start with a heading to replace the heading too.') }),
+            schema: revision.extend({ suggest, section, markdown: markdown.describe('New section text. Start with a heading to replace the heading too.') }),
             patch: ({ fields }) => ({ op: 'doc.replace_section', ...fields }) }),
         edit({ name: 'replace_text', capability: 'Find exact text in a document and replace it, keeping the formatting around it',
-            schema: revision.extend({ find: z.string().min(1).max(4096), replace: z.string().max(60_000),
+            schema: revision.extend({ suggest, find: z.string().min(1).max(4096), replace: z.string().max(60_000),
                 occurrence: z.union([z.literal('all'), z.number().int().positive()]).optional().describe('Which match to replace. Every match by default.') }),
             patch: ({ fields }) => ({ op: 'doc.replace_text', ...fields }) }),
         edit({ name: 'format', capability: 'Set bold, italic, underline, font or alignment for a section or a whole document',
-            schema: revision.extend({ section: section.optional().describe('Section number from om_doc_read. Omit it for the whole document.'),
+            schema: revision.extend({ suggest, section: section.optional().describe('Section number from om_doc_read. Omit it for the whole document.'),
                 bold: z.boolean().optional(), italic: z.boolean().optional(), underline: z.boolean().optional(),
                 font: z.string().trim().min(1).max(120).optional(), align: z.enum(['left', 'center', 'right', 'justify']).optional() }),
             patch: ({ fields }) => ({ op: 'doc.format', ...fields }) }),
@@ -102,15 +101,17 @@ export function officeDocumentTools({ documents, files }: {
             work: ({ docs, value }) => docs.restore(revisionTarget(value)) }),
         define({ name: 'undo', capability: 'Undo the most recent document content edit', policy: 'write', schema: revision,
             work: async ({ docs, value }) => summary({ doc: await docs.undo(revisionTarget(value)) }) }),
+        define({ name: 'accept', capability: 'Accept the suggestions waiting in a document when the owner asks', policy: 'write', schema: revision,
+            work: async ({ docs, value }) => summary({ doc: await docs.accept(revisionTarget(value)) }) }),
         define({ name: 'import_files', capability: 'Import a Word document from a Library file into a new document', policy: 'write',
             schema: z.strictObject({ reference: z.string().min(1).max(128) }),
             work: async ({ docs, context, value, signal }) => summary({ doc: await docs.create(await files.importWord({ context, ...value, signal })) }) }),
         define({ name: 'export', capability: 'Export a saved document to Word or PDF in the Library', policy: 'write',
             schema: revision.extend({ format: z.enum(['docx', 'pdf', 'md', 'html']) }),
             work: async ({ docs, context, value, signal }) => {
-                const doc = await docs.open({ ref: value.id as DocRef });
+                const doc = await docs.accepted({ ref: value.id as DocRef });
                 if (doc.revision !== value.revision) throw new OfficeError('stale-revision', 'The document changed. Read the latest revision before exporting.');
-                return files.exportDocument({ context, doc, format: value.format, signal });
+                return { ...await files.exportDocument({ context, doc, format: value.format, signal }), ...exportNote(doc) };
             } }),
     ];
 }
@@ -120,7 +121,15 @@ function revisionTarget({ id, revision }: { id: string; revision: number }) {
 }
 
 function summary({ doc }: { doc: DocSnapshot }) {
-    return { id: doc.target.ref, title: doc.title, revision: doc.revision, canUndo: doc.canUndo };
+    return { id: doc.target.ref, title: doc.title, revision: doc.revision, canUndo: doc.canUndo, ...pendingNote(doc) };
+}
+
+export function pendingNote({ pending }: { pending: number }) {
+    return pending ? { pending, review: 'The owner can accept or undo these suggestions on the page.' } : {};
+}
+
+export function exportNote({ pending }: { pending: number }) {
+    return pending ? { pending, message: 'The file leaves out the suggestions that the owner has not accepted.' } : {};
 }
 
 const failureCodes: Partial<Record<string, 'conflict' | 'invalid_input'>> = {

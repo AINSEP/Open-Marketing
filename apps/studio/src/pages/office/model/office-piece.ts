@@ -3,6 +3,7 @@ import { boundedJsonSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { goToRoute } from '../../../shared/ui/route-location.js';
+import type { PluginPageChat } from '../../../shared/api/plugin-page.js';
 import { exported, type StudioOfficeHost } from './browser.js';
 import { officePageAsset } from './office-assets.js';
 import { officeValue } from './office.js';
@@ -12,7 +13,7 @@ export type OfficePiece = keyof typeof officePaths;
 export type PieceRoute = { piece: string; view: 'list' | 'editor' | 'viewer' | 'signing'; params?: { ref: string } };
 export type PieceScope = { root: HTMLElement; route: PieceRoute; signal: AbortSignal; t: ReturnType<typeof import('@jini-ai/ui').useT> };
 export type PieceAdapter = { mount(input: PieceScope & Record<string, unknown>): Promise<(() => void) | void> | (() => void) | void };
-export type PieceConnection = { host: StudioOfficeHost; api: StudioApiPort; runtime: StudioRuntime; signal: AbortSignal; page: OfficePage };
+export type PieceConnection = { host: StudioOfficeHost; api: StudioApiPort; runtime: StudioRuntime; signal: AbortSignal; page: OfficePage; session: PluginPageChat };
 export function officePieceRoute({ piece, hash }: { piece: OfficePiece; hash: string }): PieceRoute {
     const [route, ref, action] = hash.replace(/^#\/?/u, '').split('?')[0]!.split('/');
     const declaredPiece = officePaths[piece].slice(1);
@@ -36,7 +37,7 @@ export async function readOfficePiece({ api, signal, name, input = {} }: Pick<Pi
 }
 
 type OfficeToolName =
-    | 'om_doc_create' | 'om_doc_duplicate' | 'om_doc_edit' | 'om_doc_export' | 'om_doc_import_files'
+    | 'om_doc_accept' | 'om_doc_create' | 'om_doc_duplicate' | 'om_doc_edit' | 'om_doc_export' | 'om_doc_import_files'
     | 'om_doc_rename' | 'om_doc_trash' | 'om_doc_undo'
     | 'om_sheet_accept' | 'om_sheet_create' | 'om_sheet_export' | 'om_sheet_import'
     | 'om_sheet_undo' | 'om_sheet_write_cells'

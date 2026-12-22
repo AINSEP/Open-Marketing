@@ -9,7 +9,7 @@ import { serviceDefinition } from '../om-tools/service-definition.js';
 import { scopeKey } from './calendar.js';
 import type { bindServerDatabase } from './database.js';
 import { bindOfficeLibrary } from './office-files.js';
-import { officeToolAttempt } from './office-doc-tools.js';
+import { exportNote, officeToolAttempt, pendingNote, suggest } from './office-doc-tools.js';
 
 type Database = Pick<ReturnType<typeof bindServerDatabase>, 'kernel' | 'unit' | 'reads'>;
 const maxRangeCells = 256;
@@ -161,20 +161,22 @@ export function officeSheetTools({ sheets, library, ids }: {
                 return library.save({ context, signal, file: { name: name.replace(/\.csv$/iu, '') + '.csv', mimeType: 'text/csv', bytes: await csv({ ...query, signal }) } });
             } }),
         define({ name: 'write_cells', capability: 'Apply a spreadsheet patch to write cells, formulas or sheet layout', policy: 'write',
-            schema: revision.extend({ patch: sheetPatchSchema }),
-            work: async ({ sheets, value }) => summary({ snapshot: await sheets.port.edit({ ref: value.id as WorkbookRef, expectedRevision: value.revision, patch: value.patch }) }) }),
+            schema: revision.extend({ suggest, patch: sheetPatchSchema }),
+            work: async ({ sheets, value }) => summary({ snapshot: await sheets.port.edit({ ref: value.id as WorkbookRef, expectedRevision: value.revision, suggestion: value.suggest, patch: value.patch }) }) }),
         define({ name: 'undo', capability: 'Undo the most recent spreadsheet edit', policy: 'write', schema: revision,
             work: async ({ sheets, value }) => summary({ snapshot: await sheets.port.undo({ ref: value.id as WorkbookRef, expectedRevision: value.revision }) }) }),
-        define({ name: 'accept', capability: 'Accept spreadsheet suggestions', policy: 'write', schema: revision,
+        define({ name: 'accept', capability: 'Accept the suggestions waiting in a spreadsheet when the owner asks', policy: 'write', schema: revision,
             work: async ({ sheets, value }) => summary({ snapshot: await sheets.port.accept({ ref: value.id as WorkbookRef, expectedRevision: value.revision }) }) }),
         define({ name: 'import', capability: 'Open a CSV or XLSX from the Library as a new workspace spreadsheet', policy: 'write',
             schema: z.strictObject({ reference: z.string().min(1).max(128) }),
             work: async ({ sheets, context, value }) => summary({ snapshot: await sheets.port.importFile({ ref: newRef(), file: sheetFile({ file: await library.read({ context, ...value }) }) }) }) }),
         define({ name: 'export', capability: 'Save a spreadsheet as an XLSX or CSV file in the Library', policy: 'write',
             schema: revision.extend({ format: z.enum(['xlsx', 'csv']), sheet: sheetName.optional() }),
-            work: async ({ sheets, context, value, signal }) => library.save({ context, signal, file: await sheets.port.export({
-                ref: value.id as WorkbookRef, expectedRevision: value.revision, format: value.format, sheet: value.sheet,
-            }) }) }),
+            work: async ({ sheets, context, value, signal }) => {
+                const ref = value.id as WorkbookRef;
+                const file = await sheets.port.export({ ref, expectedRevision: value.revision, format: value.format, sheet: value.sheet });
+                return { ...await library.save({ context, signal, file }), ...exportNote(await sheets.port.open({ ref })) };
+            } }),
     ];
 }
 
@@ -197,7 +199,7 @@ async function inspectReply({ table, sheet }: { table: Awaited<ReturnType<Sheets
 }
 
 function summary({ snapshot }: { snapshot: WorkbookSnapshot }) {
-    return { id: snapshot.ref, title: snapshot.title, revision: snapshot.revision, canUndo: snapshot.canUndo };
+    return { id: snapshot.ref, title: snapshot.title, revision: snapshot.revision, canUndo: snapshot.canUndo, ...pendingNote(snapshot) };
 }
 
 export function readOfficeSheet({ sheets, command }: { sheets: ReturnType<typeof bindOfficeSheets>;

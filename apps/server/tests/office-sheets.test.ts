@@ -114,3 +114,32 @@ it('answers questions about a saved spreadsheet and saves the full result', asyn
         native.close();
     }
 });
+
+it('leaves suggested cells out of an export until the owner accepts them', async () => {
+    const native = new Database(':memory:');
+    try {
+        const context = owner({ workspaceId: 'workspace-a' });
+        const database = bindServerDatabase({ native, context, observer: { observe: vi.fn() } });
+        const sheets = bindOfficeSheets(database);
+        const save = vi.fn(async (_input: { file: import('@jini-ai/office/export').OfficeFile }) => ({ libraryId: 'saved', name: 'Budget.csv', reference: 'LIB:saved', path: '/api/media/saved/content' }));
+        const tools = officeSheetTools({ sheets, library: { read: vi.fn(), save }, ids: { next: () => 'budget' } });
+        const call = ({ name, input }: { name: string; input: object }) => tools.find(tool => tool.name === 'om_sheet_' + name)!.invoke({ input, context });
+        const write = ({ revision, value, suggest }: { revision: number; value: number; suggest?: boolean }) =>
+            call({ name: 'write_cells', input: { id: 'budget', revision, suggest, patch: { op: 'sheet.set_range', range: 'A1', values: [[value]] } } });
+        const exported = async ({ revision }: { revision: number }) => {
+            const reply = await call({ name: 'export', input: { id: 'budget', revision, format: 'csv' } });
+            return { reply, text: new TextDecoder().decode(save.mock.lastCall![0].file.bytes) };
+        };
+        await call({ name: 'create', input: { title: 'Budget' } });
+        await write({ revision: 1, value: 800 });
+        expect(await write({ revision: 2, value: 900, suggest: true })).toMatchObject({ ok: true, value: { revision: 3, pending: 1 } });
+        expect(await write({ revision: 3, value: 950 })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        const waiting = await exported({ revision: 3 });
+        expect(waiting.reply).toMatchObject({ ok: true, value: { reference: 'LIB:saved', pending: 1 } });
+        expect(waiting.text).toContain('800');
+        expect(await call({ name: 'accept', input: { id: 'budget', revision: 3 } })).toMatchObject({ ok: true, value: { revision: 4 } });
+        expect((await exported({ revision: 4 })).text).toContain('900');
+    } finally {
+        native.close();
+    }
+});
