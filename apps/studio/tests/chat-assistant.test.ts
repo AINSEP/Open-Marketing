@@ -1,6 +1,6 @@
 /** Written-only streaming/history/cancellation regressions using fixture transports. */
 import { expect, it } from 'vitest';
-import type { RunEvent } from '@open-marketing/contracts';
+import type { A2uiSurfacePayload, RunEvent } from '@open-marketing/contracts';
 import { createChatSession } from '../src/features/chat-run/index.js';
 import { createHttpStudioApi, createSampleStudioApi, parseStudioEvent } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
@@ -78,7 +78,7 @@ it('loads a saved conversation and passes its identity into the next shared run'
 });
 it('restores a chart from the saved conversation with its original surface identity', async () => {
  const surfaceId = 'saved-chart';
- const surface = { type: 'a2ui' as const, version: 'v1.0' as const, surfaceId, runId: 'original-run',
+ const surface: A2uiSurfacePayload = { type: 'a2ui', version: 'v1.0', surfaceId, runId: 'original-run',
   invocationId: 'original-invocation', frontendSessionId: 'original-session', messages: [
    { version: 'v1.0', createSurface: { surfaceId, catalogId: 'lab', dataModel: {} } },
    { version: 'v1.0', updateComponents: { surfaceId, components: [{ id: 'root', component: 'chart.spec',
