@@ -38,3 +38,25 @@ it.each([
     expect(openCdpRelay).toHaveBeenCalledTimes(fallback ? 1 : 0);
   } finally { await driver.dispose({}); }
 });
+
+it.each([
+  { vendorError: "Download is starting", message: "This link starts a file download. Open the browser Downloads folder and attach the file to this chat." },
+  { vendorError: "net::ERR_NAME_NOT_RESOLVED", message: "net::ERR_NAME_NOT_RESOLVED" },
+])("reports the actual outcome of a failed tab navigation ($vendorError)", async ({ vendorError, message }) => {
+  const url = "https://example.com/export";
+  const page = { on: vi.fn(), goto: vi.fn().mockRejectedValue(new Error(`page.goto: ${vendorError} at ${url}`)),
+    url: () => "about:blank", isClosed: () => false, opener: async () => null, title: async () => "" };
+  const context = { close: async () => undefined, pages: () => [page], newPage: async () => page, on: vi.fn() } as unknown as BrowserContext;
+  const driver = createBrowserBackend({ profileRoot: "/om/profiles/workspace", openCdpRelay: unavailableRelay() }, {
+    launch: async () => context,
+  });
+  try {
+    for (const request of [{ op: "open", url }, { op: "navigate", tabId: "t1", url }] as const) {
+      const result = await driver.tabs(request);
+      expect(result).toMatchObject({ ok: false, error: {
+        message: expect.stringContaining(message),
+      } });
+      if (!result.ok) expect(result.error.message).toContain(vendorError);
+    }
+  } finally { await driver.dispose({}); }
+});

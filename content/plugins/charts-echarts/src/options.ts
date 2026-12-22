@@ -1,13 +1,24 @@
 import { formatter, metricFormat } from './metrics.js';
+import { categoryLabels, dateLabels } from './category-labels.js';
 import { axisNames } from './axis-names.js';
+import { format as echartsFormat } from 'echarts/core';
 import type { EChartsOption, TooltipComponentOption } from 'echarts';
 import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts';
 import type { ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
 
 // Separate hue and lightness under protanopia, deuteranopia and tritanopia.
 // Keep the accent first and at least 3:1 contrast on the corresponding base surface.
-const lightPalette = ['#007A52', '#284971', '#A28B15', '#9132AF', '#74351B', '#3394C1'];
-const darkPalette = ['#35D29C', '#909AEA', '#E2AA1D', '#EABEF4', '#EA643D', '#328F8F'];
+const lightPalette = [
+  '#007A52', '#284971', '#A28B15', '#9132AF', '#74351B', '#3394C1',
+  '#8A254F', '#556B2F', '#684CA0', '#B35800', '#13665D', '#A83623',
+  '#586274', '#A04C89', '#196BA5', '#755E27',
+];
+const darkPalette = [
+  '#35D29C', '#909AEA', '#E2AA1D', '#EABEF4', '#EA643D', '#328F8F',
+  '#EF729E', '#AED36E', '#B99AFC', '#FFA15F', '#6CD0EA', '#FFAE9B',
+  '#C6D4E0', '#D284C1', '#6EACFF', '#D3C87B',
+];
+const linePatterns = ['solid', 'dashed', 'dotted'] as const;
 
 type Series = { key: string; label?: string; color?: string };
 type Spec = Pick<ChartSpec, 'kind' | 'categoryKey' | 'title' | 'axes' | 'format'> & {
@@ -33,15 +44,55 @@ function color({ element, value }: { element: HTMLElement; value: string }): str
   return resolved;
 }
 
-function appearance({ element, theme }: OptionsInput) {
-  const dark = chartMode({ element, theme }) === 'dark';
+const schemeAttributes = ['data-color-scheme', 'data-admin-theme', 'data-accent'];
+export const appearanceAttributes = [...schemeAttributes, 'style'];
+
+const appearances = new WeakMap<Element, Map<string, ReturnType<typeof resolveAppearance>>>();
+
+function inlineTokens({ element }: { element: Element }) {
+  const style = (element as HTMLElement).style;
+  if (!style) return [];
+  return Array.from(style).filter(name => name.startsWith('--')).sort().map(name => [name, style.getPropertyValue(name)]);
+}
+
+export function appearanceKey({ element, theme }: Pick<OptionsInput, 'element' | 'theme'>) {
+  const root = element.ownerDocument.documentElement;
+  const scope = element.closest('[data-color-scheme], [data-admin-theme], [data-accent]') ?? root;
+  const mode = chartMode({ element, theme });
+  const scopes = scope === root ? [root] : [root, scope];
+  const attributes = scopes.map(node => [schemeAttributes.map(name => node.getAttribute(name)), inlineTokens({ element: node })]);
+  return { scope, dark: mode === 'dark', signature: JSON.stringify([mode, attributes, theme.tokens]) };
+}
+
+function appearance(input: OptionsInput) {
+  const { element } = input;
+  const { scope, dark, signature } = appearanceKey(input);
+  const cache = appearances.get(scope) ?? new Map<string, ReturnType<typeof resolveAppearance>>();
+  appearances.set(scope, cache);
+  const existing = cache.get(signature);
+  if (existing) return existing;
+  const resolved = resolveAppearance({ element, dark });
+  if (cache.size >= 24) cache.delete(cache.keys().next().value!);
+  cache.set(signature, resolved);
+  return resolved;
+}
+
+function resolveAppearance({ element, dark }: { element: HTMLElement; dark: boolean }) {
   const defaults = dark ? darkPalette : lightPalette;
   const palette = defaults.map((fallback, index) => color({ element,
     value: `var(--jini-chart-${index + 1}, var(--jini-chart-default-${index + 1}, ${index === 0
       ? `var(--om-accent-text, ${fallback})` : fallback}))`,
   }));
+  const customColors = new Map<string, string>();
+  function seriesColor({ value, element }: { value: string; element: HTMLElement }): string {
+    const existing = customColors.get(value);
+    if (existing) return existing;
+    const resolved = color({ element, value });
+    if (customColors.size < 64) customColors.set(value, resolved);
+    return resolved;
+  }
   return {
-    palette,
+    palette, seriesColor,
     fontFamily: element.ownerDocument.defaultView!.getComputedStyle(element).fontFamily || 'sans-serif',
     text: color({ element, value: `var(--jini-chart-text, var(--om-text, ${dark ? '#E2E8F0' : '#172033'}))` }),
     axis: color({ element, value: `var(--jini-chart-axis, var(--om-text-muted, ${dark ? '#A2B1C4' : '#526278'}))` }),
@@ -84,18 +135,22 @@ export function chartOption(input: OptionsInput): EChartsOption {
   const categories = spec.data.map(row => xFormat({ value: row[spec.categoryKey!] }));
   const top = 12;
   const base = baseOption({ input, theme, formatValue });
-  if (spec.kind === 'pie') return pie({ input, base, theme, categories, top, formatValue });
+  if (spec.kind === 'pie') return pie({ input, base, theme, categories, top });
   if (spec.kind === 'funnel') return { ...base, series: [{
     type: 'funnel', sort: 'none', top, bottom: 12, name: spec.series[0]!.label ?? spec.series[0]!.key,
-    data: slices({ spec, categories }), label: { color: theme.text },
+    left: 12, right: 132, minSize: '20%', gap: 2,
+    data: slices({ spec, categories }),
+    label: { show: true, position: 'right', color: theme.text,
+      formatter: ({ name, value }) => name + ': ' + formatValue({ value }) },
   }] };
   const showLegend = spec.series.length > 1 && spec.kind !== 'combo';
-  const axes = cartesian({ input, theme, categories, top, bottom: showLegend || spec.kind === 'heatmap' ? 37 : 7 });
-  if (spec.kind === 'heatmap') return heatmap({ spec, base: { ...base, ...axes }, theme });
+  if (spec.kind === 'heatmap') return heatmap({ input, base, theme, categories, top });
+  const axes = cartesian({ input, theme, categories, top, bottom: showLegend ? 37 : 7 });
+  const labelDecimals = spec.kind === 'line' ? 0 : barFractionDigits({ spec });
   return { ...base, ...axes, legend: { ...legend({ theme }), show: showLegend },
     tooltip: { ...base.tooltip, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: theme.palette[0], opacity: 0.06 } } },
     series: spec.series.map((item, index) => cartesianSeries({
-      spec, index, theme, lineY: input.lineY, width: element.clientWidth || 360, color: item.color ? color({ element, value: item.color }) : theme.palette[index % theme.palette.length]!,
+      spec, index, theme, labelDecimals, lineY: input.lineY, width: element.clientWidth || 360, color: item.color ? theme.seriesColor({ element, value: item.color }) : theme.palette[index % theme.palette.length]!,
     })),
   };
 }
@@ -120,6 +175,11 @@ function cartesian({ input, theme, categories, top, bottom }: {
   const height = element.clientHeight || 280;
   const names = axisNames({ spec });
   const slot = Math.floor((width - (combo ? 110 : 60)) / Math.max(1, categories.length));
+  const formatDate = dateLabels({ categories, locale: spec.axes?.x?.format?.locale ?? spec.format?.locale });
+  const labelWidth = Math.max(36, Math.floor(slot * 0.82));
+  const formatLabel = formatDate ?? categoryLabels({ categories, width: labelWidth });
+  const ticks = formatDate ? { interval: 'auto' as const }
+    : { interval: slot < 24 ? 'auto' as const : 0, width: labelWidth, overflow: 'truncate' as const };
   const rotate = slot < 44 && categories.length > 1 ? 35 : 0;
   const yLimit = height - 110;
   const primary = { ...valueAxis({ spec, theme, index: 0 }), ...axisTitle({ name: names.y, theme, limit: yLimit }) };
@@ -130,8 +190,7 @@ function cartesian({ input, theme, categories, top, bottom }: {
     xAxis: { type: 'category', data: categories, ...axisTitle({ name: names.x, theme, limit: width - 60 }),
       axisTick: { show: false }, axisLine: { lineStyle: { color: theme.grid } },
       axisLabel: { color: theme.axis, fontSize: 10, fontWeight: 500, margin: 12,
-        interval: slot < 24 ? 'auto' : 0, hideOverlap: true, rotate,
-        width: Math.max(36, Math.floor(slot * 0.82)), overflow: 'truncate', lineHeight: 13 } },
+        ...ticks, formatter: function () { return formatLabel({ value: arguments[0] }); }, hideOverlap: true, rotate, lineHeight: 13 } },
     yAxis: secondary ? [primary, secondary] : primary,
   };
 }
@@ -149,35 +208,62 @@ function valueAxis({ spec, theme, index }: SeriesInput) {
   };
 }
 
-function cartesianSeries({ spec, index, theme, color, width, lineY }: SeriesInput & Pick<OptionsInput, 'lineY'> & { color: string; width: number }): BarSeriesOption | LineSeriesOption {
+const barMaxWidth = 26;
+const barCategoryGap = 54;
+const barLabelFont = { fontSize: 11, fontWeight: 600 };
+
+function barFractionDigits({ spec }: { spec: Spec }): number {
+  const bars = spec.kind === 'combo' ? spec.series.slice(0, 1) : spec.series;
+  return bars.some(({ key }) => spec.data.some(row => typeof row[key] === 'number' && !Number.isInteger(row[key]))) ? 2 : 0;
+}
+
+function barLabel({ spec, index, theme, width, decimals }: SeriesInput & { width: number; decimals: number }): BarSeriesOption['label'] {
+  const count = spec.kind === 'combo' ? 1 : spec.series.length;
+  const slot = (width - 110) / Math.max(1, spec.data.length);
+  const groupWidth = slot * (1 - barCategoryGap / 100);
+  const available = count > 1 ? Math.min(groupWidth / count, barMaxWidth * 1.3) : slot;
+  const font = `${barLabelFont.fontWeight} ${barLabelFont.fontSize}px ${theme.fontFamily}`;
+  const format = metricFormat({ spec, index, overrides: { minimumFractionDigits: decimals, maximumFractionDigits: decimals } });
+  return {
+    show: available > 12, position: 'top', distance: 7, ...barLabelFont, color: theme.text,
+    formatter: ({ value }) => {
+      if (typeof value !== 'number') return '';
+      const label = format({ value });
+      return echartsFormat.getTextRect(label, font).width + 6 <= available ? label : '';
+    },
+  };
+}
+
+function cartesianSeries({ spec, index, theme, color, width, lineY, labelDecimals }: SeriesInput & Pick<OptionsInput, 'lineY'> & { color: string; width: number; labelDecimals: number }): BarSeriesOption | LineSeriesOption {
   const item = spec.series[index];
   const name = item.label ?? item.key;
   const format = metricFormat({ spec, index });
   const tooltip = { valueFormatter: function () { return format({ value: arguments[0] }); } };
   const combo = spec.kind === 'combo';
   if (spec.kind === 'bar' || (combo && !index)) return {
-    type: 'bar', name, tooltip, barMaxWidth: 26, barCategoryGap: '54%', itemStyle: { color },
+    type: 'bar', name, tooltip, barMaxWidth, barCategoryGap: `${barCategoryGap}%`, itemStyle: { color },
     emphasis: { itemStyle: { opacity: 0.85 } },
-    label: { show: spec.data.length <= 8 && (width - 110) / spec.data.length >= (combo ? 1 : spec.series.length) * 58,
-      position: 'top', distance: 7, fontSize: 11, fontWeight: 600, color: theme.text,
-      formatter: ({ value }) => format({ value }) },
+    label: barLabel({ spec, index, theme, width, decimals: labelDecimals }),
     // Lift a label only when its own secondary marker would cross it.
     labelLayout: ({ dataIndex, labelRect }) => {
       if (!combo || dataIndex === undefined) return { hideOverlap: true };
-      const point = lineY({ value: spec.data[dataIndex][spec.series[1].key] as number });
+      const value = spec.data[dataIndex][spec.series[1].key];
+      if (typeof value !== 'number') return { hideOverlap: true };
+      const point = lineY({ value });
       const offset = point - (labelRect.y + labelRect.height / 2);
       return { hideOverlap: true, dy: Math.abs(offset) < 16 ? offset - 16 : 0 };
     },
     data: spec.data.map(row => {
-      const value = row[item.key] as number;
+      const value = row[item.key] as number | null;
+      if (value === null) return { value };
       return { value, label: { position: value < 0 ? 'bottom' : 'top' },
         itemStyle: { borderRadius: value < 0 ? [0, 0, 6, 6] : [6, 6, 0, 0] } };
     }),
   };
   return { type: 'line', name, tooltip, yAxisIndex: combo ? 1 : 0, smooth: 0.24, symbol: 'circle', symbolSize: 7,
-    lineStyle: { width: 2.5 }, itemStyle: { color, borderWidth: 2, borderColor: theme.surface },
+    lineStyle: { width: 2.5, type: linePatterns[Math.floor(index / 6)] }, itemStyle: { color, borderWidth: 2, borderColor: theme.surface },
     areaStyle: spec.series.length === 1 ? { color, opacity: 0.09 } : undefined,
-    data: spec.data.map(row => row[item.key] as number),
+    data: spec.data.map(row => row[item.key] as number | null),
   };
 }
 
@@ -186,26 +272,30 @@ function slices({ spec, categories }: { spec: Spec; categories: string[] }) {
   return spec.data.map((row, index) => ({ name: categories[index]!, value: row[key] as number }));
 }
 
-function pie({ input, base, theme, categories, top, formatValue }: {
-  input: OptionsInput; base: EChartsOption; theme: ReturnType<typeof appearance>; categories: string[]; top: number; formatValue: ValueFormatter;
+function pie({ input, base, theme, categories, top }: {
+  input: OptionsInput; base: EChartsOption; theme: ReturnType<typeof appearance>; categories: string[]; top: number;
 }): EChartsOption {
   const { spec, element } = input;
   const data = slices({ spec, categories });
   const total = data.reduce((sum, row) => sum + row.value, 0);
-  const totalFormat = formatter({ format: { notation: 'compact', ...spec.format } });
+  const formatValue = metricFormat({ spec, index: 0 });
+  const totalFormat = metricFormat({ spec, index: 0, overrides: { notation: 'compact', maximumFractionDigits: 2 } });
   const percent = new Intl.NumberFormat(spec.format?.locale ?? 'en-US', { style: 'percent', maximumFractionDigits: 1 });
   const bottom = 32;
   const center = ((element.clientHeight || 280) + top - bottom) / 2;
   const firstColor = spec.series[0]!.color;
-  const palette = firstColor ? [color({ element, value: firstColor }), ...theme.palette.slice(1)] : theme.palette;
+  const palette = firstColor ? [theme.seriesColor({ element, value: firstColor }), ...theme.palette.slice(1)] : theme.palette;
   return { ...base, color: palette, legend: legend({ theme }),
     tooltip: { ...base.tooltip, trigger: 'item', formatter: donutTooltip({ element, formatValue, percent }) },
     graphic: { elements: [{ type: 'group', silent: true, left: 'center', top: center - 19, children: [
-      { type: 'text', style: { text: totalFormat({ value: total }), align: 'center', fill: theme.text, fontFamily: theme.fontFamily, fontSize: 22, fontWeight: 600 } },
-      { type: 'text', y: 25, style: { text: 'Total', align: 'center', fill: theme.axis, fontFamily: theme.fontFamily, fontSize: 11 } },
+      { type: 'text', style: { text: total ? totalFormat({ value: total }) : 'All values are zero', align: 'center', fill: theme.text,
+        fontFamily: theme.fontFamily, fontSize: total ? 22 : 14, fontWeight: 600 } },
+      { type: 'text', y: 25, style: { text: total ? 'Total' : '', align: 'center', fill: theme.axis, fontFamily: theme.fontFamily, fontSize: 11 } },
     ] }] },
     series: [{ type: 'pie', top, bottom, radius: ['55%', '84%'], padAngle: 2, stillShowZeroSum: false,
-      itemStyle: { borderRadius: 3 }, label: { show: false }, data }],
+      itemStyle: { borderRadius: 3 }, label: { show: total > 0, position: 'outside', alignTo: 'edge', edgeDistance: 4, fontSize: 11, lineHeight: 13,
+        color: theme.text, formatter: ({ value }) => typeof value === 'number' && value > 0
+          ? `${formatValue({ value })}\n${percent.format(value / total)}` : '' }, data }],
   };
 }
 
@@ -226,17 +316,68 @@ function donutTooltip({ element, formatValue, percent }: { element: HTMLElement;
   };
 }
 
-/** Bound extrema and retain a nonzero visual range for empty/all-zero heatmaps. */
-function heatmap({ spec, base, theme }: { spec: Spec; base: EChartsOption; theme: ReturnType<typeof appearance> }): EChartsOption {
-  const data = spec.series.flatMap((item, y) => spec.data.map((row, x) => [x, y, row[item.key] as number]));
-  const values = data.map(cell => cell[2]!);
-  const labels = spec.series.map(item => item.label ?? item.key);
+function longHeatmapKey({ spec }: { spec: Spec }): string | undefined {
+  if (spec.series.length !== 1) return;
+  const metric = spec.series[0]!.key;
+  const keys = Object.keys(spec.data[0] ?? {}).filter(key => key !== spec.categoryKey && key !== metric);
+  const categorical = keys.filter(key => spec.data.every(row => typeof row[key] === 'string'));
+  if (categorical.length === 1) return categorical[0];
+  return categorical.find(key => key.toLowerCase() === spec.axes?.y?.label?.toLowerCase());
+}
+
+type HeatCell = [x: number, y: number, value: number | null];
+
+function heatmapCells({ spec, categories }: { spec: Spec; categories: string[] }) {
+  const key = longHeatmapKey({ spec });
+  if (!key) return {
+    categories,
+    labels: spec.series.map(item => item.label ?? item.key),
+    data: spec.series.flatMap((item, y) => spec.data.map((row, x): HeatCell => [x, y, row[item.key] as number | null])),
+  };
+  const ys = spec.data.map(row => row[key] as string);
+  const x = new Map([...new Set(categories)].map((label, index) => [label, index]));
+  const y = new Map([...new Set(ys)].map((label, index) => [label, index]));
+  const metric = spec.series[0]!.key;
+  return {
+    categories: [...x.keys()], labels: [...y.keys()],
+    data: spec.data.map((row, index): HeatCell => [x.get(categories[index]!)!, y.get(ys[index]!)!, row[metric] as number | null]),
+  };
+}
+
+function heatScale({ data, theme, formatValue }: { data: HeatCell[]; theme: Theme; formatValue: ValueFormatter }) {
+  const present = data.filter((cell): cell is [number, number, number] => cell[2] !== null);
+  const values = present.map(cell => cell[2]);
+  const low = values.length ? Math.min(...values) : 0;
+  const high = values.length ? Math.max(...values) : 0;
+  const negative = theme.palette[9]!;
+  const positive = theme.palette[14]!;
+  const neutral = theme.grid;
+  const text = [formatValue({ value: high }), formatValue({ value: low })];
+  const scale = { text, bottom: 0, orient: 'horizontal' as const,
+    calculable: false, textStyle: { color: theme.text } };
+  if (low < 0 && high > 0) {
+    // Normalize each side independently to place zero at the neutral color.
+    // The original value stays in dimension 2 for the tooltip.
+    const points = present.map(([x, y, value]) => [x, y, value, value / (value < 0 ? -low : high)]);
+    return { points, visualMap: { ...scale, dimension: 3, min: -1, max: 1, inRange: { color: [negative, neutral, positive] } } };
+  }
+  const color = low < 0 ? [negative, neutral] : [neutral, positive];
+  return { points: present, visualMap: { ...scale, dimension: 2, min: low, max: high === low ? low + 1 : high, inRange: { color } } };
+}
+
+/** Leave missing squares empty and give zero its own neutral color. */
+function heatmap({ input, base, theme, categories, top }: {
+  input: OptionsInput; base: EChartsOption; theme: Theme; categories: string[]; top: number;
+}): EChartsOption {
+  const { spec } = input;
+  const cells = heatmapCells({ spec, categories });
+  const axes = cartesian({ input, theme, categories: cells.categories, top, bottom: 37 });
+  const scale = heatScale({ data: cells.data, theme, formatValue: formatter({ format: spec.format }) });
   const name = axisNames({ spec }).y;
-  return { ...base,
-    yAxis: { type: 'category', data: labels, axisLabel: { color: theme.axis },
+  return { ...base, ...axes,
+    yAxis: { type: 'category', data: cells.labels, axisLabel: { color: theme.axis },
       ...axisTitle({ name, theme, limit: 200 }) },
-    visualMap: { min: Math.min(0, ...values), max: Math.max(1, ...values), bottom: 0, orient: 'horizontal',
-      calculable: false, textStyle: { color: theme.text }, inRange: { color: [theme.surface, theme.palette[0]!] } },
-    series: [{ type: 'heatmap', data }],
+    visualMap: scale.visualMap,
+    series: [{ type: 'heatmap', data: scale.points, encode: { x: 0, y: 1, tooltip: [2] } }],
   };
 }

@@ -40,7 +40,7 @@ it.each(['line', 'bar'])('maps %s, multiple series, zero and supplied date order
 it.each<Partial<ChartSpec>>([
   { kind: 'funnel' }, { kind: 'heatmap' }, { kind: 'pie' }, { series: [] }, { categoryKey: undefined },
   { series: Array.from({ length: 17 }, () => ({ key: 'a' })) },
-  { data: [{ date: 'x', a: 1, b: null }] }, { data: [{ date: 'x', a: 1, b: '2' }] },
+  { kind: 'line', data: [{ date: 'x', a: 1, b: false }] }, { data: [{ date: 'x', a: 1, b: '2' }] },
   { data: [{ date: 'x', a: 1, b: NaN }] }, { data: [{ date: 'x', a: 1 }] },
   { data: [{ date: true, a: 1, b: 2 }] },
   { data: Array.from({ length: 5001 }, () => ({ date: 'x', a: 1 })), series: [{ key: 'a' }] },
@@ -100,4 +100,34 @@ it('rejects unsupported updates before vendor effects and removes a failed destr
   vendor.destroy.mockImplementationOnce(() => { throw new Error('destroy'); });
   expect(() => instance.destroy({})).toThrow(ChartProviderError);
   expect(host.childElementCount).toBe(0); instance.destroy({}); expect(vendor.destroy).toHaveBeenCalledOnce();
+});
+
+const weeklySpend: Partial<ChartSpec> = {
+  categoryKey: 'week', series: [{ key: 'spend', label: 'Spend (USD)' }],
+  data: [{ week: '2026-12-01', spend: 0 }, { week: '2026-12-08', spend: null }, { week: '2026-12-15', spend: '' }],
+};
+
+it.each(['line', 'bar'])('represents blank %s cells as gaps while keeping zero and the source rows', kind => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: { ...weeklySpend, kind } }) });
+  const plotted = vendor.construct.mock.lastCall![1].data.datasets[0].data;
+  expect(plotted).toEqual([0, null, null]);
+  instance.destroy({});
+});
+
+it.each(['$1,234', '12%'])('names the row and column that contain formatted text %s', text => {
+  const data = [weeklySpend.data![0], { week: '2026-12-08', spend: text }];
+  expect(() => mount({ element: element(), theme, spec: spec({ overrides: { ...weeklySpend, data } }) }))
+    .toThrow(/Row 2, column "spend"/);
+});
+
+it.each(['light', 'dark'] as const)('distinguishes 16 line series in %s mode', mode => {
+  const channels = ['Search', 'Social', 'Display', 'Shopping', 'Video', 'Email', 'Affiliates', 'Referral',
+    'Direct', 'Organic social', 'Organic search', 'Audio', 'Programmatic', 'Retargeting', 'Native', 'Partner'];
+  const series = channels.map(label => ({ key: label, label }));
+  const data = [{ week: '2026-12-01', ...Object.fromEntries(channels.map((channel, index) => [channel, index + 1])) }];
+  const instance = mount({ element: element(), theme: { mode }, spec: spec({ overrides: { categoryKey: 'week', series, data } }) });
+  const datasets: { borderColor: string; borderDash: number[] }[] = vendor.construct.mock.lastCall![1].data.datasets;
+  expect(new Set(datasets.map(({ borderColor }) => borderColor)).size).toBe(16);
+  expect(new Set(datasets.map(({ borderDash }) => JSON.stringify(borderDash))).size).toBeGreaterThan(1);
+  instance.destroy({});
 });

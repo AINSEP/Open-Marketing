@@ -41,8 +41,10 @@ it.each(["signed-in account", "saved account"])("refuses the click if the %s cha
     return { ok: true, value: { op: "element", element: { ...result.value.element, name: "@Bob" } } };
   });
   const click = vi.spyOn(driver, "act");
-  expect(await service.commit({ context, operationId: "click", request, posting })).toMatchObject({ ok: false, error: { message: expect.stringContaining(changed === "saved account" ? "Switch to Bob" : "Switch to Alice") } });
+  const onSending = vi.fn();
+  expect(await service.commit({ context, operationId: "click", request, posting, onSending })).toMatchObject({ ok: false, error: { message: expect.stringContaining(changed === "saved account" ? "Switch to Bob" : "Switch to Alice") } });
   expect(click).not.toHaveBeenCalled();
+  expect(onSending).not.toHaveBeenCalled();
 });
 
 /** A tab with a draft ready to post, and refs from one snapshot. */
@@ -59,8 +61,10 @@ it("reviews and sends a post with the refs the agent already has", async () => {
   const { service, driver, request } = await draftPost();
   const { posting } = value(await service.checkCommit({ context: agentContext, request }));
   expect(posting).toMatchObject({ expected: null, observed: { handle: "@Alice" } });
-  expect(value(await service.commit({ context, operationId: "click", request, posting })).status).not.toBe("unknown");
+  const onSending = vi.fn(() => expect(driver.calls).not.toContain("act:click"));
+  expect(value(await service.commit({ context, operationId: "click", request, posting, onSending })).status).not.toBe("unknown");
   expect(driver.calls).toContain("act:click");
+  expect(onSending).toHaveBeenCalledOnce();
 });
 
 it("names the real reason when the account cannot be read", async () => {

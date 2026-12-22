@@ -1,5 +1,6 @@
 export const copyEsIdDe = {
   "es": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "Algunos gráficos de esta respuesta ya no se muestran. Pídele al asistente que los dibuje de nuevo.",
     "Only images saved in Media can be shown here.": "Aquí solo se pueden mostrar imágenes guardadas en Medios.",
     "Add-on install": "Instalación de complemento",
     "Install requested": "Instalación solicitada",
@@ -143,6 +144,7 @@ export const copyEsIdDe = {
     "Try again with another AI": "Reintentar con otra IA"
   },
   "id": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "Beberapa grafik dari balasan ini tidak lagi ditampilkan. Minta asisten menggambarnya lagi.",
     "Only images saved in Media can be shown here.": "Hanya gambar yang disimpan di Media yang dapat ditampilkan di sini.",
     "Add-on install": "Pemasangan add-on",
     "Install requested": "Pemasangan diminta",
@@ -286,6 +288,7 @@ export const copyEsIdDe = {
     "Try again with another AI": "Coba lagi dengan AI lain"
   },
   "de": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "Einige Diagramme aus dieser Antwort werden nicht mehr angezeigt. Bitte den Assistenten, sie neu zu zeichnen.",
     "Only images saved in Media can be shown here.": "Hier können nur Bilder angezeigt werden, die in Medien gespeichert sind.",
     "Add-on install": "Add-on-Installation",
     "Install requested": "Installation angefordert",

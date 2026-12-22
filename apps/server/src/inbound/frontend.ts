@@ -4,16 +4,19 @@ import { z } from 'zod';
 import type { SurfaceEmission, SurfaceExchangeStore } from '@jini-ai/core';
 import { mcpUiSurfaceFrameSchema, watchCapability, studioPageToolIds, studioToolFailureText, watchMessageSchema, type WatchMessage } from '@open-marketing/contracts';
 import { a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, parseBoundary, surfaceAcknowledgementSchema } from '@open-marketing/contracts';
-import type { AssistantRunRequest, CallContext, ClockPort, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
+import type { AssistantRunRequest, CallContext, ClockPort, IdPort, ObserverPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import { prepareUiSurface, type UiFrontendPort } from '../ui-tools.js';
-import { createLiveChartSurfaces } from '../chart-surfaces.js';
+import type { AssistantEventReads } from '../assistant-event-reads.js';
+import { createLiveChartSurfaces, surfaceHasChart } from '../chart-surfaces.js';
 import { localFailure } from '../composition/local-auth.js';
 import type { WorkspaceProjection } from '../om-tools/projection-invalidation.js';
 
 type Schedule = (required: { delayMs: number; callback(): void }) => () => void;
 type Session = { charts: ReturnType<typeof createLiveChartSurfaces>; id: string; token: string; context: CallContext; capabilities: ReadonlySet<string>; frames: { bytes: Uint8Array; runId?: string }[]; wake?: () => void; closed: boolean; close(): void };
 type Binding = { session: Session; conversationId?: string; context: CallContext; expiresAt: number; completed: boolean; watch: boolean };
+type ChartDelivery = { binding: Binding; sent: Extract<SurfaceAcknowledgement, { status: 'sent' }>;
+    messages: readonly unknown[]; receipt?: SurfaceAcknowledgement };
 type Pending = { binding: Binding; surfaceId?: string; finish(result: Outcome<unknown>): void };
 const responseSchema = z.discriminatedUnion('ok', [
     z.strictObject({ invocationId: idSchema, ok: z.literal(true), output: boundedJsonSchema }),
@@ -64,6 +67,7 @@ function frame(required: { value: unknown }): Uint8Array {
  */
 export function createFrontendSessions(required: {
     observer?: ObserverPort;
+    storedCharts?: Pick<AssistantEventReads, 'chartOperations'>;
     surfaceExchanges?: Pick<SurfaceExchangeStore, 'deliver'>;
     clock: ClockPort; ids: IdPort; schedule: Schedule; randomToken(required: Record<string, never>): string;
     authorize(required: { context: CallContext }): Outcome<void>;
@@ -72,6 +76,7 @@ export function createFrontendSessions(required: {
     const sessions = new Map<string, Session>();
     const bindings = new Map<string, Binding>();
     const pending = new Map<string, Pending>();
+    const deliveries = new Map<string, ChartDelivery>();
     let disposed = false;
     let disconnects = Promise.resolve();
     let disconnectFailure: { reason: unknown } | undefined;
@@ -97,9 +102,39 @@ export function createFrontendSessions(required: {
     function removeBinding(input: { runId: string; binding: Binding; status?: 'cancelled' | 'interrupted' }): void {
         bindings.delete(input.runId);
         voidPending(input);
+        if (!input.binding.completed || input.status) discardDeliveries({ binding: input.binding });
         disconnect({ context: input.binding.context, runId: input.runId });
         if (!input.binding.session.closed) enqueue({ session: input.binding.session, value: { type: 'voided', runId: input.runId,
             frontendSessionId: input.binding.session.id, status: input.status ?? 'interrupted' } });
+    }
+    function discardDeliveries({ binding, session }: { binding?: Binding; session?: Session }): void {
+        for (const [id, delivery] of deliveries)
+            if (delivery.binding === binding || delivery.binding.session === session) deliveries.delete(id);
+    }
+    function rememberDelivery({ delivery }: { delivery: ChartDelivery }): void {
+        deliveries.set(delivery.sent.invocationId, delivery);
+        if (deliveries.size > 64) deliveries.delete(deliveries.keys().next().value!);
+    }
+    function acknowledgeDelivery({ context, result }: { context: CallContext; result: SurfaceAcknowledgement }): Outcome<void> | undefined {
+        const delivery = deliveries.get(result.invocationId);
+        if (!delivery) return;
+        const { binding, sent } = delivery;
+        if (!sameOwner({ left: context, right: binding.context }) || context.principal.kind !== 'owner'
+            || result.surfaceId !== sent.surfaceId || result.runId !== sent.runId || result.frontendSessionId !== sent.frontendSessionId)
+            return localFailure({ code: 'forbidden', message: 'Surface acknowledgement identity mismatch' });
+        if (binding.expiresAt <= required.clock.now({})) return localFailure({ code: 'expired', message: 'Frontend run expired' });
+        if (delivery.receipt || result.status === 'sent') return { ok: true, value: undefined };
+        delivery.receipt = result;
+        binding.session.charts.remember({ conversationId: binding.conversationId!, result, messages: delivery.messages });
+        return { ok: true, value: undefined };
+    }
+    function readDelivery({ binding, surfaceId }: { binding: Binding; surfaceId?: string }): Outcome<unknown> | undefined {
+        if (!surfaceId) return;
+        const delivery = [...deliveries.values()].findLast(item => item.binding.session === binding.session
+            && item.binding.conversationId === binding.conversationId && item.sent.surfaceId === surfaceId);
+        if (!delivery || delivery.binding.expiresAt <= required.clock.now({})) return;
+        if (delivery.receipt?.status === 'failed') return { ok: false, error: delivery.receipt.error };
+        return { ok: true, value: delivery.receipt ?? delivery.sent };
     }
     function enqueue(input: { session: Session; value: unknown; runId?: string }): Outcome<void> {
         if (input.session.closed) return localFailure({ message: 'Frontend is disconnected' });
@@ -114,7 +149,7 @@ export function createFrontendSessions(required: {
         if (binding.expiresAt <= required.clock.now({})) { removeBinding({ runId: input.context.runId!, binding }); return localFailure({ code: 'expired', message: 'Frontend run expired' }); }
         return { ok: true, value: binding };
     }
-    function invocation(input: { context: CallContext; surfaceId?: string; signal?: AbortSignal; value: (required: { invocationId: string; binding: Binding }) => Outcome<unknown> }): Promise<Outcome<unknown>> {
+    function invocation(input: { context: CallContext; surfaceId?: string; chartMessages?: readonly unknown[]; signal?: AbortSignal; value: (required: { invocationId: string; binding: Binding }) => Outcome<unknown> }): Promise<Outcome<unknown>> {
         const authorized = required.authorize(input);
         if (!authorized.ok) return Promise.resolve(authorized);
         const found = liveBinding(input);
@@ -126,7 +161,7 @@ export function createFrontendSessions(required: {
         if (!value.ok) return Promise.resolve(value);
         return waitForResponse({ ...input, binding: found.value, invocationId, value: value.value });
     }
-    function waitForResponse(input: { binding: Binding; invocationId: string; value: unknown; surfaceId?: string; signal?: AbortSignal }): Promise<Outcome<unknown>> {
+    function waitForResponse(input: { binding: Binding; invocationId: string; value: unknown; surfaceId?: string; chartMessages?: readonly unknown[]; signal?: AbortSignal }): Promise<Outcome<unknown>> {
         return new Promise(resolve => {
             function finish(result: Outcome<unknown>): void {
                 if (!pending.delete(input.invocationId)) return;
@@ -134,13 +169,22 @@ export function createFrontendSessions(required: {
             }
             function aborted(): void { finish(localFailure({ code: 'cancelled', message: 'Frontend request cancelled; browser outcome unconfirmed' })); }
             const cancelDeadline = required.schedule({ delayMs: Math.max(0, Math.min(15000, input.binding.expiresAt - required.clock.now({}))),
-                callback: () => finish(localFailure({ code: 'expired', message: 'Browser acknowledgement timed out; outcome unconfirmed' })) });
+                callback: () => finish(deadlineResult(input)) });
             pending.set(input.invocationId, { binding: input.binding, surfaceId: input.surfaceId, finish });
             input.signal?.addEventListener('abort', aborted, { once: true });
             if (input.signal?.aborted) { aborted(); return; }
             const sent = enqueue({ session: input.binding.session, value: input.value, runId: input.binding.context.runId });
             if (!sent.ok) finish(sent);
         });
+    }
+    function deadlineResult({ binding, invocationId, surfaceId, chartMessages }: {
+        binding: Binding; invocationId: string; surfaceId?: string; chartMessages?: readonly unknown[];
+    }): Outcome<unknown> {
+        if (!surfaceId || !chartMessages || !binding.conversationId || binding.expiresAt <= required.clock.now({}))
+            return localFailure({ code: 'expired', message: 'Browser acknowledgement timed out; outcome unconfirmed' });
+        const sent = { status: 'sent' as const, surfaceId, invocationId, runId: binding.context.runId!, frontendSessionId: binding.session.id };
+        rememberDelivery({ delivery: { binding, sent, messages: chartMessages } });
+        return { ok: true, value: sent };
     }
     function ownedPending(input: { context: CallContext; sessionId: string; invocationId: string }): Outcome<Pending> {
         const entry = pending.get(input.invocationId);
@@ -188,7 +232,7 @@ export function createFrontendSessions(required: {
         const session: Session = { charts: createLiveChartSurfaces(), id: required.ids.next({}), token: required.randomToken({}), context: input.context,
             capabilities: new Set(capabilities), frames: [], closed: false, close() {
                 if (session.closed) return;
-                session.closed = true; sessions.delete(session.id);
+                session.closed = true; sessions.delete(session.id); discardDeliveries({ session });
                 logAttachment({ context: session.context, outcome: 'detached' });
                 for (const [runId, binding] of bindings) if (binding.session === session) removeBinding({ runId, binding });
                 session.frames.length = 0; session.wake?.(); cleanup();
@@ -201,11 +245,17 @@ export function createFrontendSessions(required: {
         return { status: 200, body: undefined, contentType: 'text/event-stream; charset=utf-8',
             headers: { 'x-accel-buffering': 'no' }, stream: { chunks: sessionFrames({ session, settleDisconnects }), async cancel() { session.close(); await settleDisconnects(); } } };
     }
-    async function relaySurface(input: Parameters<UiFrontendPort['render']>[0]): ReturnType<UiFrontendPort['render']> {
+    async function relaySurface(input: Parameters<UiFrontendPort['render']>[0] & { chartMessages?: readonly unknown[] }): ReturnType<UiFrontendPort['render']> {
         const result = await invocation({ ...input, value: ({ invocationId, binding }) => parseBoundary({ schema: a2uiSurfacePayloadSchema,
             input: { type: 'a2ui', version: 'v1.0', surfaceId: input.surfaceId, invocationId, runId: binding.context.runId,
                 frontendSessionId: binding.session.id, messages: input.messages } }) });
         return result.ok ? parseBoundary({ schema: surfaceAcknowledgementSchema, input: result.value }) : result;
+    }
+
+    async function restoreCharts({ session, context, conversationId }: Binding): Promise<void> {
+        if (!required.storedCharts || !conversationId) return;
+        const operations = await required.storedCharts.chartOperations({ ...context.scope, conversationId });
+        session.charts.restore({ conversationId, operations });
     }
 
     const frontend: UiFrontendPort = {
@@ -218,7 +268,9 @@ export function createFrontendSessions(required: {
         } }); },
         async render(input) {
             const binding = liveBinding(input);
-            const result = await relaySurface(input);
+            if (binding.ok && surfaceHasChart({ messages: input.messages }))
+                await restoreCharts(binding.value);
+            const result = await relaySurface({ ...input, chartMessages: surfaceHasChart({ messages: input.messages }) ? input.messages : undefined });
             if (binding.ok && binding.value.conversationId && result.ok)
                 binding.value.session.charts.remember({ conversationId: binding.value.conversationId, result: result.value, messages: input.messages });
             return result;
@@ -230,7 +282,11 @@ export function createFrontendSessions(required: {
             if (!binding.ok) return binding;
             const { session, conversationId } = binding.value;
             if (!conversationId) return localFailure({ code: 'unavailable', message: 'No live conversation is bound to this run' });
-            if (input.input.action === 'read') return session.charts.read({ conversationId, surfaceId: input.input.surfaceId });
+            await restoreCharts(binding.value);
+            if (input.input.action === 'read') {
+                const readback = session.charts.read({ conversationId, surfaceId: input.input.surfaceId });
+                return readback.ok ? readback : readDelivery({ binding: binding.value, surfaceId: input.input.surfaceId }) ?? readback;
+            }
             return session.charts.applyEdit({ conversationId, edit: input.input, replace: replacement => {
                 const messages = prepareUiSurface({ ...required, input: { components: replacement.components }, surfaceId: replacement.surfaceId });
                 if (!messages.ok) return Promise.resolve(messages);
@@ -241,6 +297,8 @@ export function createFrontendSessions(required: {
             const parsed = parseBoundary({ schema: surfaceAcknowledgementSchema, input: input.result });
             if (!parsed.ok) return parsed;
             const result = parsed.value;
+            const late = acknowledgeDelivery({ context: input.context, result });
+            if (late) return late;
             const entry = ownedPending({ context: input.context, sessionId: result.frontendSessionId, invocationId: result.invocationId });
             if (!entry.ok) return entry;
             if (entry.value.surfaceId !== result.surfaceId || entry.value.binding.context.runId !== result.runId)
