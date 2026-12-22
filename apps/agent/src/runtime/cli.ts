@@ -13,7 +13,7 @@ import { concreteModelOptions } from '@jini-ai/agent-runtime/model-selection';
 import { assessNativeToolPolicy } from '@jini-ai/agent-runtime/native-tool-policy';
 import type { NativeAgentRuntime, DetectedAgent } from '@jini-ai/agent-runtime';
 import type { RuntimeReasoningOption } from '@jini-ai/core/contracts/agents';
-import type { AgentExecutor, createAgentExecutor, RunLifecycle, CreateAgentExecutorOptions } from '@jini-ai/daemon';
+import type { AgentCleanupFailureContext, AgentExecutor, createAgentExecutor, RunLifecycle, CreateAgentExecutorOptions } from '@jini-ai/daemon';
 import type { CliTurnRunner } from './model.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
 import { prepareCliWorkspace, stageCliImages } from './cli-attachments.js';
@@ -22,7 +22,7 @@ import { nativeBrowserGuidance, nativeBrowserOptions, supportsNativeBrowserExten
 import type { AttachmentFiles } from './cli-attachments.js';
 import { executeNativeAttempt } from './cli-attempt.js';
 import type { CliProgress } from './cli-attempt.js';
-import { nativeErrorText, nativeProcessFailure, redactCliDetail, type Failed } from './cli-failure.js';
+import { nativeProcessFailure, redactedErrorText, type Failed } from './cli-failure.js';
 import { nativePrompt, nativeSessionKey } from './cli-session.js';
 import { cliStdioEnvironment, type CliStdioRegistration } from './cli-stdio-registration.js';
 import { bridgeTransport, stdioStrategies } from './cli-native-bridge.js';
@@ -164,8 +164,7 @@ function launchFailure(required: { error: unknown; exactSecrets: string[] }) {
   NATIVE_TOOL_POLICY_UNSUPPORTED: 'unsupported_policy', AGENT_PERMISSION_MODE_INVALID: 'unsupported_policy',
   AGENT_MODEL_UNRESOLVED: 'unsupported_model', AGENT_BINARY_NOT_RESOLVED: 'missing_executable' } as const;
  return { code: 'unavailable', category: code.success ? categories[code.data.code as keyof typeof categories] ?? 'cli_failed' : 'cli_failed',
-  detail: code.data?.code === 'ENOENT' || code.data?.code === 'EACCES'
-   ? redactCliDetail({ text: nativeErrorText(required), exactSecrets: required.exactSecrets }) : undefined };
+  detail: redactedErrorText(required) };
 }
 /** One instance owns detection and bounded, safe launch receipts. Construction performs no I/O.
  * @example const cli = createCliRuntime({ native, lifecycle, cwd, system, exitDeadline, attachmentFiles, executors, prepareBridge });
@@ -359,7 +358,7 @@ function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; aud
  };
  const failed = (error: Error) => {
   traceCli({ ...required, outcome: 'child_error' });
-  required.failed({ category: 'cli_failed', detail: redactCliDetail({ text: nativeErrorText({ error }), exactSecrets: required.exactSecrets }) });
+  required.failed({ category: 'cli_failed', detail: redactedErrorText({ error, exactSecrets: required.exactSecrets }) });
  };
  const releaseStderr = captureStderr({ child, stderr: required.process.stderr });
  const detach = () => {
@@ -378,7 +377,7 @@ function nativeSpawn({ deps, current }: { deps: ExecutorDependencies; current():
   const { input, launch } = attempt;
   const promptAtEnd = deps.native.getAgentDef({ id: launch.runtimeId })?.argvPromptPosition === 'last';
   const mismatch = frozenCliMismatch({ argv: promptAtEnd ? args.slice(0, -1) : args, settings: input.context.settings, launch });
-  if (mismatch) { attempt.failed({ category: 'unsupported_model' }); throw new Error('Frozen CLI ' + mismatch + ' differs from argv'); }
+  if (mismatch) { attempt.failed({ category: 'unsupported_model', detail: 'The CLI command does not carry the ' + mismatch + ' you chose.' }); throw new Error('Frozen CLI ' + mismatch + ' differs from argv'); }
   const audit = cliLaunchAuditSchema.parse({ runId: input.run.runId, runtimeId: launch.runtimeId,
    executable: basename(command), argv: safeCliArgv({ argv: args, sessionRef: attempt.resume?.sessionRef, promptAtEnd }) });
   const child = deps.executorRuntime.spawn({ command, args }, options);
@@ -412,7 +411,7 @@ function executorPorts({ deps, current, active, recent }: { deps: ExecutorDepend
   try { return await deps.lifecycle.finish(args, options); }
   catch (error) {
    const attempt = active.get(args.runId);
-   attempt?.failed({ category: 'cli_failed' });
+   attempt?.failed({ category: 'cli_failed', detail: redactedErrorText({ error, exactSecrets: attempt.exactSecrets }) });
    // Jini's detached close can arrive after cancellation and lifecycle eviction.
    const started = recent.get(args.runId);
    if (!started) throw error;
@@ -452,7 +451,11 @@ export function createCliExecutors(deps: ExecutorDependencies) {
  const ports = executorPorts({ deps, current, active, recent });
  const injection = { command: '', daemonUrl: 'http://127.0.0.1', probeOnFailure: false, toolApprovalOwner: 'host' as const };
  const options = {
-  onCleanupFailure({ runId }: { runId: string }) { active.get(runId)?.failed({ category: 'cli_failed' }); } };
+  onCleanupFailure({ runId, phase, error }: AgentCleanupFailureContext) {
+   const attempt = active.get(runId);
+   attempt?.failed({ category: 'cli_failed', detail: ['The CLI could not be cleaned up (' + phase + ').',
+    redactedErrorText({ error, exactSecrets: attempt.exactSecrets })].filter(Boolean).join(' ') });
+  } };
  const http = deps.createExecutor(ports, { ...options, mcpJsonInjection: { ...injection, httpPolicy: 'required', async prepareHttp({ runId }) {
   const attempt = active.get(runId);
   if (!attempt) throw new Error('CLI bridge is no longer active');
@@ -469,7 +472,7 @@ export function createCliExecutors(deps: ExecutorDependencies) {
    if (!executor) throw { code: 'unavailable', category: 'bridge_failed' };
    const bridgeEnv = usesStdio && stdio ? await inheritedEnvironment({ stdio, attempt }) : undefined;
    const started = await deps.lifecycle.get({ runId });
-   if (!started) throw { code: 'unavailable', category: 'cli_failed' };
+   if (!started) throw { code: 'unavailable', category: 'cli_failed', detail: 'The CLI run was gone before the CLI could start.' };
    signal.throwIfAborted();
    recent.set(runId, started);
    const oldest = recent.keys().next().value;
@@ -490,7 +493,7 @@ export function createCliExecutors(deps: ExecutorDependencies) {
 function waitForNativeTerminal(required: { deps: Dependencies; signal: AbortSignal; failed: Failed }): void {
  if (required.signal.aborted) return;
  const deadline = required.deps.exitDeadline({ timeoutMs: 5000 });
- const timedOut = () => required.failed({ category: 'cli_failed' });
+ const timedOut = () => required.failed({ category: 'cli_failed', detail: 'The CLI exited but its output stayed open, so Open Marketing stopped waiting after 5 seconds.' });
  const clear = () => { deadline.signal.removeEventListener('abort', timedOut); deadline.dispose(); };
  required.signal.addEventListener('abort', clear, { once: true });
  if (deadline.signal.aborted) timedOut();
