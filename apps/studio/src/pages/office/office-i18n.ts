@@ -16,8 +16,8 @@ export const officeI18n = {
     "New document": "Nuevo documento",
     "New spreadsheet": "Nueva hoja de cálculo",
     "OFFICE": "OFICINA",
-    "Office is taking longer than usual.": "Office está tardando más de lo habitual.",
     "Office could not open.": "No se pudo abrir Office.",
+    "Office is taking longer than usual.": "Office está tardando más de lo habitual.",
     "Open Agent Plugins": "Abrir Plugins del agente",
     "Open from Library": "Abrir desde la biblioteca",
     "Opening Office…": "Abriendo Office…",
@@ -30,12 +30,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "Hoja de cálculo de la biblioteca",
     "Spreadsheet title": "Título de la hoja de cálculo",
     "Spreadsheets": "Hojas de cálculo",
+    "Try again": "Intentar de nuevo",
     "Turn on the Office agent plugin to make slide decks here.": "Activa el plugin de agente Office para crear presentaciones aquí.",
     "Word file from Library": "Archivo de Word de la biblioteca",
     "Write and edit documents.": "Escribe y edita documentos.",
     "Your last changes were not saved.": "Tus últimos cambios no se guardaron.",
-    "Your slides could not open.": "No se pudieron abrir tus presentaciones.",
-    "Try again": "Intentar de nuevo"
+    "Your slides could not open.": "No se pudieron abrir tus presentaciones."
   },
   "id": {
     "All documents": "Semua dokumen",
@@ -51,8 +51,8 @@ export const officeI18n = {
     "New document": "Dokumen baru",
     "New spreadsheet": "Spreadsheet baru",
     "OFFICE": "KANTOR",
-    "Office is taking longer than usual.": "Office memerlukan waktu lebih lama dari biasanya.",
     "Office could not open.": "Office tidak dapat dibuka.",
+    "Office is taking longer than usual.": "Office memerlukan waktu lebih lama dari biasanya.",
     "Open Agent Plugins": "Buka Plugin agen",
     "Open from Library": "Buka dari Pustaka",
     "Opening Office…": "Membuka Office…",
@@ -65,12 +65,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "Spreadsheet dari Pustaka",
     "Spreadsheet title": "Judul spreadsheet",
     "Spreadsheets": "Spreadsheet",
+    "Try again": "Coba lagi",
     "Turn on the Office agent plugin to make slide decks here.": "Aktifkan plugin agen Office untuk membuat presentasi di sini.",
     "Word file from Library": "File Word dari Pustaka",
     "Write and edit documents.": "Tulis dan edit dokumen.",
     "Your last changes were not saved.": "Perubahan terakhir Anda tidak tersimpan.",
-    "Your slides could not open.": "Presentasi Anda tidak dapat dibuka.",
-    "Try again": "Coba lagi"
+    "Your slides could not open.": "Presentasi Anda tidak dapat dibuka."
   },
   "de": {
     "All documents": "Alle Dokumente",
@@ -86,8 +86,8 @@ export const officeI18n = {
     "New document": "Neues Dokument",
     "New spreadsheet": "Neue Tabelle",
     "OFFICE": "BÜRO",
-    "Office is taking longer than usual.": "Office braucht länger als gewöhnlich.",
     "Office could not open.": "Office konnte nicht geöffnet werden.",
+    "Office is taking longer than usual.": "Office braucht länger als gewöhnlich.",
     "Open Agent Plugins": "Agenten-Plug-ins öffnen",
     "Open from Library": "Aus der Bibliothek öffnen",
     "Opening Office…": "Office wird geöffnet…",
@@ -100,12 +100,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "Tabelle aus der Bibliothek",
     "Spreadsheet title": "Tabellentitel",
     "Spreadsheets": "Tabellen",
+    "Try again": "Erneut versuchen",
     "Turn on the Office agent plugin to make slide decks here.": "Aktiviere das Agenten-Plug-in „Office“, um hier Präsentationen zu erstellen.",
     "Word file from Library": "Word-Datei aus der Bibliothek",
     "Write and edit documents.": "Dokumente schreiben und bearbeiten.",
     "Your last changes were not saved.": "Deine letzten Änderungen wurden nicht gespeichert.",
-    "Your slides could not open.": "Deine Präsentationen konnten nicht geöffnet werden.",
-    "Try again": "Erneut versuchen"
+    "Your slides could not open.": "Deine Präsentationen konnten nicht geöffnet werden."
   },
   "zh-CN": {
     "All documents": "所有文档",
@@ -121,8 +121,8 @@ export const officeI18n = {
     "New document": "新建文档",
     "New spreadsheet": "新建电子表格",
     "OFFICE": "办公",
-    "Office is taking longer than usual.": "Office 打开时间比平时长。",
     "Office could not open.": "无法打开 Office。",
+    "Office is taking longer than usual.": "Office 打开时间比平时长。",
     "Open Agent Plugins": "打开智能体插件",
     "Open from Library": "从资料库打开",
     "Opening Office…": "正在打开 Office…",
@@ -135,12 +135,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "资料库中的电子表格",
     "Spreadsheet title": "电子表格标题",
     "Spreadsheets": "电子表格",
+    "Try again": "重试",
     "Turn on the Office agent plugin to make slide decks here.": "开启“Office”智能体插件，即可在此制作幻灯片。",
     "Word file from Library": "资料库中的 Word 文件",
     "Write and edit documents.": "编写和编辑文档。",
     "Your last changes were not saved.": "您最近的更改未保存。",
-    "Your slides could not open.": "无法打开幻灯片。",
-    "Try again": "重试"
+    "Your slides could not open.": "无法打开幻灯片。"
   },
   "zh-TW": {
     "All documents": "所有文件",
@@ -156,8 +156,8 @@ export const officeI18n = {
     "New document": "新增文件",
     "New spreadsheet": "新增試算表",
     "OFFICE": "辦公",
-    "Office is taking longer than usual.": "Office 開啟時間比平常久。",
     "Office could not open.": "無法開啟 Office。",
+    "Office is taking longer than usual.": "Office 開啟時間比平常久。",
     "Open Agent Plugins": "開啟代理程式外掛",
     "Open from Library": "從資料庫開啟",
     "Opening Office…": "正在開啟 Office…",
@@ -170,12 +170,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "資料庫中的試算表",
     "Spreadsheet title": "試算表標題",
     "Spreadsheets": "試算表",
+    "Try again": "重試",
     "Turn on the Office agent plugin to make slide decks here.": "開啟「Office」代理程式外掛，即可在此製作簡報。",
     "Word file from Library": "資料庫中的 Word 檔案",
     "Write and edit documents.": "撰寫及編輯文件。",
     "Your last changes were not saved.": "您最近的變更未儲存。",
-    "Your slides could not open.": "無法開啟簡報。",
-    "Try again": "重試"
+    "Your slides could not open.": "無法開啟簡報。"
   },
   "pt-BR": {
     "All documents": "Todos os documentos",
@@ -191,8 +191,8 @@ export const officeI18n = {
     "New document": "Novo documento",
     "New spreadsheet": "Nova planilha",
     "OFFICE": "ESCRITÓRIO",
-    "Office is taking longer than usual.": "O Office está demorando mais que o normal.",
     "Office could not open.": "Não foi possível abrir o Office.",
+    "Office is taking longer than usual.": "O Office está demorando mais que o normal.",
     "Open Agent Plugins": "Abrir Plugins do agente",
     "Open from Library": "Abrir da biblioteca",
     "Opening Office…": "Abrindo o Office…",
@@ -205,12 +205,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "Planilha da biblioteca",
     "Spreadsheet title": "Título da planilha",
     "Spreadsheets": "Planilhas",
+    "Try again": "Tentar novamente",
     "Turn on the Office agent plugin to make slide decks here.": "Ative o plugin de agente Office para criar apresentações aqui.",
     "Word file from Library": "Arquivo do Word da biblioteca",
     "Write and edit documents.": "Escreva e edite documentos.",
     "Your last changes were not saved.": "Suas últimas alterações não foram salvas.",
-    "Your slides could not open.": "Não foi possível abrir suas apresentações.",
-    "Try again": "Tentar novamente"
+    "Your slides could not open.": "Não foi possível abrir suas apresentações."
   },
   "ru": {
     "All documents": "Все документы",
@@ -226,8 +226,8 @@ export const officeI18n = {
     "New document": "Новый документ",
     "New spreadsheet": "Новая таблица",
     "OFFICE": "ОФИС",
-    "Office is taking longer than usual.": "Office открывается дольше обычного.",
     "Office could not open.": "Не удалось открыть Office.",
+    "Office is taking longer than usual.": "Office открывается дольше обычного.",
     "Open Agent Plugins": "Открыть плагины агента",
     "Open from Library": "Открыть из библиотеки",
     "Opening Office…": "Открываем Office…",
@@ -240,12 +240,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "Таблица из библиотеки",
     "Spreadsheet title": "Название таблицы",
     "Spreadsheets": "Таблицы",
+    "Try again": "Повторить",
     "Turn on the Office agent plugin to make slide decks here.": "Включите плагин агента Office, чтобы создавать здесь презентации.",
     "Word file from Library": "Файл Word из библиотеки",
     "Write and edit documents.": "Создавайте и редактируйте документы.",
     "Your last changes were not saved.": "Последние изменения не сохранены.",
-    "Your slides could not open.": "Не удалось открыть презентации.",
-    "Try again": "Повторить"
+    "Your slides could not open.": "Не удалось открыть презентации."
   },
   "fa": {
     "All documents": "همهٔ اسناد",
@@ -261,8 +261,8 @@ export const officeI18n = {
     "New document": "سند جدید",
     "New spreadsheet": "صفحه‌گستردهٔ جدید",
     "OFFICE": "آفیس",
-    "Office is taking longer than usual.": "باز شدن Office بیشتر از معمول طول کشیده است.",
     "Office could not open.": "Office باز نشد.",
+    "Office is taking longer than usual.": "باز شدن Office بیشتر از معمول طول کشیده است.",
     "Open Agent Plugins": "باز کردن افزونه‌های عامل",
     "Open from Library": "باز کردن از کتابخانه",
     "Opening Office…": "در حال باز کردن Office…",
@@ -275,12 +275,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "صفحه‌گسترده از کتابخانه",
     "Spreadsheet title": "عنوان صفحه‌گسترده",
     "Spreadsheets": "صفحه‌گسترده‌ها",
+    "Try again": "تلاش دوباره",
     "Turn on the Office agent plugin to make slide decks here.": "برای ساخت ارائه در اینجا، افزونهٔ عامل Office را روشن کنید.",
     "Word file from Library": "فایل Word از کتابخانه",
     "Write and edit documents.": "اسناد را بنویسید و ویرایش کنید.",
     "Your last changes were not saved.": "آخرین تغییرات شما ذخیره نشد.",
-    "Your slides could not open.": "ارائه‌های شما باز نشد.",
-    "Try again": "تلاش دوباره"
+    "Your slides could not open.": "ارائه‌های شما باز نشد."
   },
   "ar": {
     "All documents": "كل المستندات",
@@ -296,8 +296,8 @@ export const officeI18n = {
     "New document": "مستند جديد",
     "New spreadsheet": "جدول بيانات جديد",
     "OFFICE": "المكتب",
-    "Office is taking longer than usual.": "يستغرق Office وقتًا أطول من المعتاد.",
     "Office could not open.": "تعذر فتح Office.",
+    "Office is taking longer than usual.": "يستغرق Office وقتًا أطول من المعتاد.",
     "Open Agent Plugins": "فتح المكوّنات الإضافية للوكيل",
     "Open from Library": "فتح من المكتبة",
     "Opening Office…": "جارٍ فتح Office…",
@@ -310,12 +310,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "جدول بيانات من المكتبة",
     "Spreadsheet title": "عنوان جدول البيانات",
     "Spreadsheets": "جداول البيانات",
+    "Try again": "إعادة المحاولة",
     "Turn on the Office agent plugin to make slide decks here.": "شغّل المكوّن الإضافي للوكيل Office لإنشاء العروض التقديمية هنا.",
     "Word file from Library": "ملف Word من المكتبة",
     "Write and edit documents.": "اكتب المستندات وحرّرها.",
     "Your last changes were not saved.": "لم تُحفظ تغييراتك الأخيرة.",
-    "Your slides could not open.": "تعذّر فتح عروضك التقديمية.",
-    "Try again": "إعادة المحاولة"
+    "Your slides could not open.": "تعذّر فتح عروضك التقديمية."
   },
   "ja": {
     "All documents": "すべてのドキュメント",
@@ -331,8 +331,8 @@ export const officeI18n = {
     "New document": "新規ドキュメント",
     "New spreadsheet": "新規スプレッドシート",
     "OFFICE": "オフィス",
-    "Office is taking longer than usual.": "Office の読み込みに通常より時間がかかっています。",
     "Office could not open.": "Office を開けませんでした。",
+    "Office is taking longer than usual.": "Office の読み込みに通常より時間がかかっています。",
     "Open Agent Plugins": "エージェントプラグインを開く",
     "Open from Library": "ライブラリから開く",
     "Opening Office…": "Office を開いています…",
@@ -345,12 +345,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "ライブラリ内のスプレッドシート",
     "Spreadsheet title": "スプレッドシートのタイトル",
     "Spreadsheets": "スプレッドシート",
+    "Try again": "再試行",
     "Turn on the Office agent plugin to make slide decks here.": "ここでスライドを作成するには、Office エージェントプラグインをオンにしてください。",
     "Word file from Library": "ライブラリ内の Word ファイル",
     "Write and edit documents.": "ドキュメントを作成、編集します。",
     "Your last changes were not saved.": "最後の変更は保存されませんでした。",
-    "Your slides could not open.": "スライドを開けませんでした。",
-    "Try again": "再試行"
+    "Your slides could not open.": "スライドを開けませんでした。"
   },
   "ko": {
     "All documents": "모든 문서",
@@ -366,8 +366,8 @@ export const officeI18n = {
     "New document": "새 문서",
     "New spreadsheet": "새 스프레드시트",
     "OFFICE": "오피스",
-    "Office is taking longer than usual.": "Office가 평소보다 오래 걸리고 있습니다.",
     "Office could not open.": "Office를 열 수 없습니다.",
+    "Office is taking longer than usual.": "Office가 평소보다 오래 걸리고 있습니다.",
     "Open Agent Plugins": "에이전트 플러그인 열기",
     "Open from Library": "라이브러리에서 열기",
     "Opening Office…": "Office를 여는 중…",
@@ -380,12 +380,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "라이브러리의 스프레드시트",
     "Spreadsheet title": "스프레드시트 제목",
     "Spreadsheets": "스프레드시트",
+    "Try again": "다시 시도",
     "Turn on the Office agent plugin to make slide decks here.": "여기에서 슬라이드를 만들려면 Office 에이전트 플러그인을 켜세요.",
     "Word file from Library": "라이브러리의 Word 파일",
     "Write and edit documents.": "문서를 작성하고 편집합니다.",
     "Your last changes were not saved.": "마지막 변경 사항이 저장되지 않았습니다.",
-    "Your slides could not open.": "슬라이드를 열 수 없습니다.",
-    "Try again": "다시 시도"
+    "Your slides could not open.": "슬라이드를 열 수 없습니다."
   },
   "pl": {
     "All documents": "Wszystkie dokumenty",
@@ -401,8 +401,8 @@ export const officeI18n = {
     "New document": "Nowy dokument",
     "New spreadsheet": "Nowy arkusz",
     "OFFICE": "BIURO",
-    "Office is taking longer than usual.": "Office otwiera się dłużej niż zwykle.",
     "Office could not open.": "Nie udało się otworzyć Office.",
+    "Office is taking longer than usual.": "Office otwiera się dłużej niż zwykle.",
     "Open Agent Plugins": "Otwórz wtyczki agenta",
     "Open from Library": "Otwórz z biblioteki",
     "Opening Office…": "Otwieranie Office…",
@@ -415,12 +415,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "Arkusz z biblioteki",
     "Spreadsheet title": "Tytuł arkusza",
     "Spreadsheets": "Arkusze",
+    "Try again": "Spróbuj ponownie",
     "Turn on the Office agent plugin to make slide decks here.": "Włącz wtyczkę agenta Office, aby tworzyć tu prezentacje.",
     "Word file from Library": "Plik Word z biblioteki",
     "Write and edit documents.": "Pisz i edytuj dokumenty.",
     "Your last changes were not saved.": "Ostatnie zmiany nie zostały zapisane.",
-    "Your slides could not open.": "Nie udało się otworzyć prezentacji.",
-    "Try again": "Spróbuj ponownie"
+    "Your slides could not open.": "Nie udało się otworzyć prezentacji."
   },
   "hu": {
     "All documents": "Összes dokumentum",
@@ -436,8 +436,8 @@ export const officeI18n = {
     "New document": "Új dokumentum",
     "New spreadsheet": "Új táblázat",
     "OFFICE": "IRODA",
-    "Office is taking longer than usual.": "Az Office a szokásosnál lassabban töltődik be.",
     "Office could not open.": "Az Office nem nyitható meg.",
+    "Office is taking longer than usual.": "Az Office a szokásosnál lassabban töltődik be.",
     "Open Agent Plugins": "Ügynökbővítmények megnyitása",
     "Open from Library": "Megnyitás a könyvtárból",
     "Opening Office…": "Az Office megnyitása…",
@@ -450,12 +450,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "Táblázat a könyvtárból",
     "Spreadsheet title": "Táblázat címe",
     "Spreadsheets": "Táblázatok",
+    "Try again": "Próbálja újra",
     "Turn on the Office agent plugin to make slide decks here.": "Kapcsold be az Office ügynökbővítményt, hogy itt prezentációkat készíthess.",
     "Word file from Library": "Word-fájl a könyvtárból",
     "Write and edit documents.": "Írjon és szerkesszen dokumentumokat.",
     "Your last changes were not saved.": "Az utolsó módosítások nem lettek mentve.",
-    "Your slides could not open.": "A prezentációk megnyitása nem sikerült.",
-    "Try again": "Próbálja újra"
+    "Your slides could not open.": "A prezentációk megnyitása nem sikerült."
   },
   "fr": {
     "All documents": "Tous les documents",
@@ -471,8 +471,8 @@ export const officeI18n = {
     "New document": "Nouveau document",
     "New spreadsheet": "Nouvelle feuille de calcul",
     "OFFICE": "BUREAUTIQUE",
-    "Office is taking longer than usual.": "Office met plus de temps que d’habitude.",
     "Office could not open.": "Impossible d’ouvrir Office.",
+    "Office is taking longer than usual.": "Office met plus de temps que d’habitude.",
     "Open Agent Plugins": "Ouvrir les extensions d’agent",
     "Open from Library": "Ouvrir depuis la bibliothèque",
     "Opening Office…": "Ouverture d’Office…",
@@ -485,12 +485,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "Feuille de calcul de la bibliothèque",
     "Spreadsheet title": "Titre de la feuille de calcul",
     "Spreadsheets": "Feuilles de calcul",
+    "Try again": "Réessayer",
     "Turn on the Office agent plugin to make slide decks here.": "Activez l’extension d’agent Office pour créer des présentations ici.",
     "Word file from Library": "Fichier Word de la bibliothèque",
     "Write and edit documents.": "Rédigez et modifiez des documents.",
     "Your last changes were not saved.": "Vos dernières modifications n’ont pas été enregistrées.",
-    "Your slides could not open.": "Impossible d’ouvrir vos présentations.",
-    "Try again": "Réessayer"
+    "Your slides could not open.": "Impossible d’ouvrir vos présentations."
   },
   "uk": {
     "All documents": "Усі документи",
@@ -506,8 +506,8 @@ export const officeI18n = {
     "New document": "Новий документ",
     "New spreadsheet": "Нова таблиця",
     "OFFICE": "ОФІС",
-    "Office is taking longer than usual.": "Office відкривається довше, ніж зазвичай.",
     "Office could not open.": "Не вдалося відкрити Office.",
+    "Office is taking longer than usual.": "Office відкривається довше, ніж зазвичай.",
     "Open Agent Plugins": "Відкрити плагіни агента",
     "Open from Library": "Відкрити з бібліотеки",
     "Opening Office…": "Відкриваємо Office…",
@@ -520,12 +520,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "Таблиця з бібліотеки",
     "Spreadsheet title": "Назва таблиці",
     "Spreadsheets": "Таблиці",
+    "Try again": "Спробувати знову",
     "Turn on the Office agent plugin to make slide decks here.": "Увімкніть плагін агента Office, щоб створювати тут презентації.",
     "Word file from Library": "Файл Word із бібліотеки",
     "Write and edit documents.": "Пишіть і редагуйте документи.",
     "Your last changes were not saved.": "Останні зміни не збережено.",
-    "Your slides could not open.": "Не вдалося відкрити презентації.",
-    "Try again": "Спробувати знову"
+    "Your slides could not open.": "Не вдалося відкрити презентації."
   },
   "tr": {
     "All documents": "Tüm belgeler",
@@ -541,8 +541,8 @@ export const officeI18n = {
     "New document": "Yeni belge",
     "New spreadsheet": "Yeni e-tablo",
     "OFFICE": "OFİS",
-    "Office is taking longer than usual.": "Office her zamankinden uzun sürüyor.",
     "Office could not open.": "Office açılamadı.",
+    "Office is taking longer than usual.": "Office her zamankinden uzun sürüyor.",
     "Open Agent Plugins": "Aracı eklentilerini aç",
     "Open from Library": "Kitaplıktan aç",
     "Opening Office…": "Office açılıyor…",
@@ -555,12 +555,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "Kitaplıktaki e-tablo",
     "Spreadsheet title": "E-tablo başlığı",
     "Spreadsheets": "E-tablolar",
+    "Try again": "Tekrar dene",
     "Turn on the Office agent plugin to make slide decks here.": "Burada sunum hazırlamak için Office aracı eklentisini açın.",
     "Word file from Library": "Kitaplıktaki Word dosyası",
     "Write and edit documents.": "Belgeleri yazın ve düzenleyin.",
     "Your last changes were not saved.": "Son değişiklikleriniz kaydedilmedi.",
-    "Your slides could not open.": "Sunumlarınız açılamadı.",
-    "Try again": "Tekrar dene"
+    "Your slides could not open.": "Sunumlarınız açılamadı."
   },
   "th": {
     "All documents": "เอกสารทั้งหมด",
@@ -576,8 +576,8 @@ export const officeI18n = {
     "New document": "เอกสารใหม่",
     "New spreadsheet": "สเปรดชีตใหม่",
     "OFFICE": "ออฟฟิศ",
-    "Office is taking longer than usual.": "Office ใช้เวลานานกว่าปกติ",
     "Office could not open.": "เปิด Office ไม่ได้",
+    "Office is taking longer than usual.": "Office ใช้เวลานานกว่าปกติ",
     "Open Agent Plugins": "เปิดปลั๊กอินเอเจนต์",
     "Open from Library": "เปิดจากคลัง",
     "Opening Office…": "กำลังเปิด Office…",
@@ -590,12 +590,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "สเปรดชีตจากคลัง",
     "Spreadsheet title": "ชื่อสเปรดชีต",
     "Spreadsheets": "สเปรดชีต",
+    "Try again": "ลองอีกครั้ง",
     "Turn on the Office agent plugin to make slide decks here.": "เปิดปลั๊กอินเอเจนต์ Office เพื่อสร้างสไลด์ที่นี่",
     "Word file from Library": "ไฟล์ Word จากคลัง",
     "Write and edit documents.": "เขียนและแก้ไขเอกสาร",
     "Your last changes were not saved.": "การเปลี่ยนแปลงล่าสุดของคุณไม่ได้รับการบันทึก",
-    "Your slides could not open.": "เปิดสไลด์ของคุณไม่ได้",
-    "Try again": "ลองอีกครั้ง"
+    "Your slides could not open.": "เปิดสไลด์ของคุณไม่ได้"
   },
   "it": {
     "All documents": "Tutti i documenti",
@@ -611,8 +611,8 @@ export const officeI18n = {
     "New document": "Nuovo documento",
     "New spreadsheet": "Nuovo foglio di calcolo",
     "OFFICE": "UFFICIO",
-    "Office is taking longer than usual.": "Office sta impiegando più del solito.",
     "Office could not open.": "Impossibile aprire Office.",
+    "Office is taking longer than usual.": "Office sta impiegando più del solito.",
     "Open Agent Plugins": "Apri Plugin dell’agente",
     "Open from Library": "Apri dalla raccolta",
     "Opening Office…": "Apertura di Office…",
@@ -625,12 +625,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "Foglio di calcolo dalla raccolta",
     "Spreadsheet title": "Titolo del foglio di calcolo",
     "Spreadsheets": "Fogli di calcolo",
+    "Try again": "Riprova",
     "Turn on the Office agent plugin to make slide decks here.": "Attiva il plugin agente Office per creare qui le presentazioni.",
     "Word file from Library": "File Word dalla raccolta",
     "Write and edit documents.": "Scrivi e modifica documenti.",
     "Your last changes were not saved.": "Le ultime modifiche non sono state salvate.",
-    "Your slides could not open.": "Impossibile aprire le presentazioni.",
-    "Try again": "Riprova"
+    "Your slides could not open.": "Impossibile aprire le presentazioni."
   },
   "hi": {
     "All documents": "सभी दस्तावेज़",
@@ -646,8 +646,8 @@ export const officeI18n = {
     "New document": "नया दस्तावेज़",
     "New spreadsheet": "नई स्प्रेडशीट",
     "OFFICE": "ऑफ़िस",
-    "Office is taking longer than usual.": "Office को सामान्य से ज़्यादा समय लग रहा है।",
     "Office could not open.": "Office नहीं खुल सका।",
+    "Office is taking longer than usual.": "Office को सामान्य से ज़्यादा समय लग रहा है।",
     "Open Agent Plugins": "एजेंट प्लगइन खोलें",
     "Open from Library": "लाइब्रेरी से खोलें",
     "Opening Office…": "Office खुल रहा है…",
@@ -660,12 +660,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "लाइब्रेरी से स्प्रेडशीट",
     "Spreadsheet title": "स्प्रेडशीट का शीर्षक",
     "Spreadsheets": "स्प्रेडशीट",
+    "Try again": "फिर से कोशिश करें",
     "Turn on the Office agent plugin to make slide decks here.": "यहाँ स्लाइड बनाने के लिए Office एजेंट प्लगइन चालू करें।",
     "Word file from Library": "लाइब्रेरी से Word फ़ाइल",
     "Write and edit documents.": "दस्तावेज़ लिखें और संपादित करें।",
     "Your last changes were not saved.": "आपके पिछले बदलाव सहेजे नहीं गए।",
-    "Your slides could not open.": "आपकी स्लाइड नहीं खुल सकीं।",
-    "Try again": "फिर से कोशिश करें"
+    "Your slides could not open.": "आपकी स्लाइड नहीं खुल सकीं।"
   },
   "ur": {
     "All documents": "تمام دستاویزات",
@@ -681,8 +681,8 @@ export const officeI18n = {
     "New document": "نئی دستاویز",
     "New spreadsheet": "نئی اسپریڈشیٹ",
     "OFFICE": "آفس",
-    "Office is taking longer than usual.": "Office کو معمول سے زیادہ وقت لگ رہا ہے۔",
     "Office could not open.": "Office نہیں کھل سکا۔",
+    "Office is taking longer than usual.": "Office کو معمول سے زیادہ وقت لگ رہا ہے۔",
     "Open Agent Plugins": "ایجنٹ پلگ اِنز کھولیں",
     "Open from Library": "لائبریری سے کھولیں",
     "Opening Office…": "Office کھل رہا ہے…",
@@ -695,12 +695,12 @@ export const officeI18n = {
     "Spreadsheet from Library": "لائبریری سے اسپریڈشیٹ",
     "Spreadsheet title": "اسپریڈشیٹ کا عنوان",
     "Spreadsheets": "اسپریڈشیٹس",
+    "Try again": "دوبارہ کوشش کریں",
     "Turn on the Office agent plugin to make slide decks here.": "یہاں سلائیڈز بنانے کے لیے Office ایجنٹ پلگ اِن آن کریں۔",
     "Word file from Library": "لائبریری سے Word فائل",
     "Write and edit documents.": "دستاویزات لکھیں اور ان میں ترمیم کریں۔",
     "Your last changes were not saved.": "آپ کی آخری تبدیلیاں محفوظ نہیں ہوئیں۔",
-    "Your slides could not open.": "آپ کی سلائیڈز نہیں کھل سکیں۔",
-    "Try again": "دوبارہ کوشش کریں"
+    "Your slides could not open.": "آپ کی سلائیڈز نہیں کھل سکیں۔"
   },
   "bn": {
     "All documents": "সব নথি",
@@ -716,8 +716,8 @@ export const officeI18n = {
     "New document": "নতুন নথি",
     "New spreadsheet": "নতুন স্প্রেডশিট",
     "OFFICE": "অফিস",
-    "Office is taking longer than usual.": "Office স্বাভাবিকের চেয়ে বেশি সময় নিচ্ছে।",
     "Office could not open.": "Office খোলা যায়নি।",
+    "Office is taking longer than usual.": "Office স্বাভাবিকের চেয়ে বেশি সময় নিচ্ছে।",
     "Open Agent Plugins": "এজেন্ট প্লাগইন খুলুন",
     "Open from Library": "লাইব্রেরি থেকে খুলুন",
     "Opening Office…": "Office খোলা হচ্ছে…",
@@ -730,11 +730,11 @@ export const officeI18n = {
     "Spreadsheet from Library": "লাইব্রেরি থেকে স্প্রেডশিট",
     "Spreadsheet title": "স্প্রেডশিটের শিরোনাম",
     "Spreadsheets": "স্প্রেডশিট",
+    "Try again": "আবার চেষ্টা করুন",
     "Turn on the Office agent plugin to make slide decks here.": "এখানে স্লাইড তৈরি করতে Office এজেন্ট প্লাগইন চালু করুন।",
     "Word file from Library": "লাইব্রেরি থেকে Word ফাইল",
     "Write and edit documents.": "নথি লিখুন ও সম্পাদনা করুন।",
     "Your last changes were not saved.": "আপনার শেষ পরিবর্তনগুলো সংরক্ষিত হয়নি।",
-    "Your slides could not open.": "আপনার স্লাইড খোলা যায়নি।",
-    "Try again": "আবার চেষ্টা করুন"
+    "Your slides could not open.": "আপনার স্লাইড খোলা যায়নি।"
   },
 } as const satisfies Readonly<Record<Exclude<Locale, 'en'>, Readonly<Record<string, string>>>>;
