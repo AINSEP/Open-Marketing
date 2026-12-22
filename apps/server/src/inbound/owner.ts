@@ -62,6 +62,8 @@ export interface OwnerServices {
     ownerLanguage?: ReturnType<typeof bindOwnerLanguage>;
     addons?: InspectableAddons;
     handleChartRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
+    /** Jini Scheduler fragment and declared assets. */
+    handleSchedulerRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     /** Jini Calendar fragment and declared assets; absent until serve.ts supplies the calendar plugin. */
     handleCalendarRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     /** Jini Office page, assets and slide commands; absent until serve.ts supplies the office plugin. */
@@ -636,6 +638,9 @@ async function addonOwnerRequest(required: OwnerInput): Promise<HttpResponse> {
     }
     if (required.request.path === '/api/addons/v1/calendar-page' || required.request.path.startsWith('/api/addons/v1/calendar-assets/')) {
         return required.services.handleCalendarRequest?.(required) ?? { status: 503, body: localFailure({ message: 'The Calendar plugin is not installed on this server' }) };
+    }
+    if (/^\/api\/addons\/v1\/scheduler-(?:page$|assets\/)/.test(required.request.path)) {
+        return required.services.handleSchedulerRequest?.(required) ?? { status: 503, body: localFailure({ message: 'The Scheduler plugin is not installed on this server' }) };
     }
     if (/^\/api\/addons\/v1\/office-(?:page$|command$|assets\/)/.test(required.request.path)) {
         return required.services.handleOfficeRequest?.(required) ?? { status: 503, body: localFailure({ message: 'The Office plugin is not installed on this server' }) };

@@ -9,6 +9,7 @@ import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.
 import { AgentRuntimes } from "../../pages/ai-agents/index.js";
 import { PlannedPage } from "../../pages/planned/index.js";
 import { CalendarPage } from "../../pages/calendar/index.js";
+import { AutomationsPage } from "../../pages/automations/index.js";
 import { OfficePage, useOfficeSaveNotice } from "../../pages/office/index.js";
 import { AudiencePage } from "../../pages/audience/index.js";
 import { ReportsPage } from "../../pages/reports/index.js";
@@ -67,6 +68,7 @@ export function Shell(props: ShellProps) {
         {shell.target === "/audience" && <AudiencePage api={props.api} runtime={props.runtime} />}
         {shell.target === "/reports" && <ReportsPage api={props.api} runtime={props.runtime} charts={props.charts} siteProvider={chartPreference.provider} />}
         {shell.target === "/calendar" && <CalendarPage api={props.api} runtime={props.runtime} session={props.session} host={props.calendar} revision={props.addonRevision ?? props.reconnectVersion} />}
+        {shell.target === "/automations" && <AutomationsPage api={props.api} runtime={props.runtime} session={props.session} host={props.scheduler} revision={props.addonRevision ?? props.reconnectVersion} />}
         {(shell.target === "/docs" || shell.target === "/spreadsheets") && <OfficePage piece={shell.target === "/docs" ? "docs" : "spreadsheet"} api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
         {shell.target === "/pdf" && <OfficePage piece="pdf" api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
         {shell.target === "/slides" && <OfficePage api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}

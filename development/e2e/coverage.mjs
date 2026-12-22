@@ -144,7 +144,7 @@ const plannedNote = async ({ scope }) => {
   await scope.getByRole('note').filter({ hasText: /^Soon This page is not open yet\.$/ }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 1, 'Planned page lost its layout sketch');
 };
-for (const route of ['/inbox', '/automations']) routeChecks[route] = plannedNote;
+routeChecks['/inbox'] = plannedNote;
 // Audience and Reports are open pages: their own list or empty state, never a planned sketch.
 routeChecks['/audience'] = async ({ scope }) => {
   await scope.getByRole('search').waitFor();
@@ -158,6 +158,11 @@ routeChecks['/reports'] = async ({ scope }) => {
 routeChecks['/calendar'] = async ({ scope }) => {
   await scope.locator('section.jini-calendar, .om-calendar__problem').first().waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Calendar fell back to a planned sketch');
+};
+// Automations is the Scheduler agent plugin's own page, or the same kind of note.
+routeChecks['/automations'] = async ({ scope }) => {
+  await scope.locator('section.jini-scheduler, .om-automations__problem').first().waitFor();
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Automations fell back to a planned sketch');
 };
 // Slides is Jini Office's own page. A problem note is a failure here: Office is on by default, so its gallery must mount.
 routeChecks['/slides'] = async ({ scope }) => {

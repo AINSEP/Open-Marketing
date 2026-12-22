@@ -105,6 +105,7 @@ import { createConsentFileRecords, createNodeConsentFiles } from '@jini-ai/cooki
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import type Database from 'better-sqlite3';
 import { openRoutines } from './routines.js';
+import { createSchedulerPage, handleSchedulerPageRequest, type SchedulerPageReader } from '../inbound/scheduler-page.js';
 import { schedulerPluginId } from './scheduler-package.js';
 import type { SchedulerPlugin } from './scheduler.js';
 import { bindCalendarTools, calendarPluginId, type CalendarPlugin } from './calendar.js';
@@ -176,7 +177,7 @@ export interface ServerBootIo extends HttpEffects {
      * supplied here: tools and page both follow the add-on catalog's verdict for the bundled package. */
     readonly calendar?: { plugin: CalendarPlugin; page?: Omit<CalendarPageReader, 'findVerdict'> };
     /** The Jini Scheduler plugin; serve.ts supplies it when OM bundles it. */
-    readonly routines?: { plugin: SchedulerPlugin };
+    readonly routines?: { plugin: SchedulerPlugin; page?: Omit<SchedulerPageReader, 'findVerdict'> };
     /** Page readers for the bundled Jini Office plugin; `openCapture` replaces Google Chrome for slide export in tests. */
     readonly office?: BundledOffice;
     readonly connectorRegistryFetch?: RegistryFetch;
@@ -629,7 +630,8 @@ export async function bootServer(required: {
         connectorFederation = connectors.federation;
         resources.routines = await openBootRoutines({ bundled: required.io.routines, stateRoot: config.value.stateRoot,
             fs: required.io.fs, openSqlite: required.io.openSqlite, context, unit: database.unit, runs: resources.agent.owner, clock: required.clock, ids: required.ids, observer: required.observer, timeZone: config.value.timezone });
-        const routines = bootRoutines({ routines: resources.routines, addons: resources.addons });
+        const routines = bootRoutines({ routines: resources.routines, addons: resources.addons, reader: required.io.routines?.page, observer: required.observer });
+        services.handleSchedulerRequest = routines?.handleRequest;
         const definitions: Parameters<typeof createOmTools>[0]['definitions'] = async input => {
                 const connector = connectors.definitions.find(tool => tool.name === input.name);
                 if (connector) return { ok: true, value: [connector] };
@@ -1161,14 +1163,19 @@ async function openBootRoutines({ bundled, ...input }: Omit<Parameters<typeof op
     return bundled && openRoutines({ ...input, plugin: bundled.plugin });
 }
 
-/** The scheduler's tools show only while the add-on catalog trusts the bundled package; saved schedules still fire.
- * @complexity One trusted-package lookup per catalog request. */
-function bootRoutines({ routines, addons }: { routines: BootResources['routines']; addons: BootResources['addons'] }) {
+/** The scheduler's tools and page show only while the add-on catalog trusts the bundled package; saved schedules still fire.
+ * @complexity One trusted-package lookup per catalog or page request. */
+function bootRoutines(required: { routines: BootResources['routines']; addons: BootResources['addons']; reader: Omit<SchedulerPageReader, 'findVerdict'> | undefined; observer: ObserverPort }) {
+    const { routines, addons, reader } = required;
     if (!routines || !addons) return undefined;
     const pluginId = schedulerPluginId;
     if (!routines.tools.ok) addons.markCatalogFailed({ pluginId });
-    return { definitions: async (input: { context: CallContext }) =>
-        await addons.findTrustedPage({ context: input.context, pluginId }) ? routines.tools : { ok: true as const, value: [] } };
+    const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId });
+    const page = reader && createSchedulerPage({ reader: { ...reader, findVerdict } });
+    return {
+        definitions: async (input: { context: CallContext }) => await findVerdict(input) ? routines.tools : { ok: true as const, value: [] },
+        handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleSchedulerPageRequest({ ...input, page, observer: required.observer }) : undefined,
+    };
 }
 
 /** Bind the Jini Calendar when serve.ts supplies it: its tools join the catalog as an extra definition

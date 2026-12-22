@@ -14,7 +14,6 @@ afterEach(cleanup);
 
 const pages = [
   { target: '/inbox', label: 'Inbox', group: 'AUDIENCE', description: 'Comments, messages and replies in one place.' },
-  { target: '/automations', label: 'Automations', group: 'AUTOMATE', description: 'Saved routines, like a report of last week’s numbers sent to you every Monday.' },
 ] as const;
 
 // `/connect` stays a navigation target but opens the Add-ons page that connects accounts (dead-ends.test.ts).
@@ -49,8 +48,8 @@ it('opens every planned page with its sentence, a layout sketch and an inert Soo
   } finally { host.dispose(); }
 });
 
-it('opens Audience and Reports as real pages, not Soon sketches', () => {
-  for (const target of ['/audience', '/reports'] as const) {
+it('opens Audience, Reports and Automations as real pages, not Soon sketches', () => {
+  for (const target of ['/audience', '/reports', '/automations'] as const) {
     expect(plannedNavigationTargetSchema.safeParse(target).success).toBe(false);
     expect(studioNavigationTargetSchema.parse(target)).toBe(target);
     expect(SOON_TARGETS.has(target)).toBe(false);
