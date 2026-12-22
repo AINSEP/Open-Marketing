@@ -75,7 +75,7 @@ it('leaves out only the share toggle, since the assistant already reads every Li
 
 it('limits the spreadsheet title field when asked and keeps the document limit otherwise', () => {
     const created: { maxLength?: number }[] = [];
-    const root = { ownerDocument: { createElement: () => { const element = { append: vi.fn() }; created.push(element); return element; } } };
+    const root = { ownerDocument: { createElement: () => { const element: { append: unknown; maxLength?: number } = { append: vi.fn() }; created.push(element); return element; } } };
     const target = { root: root as unknown as HTMLElement, label: 'Title', name: 'title' };
     expect(officeField(target).input.maxLength).toBe(200);
     expect(officeField(target, { maxLength: 120 }).input.maxLength).toBe(120);

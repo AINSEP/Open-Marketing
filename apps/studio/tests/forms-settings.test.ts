@@ -49,7 +49,7 @@ it('shows the published form and its answers when asked', async () => {
   };
   const tool: NonNullable<StudioApiPort['tool']> = async ({ call }) => {
     calls.push({ name: call.name, input: call.input });
-    return { ok: true, value: { status: 'completed', output: outputs[call.name] } };
+    return { ok: true, value: { status: 'completed', output: outputs[call.name] as never } };
   };
   render(createElement(FormsSettings, { api: { ...createSampleStudioApi({ runtime }), tool }, runtime }));
   fireEvent.click(await screen.findByRole('button', { name: 'Edit contact' }));

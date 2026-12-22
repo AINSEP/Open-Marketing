@@ -19,18 +19,24 @@ function leadRow({ submission, pluginId, formId }: Pick<Source, 'pluginId' | 'fo
         ...(email ? { email } : {}), ...(phone ? { phone } : {}) };
 }
 
+async function saveSubmission({ manual, context, pluginId, formId, submission }: Source & { submission: Submission }, options?: CallOptions) {
+    const { submissionId, submittedAt, email, phone } = submission;
+    if (!email && !phone) return { count: 'withoutContact' as const };
+    const saved = await manual.importRow({ context, row: leadRow({ submission, pluginId, formId }), occurredAt: submittedAt,
+        sourceId: JSON.stringify(['lead-form', pluginId, submissionId]) }, options);
+    if (!saved.ok) return { rejected: { submissionId, reason: saved.error.code } };
+    return { count: saved.value.lead ? 'added' as const : 'skipped' as const };
+}
+
 async function saveSubmissions(required: Source & { submissions: readonly Submission[] }, options?: CallOptions) {
-    const { manual, context, pluginId, formId } = required;
+    const { submissions, ...source } = required;
     const counts = { added: 0, skipped: 0, withoutContact: 0 };
     const rejected: { submissionId: string; reason: string }[] = [];
-    for (const submission of required.submissions) {
-        const { submissionId, submittedAt, email, phone } = submission;
+    for (const submission of submissions) {
         if (options?.signal?.aborted) break;
-        if (!email && !phone) { counts.withoutContact++; continue; }
-        const saved = await manual.importRow({ context, row: leadRow({ submission, pluginId, formId }), occurredAt: submittedAt,
-            sourceId: JSON.stringify(['lead-form', pluginId, submissionId]) }, options);
-        if (!saved.ok) rejected.push({ submissionId, reason: saved.error.code });
-        else counts[saved.value.lead ? 'added' : 'skipped']++;
+        const result = await saveSubmission({ ...source, submission }, options);
+        if (result.rejected) rejected.push(result.rejected);
+        else counts[result.count]++;
     }
     return { ...counts, rejected };
 }
