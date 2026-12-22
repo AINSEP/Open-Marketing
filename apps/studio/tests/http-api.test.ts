@@ -338,3 +338,16 @@ it('stages large picker ZIPs and folder DTOs through the same binary ingress', a
     expect(await api.attachments!.uploadFolder!({ name: 'root', upload })).toEqual({ ok: true, value: { id: 'staged', name: 'root' } });
     expect((bodies[1] as Blob).size).toBeGreaterThan(65536);
 });
+
+it('gives the Office page a minute and marks a server that never answers as worth retrying', async () => {
+    const host = testRuntime();
+    const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:4321', runtime: host.runtime, observer: { observe() {} },
+        fetch: (_url, init) => new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))) });
+    let settled = false;
+    const reading = api.officePage!({ signal: new AbortController().signal }).finally(() => { settled = true; });
+    host.advance({ ms: 15_000 });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    host.advance({ ms: 45_000 });
+    expect(await reading).toMatchObject({ ok: false, error: { code: 'expired', retryable: true } });
+});

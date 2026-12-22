@@ -296,3 +296,21 @@ it.each([
   expect(page.assets).toContain(assets + '/' + module + '.js');
   if (piece !== 'pdf') expect(importModule).toHaveBeenCalledWith({ path: assets + '/' + module + '.js' });
 });
+
+it('says a slow server is slow instead of calling the plugin off, and opens on Try again without a reload', async () => {
+  window.history.replaceState(null, '', '/slides');
+  const office = fakeOffice();
+  const { runtime, api } = officeApi();
+  const officePage = vi.fn<() => Promise<Outcome<OfficePageData>>>()
+    .mockResolvedValueOnce({ ok: false, error: { code: 'expired', message: 'Server response unavailable', retryable: true } })
+    .mockResolvedValue({ ok: true, value: page });
+  render(createElement(OfficePage, { runtime, api: { ...api, officePage }, session: fakeChat().chat, host: office.host }));
+  const note = await screen.findByRole('note');
+  expect(note.textContent).toContain('Office is taking longer than usual.');
+  expect(note.textContent).not.toContain('Turn on the Office agent plugin');
+  expect(within(note).queryByRole('link', { name: 'Open Agent Plugins' })).toBeNull();
+  await userEvent.setup().click(within(note).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(office.mountSlides.mock.calls.length + office.mountOffice.mock.calls.length).toBeGreaterThan(0));
+  await waitFor(() => expect(screen.queryByRole('note')).toBeNull());
+  expect(officePage).toHaveBeenCalledTimes(2);
+});
