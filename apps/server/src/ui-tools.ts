@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { NAVIGATION_CAPABILITIES, PAGE_CAPABILITIES } from '@jini-ai/agentic';
 import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { A2UI_DISPLAY_ONLY_PROPERTY, createA2uiInterpreter, createLabCatalog, flattenRenderTree } from '@jini-ai/protocol/a2ui';
-import type { Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
+import type { ApplyMessageResult, Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
 import { describeComponentTool, searchComponentsTool } from '@jini-ai/mcp';
 import { CHART_SPEC_COMPONENT_ID, chartSpecSchema } from '@jini-ai/ui/charts';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
@@ -93,10 +93,17 @@ export function prepareUiSurface(required: { input: unknown; surfaceId: string; 
     const interpreter = createA2uiInterpreter({ catalog, clock: { nowMs: () => required.clock.now({}) }, ids: required.ids });
     for (const raw of messages) {
         const applied = interpreter.applyAgentMessage({ raw });
-        if (applied.unattributedViolation || applied.rendererMessages.some(message => 'error' in message))
-            return localFailure({ code: 'invalid_input', message: 'Jini rejected the surface wire, component or props' });
+        const rejection = surfaceRejection({ applied });
+        if (rejection !== undefined)
+            return localFailure({ code: 'invalid_input', message: ('Jini rejected the surface wire, component or props: ' + rejection).slice(0, 400) });
     }
     return checkedSurfaceTree({ interpreter, surfaceId: required.surfaceId, componentCount: parsed.value.components.length, messages });
+}
+
+/** What was wrong, so the assistant can correct the call instead of guessing. */
+function surfaceRejection({ applied }: { applied: ApplyMessageResult }): string | undefined {
+    if (applied.unattributedViolation) return applied.unattributedViolation;
+    for (const message of applied.rendererMessages) if ('error' in message) return message.error.message;
 }
 
 const neutralChart = z.object({ component: z.literal(CHART_SPEC_COMPONENT_ID), spec: z.unknown() });
