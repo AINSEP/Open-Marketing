@@ -168,6 +168,23 @@ it('refuses the application database as a trace destination before opening SQLit
     }
 });
 
+it('refuses another database as a trace destination and leaves it unchanged', async () => {
+    const f = await fixture();
+    const path = join(f.directory, 'other.sqlite');
+    const other = new Database(path);
+    other.exec('CREATE TABLE notes (body TEXT)');
+    other.close();
+    const before = await fs.readFile(path);
+    const boot = await f.boot({ path });
+    try {
+        expect(boot).toMatchObject({ ok: false, error: { message: expect.stringContaining('not a trace file') } });
+        expect(await fs.readFile(path)).toEqual(before);
+    } finally {
+        if (boot.ok) await boot.value.stop({});
+        await removeStateRoot({ path: f.directory });
+    }
+});
+
 it('ignores the trace destination in production', async () => {
     const f = await fixture();
     const path = join(f.directory, 'trace.sqlite');
