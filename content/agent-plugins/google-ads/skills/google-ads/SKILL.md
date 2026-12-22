@@ -28,6 +28,12 @@ Leads require an existing SUBMIT_LEAD_FORM/WEBSITE goal; sales require PURCHASE/
 OM also supports EXACT negatives at campaign or ad-group scope. Broad positive matching, phrase/broad negatives, shared negative lists, negative removal, other bidding strategies, Performance Max and Demand Gen remain owner-run changes in Google Ads.
 
 - Keep Search ad groups focused on a recognisable intent and matching destination.
+- Before proposing any spend, audit buyer intent. List every planned keyword
+  with its match type and mark it `buying`, `comparing`, `researching` or
+  `unrelated` to this offer, with one line of reason. Plan spend only on buying
+  and comparing terms; show the others as exclusions or leave them out. Where the
+  account has history, check the labels against `search_terms_report`; without
+  history, say the labels are a judgment and not measured intent.
 - For Performance Max (PMax), group text, images, videos, logos and final URLs
   around a coherent theme; campaigns can contain multiple asset groups.
 - For Demand Gen, review the campaign and proposed ad groups against the intended

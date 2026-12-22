@@ -13,3 +13,13 @@ Local services require authentication even on loopback. Service-control credenti
 Metric output is `.tmp/om-metrics.json`. Cyclomatic and NLOC values never gate on magnitude. Parked source is still linted. AI-Dev-Shop is separately governed; output/dependency directories are checked for provenance.
 
 On a restricted filesystem, set `COREPACK_HOME`, `electron_config_cache`, and `XDG_CACHE_HOME` to writable cache locations. These environment variables affect installation only.
+
+## The server port is already in use
+
+`pnpm dev` and the desktop app serve on port 43120 (`OM_PORT` overrides it in browser mode). If starting fails because the port is busy, find out whose process it is before stopping anything.
+
+1. Which process is listening: `lsof -nP -iTCP:43120 -sTCP:LISTEN` prints its process id.
+2. Which checkout it runs from: `lsof -a -p <pid> -d cwd` prints its working directory.
+3. How it was started: `ps -o pid,ppid,lstart,command -p <pid>` shows the command line, parent and start time.
+
+Stop it only if it is your own, or its owner asked you to, and stop that one process id (`kill <pid>`). Never stop processes by name: other checkouts and apps run Node too. To leave it running, start yours with another `OM_PORT`.
