@@ -1,4 +1,4 @@
-import { assertValidSteps, migrate, MigrationChecksumError, sourceChecksum, UnknownAppliedMigrationError, type LegacyLedgerMapping } from '@jini-ai/db/migrate';
+import { assertValidSteps, hasLedger, migrate, MigrationChecksumError, sourceChecksum, UnknownAppliedMigrationError, type LegacyLedgerMapping } from '@jini-ai/db/migrate';
 import { PgFoundationError, translateSqliteError, type PgClient, type PgEvent, type PgObserver, type PgPool, type TransactionOptions } from '@open-marketing/om-db';
 /** Trusted, transaction-compatible SQL only: no transaction control, concurrent indexes or external effects. */
 export interface Migration {
@@ -6,7 +6,7 @@ export interface Migration {
     name: string;
     sql: string;
 }
-/** Exact UTF-8 SQL checksum; changing an applied migration is rejected, not silently repaired. */
+/** UTF-8 SQL checksum over LF line endings; changing an applied migration is rejected, not silently repaired. */
 export interface PreparedMigration extends Migration {
     checksum: string;
 }
@@ -48,7 +48,32 @@ function prepareMigration({ version, name, sql }: Migration): Readonly<PreparedM
     if (!sql.trim() || Buffer.byteLength(sql) > 1024 * 1024) {
         throw new PgFoundationError({ code: 'invalid_migration', message: 'Migration SQL must contain 1 byte to 1 MiB' });
     }
-    return Object.freeze({ version, name, sql, checksum: sourceChecksum({ text: sql }) });
+    return Object.freeze({ version, name, sql, checksum: sourceChecksum({ text: withLf({ sql }) }) });
+}
+function withLf({ sql }: { sql: string }): string {
+    return sql.replaceAll('\r\n', '\n');
+}
+
+/** A checkout can ship one SQL file as LF or CRLF, and a database keeps the hash of whichever first applied it.
+ * A recorded hash of either form stands for this migration; any other value stays in place and is refused as drift.
+ * Stored rows are never rewritten.
+ */
+async function acceptRecordedLineEndings<Step extends { checksum: string }>({ kernel, query, migrations, steps }: {
+    kernel: NonNullable<PgPool['kernel']>;
+    query: PgClient['query'];
+    migrations: MigrationSnapshot;
+    steps: Step[];
+}): Promise<Step[]> {
+    if (!await hasLedger({ kernel, ledgerTable: 'om_schema_migrations' })) return steps;
+    const { rows } = await query({ text: 'SELECT version, checksum FROM om_schema_migrations' });
+    const recorded = new Map(rows.map(row => [Number(row.version), String(row.checksum)]));
+    return steps.map((step, index) => {
+        const { sql, version } = migrations[index];
+        const stored = recorded.get(version);
+        const lf = withLf({ sql });
+        const accepted = [sql, lf, lf.replaceAll('\n', '\r\n')].map(text => sourceChecksum({ text }));
+        return stored !== undefined && accepted.includes(stored) ? { ...step, checksum: stored } : step;
+    });
 }
 function migrationId({ index, name }: { index: number; name: string }): string {
     return String(index + 1).padStart(4, '0') + '_' + name.replaceAll('-', '_');
@@ -94,7 +119,8 @@ export async function runMigrations({ pool, migrations }: { pool: PgPool; migrat
     let destroy = false;
     observeMigration({ observer, event: { operation: 'transaction', status: 'started' } });
     try {
-        const report = await migrate({ kernel, steps, ledgerTable: 'om_schema_migrations' }, { atomicity: 'batch', historyCheck: 'ordered-prefix', legacyLedger });
+        const accepted = await acceptRecordedLineEndings({ kernel, query: input => client.query(input), migrations: prepared, steps });
+        const report = await migrate({ kernel, steps: accepted, ledgerTable: 'om_schema_migrations' }, { atomicity: 'batch', historyCheck: 'ordered-prefix', legacyLedger });
         observeMigration({ observer, event: { operation: 'transaction', status: 'succeeded' } });
         return { appliedVersions: report.applied.map(id => legacyLedger.identities[id].version) };
     } catch (cause) {

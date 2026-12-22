@@ -1,5 +1,6 @@
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import Database from 'better-sqlite3';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { loadMigrations, migrationManifest } from '../../../../composition/migrations.js';
@@ -34,6 +35,24 @@ describe('trusted migration scripts and catalogue', () => {
             expect(database.prepare('SELECT * FROM copied').all()).toEqual([{ id: 'one' }]);
             expect(database.prepare('SELECT version, name, checksum FROM om_schema_migrations ORDER BY version').all()).toEqual(prepareMigrations({ migrations }).map(({ version, name, checksum }) => ({ version, name, checksum })));
             await expect(runMigrations({ pool, migrations: [first, { ...second, sql: second.sql + '\n-- drift' }] })).rejects.toMatchObject({ code: 'transaction_failed', cause: { code: 'migration_drift' } });
+        } finally { database.close(); }
+    });
+    it.each([
+        ['LF', '\n', '\r\n'],
+        ['CRLF', '\r\n', '\n'],
+        ['CRLF', '\r\n', '\r\n'],
+    ])('opens a database recorded from %s files with either checkout, without rewriting it', async (_label, recorded, current) => {
+        const database = new Database(':memory:');
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
+        const text = (newline: string) => ['-- feature migration', 'CREATE TABLE items (id TEXT);', ''].join(newline);
+        const migration = (sql: string) => ({ version: 1, name: 'first', sql });
+        const checksum = createHash('sha256').update(text(recorded)).digest('hex');
+        try {
+            await runMigrations({ pool, migrations: [migration(text(recorded))] });
+            database.prepare('UPDATE om_schema_migrations SET checksum = ?').run(checksum);
+            expect(await runMigrations({ pool, migrations: [migration(text(current))] })).toEqual({ appliedVersions: [] });
+            expect(database.prepare('SELECT checksum FROM om_schema_migrations').all()).toEqual([{ checksum }]);
+            await expect(runMigrations({ pool, migrations: [migration(text(current) + '-- drift')] })).rejects.toMatchObject({ cause: { code: 'migration_drift' } });
         } finally { database.close(); }
     });
     it('rolls back statements and ledger after a failure within one script', async () => {
