@@ -487,7 +487,8 @@ it('reserves a terminal error at the event cap and rejects duplicate run IDs', a
         expect(await runtime.startRun(run({}))).toMatchObject({ ok: false, error: { code: 'conflict' } });
         await vi.waitFor(async () => {
             const tail = value({ result: await runtime.events({ runId: 'run', after: 8000, limit: 1000 }) });
-            expect(tail.at(-1)).toMatchObject({ sequence: 8192, kind: 'error' });
+            expect(tail.at(-1)).toMatchObject({ sequence: 8192, kind: 'error',
+                payload: { code: 'unavailable', detail: 'This answer reached the limit of 8,192 saved steps for one answer.' } });
             expect(tail.some(event => event.kind === 'ended')).toBe(false);
         });
         expect(f.upstreamRequests).toEqual([]);
@@ -505,11 +506,32 @@ it('bounds retained bytes and keeps a terminal error when a provider floods larg
         value({ result: await runtime.startRun(run({})) });
         await vi.waitFor(async () => {
             const events = value({ result: await runtime.events({ runId: 'run', after: 0, limit: 1000 }) });
-            expect(events.at(-1)?.kind).toBe('error');
+            expect(events.at(-1)).toMatchObject({ kind: 'error',
+                payload: { code: 'unavailable', detail: 'This answer reached the limit of 2,097,152 bytes of saved history for one answer.' } });
             expect(events.reduce((total, event) => total + new TextEncoder().encode(JSON.stringify(event)).length, 0)).toBeLessThanOrEqual(2097152);
         });
     } finally { await runtime.dispose({}); await f.dispose(); }
 });
+
+it('finishes an answer that reads more than 2 MB and shortens only its saved history', async () => {
+    const reads = 16;
+    const f = await fixture({ transport: 'memory',
+        calls: Array.from({ length: reads }, () => ({ name: 'om_campaigns_get', input: { campaignId: 'campaign' } })) });
+    const content = 'x'.repeat(174_000);
+    f.client.executeTool = async () => ({ ok: true, value: { status: 'completed', output: { name: 'orders.csv', size: content.length, content } } });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(async () => expect((await f.events()).at(-1)?.kind).toBe('ended'), { timeout: 10_000 });
+        const saved = f.published.filter(event => event.kind === 'tool_result').map(event => toolResultPayloadSchema.parse(event.payload).result);
+        expect(saved).toHaveLength(reads);
+        expect(saved[0]).toEqual({ status: 'completed', output: { name: 'orders.csv', size: 174_000, content } });
+        expect(saved.at(-1)).toEqual({ status: 'completed', output: { name: 'orders.csv', size: 174_000,
+            content: 'x'.repeat(1024) + '\n[Shortened in saved history: kept 1,024 of 174,000 characters]' } });
+        expect(f.published.reduce((total, event) => total + Buffer.byteLength(JSON.stringify(event)), 0)).toBeLessThanOrEqual(2_097_152);
+        const last = JSON.parse(f.upstreamRequests.at(-1)!.body).messages.at(-1).content[0];
+        expect(JSON.parse(last.content).content).toHaveLength(174_000);
+    } finally { await f.dispose(); }
+}, 15_000);
 
 it('admits more than 32 completed turns, evicting oldest settled runs while retaining active work', async () => {
     const f = await fixture({ transport: 'memory' });

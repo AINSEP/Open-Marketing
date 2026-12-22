@@ -361,10 +361,10 @@ function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; aud
   traceCli({ ...required, outcome: 'child_error' });
   required.failed({ category: 'cli_failed', detail: redactCliDetail({ text: nativeErrorText({ error }), exactSecrets: required.exactSecrets }) });
  };
- const unbound = boundNativeOutput({ child, failed: required.failed, stderr: required.process.stderr });
+ const releaseStderr = captureStderr({ child, stderr: required.process.stderr });
  const detach = () => {
   child.off('spawn', spawned); child.off('exit', exited); child.off('error', failed);
-  unbound();
+  releaseStderr();
  };
  signal.addEventListener('abort', detach, { once: true });
  child.once('spawn', spawned); child.once('exit', exited); child.once('error', failed);
@@ -451,7 +451,7 @@ export function createCliExecutors(deps: ExecutorDependencies) {
  };
  const ports = executorPorts({ deps, current, active, recent });
  const injection = { command: '', daemonUrl: 'http://127.0.0.1', probeOnFailure: false, toolApprovalOwner: 'host' as const };
- const options = { bufferedStdoutMaxBytes: 2097152,
+ const options = {
   onCleanupFailure({ runId }: { runId: string }) { active.get(runId)?.failed({ category: 'cli_failed' }); } };
  const http = deps.createExecutor(ports, { ...options, mcpJsonInjection: { ...injection, httpPolicy: 'required', async prepareHttp({ runId }) {
   const attempt = active.get(runId);
@@ -559,21 +559,14 @@ async function launchNative(required: NativeAttempt & { executor: AgentExecutor;
  return { ...identity, sessionKey: required.sessionKey };
 }
 
-/** Bound raw stdout/stderr before Jini's parsers see an unterminated or oversized frame.
- * Remove this guard when Jini publishes a configurable live-parser byte bound.
- * Native data callbacks keep their Node ABI. At the cap destroy both pipes and cancel the process tree.
+/** Keep the newest stderr for the failure detail. Output is never totalled per answer: an answer that
+ * reads a lot of data is normal, and Jini already limits each protocol line and names that limit.
+ * Native data callbacks keep their Node ABI.
  */
-function boundNativeOutput(required: { child: ChildProcess; failed: Failed; stderr: ReturnType<typeof nativeProcessFailure>['stderr'] }): () => void {
- let bytes = 0;
- const data: Parameters<NonNullable<ChildProcess['stdout']>['on']>[1] = (chunk: Buffer | string): void => {
-  bytes += Buffer.byteLength(chunk);
-  if (bytes <= 2097152) return;
-  required.child.stdout?.destroy(); required.child.stderr?.destroy(); required.failed({ category: 'cli_failed' });
- };
- const stderr: typeof data = (chunk: Buffer | string): void => { required.stderr({ chunk }); data(chunk); };
- const cleanup = (): void => { required.child.stdout?.off('data', data); required.child.stderr?.off('data', stderr); };
- required.child.stdout?.on('data', data); required.child.stderr?.on('data', stderr);
- return cleanup;
+function captureStderr({ child, stderr }: { child: ChildProcess; stderr: ReturnType<typeof nativeProcessFailure>['stderr'] }): () => void {
+ const data: Parameters<NonNullable<ChildProcess['stderr']>['on']>[1] = (chunk: Buffer | string): void => stderr({ chunk });
+ child.stderr?.on('data', data);
+ return () => { child.stderr?.off('data', data); };
 }
 
 /** Metadata describes Jini's argument carriers; reject dropped/clamped model or effort before spawn.
