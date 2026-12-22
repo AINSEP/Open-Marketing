@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { keysDialog } from './journeys.mjs';
+import { keysDialog, keysOpener } from './journeys.mjs';
 import { runRecords } from './evidence.mjs';
 import { portalCanary } from './fake-services/browser-trust.mjs';
 import { until } from './environment.mjs';
@@ -79,7 +79,7 @@ export async function keysUi({ ctx }) {
   assert.equal(await input.getAttribute('type'), 'password', 'Keyboard did not restore the mask');
   await modal.getByRole('button', { name: 'Close API keys' }).click();
   /** @type {import('playwright-core').Locator} */
-  const opener = page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'API keys' });
+  const opener = keysOpener({ page });
   await until({ label: 'focus returned to API keys button', check: () => opener.evaluate(element => document.activeElement === element) });
 }
 
