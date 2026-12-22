@@ -2,7 +2,7 @@ import { matchesRoute } from './route-match.js';
 /** Owner-authenticated browser relay. It executes no DOM or business operation itself. */
 import { z } from 'zod';
 import type { SurfaceEmission, SurfaceExchangeStore } from '@jini-ai/core';
-import { mcpUiSurfaceFrameSchema, watchCapability, studioPageToolIds, watchMessageSchema, type WatchMessage } from '@open-marketing/contracts';
+import { mcpUiSurfaceFrameSchema, watchCapability, studioPageToolIds, studioToolFailureText, watchMessageSchema, type WatchMessage } from '@open-marketing/contracts';
 import { a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, parseBoundary, surfaceAcknowledgementSchema } from '@open-marketing/contracts';
 import type { AssistantRunRequest, CallContext, ClockPort, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
@@ -19,6 +19,15 @@ const responseSchema = z.discriminatedUnion('ok', [
     z.strictObject({ invocationId: idSchema, ok: z.literal(true), output: boundedJsonSchema }),
     z.strictObject({ invocationId: idSchema, ok: z.literal(false), message: z.string().min(1).max(4096) }),
 ]);
+/** Jini's refusal lists every page, which is too long for a tool error. The model gets the reason and where to look. */
+function pageRefusal({ message }: { message: string }): Outcome<never> {
+    const page = /^"([A-Za-z0-9/_-]{1,120})" is not a published page\./u.exec(message)?.[1];
+    if (page !== undefined) return localFailure({ code: 'invalid_input', message: '"' + page + studioToolFailureText.page });
+    const refusal = 'Browser refused the page action: ' + message;
+    return /^Entity ".*" was not found on /su.test(message)
+        ? { ok: false, error: { code: 'invalid_input', reason: 'not_found', message: refusal.slice(0, 1024), retryable: false } }
+        : localFailure({ code: 'invalid_input', message: refusal });
+}
 /** One instance per server boot; session tokens never enter URLs, run events/history or telemetry. */
 export interface FrontendSessions {
     readonly frontend: UiFrontendPort;
@@ -150,7 +159,7 @@ export function createFrontendSessions(required: {
         if (!entry.ok) return response({ result: entry });
         if (entry.value.surfaceId) return response({ result: localFailure({ code: 'invalid_input', message: 'Use the surface acknowledgement route' }) });
         entry.value.finish(parsed.value.ok ? { ok: true, value: parsed.value.output }
-            : localFailure({ code: 'invalid_input', message: 'Browser refused the page action: ' + parsed.value.message }));
+            : pageRefusal({ message: parsed.value.message }));
         return response({ result: { ok: true, value: { status: 'recorded' } } });
     }
     function logAttachment({ context, outcome }: { context: CallContext; outcome: 'attached' | 'bound' | 'detached' | 'stale' }): void {

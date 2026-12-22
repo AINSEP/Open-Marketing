@@ -45,7 +45,8 @@ export function browserRoutes(required: { host: Window }): BrowserRoutePort {
       const parsed = studioNavigationTargetSchema.safeParse(input.target);
       if (!parsed.success) return { ok: false, error: { code: "invalid_input", message: "Unsupported browser route", retryable: false } };
       try {
-        goToRoute({ route: parsed.data + (input.query ? '?' + input.query : '') }, { host });
+        const record = input.record === undefined ? '' : '/' + encodeURIComponent(input.record);
+        goToRoute({ route: parsed.data + record + (input.query ? '?' + input.query : '') }, { host });
         return { ok: true, value: parsed.data };
       }
       catch { return { ok: false, error: { code: "unavailable", message: "Browser route update failed", retryable: false } }; }

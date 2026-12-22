@@ -32,6 +32,12 @@ export function routeUrl(required: { route: string }): string | null {
   return '/' + path.replace(/^\//u, '') + (query ? '?' + query : '');
 }
 
+/** Jini's Slides page reads the open deck from the fragment, so a deck's URL is '/slides#/slides/<deck>'. */
+function deckUrl(required: { route: string }): string | null {
+  const path = /^#?(\/slides\/[^?]+)/u.exec(required.route)?.[1];
+  return path === undefined ? null : '/slides#' + path;
+}
+
 /** Fired when a route rewrites the current entry in place, so Back/Forward keep their trail. */
 export const routeReplacedEvent = 'om-route-replaced';
 
@@ -45,9 +51,9 @@ function announce(required: { host: RouteHost; type?: string }): void {
 /** Open a route given in hash form with a clean path URL. Replace rewrites the entry quietly, like replaceState. */
 export function goToRoute(required: { route: string }, optional: { replace?: boolean; host?: RouteHost } = {}): void {
   const host = optional.host ?? hostWindow();
-  const url = routeUrl(required) ?? '/' + required.route.replace(/^[#/]+/u, '');
+  const url = deckUrl(required) ?? routeUrl(required) ?? '/' + required.route.replace(/^[#/]+/u, '');
   const { pathname, search, hash } = host.location;
-  if (url === pathname + search && !hash) return;
+  if (url === pathname + search + hash) return;
   if (optional.replace) { host.history.replaceState(host.history.state, '', url); announce({ host, type: routeReplacedEvent }); return; }
   host.history.pushState(host.history.state, '', url);
   announce({ host });
