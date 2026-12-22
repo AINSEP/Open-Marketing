@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { uploadAdImage } from "../src/ad-image.js";
 import { expect, it } from "vitest";
-import { campaignDeploymentPlanSchema, deployCampaignPaused, readCampaignDeployment, translateCampaign } from "../src/index.js";
+import { campaignDeploymentPlanSchema, createCapabilities, deployCampaignPaused, readCampaignDeployment, translateCampaign } from "../src/index.js";
 import { pluginConfigurationSchema } from "@open-marketing/contracts";
 import type { CampaignDeploymentRequired, CallContext, PluginCapabilityDependencies } from "@open-marketing/contracts";
 const context: CallContext = { scope: { ownerId: "owner", workspaceId: "workspace" }, principal: { kind: "service", serviceId: "campaigns" }, correlationId: "correlation", traceId: "trace" };
@@ -448,4 +448,43 @@ it("rejects a hand-written plan that declares a category without its targeting r
   expect(campaignDeploymentPlanSchema.safeParse({ ...declared, adset: { ...plan.adset, targeting: { countries: ["US"], age_min: 25, age_max: 65 } } }).success).toBe(false);
   expect(campaignDeploymentPlanSchema.safeParse({ ...declared, adset: { ...plan.adset, targeting: { countries: ["DE"], age_min: 18, age_max: 65 } } }).success).toBe(false);
   expect(campaignDeploymentPlanSchema.safeParse({ ...plan, campaign: { ...plan.campaign, specialAdCategories: ["HOUSING"] } }).success).toBe(false);
+});
+
+/** Run the dry run against one synthetic Graph answer and record every POST that left. */
+async function validated(required: { answer: () => Response }) {
+  const f = fixture(); const posts: { path: string; body: string }[] = [];
+  const read = f.input.dependencies.fetch;
+  const fetch: typeof read = async (url, init) => {
+    if ((init?.method ?? "GET") === "GET") return read(url, init);
+    posts.push({ path: new URL(String(url)).pathname, body: String(init?.body) });
+    return required.answer();
+  };
+  const call = { context, connection: { connectionId: "connection", accountId: "123" }, input: { operationId: "launch", plan } };
+  const result = await createCapabilities({ ...f.input.dependencies, fetch })["campaign.validate.v1"](call);
+  return { result, posts, checkpoints: f.checkpoints };
+}
+it("checks the campaign with one validate-only POST and says which levels it did not check", async () => {
+  const { result, posts, checkpoints } = await validated({ answer: () => Response.json({ success: true }) });
+  expect(result).toEqual({ ok: true, value: { status: "validated", validated: ["campaign"], notValidated: ["adset", "creative", "ad"] } });
+  expect(posts).toEqual([{ path: "/v26.0/act_123/campaigns", body: new URLSearchParams({ name: "Traffic", objective: "OUTCOME_TRAFFIC", special_ad_categories: "[]",
+    is_adset_budget_sharing_enabled: "false", status: "PAUSED", execution_options: '["validate_only"]' }).toString() }]);
+  expect(checkpoints).toEqual([]);
+});
+it("never calls a check validated when Meta returns an object id", async () => {
+  const { result, posts } = await validated({ answer: () => Response.json({ id: "201" }) });
+  expect(result).toMatchObject({ ok: false, error: { code: "conflict", message: expect.stringContaining("201") } });
+  expect(posts).toHaveLength(1);
+});
+it("reports a plan Meta rejects", async () => {
+  const { result } = await validated({ answer: () => Response.json({ error: { message: "Bad objective", code: 100 } }, { status: 400 }) });
+  expect(result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+});
+it.each([
+  ["is down", () => new Response(null, { status: 503 })],
+  ["gives an unclear reply", () => Response.json({})],
+  ["does not answer", () => { throw new Error("timeout"); }],
+] as const)("stays unsupported, without retrying, when the check %s", async (_name, answer) => {
+  const { result, posts } = await validated({ answer });
+  expect(result).toEqual({ ok: true, value: { status: "unsupported", notValidated: ["campaign", "adset", "creative", "ad"] } });
+  expect(posts).toHaveLength(1);
 });

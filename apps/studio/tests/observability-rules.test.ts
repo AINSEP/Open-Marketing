@@ -12,6 +12,10 @@ describe('observability screen rules', () => {
     expect(duration({ ms: 240.4, locale: 'en' })).toBe('240 ms');
     expect(duration({ ms: 800, locale: 'en' })).toBe('0.8 s');
   });
+  it('writes long durations in minutes and hours', () => {
+    expect(duration({ ms: 90_000, locale: 'en' })).toBe('1.5 min');
+    expect(duration({ ms: 7_200_000, locale: 'en' })).toBe('2 hr');
+  });
   it('shows pages apart from actions, slowest first', () => {
     const groups = [group('page.open', 'a', 10), group('db.query', 'b', 90), group('page.open', 'c', 20)];
     expect(visibleGroups({ groups, view: 'pages', sort: 'p95Ms' }).map(item => item.label)).toEqual(['c', 'a']);

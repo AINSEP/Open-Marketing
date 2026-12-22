@@ -34,8 +34,13 @@ export function visibleGroups(required: { groups: readonly ObservabilityGroup[];
     .sort((first, second) => second[required.sort] - first[required.sort]);
 }
 
-/** Under half a second in milliseconds ("240 ms"), otherwise seconds ("0.8 s"). */
+const longUnits = [['hour', 3_600_000], ['minute', 60_000]] as const;
+
+/** Under half a second in milliseconds ("240 ms"), then seconds ("0.8 s"), minutes from 60 s, hours from 60 min. */
 export function duration(required: { ms: number; locale: string }): string {
+  const long = longUnits.find(([, size]) => required.ms >= size);
+  if (long) return new Intl.NumberFormat(required.locale, { style: 'unit', unit: long[0], unitDisplay: 'short', maximumFractionDigits: 1 })
+    .format(required.ms / long[1]);
   const short = required.ms < 500;
   const value = new Intl.NumberFormat(required.locale, { maximumFractionDigits: short ? 0 : 1 }).format(short ? required.ms : required.ms / 1000);
   return value + (short ? ' ms' : ' s'); // SI symbols read the same in every language; Intl spells seconds "sec".

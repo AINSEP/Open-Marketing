@@ -27,6 +27,15 @@ export function validateInput(required: { context: CallContext; id: string; opti
   if (required.options?.signal?.aborted) return failure({ code: "cancelled", message: "Privacy operation cancelled" });
   return undefined;
 }
+export function validateList(required: { context: CallContext; limit: number; afterRequestId?: string; options?: CallOptions }): Outcome<never> | undefined {
+  if (!Number.isInteger(required.limit) || required.limit < 1 || required.limit > 100) return failure({ code: "invalid_input", message: "Invalid privacy page size" });
+  return validateInput({ context: required.context, id: required.afterRequestId ?? "first", options: required.options });
+}
+/** One page read in request ID order; a full page may have more behind it. */
+export function unfinishedPage(required: { rows: readonly { requestId: string; status: string }[]; limit: number }): { requestIds: string[]; next?: string } {
+  const last = required.rows.length === required.limit ? required.rows[required.rows.length - 1] : undefined;
+  return { requestIds: required.rows.filter(row => row.status !== "complete").map(row => row.requestId), ...(last ? { next: last.requestId } : {}) };
+}
 /** Unambiguous owner/workspace identity for local locks and memory storage. */
 export function scopeKey(required: { scope: Scope; id: string }): string {
   return JSON.stringify([required.scope.ownerId, required.scope.workspaceId, required.id]);
