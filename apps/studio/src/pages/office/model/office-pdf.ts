@@ -1,8 +1,9 @@
 import { initialPdfView, type PdfBridge, type PdfViewState, type PdfViewChanges } from '@jini-ai/office/pdf';
 import { z } from 'zod';
 import { pdfUiSlots } from '../ui/PdfUiSlots.js';
+import { officePageAsset } from './office-assets.js';
 import {
-    downloadOfficeFile, failure, officePageAsset, openOfficeRecord, readOfficePiece, requireValue, runOfficeTool,
+    downloadOfficeFile, failure, openOfficeRecord, readOfficePiece, requireValue, runOfficeTool,
     type PieceAdapter, type PieceConnection, type PieceScope,
 } from './office-piece.js';
 
@@ -26,8 +27,8 @@ export async function connectPdf(connection: PieceConnection) {
             await import('@jini-ai/office/pdf/styles.css');
             const ports = pdfPorts({ ...connection, signal: scope.signal, scope });
             const page = await loadPdfPage(ports);
-            const open = (_piece: string, view: string, params?: { id?: string; ref?: string }) =>
-                openOfficeRecord({ piece: 'pdf', ref: params?.id ?? params?.ref, view });
+            const open = z.function({ input: [z.string(), z.string(), z.object({ id: z.string().optional(), ref: z.string().optional() }).optional()] })
+                .implement((_piece, view, params) => openOfficeRecord({ piece: 'pdf', ref: params?.id ?? params?.ref, view }));
             return page.mount({ ...scope, open });
         },
     };
@@ -43,7 +44,7 @@ function pdfPorts(connection: PieceConnection & { scope: PieceScope }) {
         bindPdfViewer: ({ bridge }: { bridge: PdfBridge }) => ({
             open: async (input: Parameters<Awaited<ReturnType<typeof pdfViewer>>['open']>[0]) => (await pdfViewer({ bridge })).open(input),
         }),
-        readPdfView: (id: string) => pdf.viewState({ id }),
+        readPdfView: z.function({ input: [z.string()] }).implementAsync(async id => pdf.viewState({ id })),
         ...pdfToolTransport({ connection, bridge: pdf, changed }),
     } };
 }
@@ -114,16 +115,16 @@ async function libraryPdfs(connection: PieceConnection): Promise<Awaited<ReturnT
 }
 
 export function pdfPageTool({ command, input }: { command: string; input: unknown }) {
-    if (command === 'pdf.rotate_pages') return { name: 'om_pdf_rotate_pages', input };
+    if (command === 'pdf.rotate_pages') return { name: 'om_pdf_rotate_pages' as const, input };
     if (command === 'pdf.reorder_pages') {
         const { id, order } = target.extend({ order: z.array(z.number().int().positive()) }).parse(input);
-        return { name: 'om_pdf_reorder_pages', input: { id, pages: order } };
+        return { name: 'om_pdf_reorder_pages' as const, input: { id, pages: order } };
     }
     return undefined;
 }
 
 function pdfToolTransport({ connection, bridge, changed }: { connection: PieceConnection & { scope: PieceScope }; bridge: PdfBridge; changed: ReturnType<typeof signals> }) {
-    const run = ({ name, input }: { name: string; input: unknown }) => runOfficeTool({ ...connection, name, input });
+    const run = ({ name, input }: Pick<Parameters<typeof runOfficeTool>[0], 'name' | 'input'>) => runOfficeTool({ ...connection, name, input });
     const receive = async ({ files }: { files: File[] }) => {
         const upload = connection.api.attachments?.upload;
         if (!upload) throw failure({ code: 'missing-capability', message: 'This Studio has no Library upload connection.' });
@@ -132,7 +133,7 @@ function pdfToolTransport({ connection, bridge, changed }: { connection: PieceCo
         changed.emit();
         return refs;
     };
-    const invoke = async (command: string, input: unknown) => {
+    const invoke = z.function({ input: [z.string(), z.unknown()] }).implementAsync(async (command, input) => {
         const page = pdfPageTool({ command, input });
         if (page) {
             const file = pdfResult.parse(await run(page));
@@ -148,10 +149,11 @@ function pdfToolTransport({ connection, bridge, changed }: { connection: PieceCo
             return { kind: 'ok', value: { drafts: [{ id: file.libraryId, name: file.name }] } };
         }
         return unavailable();
-    };
+    });
     return {
         invoke,
-        dropLibraryFiles: async (_library: unknown, files: File[]) => ({ imported: (await receive({ files })).length }),
+        dropLibraryFiles: z.function({ input: [z.unknown(), z.array(z.instanceof(File))] })
+            .implementAsync(async (_library, files) => ({ imported: (await receive({ files })).length })),
         pickPdfs: async () => {
             const files = await choosePdfs({ root: connection.scope.root, signal: connection.signal });
             const added = await receive({ files });
@@ -159,16 +161,16 @@ function pdfToolTransport({ connection, bridge, changed }: { connection: PieceCo
         },
         renamePdf: bridge.rename,
         sharePdf: bridge.share,
-        exportLibraryFile: async (id: string) => {
+        exportLibraryFile: z.function({ input: [z.string()] }).implementAsync(async id => {
             const file = (await libraryPdfs(connection)).find(entry => entry.id === id);
             if (!file) throw failure({ code: 'not-found', message: 'This PDF is unavailable in the Library.' });
             downloadOfficeFile({ root: connection.scope.root, file: { name: file.name, path: '/api/media/' + id + '/content' } });
             return true;
-        },
-        trashLibraryFile: async (id: string) => {
+        }),
+        trashLibraryFile: z.function({ input: [z.string()] }).implementAsync(async id => {
             await run({ name: 'om_media_trash', input: { assetId: id } });
             changed.emit();
-        },
+        }),
     };
 }
 

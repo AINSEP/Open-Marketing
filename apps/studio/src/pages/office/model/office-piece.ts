@@ -2,24 +2,17 @@ import type { OfficeCommand, OfficePage, Outcome } from '@open-marketing/contrac
 import { boundedJsonSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
-import { currentRoute, goToRoute } from '../../../shared/ui/route-location.js';
-import { exported, type MountedOffice, type StudioOfficeHost } from './browser.js';
+import { goToRoute } from '../../../shared/ui/route-location.js';
+import { exported, type StudioOfficeHost } from './browser.js';
+import { officePageAsset } from './office-assets.js';
 import { officeValue } from './office.js';
 
 const officePaths = { docs: '/docs', spreadsheet: '/spreadsheets', pdf: '/pdf' } as const;
 export type OfficePiece = keyof typeof officePaths;
 export type PieceRoute = { piece: string; view: 'list' | 'editor' | 'viewer' | 'signing'; params?: { ref: string } };
-export type PieceScope = { root: HTMLElement; route: PieceRoute; signal: AbortSignal; t(key: string): string };
+export type PieceScope = { root: HTMLElement; route: PieceRoute; signal: AbortSignal; t: ReturnType<typeof import('@jini-ai/ui').useT> };
 export type PieceAdapter = { mount(input: PieceScope & Record<string, unknown>): Promise<(() => void) | void> | (() => void) | void };
 export type PieceConnection = { host: StudioOfficeHost; api: StudioApiPort; runtime: StudioRuntime; signal: AbortSignal; page: OfficePage };
-type MountPiece = (target: { root: HTMLElement; invoke(name: string): Promise<unknown> }, options: {
-    locale?: string; initial: PieceRoute; disabledPieces: string[]; loaders: Record<string, () => Promise<PieceAdapter>>;
-}) => MountedOffice;
-
-export function officePageAsset({ assets, module }: { assets: readonly string[]; module: string }) {
-    return assets.find(path => path.endsWith('/' + module + '.js') || path.endsWith('/' + module + '.mjs'));
-}
-
 export function officePieceRoute({ piece, hash }: { piece: OfficePiece; hash: string }): PieceRoute {
     const [route, ref, action] = hash.replace(/^#\/?/u, '').split('?')[0]!.split('/');
     const declaredPiece = officePaths[piece].slice(1);
@@ -29,33 +22,6 @@ export function officePieceRoute({ piece, hash }: { piece: OfficePiece; hash: st
 
 export function openOfficeRecord({ piece, ref, view }: { piece: OfficePiece; ref?: string; view?: string }) {
     goToRoute({ route: '#' + officePaths[piece] + (ref ? '/' + encodeURIComponent(ref) : '') + (view === 'signing' ? '/sign' : '') });
-}
-
-export async function mountOfficePiece(input: PieceConnection & { root: HTMLElement; piece: OfficePiece; locale?: string }) {
-    const entry = officePageAsset({ assets: input.page.assets, module: 'ui/office' });
-    if (!entry) throw new Error('The Office fragment does not declare its entry module.');
-    const mount = exported<MountPiece>({ module: await input.host.importModule({ path: entry }), name: 'mountOffice' });
-    const { piece } = input;
-    const adapter = await loadPiece(input);
-    const initial = officePieceRoute({ piece, hash: currentRoute() });
-    const declaredPieces = input.page.assets.flatMap(path => /\/([a-z-]+)\/page\.(?:js|mjs)$/u.exec(path)?.[1] ?? []);
-    return mount({ root: input.root, invoke: adapter.invoke }, {
-        locale: input.locale, initial, disabledPieces: declaredPieces.filter(name => name !== initial.piece),
-        loaders: { [initial.piece]: async () => adapter },
-    });
-}
-
-async function loadPiece(input: PieceConnection & { piece: OfficePiece }) {
-    if (input.piece === 'pdf') {
-        const { connectPdf } = await import('./office-pdf.js');
-        return connectPdf(input);
-    }
-    if (input.piece === 'spreadsheet') {
-        const { connectSpreadsheets } = await import('./office-spreadsheets.js');
-        return connectSpreadsheets(input);
-    }
-    const { connectDocs } = await import('./office-docs.js');
-    return connectDocs(input);
 }
 
 export async function importOfficePage<T>({ host, page, piece, name }: Pick<PieceConnection, 'host' | 'page'> & { piece: OfficePiece; name: string }) {
@@ -69,7 +35,14 @@ export async function readOfficePiece({ api, signal, name, input = {} }: Pick<Pi
     return officeValue({ reply: requireValue({ result: await api.officeCommand({ name, input, signal }) }) });
 }
 
-export async function runOfficeTool({ api, runtime, signal, name, input }: Pick<PieceConnection, 'api' | 'runtime' | 'signal'> & { name: string; input: unknown }) {
+type OfficeToolName =
+    | 'om_doc_create' | 'om_doc_duplicate' | 'om_doc_edit' | 'om_doc_export' | 'om_doc_import_files'
+    | 'om_doc_rename' | 'om_doc_trash' | 'om_doc_undo'
+    | 'om_sheet_accept' | 'om_sheet_create' | 'om_sheet_export' | 'om_sheet_import'
+    | 'om_sheet_undo' | 'om_sheet_write_cells'
+    | 'om_pdf_fill' | 'om_pdf_reorder_pages' | 'om_pdf_rotate_pages' | 'om_media_trash';
+
+export async function runOfficeTool({ api, runtime, signal, name, input }: Pick<PieceConnection, 'api' | 'runtime' | 'signal'> & { name: OfficeToolName; input: unknown }) {
     const operations = api.toolOperations;
     if (!operations) throw failure({ code: 'missing-capability', message: 'This Studio has no connection for changing Office files.' });
     const json = boundedJsonSchema.safeParse(JSON.parse(JSON.stringify(input)));

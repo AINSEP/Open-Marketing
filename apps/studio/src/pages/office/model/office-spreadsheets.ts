@@ -24,7 +24,8 @@ export async function connectSpreadsheets(connection: PieceConnection) {
         async mount(scope: PieceScope) {
             if (scope.route.view === 'editor') await import('@jini-ai/office/spreadsheets/styles.css');
             const port = spreadsheetBindings({ ...connection, signal: scope.signal, root: scope.root });
-            const open = (_piece: string, _view: string, params?: { ref: string }) => openOfficeRecord({ piece: 'spreadsheet', ref: params?.ref });
+            const open = z.function({ input: [z.string(), z.string(), z.object({ ref: z.string().optional() }).optional()] })
+                .implement((_piece, _view, params) => openOfficeRecord({ piece: 'spreadsheet', ref: params?.ref }));
             const page = createSpreadsheetPageAdapter(port);
             const controls = await spreadsheetControls({ scope, connection });
             const release = await page.mount({ ...scope, open });
@@ -37,8 +38,9 @@ export async function connectSpreadsheets(connection: PieceConnection) {
 function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal'> & { root: HTMLElement }) {
     let native: NativeGrid | undefined;
     const open = ({ ref }: SheetTarget) => readOfficePiece({ ...connection, name: 'sheet.get', input: { id: ref } });
-    const run = ({ name, input }: { name: string; input: unknown }) =>
-        runOfficeTool({ ...connection, name: 'om_sheet_' + name, input: JSON.parse(JSON.stringify(input)) });
+    const commands = { accept: 'om_sheet_accept', undo: 'om_sheet_undo', write_cells: 'om_sheet_write_cells', export: 'om_sheet_export' } as const;
+    const run = ({ name, input }: { name: keyof typeof commands; input: unknown }) =>
+        runOfficeTool({ ...connection, name: commands[name], input: JSON.parse(JSON.stringify(input)) });
     return {
         async loadGrid() {
             await import('@jini-ai/office/spreadsheets/univer.css');
@@ -114,7 +116,7 @@ async function spreadsheetControls({ scope, connection }: { scope: PieceScope; c
     const library = await officeLibraryPicker({ root, label: t('Spreadsheet from Library'), connection, kind: 'sheet' });
     const status = root.ownerDocument.createElement('p');
     status.setAttribute('role', 'status');
-    const open = ({ name, input }: { name: string; input: unknown }) => {
+    const open = ({ name, input }: { name: 'om_sheet_create' | 'om_sheet_import'; input: unknown }) => {
         status.textContent = '';
         void runOfficeTool({ ...connection, signal, name, input }).then(value => {
             if (!signal.aborted) openOfficeRecord({ piece: 'spreadsheet', ref: record.parse(value).id });

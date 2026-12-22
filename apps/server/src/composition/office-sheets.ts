@@ -1,7 +1,7 @@
 import type { OfficeFile } from '@jini-ai/office/export';
 import { bounds, createSheets, createWorkbookPort, readRange, type WorkbookRef, type WorkbookRow, type WorkbookSnapshot } from '@jini-ai/office/spreadsheets';
 import { a1Range, sheetName, sheetPatchSchema } from '@jini-ai/office/spreadsheets/tools';
-import { createSqliteUnitOfWork } from '@jini-ai/office/storage/sqlite';
+import { createSqliteUnitOfWork, type OfficeSqliteKernel } from '@jini-ai/office/storage/sqlite';
 import { OfficeError, type RevisionedStore, type RowQuery } from '@jini-ai/office/storage';
 import { idSchema, type CallContext, type IdPort } from '@open-marketing/contracts';
 import { z } from 'zod';
@@ -18,7 +18,7 @@ const target = z.strictObject({ id: idSchema });
 const revision = target.extend({ revision: z.number().int().positive() });
 
 export function bindOfficeSheets({ kernel, unit, reads }: Database) {
-    const transact = <T>(work: () => Promise<T>) => unit.transaction({ work });
+    const transact: OfficeSqliteKernel['transact'] = work => unit.transaction({ work });
     const initialize = () => unit.transaction({ work: () => createSqliteUnitOfWork<Record<string, WorkbookRow>>({ ...kernel, transact }) });
     let storage: ReturnType<typeof initialize> | undefined;
     let adapters: ReturnType<typeof spreadsheetAdapters> | undefined;

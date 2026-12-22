@@ -17,15 +17,12 @@ import { settledWrites } from '../src/shared/api/plugin-page.js';
 import type { PluginPageChat } from '../src/shared/api/plugin-page.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from './support/runtime.js';
+import { installedOfficePage, officeAssets as assets } from './support/office-page.js';
 import { testStudio } from './support/studio.js';
 
 afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); });
 
-const assets = '/api/addons/v1/office-assets';
-const page: OfficePageData = {
-  html: '<section class="jini-office" aria-label="Office"></section>',
-  assets: ['ui/styles.css', 'ui/office.mjs', 'docs/page.mjs', 'spreadsheets/page.mjs', 'spreadsheets/grid.mjs', 'slides/page.mjs', 'pdf/page.mjs'].map(path => assets + '/' + path),
-};
+const page: OfficePageData = await installedOfficePage();
 
 it('opens Slides as a real page, not a Soon placeholder, and sends the owner to Agent Plugins when it is off', async () => {
   expect(SOON_TARGETS.has('/slides')).toBe(false);
@@ -177,7 +174,7 @@ function fakeOffice() {
   const host: StudioOfficeHost = {
     render: ({ container, html }) => { container.innerHTML = html; return container.querySelector<HTMLElement>('section.jini-office') ?? undefined; },
     loadStylesheet: vi.fn(async () => removeStylesheet),
-    importModule: vi.fn(async ({ path }: { path: string }) => path.endsWith('/office.mjs') ? { mountOffice } : { loadSlidesPage: async () => ({ mount: mountSlides }) }),
+    importModule: vi.fn(async ({ path }: { path: string }) => path.endsWith('/office.js') ? { mountOffice } : { loadSlidesPage: async () => ({ mount: mountSlides }) }),
   };
   return { host, destroy, mountOffice, mountSlides, removeStylesheet };
 }
@@ -196,9 +193,9 @@ it('mounts only Slides at the deck in the address, refreshes it on a chat write,
   await waitFor(() => expect(office.mountOffice).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
   const [target, options] = office.mountOffice.mock.calls[0];
-  expect(target.root.getAttribute('aria-label')).toBe('Office');
+  expect(target.root.matches('section.jini-office')).toBe(true);
   expect(options).toMatchObject({ locale: 'en', initial: { piece: 'slides', view: 'editor', params: { ref: 'q3-report' } } });
-  expect(options.disabledPieces).toEqual(['docs', 'spreadsheets', 'pdf']);
+  expect(options.disabledPieces).toEqual(['docs', 'spreadsheets', 'pdf', 'export', 'notes', 'stickies']);
 
   await (await options.loaders.slides()).mount({ host: 'kept' });
   const [context] = office.mountSlides.mock.calls[0];
@@ -215,7 +212,7 @@ it('mounts only Slides at the deck in the address, refreshes it on a chat write,
 
   view.unmount();
   expect(office.destroy).toHaveBeenCalledTimes(1);
-  expect(office.removeStylesheet).toHaveBeenCalledTimes(1);
+  expect(office.removeStylesheet).toHaveBeenCalledTimes(page.assets.filter(path => path.endsWith('.css')).length);
 });
 
 it('keeps the server error text and code when the plugin is on but its page fails', async () => {
@@ -241,6 +238,28 @@ it('loads the Office modules by absolute URL so the dev server cannot add a quer
   const { runtime } = testRuntime();
   const importModule = vi.fn(async () => ({}));
   const host = createBrowserOfficeHost({ document, runtime, baseUrl: 'http://127.0.0.1:4310', importModule });
-  await host.importModule({ path: assets + '/slides/page.mjs' });
-  expect(importModule).toHaveBeenCalledWith({ url: 'http://127.0.0.1:4310/api/addons/v1/office-assets/slides/page.mjs' });
+  await host.importModule({ path: assets + '/slides/page.js' });
+  expect(importModule).toHaveBeenCalledWith({ url: 'http://127.0.0.1:4310/api/addons/v1/office-assets/slides/page.js' });
+});
+
+it.each([
+  { piece: 'docs', module: 'docs/page' },
+  { piece: 'spreadsheet', module: 'spreadsheets/page' },
+  { piece: 'pdf', module: 'pdf/page' },
+] as const)('mounts $piece from the installed Office fragment', async ({ piece, module }) => {
+  const office = fakeOffice();
+  const createPage = vi.fn(() => ({ mount: async () => undefined }));
+  const importModule = vi.fn(async ({ path }: { path: string }) => {
+    if (path === assets + '/ui/office.js') return { mountOffice: office.mountOffice };
+    if (path === assets + '/' + module + '.js') return { createDocsPage: createPage, createSpreadsheetPageAdapter: createPage };
+    throw new Error('Unexpected Office asset ' + path);
+  });
+  render(createElement(OfficePage, { ...officeApi(), piece, session: fakeChat().chat, host: { ...office.host, importModule } }));
+  await waitFor(() => expect(office.mountOffice).toHaveBeenCalledTimes(1));
+  const [, options] = office.mountOffice.mock.calls[0];
+  const pieceId = module.split('/')[0];
+  expect(options.initial).toEqual({ piece: pieceId, view: 'list' });
+  expect(options.disabledPieces).not.toContain(pieceId);
+  expect(page.assets).toContain(assets + '/' + module + '.js');
+  if (piece !== 'pdf') expect(importModule).toHaveBeenCalledWith({ path: assets + '/' + module + '.js' });
 });

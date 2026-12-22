@@ -1,6 +1,7 @@
 /** Browser effects for the Slides page; main.ts injects the document, the API origin and the module loader. */
 import { createPluginPageHost } from '../../../shared/api/plugin-page.js';
 import type { PluginPageBrowser, PluginPageHost } from '../../../shared/api/plugin-page.js';
+import { officeDeclaredPieces } from './office-assets.js';
 import type { OfficeRoute, officeInvoke } from './office.js';
 
 interface SlidesLibrary { deleteDeck(required: { deckId: string; expectedRevision: number }): Promise<void> }
@@ -24,7 +25,7 @@ export function createBrowserOfficeHost(browser: PluginPageBrowser): StudioOffic
 /** Every Office piece the plugin ships except Slides, the only one OM has connected so far.
  * Jini leaves a disabled piece out of the page altogether. */
 function unconnectedPieces({ assets }: { assets: readonly string[] }): string[] {
-    const pieces = assets.flatMap(path => /\/([a-z-]+)\/page\.mjs$/.exec(path)?.[1] ?? []);
+    const pieces = officeDeclaredPieces({ assets });
     return pieces.filter(piece => piece !== 'slides');
 }
 

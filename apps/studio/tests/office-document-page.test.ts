@@ -2,17 +2,16 @@
 import { expect, it } from 'vitest';
 import { createNavigationController } from '../src/features/navigate/index.js';
 import { browserRoutes } from '../src/composition/adapters/browser.js';
-import { officePageAsset, officePieceRoute } from '../src/pages/office/model/office-piece.js';
+import { officePageAsset } from '../src/pages/office/model/office-assets.js';
+import { officePieceRoute } from '../src/pages/office/model/office-piece.js';
 import { currentRoute, goToRoute, installCleanRoutes } from '../src/shared/ui/route-location.js';
+import { installedOfficePage, officeAssets } from './support/office-page.js';
 import { testRuntime } from './support/runtime.js';
 import { waitFor } from '@testing-library/react';
 
-it('loads the declared Docs module whether the server ships JS or MJS', () => {
-    const prefix = '/api/addons/v1/office-assets/';
-    for (const ext of ['js', 'mjs']) {
-        const asset = prefix + 'docs/page.' + ext;
-        expect(officePageAsset({ assets: [prefix + 'slides/page.' + ext, asset], module: 'docs/page' })).toBe(asset);
-    }
+it('loads the declared Docs module from the installed Office fragment', async () => {
+    const { assets } = await installedOfficePage();
+    expect(officePageAsset({ assets, module: 'docs/page' })).toBe(officeAssets + '/docs/page.js');
 });
 
 it('keeps Docs routes through reload and browser Back', async () => {

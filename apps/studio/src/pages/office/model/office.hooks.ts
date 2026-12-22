@@ -4,7 +4,9 @@ import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js'
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 import type { PluginPageChat } from '../../../shared/api/plugin-page.js';
 import { currentRoute } from '../../../shared/ui/route-location.js';
-import { mountOfficePiece, type OfficePiece } from './office-piece.js';
+import type { OfficePiece } from './office-piece.js';
+import { mountOfficePiece } from './office-mount.js';
+import { officePageAsset } from './office-assets.js';
 import { mountSlidesPage } from './browser.js';
 import type { MountedOffice, StudioOfficeHost } from './browser.js';
 import { deckDeletion, deckWrites, officeBroken, officeFailure, officeInvoke, officeRoute, officeUnavailable, type OfficeView } from './office.js';
@@ -47,10 +49,10 @@ export function useOfficePage(props: OfficePageProps) {
     return { container, view };
 }
 
-function watchOfficeAddress(listener: () => void) {
+const watchOfficeAddress: Parameters<typeof useSyncExternalStore>[0] = listener => {
     window.addEventListener('hashchange', listener);
     return () => window.removeEventListener('hashchange', listener);
-}
+};
 const ignoreOfficeAddress = () => () => undefined;
 const emptyOfficeAddress = () => '';
 
@@ -69,8 +71,8 @@ async function openOffice(input: OpenInput): Promise<Outcome<MountedOffice>> {
         return { ok: true, value: mounted };
     }
     const { assets, html } = page.value;
-    const entry = assets.find(path => path.endsWith('/ui/office.mjs'));
-    const slides = assets.find(path => path.endsWith('/slides/page.mjs'));
+    const entry = officePageAsset({ assets, module: 'ui/office' });
+    const slides = officePageAsset({ assets, module: 'slides/page' });
     if (!entry || !slides) return officeBroken({ message: 'The Office page declares no Slides page' });
     for (const path of assets.filter(asset => asset.endsWith('.css'))) input.release.push(await host.loadStylesheet({ path, signal }));
     const root = host.render({ container: input.container, html });

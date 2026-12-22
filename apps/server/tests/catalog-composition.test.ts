@@ -57,7 +57,11 @@ import { siteGuideDefinition } from '../src/site-guide.js';
 import { routeDispositions } from '../src/inbound/route-parity.js';
 import { mountedRouteVariants, parityFailures, studioToolReferences } from './route-parity.js';
 import { bindOffice } from '../src/composition/office.js';
-import { bindOfficeFiles } from '../src/composition/office-files.js';
+import { bindOfficeDocumentFiles, bindOfficeFiles, bindOfficeLibrary, listOfficeLibrary } from '../src/composition/office-files.js';
+import { bindOfficeDocuments } from '../src/composition/office-docs.js';
+import { officeDocumentTools } from '../src/composition/office-doc-tools.js';
+import { bindOfficeSheets, officeSheetTools } from '../src/composition/office-sheets.js';
+import { officePdfTools } from '../src/composition/office-pdf.js';
 import { bindSavedReports } from '../src/composition/saved-reports.js';
 import { bindAudience } from '../src/composition/audience-segments.js';
 
@@ -486,7 +490,14 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
     const office = bindOffice({ db: f.native, unit: f.database.unit, ids: f.ids,
         files: bindOfficeFiles({ media: f.media, openCapture: async () => { throw new Error('The catalog fixture has no browser'); } }) });
     expect(base.some(tool => tool.name === 'om_account_bind')).toBe(false);
-    const definitions = [...base, ...value({ result: await backends.definitions({ context: f.owner }) }), ...office.definitions, ...bootOnlyDefinitions({ fixture: f })];
+    const documents = bindOfficeDocuments({ ...f.database, ids: f.ids });
+    const documentTools = officeDocumentTools({ documents, files: bindOfficeDocumentFiles({ media: f.media, env: process.env, platform: process.platform }) });
+    const library = bindOfficeLibrary({ media: f.media });
+    const sheetTools = officeSheetTools({ sheets: bindOfficeSheets(f.database), library, ids: f.ids });
+    const listLibrary = listOfficeLibrary({ media: f.media });
+    const pdfTools = officePdfTools({ library: { ...library, listPdfs: input => listLibrary({ ...input, pattern: /\.pdf$/iu }) } });
+    const definitions = [...base, ...value({ result: await backends.definitions({ context: f.owner }) }), ...office.definitions,
+        ...documentTools, ...sheetTools, ...pdfTools, ...bootOnlyDefinitions({ fixture: f })];
     return { services, definitions };
 }
 

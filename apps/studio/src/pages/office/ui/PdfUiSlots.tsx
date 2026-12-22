@@ -1,5 +1,6 @@
-import { useState, type ComponentProps, type ReactNode } from 'react';
+import { type ComponentProps, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
+import { pdfUiBindings } from '../model/pdf-ui.hooks.js';
 import type { PieceScope } from '../model/office-piece.js';
 
 function Glyph({ name, size, className }: { name: string; size?: number; className?: string }) {
@@ -32,42 +33,6 @@ function ViewerSheet({ children, open, onOpen, onClose, content, summary }: {
     </div>;
 }
 
-function describeError({ error }: { error: unknown }) {
-    return error instanceof Error ? error.message : String(error);
-}
-
-function useLibraryAction() {
-    const [busy, setBusy] = useState(false);
-    const [status, setStatus] = useState('');
-    const [error, setError] = useState('');
-    const run = async ({ work }: { work(): Promise<string | void> }) => {
-        setBusy(true);
-        setError('');
-        setStatus('');
-        try { setStatus(await work() ?? ''); }
-        catch (reason) { setError(describeError({ error: reason })); }
-        finally { setBusy(false); }
-    };
-    return { busy, status, error, run };
-}
-
-const noop = () => undefined;
-const emptyAttributes = () => ({});
-
-export function pdfUiSlots({ root, t }: PieceScope) {
-    const locale = root.ownerDocument.documentElement.lang || 'en';
-    const translate = (key: string, values?: Record<string, string | number>) => t(key).replace(/\{([^}]+)\}/gu, (match, name: string) => String(values?.[name] ?? match));
-    return {
-        Glyph, IconButton, PageHeading, EmptyState, PageDialog, ViewerSheet,
-        useT: () => translate, useFormats: () => ({
-            t: translate, locale, number: (value: number, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat(locale, options).format(value),
-            date: (value: number | Date, options?: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, options).format(value),
-            list: (values: string[]) => new Intl.ListFormat(locale).format(values),
-        }),
-        useLibraryAction, libraryError: describeError, diagnostic: (message: string) => message,
-        formatSize: ({ size }: { size: number }) => new Intl.NumberFormat(locale, { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 1 }).format(size / 1000),
-        importMessage: ({ imported }: { imported: number }) => translate('Imported {count} PDFs.', { count: imported }),
-        pageEntity: emptyAttributes, pageTab: emptyAttributes, selectAssistantObject: noop, clearAssistantObject: noop,
-        composeForAssistant: noop, RecordBacklinks: () => null,
-    };
+export function pdfUiSlots(scope: PieceScope) {
+    return { Glyph, IconButton, PageHeading, EmptyState, PageDialog, ViewerSheet, ...pdfUiBindings(scope) };
 }

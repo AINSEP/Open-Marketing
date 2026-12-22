@@ -1,5 +1,5 @@
 import { cleanDocument, fromMarkdown, patchDocument, OfficeError, type DocCreate, type DocEdit, type DocRef, type DocSnapshot, type EditorTarget, type RevisionTarget } from '@jini-ai/office/docs';
-import { createSqliteUnitOfWork } from '@jini-ai/office/storage/sqlite';
+import { createSqliteUnitOfWork, type OfficeSqliteKernel } from '@jini-ai/office/storage/sqlite';
 import type { RowQuery, Versioned } from '@jini-ai/office/storage';
 import type { CallContext, IdPort } from '@open-marketing/contracts';
 import { scopeKey } from './calendar.js';
@@ -8,7 +8,7 @@ import type { bindServerDatabase } from './database.js';
 type DocumentRow = { title: string; html: string; undo: { revision: number } | null };
 
 export function bindOfficeDocuments({ kernel, unit, reads, ids }: Pick<ReturnType<typeof bindServerDatabase>, 'kernel' | 'unit' | 'reads'> & { ids: IdPort }) {
-    const transact = <T>(work: () => Promise<T>) => unit.transaction({ work });
+    const transact: OfficeSqliteKernel['transact'] = work => unit.transaction({ work });
     const initialize = () => unit.transaction({ work: () => createSqliteUnitOfWork<Record<string, DocumentRow>>({ ...kernel, transact }) });
     let storage: ReturnType<typeof initialize> | undefined;
     return async ({ context }: { context: CallContext }) => {
