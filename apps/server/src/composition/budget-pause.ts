@@ -59,7 +59,7 @@ async function setSwitch(required: BudgetPauseDependencies & { context: CallCont
 async function setLink(required: BudgetPauseDependencies & { context: CallContext; notificationLink: string | null }): Promise<Outcome<BudgetAlertSettings>> {
     const { context, notificationLink } = required;
     if (notificationLink !== null && !await supportedLink({ url: notificationLink }))
-        return alertFailure({ code: 'invalid_input', message: 'Only Slack (https://hooks.slack.com/services/...) and Discord (https://discord.com/api/webhooks/...) links work' });
+        return alertFailure({ code: 'invalid_input', message: 'Use a Slack incoming webhook link or a Discord webhook link.' });
     const saved = await required.integrations.setHostSecret({ context, id: LINK_ID, value: notificationLink });
     return saved.ok ? settings(required) : saved;
 }
