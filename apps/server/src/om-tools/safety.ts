@@ -97,7 +97,8 @@ Fails when: The requested halt or remote stop target lacks account authority (fo
                 const name = label?.ok ? label.value : value.accountId;
                 return accountReview({ accountId: value.accountId, title: `Pause all ads on ${name.slice(0, 250)}. Nothing new starts on this account until you resume it.` });
             }),
-            invoke: ({ context, value, signal }) => services.safety.halt({ context, adAccountId: value.accountId }, { signal }) }), exactApproval },
+            invoke: ({ context, value, signal }) => services.safety.halt({ context, adAccountId: value.accountId }, { signal }) }), search: { keywords: ['halt all ads', 'stop all ads', 'pause all ads', 'emergency stop', 'kill switch', 'stop spending'],
+            queries: ['Stop every ad on this account now.', 'Halt all ads.'] }, exactApproval },
         resumeDefinition({ services, exactApproval }),
     ];
 }
