@@ -23,6 +23,7 @@ import { localPortCandidates, localPortFirst, localPortRangeLabel, pickLocalPort
 import { showBootFailure } from "./boot-failure.js";
 import { createDesktopLog } from "./desktop-log.js";
 import { activateAction, quitsWhenLastWindowCloses } from "./lifecycle.js";
+import { markRun } from "./run-marker.js";
 import { boundsKey, createBoundsStore, rememberWindowBounds, startupBounds } from "./window-bounds.js";
 
 // Keep the origin stable: localStorage preferences are scoped to session AND origin.
@@ -214,6 +215,21 @@ function logProcessCrashes(): void {
  });
 }
 
+/** A run that never reaches the quit event is reported at the next start. */
+function recordUncleanRuns(): void {
+ const release = markRun({
+  path: join(app.getPath("userData"), "running-marker"),
+  files: {
+   read: ({ path }) => { try { return readFileSync(path, "utf8"); } catch { return undefined; } },
+   write: ({ path, text }) => { mkdirSync(app.getPath("userData"), { recursive: true }); writeFileSync(path, text, { mode: 0o600 }); },
+   remove: ({ path }) => { rmSync(path, { force: true }); },
+  },
+  now: () => new Date(),
+  report: ({ message }) => log.error({ message }),
+ });
+ app.on("quit", release);
+}
+
 /** Resolve configured paths/environment after Electron readiness; no inherited server env. */
 async function start(): Promise<void> {
  await app.whenReady();
@@ -318,5 +334,6 @@ if (claimSingleInstanceLock({ app: {
  app.on("window-all-closed", () => { if (quitsWhenLastWindowCloses({ platform: process.platform })) requestQuit(); });
  app.on("activate", onActivate);
  logProcessCrashes();
+ recordUncleanRuns();
  void start();
 }
