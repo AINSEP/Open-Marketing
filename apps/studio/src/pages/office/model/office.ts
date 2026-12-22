@@ -8,6 +8,13 @@ import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js'
 /** What Jini reports when the edits an owner left behind could not be saved. */
 export interface OfficeSaveFailure { readonly code: string; readonly message: string; readonly title?: string }
 
+/** The heading over a page that could not open. */
+export function officeProblemTitle({ code, off, piece, t }: { code: AppError['code']; off: boolean; piece?: unknown; t: ReturnType<typeof useT> }): string {
+    if (code === 'expired') return t('Office is taking longer than usual.');
+    if (piece) return t('Office could not open.');
+    return off ? t('Turn on the Office agent plugin to make slide decks here.') : t('Your slides could not open.');
+}
+
 /** Jini's page calls invoke(name, input) positionally. */
 const pluginInvoke = z.function({ input: [z.string(), z.unknown()], output: z.unknown() });
 /** Reads and exports leave a deck as it is; every other completed om_deck_* call changes one. */

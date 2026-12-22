@@ -166,14 +166,14 @@ it.each([
     const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'agent', agentInstanceId: 'instance', runId: 'run' }, runId: 'run', correlationId: 'browser', traceId: 'browser' };
     const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
     let started = 0;
-    const declared = (companion: boolean) => ({ contract: 1 as const, label: companion ? 'Companion' : 'Fallback', missing: companion ? ['popups' as const] : [],
+    const declared = ({ companion }: { companion: boolean }) => ({ contract: 1 as const, label: companion ? 'Companion' : 'Fallback', missing: companion ? ['popups' as const] : [],
         upload: 'host_files' as const, download: 'host_folder' as const, approvesActionsItself: companion,
         optional: { coordinates: companion, profiles: false, script: false, devtools: false, dragDrop: companion, resize: false, recording: false, batch: false } });
-    const create = (companion: boolean) => () => ({ tabs: async () => { if (companion) started++; return { ok: true, value: { tabs: [] } }; },
-        capabilities: () => declared(companion), stop: unavailable, look: unavailable, act: unavailable, handoff: unavailable, async dispose() {} });
+    const create = ({ companion }: { companion: boolean }) => () => ({ tabs: async () => { if (companion) started++; return { ok: true, value: { tabs: [] } }; },
+        capabilities: () => declared({ companion }), stop: unavailable, look: unavailable, act: unavailable, handoff: unavailable, async dispose() {} });
     const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, audit: { record: unavailable },
         media: { uploadImage: unavailable, readImage: unavailable }, agentTask: () => ({ ok: true, value: 'conversation' }),
-        plugins: { browserDriver: async ({ pluginId }) => ({ ok: true, value: { revision: 'fixture', create: create(pluginId === 'ainsep-browser'),
+        plugins: { browserDriver: async ({ pluginId }) => ({ ok: true, value: { revision: 'fixture', create: create({ companion: pluginId === 'ainsep-browser' }),
             descriptor: { ...descriptor, settings: { fields: [] } },
             ...(pluginId === 'ainsep-browser' && { probe: () => installation }) } }) } });
     try {

@@ -3,6 +3,7 @@ import { Button } from '@jini-ai/ui-kit/react';
 import type { AppError } from '@open-marketing/contracts';
 import { useOfficePage } from '../model/office.hooks.js';
 import type { OfficePageProps } from '../model/office.hooks.js';
+import { officeProblemTitle } from '../model/office.js';
 import './office.css';
 
 /** The Office agent plugin's Slides page, mounted from its trusted fragment. */
@@ -20,13 +21,8 @@ export function OfficePage(props: Omit<OfficePageProps, 'locale'>) {
 /** The typed error keeps its own text and code, so an owner can report exactly what failed. */
 function OfficeProblem({ error, off, piece, retry }: { error: AppError; off: boolean; piece?: OfficePageProps['piece']; retry(): void }) {
   const t = useT();
-  const title = () => {
-    if (error.code === 'expired') return t('Office is taking longer than usual.');
-    if (piece) return t('Office could not open.');
-    return off ? t('Turn on the Office agent plugin to make slide decks here.') : t('Your slides could not open.');
-  };
   return <section className="settings-card om-office__problem" role="note">
-    <p>{title()}</p>
+    <p>{officeProblemTitle({ code: error.code, off, piece, t })}</p>
     <p className="om-office__detail"><code>{error.code}</code> {error.message}</p>
     {off && <a href="#/addons/agent-plugins">{t('Open Agent Plugins')}</a>}
     <Button variant="secondary" onPress={retry}>{t('Try again')}</Button>

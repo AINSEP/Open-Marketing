@@ -32,7 +32,8 @@ it('opens the connector catalog from both routes and links to ad and social acco
     render(createElement(Shell, { ...host.props, doc: document }));
     await user.click(await screen.findByRole('link', { name: 'Connectors' }));
     await screen.findByRole('searchbox', { name: 'Search connectors' });
-    expect(window.location.hash).toBe('#/connect');
+    // The click rewrites the path (/connect), not the fragment.
+    expect(currentRoute()).toBe('#/connect');
     window.location.hash = 'connections';
     await waitFor(() => expect(document.querySelector('main')?.getAttribute('data-agent-page')).toBe('connections'));
     expect(screen.getByRole('searchbox', { name: 'Search connectors' })).toBeDefined();

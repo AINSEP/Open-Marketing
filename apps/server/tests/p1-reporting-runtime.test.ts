@@ -13,6 +13,7 @@ import type { LeadsService } from '@open-marketing/leads';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
 import { createMemoryCatalog } from '@jini-ai/core/tool-catalog-memory';
 import { toOmCommand } from '../src/composition/om-command-surface.js';
+import type { ToolMetadata } from '@jini-ai/core';
 import { createMemoryAccountDispatchLock, createMemoryConfirmationExchange, createMemorySafetyRepo } from '@open-marketing/safety';
 import { buildOmToolDefinitions, createOmTools, listOmTools } from '../src/om-tools.js';
 import { bindServerDatabase } from '../src/composition/database.js';
@@ -437,7 +438,7 @@ it('exposes scoped results and replay-safe campaign refresh through the shared t
         expect(hits[0]?.description).toMatch(/attributed.*unattributed/i);
         // The account stop must be findable from plain requests in the assistant's ranked search.
         const ranked = createMemoryCatalog(definitions.map(toOmCommand).map(command => ({ id: command.id, description: command.description ?? '',
-            keywords: command.search?.keywords ?? '' })));
+            keywords: (command.metadata as ToolMetadata | undefined)?.search?.keywords ?? '' })));
         for (const query of ['halt all ads on the ad account', 'pause or stop all ads', 'emergency stop campaign']) {
             expect(ranked.search({ query }, { limit: 5 }).map(hit => hit.id)).toContain('om_halt_account');
         }
