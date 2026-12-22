@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { callContextSchema, pluginConfigurationSchema, idSchema, digestSchema, campaignValidateInputSchema } from "@open-marketing/contracts";
-import type { AppError, CallContext, CampaignDeploymentRequired, CampaignDeploymentReceipt, CampaignValidateOutput, CallOptions, Outcome, PluginCapability, PluginCapabilityDependencies } from "@open-marketing/contracts";
+import type { AppError, CallContext, CampaignDeploymentRequired, CampaignDeploymentReceipt, CampaignValidateOutput, CallOptions, Outcome, PluginCapability, PluginCapabilityDependencies, ServiceContext } from "@open-marketing/contracts";
 import { budgetFields, commandSchema, vendorIdSchema } from "./commands.js";
 import { boundedJson, digest, failure, parse } from "./boundary.js";
 import type { MetaInstagramDispatch } from "./instagram.js";
@@ -123,6 +123,13 @@ const campaignChecked: CampaignValidateOutput = { status: "validated", validated
 /** Only these say the plan itself is wrong (or the owner stopped). Anything else means the check could not run. */
 const planProblems: readonly AppError["code"][] = ["invalid_input", "conflict", "cancelled"];
 
+/** A read may be asked for by a server task, which names its service instead of a principal. */
+function callContext({ context }: { context: CallContext | ServiceContext }): CallContext {
+  if ("principal" in context) return context;
+  const { serviceId, ...trace } = context;
+  return { ...trace, principal: { kind: "service", serviceId } };
+}
+
 /** Ask Meta to check the campaign level of a launch plan. No journal, no retries, nothing is created.
  * An unavailable check answers `unsupported` so that it never blocks a launch.
  * @example await validateCampaignDeployment({ dependencies, call }, { signal })
@@ -131,7 +138,7 @@ export async function validateCampaignDeployment(required: { dependencies: Plugi
   const { call, dependencies } = required;
   const input = campaignValidateInputSchema.safeParse(call.input);
   if (!input.success) return failure({ code: "invalid_input", message: "Invalid Meta validation input" });
-  const context: CallContext = call.context;
+  const context = callContext(call);
   const checked = checkInput({ input: { context, ...call.connection, operationId: input.data.operationId, plan: input.data.plan, dependencies } });
   if (!checked.ok) return checked;
   for (const ad of plannedAds(checked.value)) {

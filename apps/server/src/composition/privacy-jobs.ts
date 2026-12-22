@@ -57,6 +57,16 @@ function report(required: { observer: ObserverPort; context: CallContext; operat
     catch { /* Diagnostics cannot change durable work. */ }
 }
 
+/** False once the worker is stopping. */
+async function resumePage(required: Parameters<typeof resumeErasures>[0] & { requestIds: readonly string[] }): Promise<boolean> {
+    for (const requestId of required.requestIds) {
+        if (!required.running()) return false;
+        const queued = await resumeOne({ ...required, requestId }).catch(() => false);
+        if (!queued) report({ ...required, operation: 'server.privacy.resume.' + requestId, outcome: 'unavailable' });
+    }
+    return true;
+}
+
 /** Queue every unfinished request at start, including ones recorded before requests were queued. A failure
  * is reported by request ID and tried again at the next start. Never throws.
  * @complexity Pages of 100 requests, one at a time; stops between requests once `running` is false. */
@@ -66,11 +76,7 @@ export async function resumeErasures(required: Store & { context: CallContext; o
     do {
         const page = await repo.listUnfinished({ context: required.context, limit: 100, ...(after ? { afterRequestId: after } : {}) }).catch(() => null);
         if (!page?.ok) return report({ ...required, operation: 'server.privacy.resume', outcome: 'unavailable' });
-        for (const requestId of page.value.requestIds) {
-            if (!required.running()) return;
-            const queued = await resumeOne({ ...required, requestId }).catch(() => false);
-            if (!queued) report({ ...required, operation: 'server.privacy.resume.' + requestId, outcome: 'unavailable' });
-        }
+        if (!await resumePage({ ...required, requestIds: page.value.requestIds })) return;
         after = page.value.next;
     } while (after);
 }

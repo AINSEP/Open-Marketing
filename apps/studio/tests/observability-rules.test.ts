@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { ObservabilityGroup, TraceSpan } from '@open-marketing/contracts';
 import { duration, spanTitle, visibleGroups, waterfall } from '../src/pages/observability/model/observability.rules.js';
 
-const group = (name: string, label: string, p95Ms: number): ObservabilityGroup =>
+const group = ({ name, label, p95Ms }: { name: string; label: string; p95Ms: number }): ObservabilityGroup =>
   ({ name, label, count: 1, failures: 0, p50Ms: 1, p90Ms: 1, p95Ms, p99Ms: p95Ms, slowest: [] });
-const span = (spanId: string, parentSpanId: string | null, startedAt: number, durationMs: number): TraceSpan =>
+const span = ({ spanId, parentSpanId, startedAt, durationMs }: Pick<TraceSpan, 'spanId' | 'parentSpanId' | 'startedAt'> & { durationMs: number }): TraceSpan =>
   ({ spanId, parentSpanId, startedAt, durationMs, name: 'http', label: spanId, outcome: null, failed: false, attributes: {} });
 
 describe('observability screen rules', () => {
@@ -17,7 +17,8 @@ describe('observability screen rules', () => {
     expect(duration({ ms: 7_200_000, locale: 'en' })).toBe('2 hr');
   });
   it('shows pages apart from actions, slowest first', () => {
-    const groups = [group('page.open', 'a', 10), group('db.query', 'b', 90), group('page.open', 'c', 20)];
+    const groups = [group({ name: 'page.open', label: 'a', p95Ms: 10 }), group({ name: 'db.query', label: 'b', p95Ms: 90 }),
+      group({ name: 'page.open', label: 'c', p95Ms: 20 })];
     expect(visibleGroups({ groups, view: 'pages', sort: 'p95Ms' }).map(item => item.label)).toEqual(['c', 'a']);
     expect(visibleGroups({ groups, view: 'actions', sort: 'p95Ms' }).map(item => item.label)).toEqual(['b']);
   });
@@ -25,7 +26,8 @@ describe('observability screen rules', () => {
     expect(spanTitle({ name: 'page.open', label: 'unknown-page', t: key => key })).toBe('unknown-page');
   });
   it('indents children under their parent and places bars within the trace', () => {
-    const rows = waterfall({ spans: [span('child', 'root', 50, 50), span('root', null, 0, 100)] });
+    const rows = waterfall({ spans: [span({ spanId: 'child', parentSpanId: 'root', startedAt: 50, durationMs: 50 }),
+      span({ spanId: 'root', parentSpanId: null, startedAt: 0, durationMs: 100 })] });
     expect(rows.map(row => [row.span.spanId, row.depth, row.left, row.width])).toEqual([['root', 0, 0, 100], ['child', 1, 50, 50]]);
   });
 });

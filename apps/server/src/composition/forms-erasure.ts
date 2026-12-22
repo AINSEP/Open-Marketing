@@ -46,6 +46,13 @@ export function bindSubmissionErasure(required: {
         if (!named.ok) return named;
         return named.value.includes(input.subjectId) ? required.unaccepted.purgeSubmission(input) : { ok: true, value: undefined };
     }
+    async function purgeAll(input: { context: CallContext; subjectId: string; items: readonly { submissionId: string; answers: Answers }[] }): Promise<Outcome<void>> {
+        for (const item of input.items) {
+            const purged = await purgeIfOf({ context: input.context, subjectId: input.subjectId, submissionId: item.submissionId, data: item.answers });
+            if (!purged.ok) return purged;
+        }
+        return { ok: true, value: undefined };
+    }
     return {
         /** The erasure step: every held submission that never became a contact and names this person. */
         async purgeSubject(input: { context: CallContext; subjectId: string }): Promise<Outcome<void>> {
@@ -53,10 +60,8 @@ export function bindSubmissionErasure(required: {
             do {
                 const page = await required.unaccepted.unaccepted({ context: input.context, limit: 100, ...(after ? { after } : {}) });
                 if (!page.ok) return page;
-                for (const item of page.value) {
-                    const purged = await purgeIfOf({ ...input, submissionId: item.submissionId, data: item.answers });
-                    if (!purged.ok) return purged;
-                }
+                const purged = await purgeAll({ ...input, items: page.value });
+                if (!purged.ok) return purged;
                 after = page.value.length === 100 ? page.value.at(-1)?.submissionId : undefined;
             } while (after);
             return { ok: true, value: undefined };

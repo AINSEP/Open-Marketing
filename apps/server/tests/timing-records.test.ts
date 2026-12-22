@@ -28,7 +28,7 @@ describe('route labels', () => {
 
 describe('statements', () => {
     it('reads keywords only', () => {
-        expect(describeStatement("SELECT secret FROM lead WHERE email='person@example.test'")).toEqual({ operation: 'select', table: 'lead' });
+        expect(describeStatement({ sql: "SELECT secret FROM lead WHERE email='person@example.test'" })).toEqual({ operation: 'select', table: 'lead' });
     });
 
     it('times each run without changing the result', () => {
@@ -46,8 +46,8 @@ describe('statements', () => {
 
 describe('timing', () => {
     it('accepts only a well formed traceparent', () => {
-        expect(parseTraceparent(traceparent)).toEqual({ traceId, spanId: '00f067aa0ba902b7' });
-        expect(parseTraceparent('00-' + '0'.repeat(32) + '-00f067aa0ba902b7-01')).toBeUndefined();
+        expect(parseTraceparent({ value: traceparent })).toEqual({ traceId, spanId: '00f067aa0ba902b7' });
+        expect(parseTraceparent({ value: '00-' + '0'.repeat(32) + '-00f067aa0ba902b7-01' })).toBeUndefined();
     });
 
     it('accepts no browser span when nothing is stored locally', () => {

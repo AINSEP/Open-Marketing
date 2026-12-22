@@ -1211,9 +1211,9 @@ it('erases the typed answers of submissions that never became a contact, keeping
     const f = await fixture({});
     try {
         const first = await accepted({ f, email: 'refused@example.test' });
-        const send = async (email: string) => (await submit({ fixture: f, fields: { ...(await form({ fixture: f })).fields, email } })).submissionId;
-        const same = await send('refused@example.test');
-        const other = await send('someone-else@example.test');
+        const send = async ({ email }: { email: string }) => (await submit({ fixture: f, fields: { ...(await form({ fixture: f })).fields, email } })).submissionId;
+        const same = await send({ email: 'refused@example.test' });
+        const other = await send({ email: 'someone-else@example.test' });
 
         const purged = await f.adapters().forms.subjects.purgeSubject({ context: f.context, subjectId: first.subjectId });
         expect(purged).toMatchObject({ ok: true });
@@ -1223,7 +1223,7 @@ it('erases the typed answers of submissions that never became a contact, keeping
 
         // Refused after the erasure step: the job that refuses it clears it.
         await erase({ f, subjectId: first.subjectId });
-        const late = await send('refused@example.test');
+        const late = await send({ email: 'refused@example.test' });
         const workers = erasureWorkers({ f });
         for (let turn = 0; turn < 8; turn++) await tick({ f, workers });
         expect(answersOf({ f, submissionId: late })).toBe('{}');

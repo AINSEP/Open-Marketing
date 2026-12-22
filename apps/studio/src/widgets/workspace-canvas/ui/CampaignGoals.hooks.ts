@@ -6,12 +6,13 @@ import type { StudioApiPort, StudioRow, StudioRuntime } from '../../../shared/ap
 import { readBrandRevision } from './BrandProfile.hooks.js';
 
 type Reads = { api: StudioApiPort; runtime: StudioRuntime };
+type ToolInput = Parameters<NonNullable<StudioApiPort['tool']>>[0]['call']['input'];
 const day = 86_400_000;
 const accountSchema = z.object({ account: z.object({ pluginId: idSchema, connectionId: idSchema, accountId: idSchema }).nullable() });
 const resultsSchema = z.object({ currency: z.string().length(3).nullable(),
   campaigns: z.array(z.object({ campaign: campaignKeySchema, cplMicros: ratioResultSchema })).max(5000) });
 
-async function toolOutput({ api, runtime, name, input, signal }: Reads & { name: 'om_measure_account_default' | 'om_measure_results'; input: unknown; signal: AbortSignal }) {
+async function toolOutput({ api, runtime, name, input, signal }: Reads & { name: 'om_measure_account_default' | 'om_measure_results'; input: ToolInput; signal: AbortSignal }) {
   const result = await api.tool?.({ call: { name, input, operationId: runtime.ids.next({}) }, signal });
   return result?.ok && result.value.status === 'completed' ? result.value.output : undefined;
 }

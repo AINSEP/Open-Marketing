@@ -1,3 +1,4 @@
+/** @vitest-environment jsdom */
 import { expect, it, vi } from 'vitest';
 import type { Outcome, OfficeReply } from '@open-marketing/contracts';
 import { libraryPage, openImportedFiles, slidesLibrary } from '../src/pages/office/model/office-slides-library.js';

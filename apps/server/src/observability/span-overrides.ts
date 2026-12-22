@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 
 export function createSpanOverrides(optional: { now?: () => number } = {}) {
     const next: { traceId?: string; spanId?: string; times: number[] } = { times: [] };
-    const take = (key: 'traceId' | 'spanId'): string | undefined => {
+    const take = ({ key }: { key: 'traceId' | 'spanId' }): string | undefined => {
         const value = next[key];
         next[key] = undefined;
         return value;
@@ -13,7 +13,7 @@ export function createSpanOverrides(optional: { now?: () => number } = {}) {
     return {
         factoryOptions: {
             now: (): number => next.times.shift() ?? (optional.now ?? Date.now)(),
-            mintId: ({ bytes }: { bytes: number }): string => take(bytes === 16 ? 'traceId' : 'spanId') ?? randomBytes(bytes).toString('hex'),
+            mintId: ({ bytes }: { bytes: number }): string => take({ key: bytes === 16 ? 'traceId' : 'spanId' }) ?? randomBytes(bytes).toString('hex'),
         },
         /** `times` are read in order: start, then end. Whatever the call leaves is dropped. */
         with<T>({ work }: { work: () => T }, given: { traceId?: string; spanId?: string; times?: readonly number[] } = {}): T {

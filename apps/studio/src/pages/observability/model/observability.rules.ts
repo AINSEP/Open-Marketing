@@ -1,4 +1,5 @@
 /** Pure shaping of the observability answers: page names, sort order, durations and the waterfall. */
+import type { useT } from '@jini-ai/ui';
 import type { ObservabilityGroup, TraceSpan } from '@open-marketing/contracts';
 import { pageLabel } from '../../../shared/observability/index.js';
 import { ROUTES } from '../../../shared/navigation/index.js';
@@ -20,7 +21,7 @@ const kinds: Readonly<Record<string, string>> = {
 export function kindName(required: { name: string }): string { return kinds[required.name] ?? required.name; }
 
 /** A page shows its sidebar name (translated); everything else its fixed label. */
-export function spanTitle(required: { name: string; label: string; t: (key: string) => string }): string {
+export function spanTitle(required: { name: string; label: string; t: ReturnType<typeof useT> }): string {
   const page = required.name === 'page.open' ? pageNames.get(required.label) : undefined;
   return page ? required.t(page) : required.label;
 }
@@ -32,6 +33,13 @@ export function visibleGroups(required: { groups: readonly ObservabilityGroup[];
   const pages = required.view === 'pages';
   return required.groups.filter(group => (group.name === 'page.open') === pages)
     .sort((first, second) => second[required.sort] - first[required.sort]);
+}
+
+/** The value cells of one table row, in the order the columns are given. */
+export function rowCells(required: { group: ObservabilityGroup; columns: readonly { readonly key: SortKey }[]; locale: string }): { key: SortKey; text: string }[] {
+  const { group, locale } = required;
+  return required.columns.map(({ key }) => ({ key, text: key === 'count' || key === 'failures'
+    ? group[key].toLocaleString(locale) : duration({ ms: group[key], locale }) }));
 }
 
 const longUnits = [['hour', 3_600_000], ['minute', 60_000]] as const;

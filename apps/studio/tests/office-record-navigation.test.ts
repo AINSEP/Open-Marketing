@@ -76,7 +76,7 @@ it('does not discard signature placements by opening another file', async () => 
   const f = studio({ html: '' });
   try {
     await expect(f.settle(f.tools.execute({ capabilityId: 'navigation.open', input: { page: 'pdf', item: 'rec-1' } }, {})))
-      .resolves.toMatchObject({ ok: false });
+      .rejects.toThrow('A PDF is open for signing');
     expect(window.location.pathname).toBe('/pdf/rec-0/sign');
   } finally { f.navigation.dispose(); }
 });

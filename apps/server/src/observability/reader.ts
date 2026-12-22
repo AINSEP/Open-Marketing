@@ -15,7 +15,7 @@ type Row = { row: number; kind: string; name: string; trace_id: string; started_
 type DetailRow = Omit<Row, 'row' | 'ended_at'> & { span_id: string; parent_span_id: string | null; ended_at: number | null; outcome: string | null };
 type Sample = { durationMs: number; traceId: string; startedAt: number; failed: boolean };
 
-function attributesOf(text: string): TraceSpan['attributes'] {
+function attributesOf({ text }: { text: string }): TraceSpan['attributes'] {
     try {
         const value: unknown = JSON.parse(text);
         if (typeof value !== 'object' || value === null) return {};
@@ -54,7 +54,7 @@ type Groups = Map<string, { key: { name: string; label: string }; samples: Sampl
 
 function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): void {
     for (const row of rows) {
-        const attributes = attributesOf(row.attributes);
+        const attributes = attributesOf({ text: row.attributes });
         const key = spanKey({ kind: row.kind, name: row.name, attributes });
         const id = key.name + '\n' + key.label;
         const entry = groups.get(id) ?? { key, samples: [] };
@@ -76,7 +76,7 @@ export function createTraceReader(required: { open: () => Database.Database; now
         try { held?.close(); } catch { /* A broken handle is dropped either way. */ }
     }
     /** Drops the handle so the next read opens the file again. */
-    function unreadable(error: unknown): void {
+    function unreadable({ error }: { error: unknown }): void {
         close();
         if (!warned) optional.warn?.({ error });
         warned = true;
@@ -122,7 +122,7 @@ export function createTraceReader(required: { open: () => Database.Database; now
             warned = false;
             return result;
         } catch (error) {
-            unreadable(error);
+            unreadable({ error });
             return { window, ...range, recording: false, truncated: false, groups: [] };
         }
     }
@@ -139,7 +139,7 @@ export function createTraceReader(required: { open: () => Database.Database; now
             warned = false;
             return result;
         } catch (error) {
-            unreadable(error);
+            unreadable({ error });
             return { traceId, truncated: false, spans: [] };
         }
     }
@@ -149,7 +149,7 @@ export function createTraceReader(required: { open: () => Database.Database; now
 export type TraceReader = ReturnType<typeof createTraceReader>;
 
 function traceSpan(row: DetailRow): TraceSpan {
-    const attributes = attributesOf(row.attributes);
+    const attributes = attributesOf({ text: row.attributes });
     const measured = attributes['om.duration_ms'];
     const elapsed = row.ended_at === null ? null : Math.max(0, row.ended_at - row.started_at);
     const linked = attributes['om.parent_span_id'];
