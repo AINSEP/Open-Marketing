@@ -56,7 +56,7 @@ W20 conversion delivery supersedes the historical w3 conversion contract below: 
 
 ## w3-google-ads-dm continuation — historical handoff
 
-Programmer(Direct), 2026-10-12. **Implementation finished; tests/host adoption outstanding; disabled and unadmitted.** This section supersedes earlier conversion deferrals and the older progress-ledger.md. No new file or out-of-lane change was made.
+Programmer(Direct), 2026-10-12. **Implementation finished; tests/host adoption outstanding at that date.** Status notes below are as of then. This section supersedes earlier conversion deferrals and the older progress-ledger.md. No new file or out-of-lane change was made.
 
 Data Manager v1 now validates one prepared web event, atomically claims its stable identity, ingests it once and saves Google's request ID. Subsequent calls reconcile that ID with one bounded GET. Acceptance is `unknown`; only a matching destination, SUCCESS, exactly one event and no processing errors returns `delivered` (processed, never attributed). Lost receipts stay unknown and never resend. FAILED/PARTIAL_SUCCESS return non-retryable boundary errors. One host authority dispatch covers preflight + ingest; reconciliation dispatch reads only.
 
