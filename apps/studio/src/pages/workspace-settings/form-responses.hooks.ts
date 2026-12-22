@@ -1,0 +1,42 @@
+import { useState } from 'react';
+import { z } from 'zod';
+import { idSchema } from '@open-marketing/contracts';
+import type { SettingsHost } from './forms-settings.hooks.js';
+
+const preview = z.object({ html: z.string(), publicationId: idSchema });
+const submissions = z.object({ items: z.array(z.object({ id: idSchema, data: z.record(z.string(), z.unknown()), submittedAt: z.string() })).max(100), nextCursor: idSchema.nullable() });
+export type FormResponse = z.infer<typeof submissions>['items'][number];
+type Call = { name: 'om_forms_preview'; input: { slug: string } }
+  | { name: 'om_forms_submissions'; input: { publicationId: string; page: { limit: number; cursor?: string } } };
+
+async function read<T>({ host, call, schema }: { host: SettingsHost; call: Call; schema: z.ZodType<T> }): Promise<T | null> {
+  const result = await host.api.tool?.({ call: { ...call, operationId: host.runtime.ids.next({}) } }).catch(() => null);
+  if (!result?.ok || result.value.status !== 'completed') return null;
+  const parsed = schema.safeParse(result.value.output);
+  return parsed.success ? parsed.data : null;
+}
+
+/** The published form as visitors get it, and the answers sent to it. Both are read only when asked for. */
+export function useFormResponses(host: SettingsHost & { slug: string }) {
+  const [html, setHtml] = useState('');
+  const [responses, setResponses] = useState<FormResponse[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  async function readPreview() { return read({ host, call: { name: 'om_forms_preview', input: { slug: host.slug } }, schema: preview }); }
+  async function showPreview() {
+    setError('');
+    const result = await readPreview();
+    if (result) setHtml(result.html); else setError('Could not load the preview.');
+  }
+  async function showResponses({ after }: { after: string | null }) {
+    setError('');
+    const current = await readPreview();
+    const page = current && await read({ host, schema: submissions, call: { name: 'om_forms_submissions',
+      input: { publicationId: current.publicationId, page: { limit: 25, ...(after ? { cursor: after } : {}) } } } });
+    if (!page) { setError('Could not load responses.'); return; }
+    setResponses(shown => after ? [...shown ?? [], ...page.items] : page.items);
+    setCursor(page.nextCursor);
+  }
+  return { html, responses, error, preview: () => void showPreview(), show: () => void showResponses({ after: null }),
+    more: cursor ? () => void showResponses({ after: cursor }) : null };
+}

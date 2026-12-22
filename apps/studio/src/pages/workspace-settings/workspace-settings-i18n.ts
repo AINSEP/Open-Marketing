@@ -2,6 +2,13 @@ import type { Locale } from '@open-marketing/contracts';
 
 export const workspaceSettingsI18n = {
   "es": {
+    "Preview form": "Vista previa del formulario",
+    "Show responses": "Ver respuestas",
+    "Show more responses": "Ver más respuestas",
+    "No responses yet.": "Aún no hay respuestas.",
+    "Responses": "Respuestas",
+    "Could not load the preview.": "No se pudo cargar la vista previa.",
+    "Could not load responses.": "No se pudieron cargar las respuestas.",
     "Actions": "Acciones",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "Añade esta dirección a tu servicio de mensajería para que Open Marketing reciba las solicitudes de baja.",
     "Address copied.": "Dirección copiada.",
@@ -35,6 +42,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "Esperando la publicación…"
   },
   "id": {
+    "Preview form": "Pratinjau formulir",
+    "Show responses": "Tampilkan respons",
+    "Show more responses": "Tampilkan respons lainnya",
+    "No responses yet.": "Belum ada respons.",
+    "Responses": "Respons",
+    "Could not load the preview.": "Pratinjau tidak dapat dimuat.",
+    "Could not load responses.": "Respons tidak dapat dimuat.",
     "Actions": "Tindakan",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "Tambahkan alamat ini ke layanan pesan Anda agar Open Marketing menerima permintaan berhenti berlangganan.",
     "Address copied.": "Alamat disalin.",
@@ -68,6 +82,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "Menunggu penerbitan…"
   },
   "de": {
+    "Preview form": "Formularvorschau",
+    "Show responses": "Antworten anzeigen",
+    "Show more responses": "Weitere Antworten anzeigen",
+    "No responses yet.": "Noch keine Antworten.",
+    "Responses": "Antworten",
+    "Could not load the preview.": "Die Vorschau konnte nicht geladen werden.",
+    "Could not load responses.": "Die Antworten konnten nicht geladen werden.",
     "Actions": "Aktionen",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "Füge diese Adresse in deinem Nachrichtendienst hinzu, damit Open Marketing Abmeldeanfragen erhält.",
     "Address copied.": "Adresse kopiert.",
@@ -101,6 +122,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "Warten auf Veröffentlichung…"
   },
   "zh-CN": {
+    "Preview form": "预览表单",
+    "Show responses": "查看回复",
+    "Show more responses": "查看更多回复",
+    "No responses yet.": "暂无回复。",
+    "Responses": "回复",
+    "Could not load the preview.": "无法加载预览。",
+    "Could not load responses.": "无法加载回复。",
     "Actions": "操作",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "将此地址添加到你的消息服务中，以便 Open Marketing 接收退订请求。",
     "Address copied.": "地址已复制。",
@@ -134,6 +162,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "正在等待发布…"
   },
   "zh-TW": {
+    "Preview form": "預覽表單",
+    "Show responses": "查看回覆",
+    "Show more responses": "查看更多回覆",
+    "No responses yet.": "尚無回覆。",
+    "Responses": "回覆",
+    "Could not load the preview.": "無法載入預覽。",
+    "Could not load responses.": "無法載入回覆。",
     "Actions": "操作",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "請在你的訊息服務中新增此地址，讓 Open Marketing 收到取消訂閱的要求。",
     "Address copied.": "已複製地址。",
@@ -167,6 +202,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "正在等待發佈…"
   },
   "pt-BR": {
+    "Preview form": "Pré-visualizar formulário",
+    "Show responses": "Ver respostas",
+    "Show more responses": "Ver mais respostas",
+    "No responses yet.": "Ainda não há respostas.",
+    "Responses": "Respostas",
+    "Could not load the preview.": "Não foi possível carregar a pré-visualização.",
+    "Could not load responses.": "Não foi possível carregar as respostas.",
     "Actions": "Ações",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "Adicione este endereço ao seu serviço de mensagens para que o Open Marketing receba pedidos de descadastro.",
     "Address copied.": "Endereço copiado.",
@@ -200,6 +242,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "Aguardando publicação…"
   },
   "ru": {
+    "Preview form": "Предпросмотр формы",
+    "Show responses": "Показать ответы",
+    "Show more responses": "Показать ещё ответы",
+    "No responses yet.": "Ответов пока нет.",
+    "Responses": "Ответы",
+    "Could not load the preview.": "Не удалось загрузить предпросмотр.",
+    "Could not load responses.": "Не удалось загрузить ответы.",
     "Actions": "Действия",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "Добавьте этот адрес в сервис обмена сообщениями, чтобы Open Marketing получал запросы на отписку.",
     "Address copied.": "Адрес скопирован.",
@@ -233,6 +282,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "Ожидание публикации…"
   },
   "fa": {
+    "Preview form": "پیش‌نمایش فرم",
+    "Show responses": "نمایش پاسخ‌ها",
+    "Show more responses": "نمایش پاسخ‌های بیشتر",
+    "No responses yet.": "هنوز پاسخی نیست.",
+    "Responses": "پاسخ‌ها",
+    "Could not load the preview.": "پیش‌نمایش بارگیری نشد.",
+    "Could not load responses.": "پاسخ‌ها بارگیری نشدند.",
     "Actions": "اقدام‌ها",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "این نشانی را در سرویس پیام‌رسان خود اضافه کنید تا Open Marketing درخواست‌های لغو دریافت را دریافت کند.",
     "Address copied.": "نشانی کپی شد.",
@@ -266,6 +322,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "در انتظار انتشار…"
   },
   "ar": {
+    "Preview form": "معاينة النموذج",
+    "Show responses": "عرض الردود",
+    "Show more responses": "عرض المزيد من الردود",
+    "No responses yet.": "لا توجد ردود بعد.",
+    "Responses": "الردود",
+    "Could not load the preview.": "تعذر تحميل المعاينة.",
+    "Could not load responses.": "تعذر تحميل الردود.",
     "Actions": "الإجراءات",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "أضف هذا العنوان إلى خدمة المراسلة لتلقي طلبات إلغاء الاشتراك في Open Marketing.",
     "Address copied.": "تم نسخ العنوان.",
@@ -299,6 +362,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "في انتظار النشر…"
   },
   "ja": {
+    "Preview form": "フォームをプレビュー",
+    "Show responses": "回答を表示",
+    "Show more responses": "回答をさらに表示",
+    "No responses yet.": "回答はまだありません。",
+    "Responses": "回答",
+    "Could not load the preview.": "プレビューを読み込めませんでした。",
+    "Could not load responses.": "回答を読み込めませんでした。",
     "Actions": "操作",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "配信停止リクエストを Open Marketing で受け取れるように、このアドレスをメッセージサービスに追加してください。",
     "Address copied.": "アドレスをコピーしました。",
@@ -332,6 +402,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "公開を待っています…"
   },
   "ko": {
+    "Preview form": "양식 미리보기",
+    "Show responses": "응답 보기",
+    "Show more responses": "응답 더 보기",
+    "No responses yet.": "아직 응답이 없습니다.",
+    "Responses": "응답",
+    "Could not load the preview.": "미리보기를 불러올 수 없습니다.",
+    "Could not load responses.": "응답을 불러올 수 없습니다.",
     "Actions": "작업",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "Open Marketing이 수신 거부 요청을 받을 수 있도록 메시지 서비스에 이 주소를 추가하세요.",
     "Address copied.": "주소를 복사했습니다.",
@@ -365,6 +442,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "게시를 기다리는 중…"
   },
   "pl": {
+    "Preview form": "Podgląd formularza",
+    "Show responses": "Pokaż odpowiedzi",
+    "Show more responses": "Pokaż więcej odpowiedzi",
+    "No responses yet.": "Brak odpowiedzi.",
+    "Responses": "Odpowiedzi",
+    "Could not load the preview.": "Nie udało się wczytać podglądu.",
+    "Could not load responses.": "Nie udało się wczytać odpowiedzi.",
     "Actions": "Działania",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "Dodaj ten adres w swojej usłudze wiadomości, aby Open Marketing otrzymywał prośby o rezygnację z subskrypcji.",
     "Address copied.": "Adres skopiowany.",
@@ -398,6 +482,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "Oczekiwanie na publikację…"
   },
   "hu": {
+    "Preview form": "Űrlap előnézete",
+    "Show responses": "Válaszok megjelenítése",
+    "Show more responses": "További válaszok",
+    "No responses yet.": "Még nincs válasz.",
+    "Responses": "Válaszok",
+    "Could not load the preview.": "Az előnézet nem tölthető be.",
+    "Could not load responses.": "A válaszok nem tölthetők be.",
     "Actions": "Műveletek",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "Adja hozzá ezt a címet az üzenetküldő szolgáltatásához, hogy az Open Marketing megkapja a leiratkozási kérelmeket.",
     "Address copied.": "A cím másolva.",
@@ -431,6 +522,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "Várakozás a közzétételre…"
   },
   "fr": {
+    "Preview form": "Aperçu du formulaire",
+    "Show responses": "Voir les réponses",
+    "Show more responses": "Voir plus de réponses",
+    "No responses yet.": "Aucune réponse pour le moment.",
+    "Responses": "Réponses",
+    "Could not load the preview.": "Impossible de charger l’aperçu.",
+    "Could not load responses.": "Impossible de charger les réponses.",
     "Actions": "Opérations",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "Ajoutez cette adresse à votre service de messagerie pour qu’Open Marketing reçoive les demandes de désinscription.",
     "Address copied.": "Adresse copiée.",
@@ -464,6 +562,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "En attente de publication…"
   },
   "uk": {
+    "Preview form": "Попередній перегляд форми",
+    "Show responses": "Показати відповіді",
+    "Show more responses": "Показати більше відповідей",
+    "No responses yet.": "Відповідей ще немає.",
+    "Responses": "Відповіді",
+    "Could not load the preview.": "Не вдалося завантажити перегляд.",
+    "Could not load responses.": "Не вдалося завантажити відповіді.",
     "Actions": "Дії",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "Додайте цю адресу до служби обміну повідомленнями, щоб Open Marketing отримував запити на відписку.",
     "Address copied.": "Адресу скопійовано.",
@@ -497,6 +602,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "Очікування публікації…"
   },
   "tr": {
+    "Preview form": "Formu önizle",
+    "Show responses": "Yanıtları göster",
+    "Show more responses": "Daha fazla yanıt göster",
+    "No responses yet.": "Henüz yanıt yok.",
+    "Responses": "Yanıtlar",
+    "Could not load the preview.": "Önizleme yüklenemedi.",
+    "Could not load responses.": "Yanıtlar yüklenemedi.",
     "Actions": "İşlemler",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "Open Marketing’in abonelikten çıkma isteklerini alabilmesi için bu adresi mesajlaşma hizmetinize ekleyin.",
     "Address copied.": "Adres kopyalandı.",
@@ -530,6 +642,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "Yayımlanması bekleniyor…"
   },
   "th": {
+    "Preview form": "ดูตัวอย่างฟอร์ม",
+    "Show responses": "แสดงคำตอบ",
+    "Show more responses": "แสดงคำตอบเพิ่มเติม",
+    "No responses yet.": "ยังไม่มีคำตอบ",
+    "Responses": "คำตอบ",
+    "Could not load the preview.": "โหลดตัวอย่างไม่ได้",
+    "Could not load responses.": "โหลดคำตอบไม่ได้",
     "Actions": "การดำเนินการ",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "เพิ่มที่อยู่นี้ในบริการส่งข้อความของคุณ เพื่อให้ Open Marketing ได้รับคำขอยกเลิกการรับข้อความ",
     "Address copied.": "คัดลอกที่อยู่แล้ว",
@@ -563,6 +682,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "กำลังรอเผยแพร่…"
   },
   "it": {
+    "Preview form": "Anteprima del modulo",
+    "Show responses": "Mostra risposte",
+    "Show more responses": "Mostra altre risposte",
+    "No responses yet.": "Ancora nessuna risposta.",
+    "Responses": "Risposte",
+    "Could not load the preview.": "Impossibile caricare l’anteprima.",
+    "Could not load responses.": "Impossibile caricare le risposte.",
     "Actions": "Azioni",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "Aggiungi questo indirizzo al tuo servizio di messaggistica per consentire a Open Marketing di ricevere le richieste di disiscrizione.",
     "Address copied.": "Indirizzo copiato.",
@@ -596,6 +722,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "In attesa della pubblicazione…"
   },
   "hi": {
+    "Preview form": "फ़ॉर्म का पूर्वावलोकन",
+    "Show responses": "जवाब दिखाएँ",
+    "Show more responses": "और जवाब दिखाएँ",
+    "No responses yet.": "अभी कोई जवाब नहीं।",
+    "Responses": "जवाब",
+    "Could not load the preview.": "पूर्वावलोकन लोड नहीं हो सका।",
+    "Could not load responses.": "जवाब लोड नहीं हो सके।",
     "Actions": "कार्रवाइयाँ",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "यह पता अपनी मैसेजिंग सेवा में जोड़ें, ताकि Open Marketing को संदेश बंद करने के अनुरोध मिलें।",
     "Address copied.": "पता कॉपी किया गया।",
@@ -629,6 +762,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "प्रकाशन का इंतज़ार है…"
   },
   "ur": {
+    "Preview form": "فارم کا پیش منظر",
+    "Show responses": "جوابات دکھائیں",
+    "Show more responses": "مزید جوابات دکھائیں",
+    "No responses yet.": "ابھی کوئی جواب نہیں۔",
+    "Responses": "جوابات",
+    "Could not load the preview.": "پیش منظر لوڈ نہیں ہو سکا۔",
+    "Could not load responses.": "جوابات لوڈ نہیں ہو سکے۔",
     "Actions": "کارروائیاں",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "یہ پتا اپنی پیغام رسانی کی سروس میں شامل کریں تاکہ Open Marketing کو رکنیت ختم کرنے کی درخواستیں موصول ہوں۔",
     "Address copied.": "پتا کاپی ہو گیا۔",
@@ -662,6 +802,13 @@ export const workspaceSettingsI18n = {
     "Waiting for publication…": "اشاعت کا انتظار ہے…"
   },
   "bn": {
+    "Preview form": "ফর্মের প্রিভিউ",
+    "Show responses": "উত্তর দেখুন",
+    "Show more responses": "আরও উত্তর দেখুন",
+    "No responses yet.": "এখনও কোনো উত্তর নেই।",
+    "Responses": "উত্তর",
+    "Could not load the preview.": "প্রিভিউ লোড করা যায়নি।",
+    "Could not load responses.": "উত্তর লোড করা যায়নি।",
     "Actions": "ক্রিয়াকলাপ",
     "Add this address in your messaging service so Open Marketing receives opt-out requests.": "এই ঠিকানাটি আপনার বার্তা পরিষেবায় যোগ করুন, যাতে Open Marketing সদস্যতা বাতিলের অনুরোধ পায়।",
     "Address copied.": "ঠিকানা কপি করা হয়েছে।",
