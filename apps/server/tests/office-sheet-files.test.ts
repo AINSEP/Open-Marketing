@@ -31,6 +31,10 @@ describe('Office spreadsheet files', () => {
             expect(await call({ name: 'om_sheet_duplicate', input: { id: first, revision: 2 } }))
                 .toMatchObject({ ok: true, value: { id: second, title: 'Budget final copy', revision: 1 } });
 
+            const tooLong = 'x'.repeat(121);
+            expect(await call({ name: 'om_sheet_create', input: { title: tooLong } })).toMatchObject({ ok: false });
+            expect(await call({ name: 'om_sheet_rename', input: { id: first, revision: 2, title: tooLong } })).toMatchObject({ ok: false });
+
             const trashed = await call({ name: 'om_sheet_trash', input: { id: first, revision: 2 } });
             expect(trashed).toMatchObject({ ok: true, value: { id: first, trashed: true } });
             expect(await list({ trash: false })).toMatchObject({ ok: true, value: { items: [{ id: second }] } });
@@ -42,4 +46,20 @@ describe('Office spreadsheet files', () => {
             native.close();
         }
     });
+});
+
+it('cuts a long name so its copy still fits the spreadsheet name limit', async () => {
+    const native = new Database(':memory:');
+    try {
+        const database = bindServerDatabase({ native, context, observer: { observe: vi.fn() } });
+        const sheets = bindOfficeSheets(database, { clock: { now: () => 1_700_000_000_000 } });
+        const next = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+        const tools = officeSheetTools({ sheets, library: { read: vi.fn(), save: vi.fn() }, ids: { next } });
+        const call = ({ name, input }: { name: string; input: unknown }) => tools.find(tool => tool.name === name)!.invoke({ input, context });
+        await call({ name: 'om_sheet_create', input: { title: 'x'.repeat(120) } });
+        expect(await call({ name: 'om_sheet_duplicate', input: { id: first, revision: 1 } }))
+            .toMatchObject({ ok: true, value: { id: second, title: 'x'.repeat(115) + ' copy' } });
+    } finally {
+        native.close();
+    }
 });

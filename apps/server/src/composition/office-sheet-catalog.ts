@@ -7,6 +7,10 @@ import { serviceDefinition, workspaceItemReview } from '../om-tools/service-defi
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { officeToolAttempt } from './office-doc-tools.js';
 
+/** Jini's spreadsheet rename refuses longer names, so creating and copying stop there too. */
+export const sheetTitle = z.string().trim().min(1).max(120);
+const copySuffix = ' copy';
+
 export type SheetRow = WorkbookRow & { updatedAt?: number };
 type Saved = Versioned<SheetRow, WorkbookRef> | undefined;
 type Change = { ref: WorkbookRef; expectedRevision: number };
@@ -23,7 +27,7 @@ export function sheetFiles({ store }: { store: RevisionedStore<SheetRow, Workboo
         duplicate: ({ ref, expectedRevision, copy }: Change & { copy: WorkbookRef }) => store.transact(async tx => {
             const { row, revision } = liveSheet({ saved: await tx.read(ref) });
             if (revision !== expectedRevision) throw new OfficeError('stale-revision', 'The spreadsheet changed. Read the latest revision and try again.');
-            const title = row.title.slice(0, 195) + ' copy';
+            const title = row.title.slice(0, sheetTitle.maxLength! - copySuffix.length) + copySuffix;
             return reply({ saved: await tx.create(copy, { title, accepted: row.draft, draft: row.draft, pending: 0, canUndo: false, original: row.original }) });
         }),
         setTrash: ({ ref, expectedRevision, trashed }: Change & { trashed: boolean }) => store.transact(async tx => {
@@ -46,7 +50,7 @@ type SheetAccess = (input: { context: CallContext }) => Promise<{
 const revisionShape = { id: idSchema.describe('Spreadsheet ID from om_sheet_list.'),
     revision: z.number().int().positive().describe('Current spreadsheet revision from om_sheet_list.') };
 const target = z.strictObject(revisionShape);
-const renaming = z.strictObject({ ...revisionShape, title: z.string().trim().min(1).max(120).describe('New name.') });
+const renaming = z.strictObject({ ...revisionShape, title: sheetTitle.describe('New name.') });
 const catalogInput = z.object({ id: idSchema, revision: z.number(), title: z.string().default(''), trashed: z.boolean().default(false) });
 
 type JiniCatalog = SpreadsheetToolHost['catalog'];

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { officePieceRoute } from '../src/pages/office/model/office-piece.js';
+import { officeField, officePieceRoute } from '../src/pages/office/model/office-piece.js';
 import { pdfListWrites, pdfPageCounts, pdfPageTool, renamePdf } from '../src/pages/office/model/office-pdf.js';
 import { pdfUiSlots } from '../src/pages/office/ui/PdfUiSlots.js';
 
@@ -64,4 +64,12 @@ it('leaves out only the share toggle, since the assistant already reads every Li
     expect(IconButton({ label: 'Share', icon: 'sparkling-2-line' })).toBeNull();
     expect(IconButton({ label: 'Stop sharing', icon: 'sparkling-2-fill' })).toBeNull();
     expect(IconButton({ label: 'Rename', icon: 'edit-line' })).not.toBeNull();
+});
+
+it('limits the spreadsheet title field when asked and keeps the document limit otherwise', () => {
+    const created: { maxLength?: number }[] = [];
+    const root = { ownerDocument: { createElement: () => { const element = { append: vi.fn() }; created.push(element); return element; } } };
+    const target = { root: root as unknown as HTMLElement, label: 'Title', name: 'title' };
+    expect(officeField(target).input.maxLength).toBe(200);
+    expect(officeField(target, { maxLength: 120 }).input.maxLength).toBe(120);
 });

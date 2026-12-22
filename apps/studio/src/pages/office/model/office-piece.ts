@@ -81,11 +81,11 @@ export function downloadOfficeFile({ file, root }: { file: unknown; root: HTMLEl
     link.click();
 }
 
-export function officeField({ root, label, name }: { root: HTMLElement; label: string; name: string }) {
+export function officeField({ root, label, name }: { root: HTMLElement; label: string; name: string }, { maxLength = 200 }: { maxLength?: number } = {}) {
     const wrapper = root.ownerDocument.createElement('label');
     const input = root.ownerDocument.createElement('input');
     input.name = name;
-    input.maxLength = 200;
+    input.maxLength = maxLength;
     input.required = true;
     wrapper.append(label, input);
     return { wrapper, input };

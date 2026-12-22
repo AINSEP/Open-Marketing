@@ -10,7 +10,7 @@ import { scopeKey } from './calendar.js';
 import type { bindServerDatabase } from './database.js';
 import { bindOfficeLibrary } from './office-files.js';
 import { exportNote, officeFileList, officeToolAttempt, pendingNote, suggest } from './office-doc-tools.js';
-import { sheetCatalogTools, sheetFiles, type SheetRow } from './office-sheet-catalog.js';
+import { sheetCatalogTools, sheetFiles, type SheetRow, sheetTitle } from './office-sheet-catalog.js';
 import { datedStore } from './office-store.js';
 
 type Database = Pick<ReturnType<typeof bindServerDatabase>, 'kernel' | 'unit' | 'reads'>;
@@ -143,7 +143,7 @@ export function officeSheetTools({ sheets, library, ids }: {
                 return { items: items.map(({ ref, row, revision, trashed }) => ({ id: ref, title: row.title, revision, trashed })), ...(next === undefined ? {} : { next }) };
             } }),
         define({ name: 'create', capability: 'Create a spreadsheet with a blank worksheet', policy: 'write',
-            schema: z.strictObject({ title: z.string().trim().min(1).max(200) }),
+            schema: z.strictObject({ title: sheetTitle }),
             work: async ({ sheets, value }) => summary({ snapshot: await sheets.port.create({ ref: newRef(), title: value.title }) }) }),
         define({ name: 'read_range', capability: 'Read a page of values and formulas from an A1 spreadsheet range', policy: 'read',
             schema: target.extend({ range: a1Range, sheet: sheetName.optional(), offset: z.number().int().nonnegative().optional(), revision: revision.shape.revision.optional() }),

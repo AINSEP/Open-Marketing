@@ -149,7 +149,7 @@ async function spreadsheetControls({ scope, connection }: { scope: PieceScope; c
         toolbar.append(officeAction({ root, label: t('All spreadsheets'), run: () => openOfficeRecord({ piece: 'spreadsheet' }) }));
         return toolbar;
     }
-    const title = officeField({ root, name: 'title', label: t('Spreadsheet title') });
+    const title = officeField({ root, name: 'title', label: t('Spreadsheet title') }, { maxLength: 120 });
     const library = await officeLibraryPicker({ root, label: t('Spreadsheet from Library'), connection, kind: 'sheet' });
     const status = root.ownerDocument.createElement('p');
     status.setAttribute('role', 'status');
