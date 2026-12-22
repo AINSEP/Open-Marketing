@@ -11,4 +11,6 @@ it('leaves the approval card as the only painted surface inside its review dialo
   expect(frame).toMatch(/border:\s*0/);
   expect(frame).toMatch(/background:\s*transparent/);
   expect(rule({ selector: '.operation-review>.approval-card' })).toMatch(/margin:\s*0/);
+  // The browser Stop button shares the dialog, so it keeps its own gap below the card.
+  expect(rule({ selector: '.operation-review>.om-browser-stop' })).toMatch(/margin-top:/);
 });

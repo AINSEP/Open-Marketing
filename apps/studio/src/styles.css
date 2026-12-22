@@ -86,6 +86,7 @@
 /* The review dialog is only a frame for the approval card: the card is the one painted surface. */
 .operation-review { width:min(560px, calc(100vw - 2rem)); padding:0; border:0; background:transparent }
 .operation-review>.approval-card { margin:0 }
+.operation-review>.om-browser-stop { inline-size:100%; margin-top:var(--jini-space-3) }
 /* The column paints the entire document; only its inner content sticks and scrolls. */
 .sidebar {
   grid-column:1; grid-row:1 / 3;
