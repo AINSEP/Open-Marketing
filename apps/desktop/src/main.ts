@@ -5,6 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, 
 import { mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { performance } from "node:perf_hooks";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claimSingleInstanceLock } from "@jini-ai/desktop-host";
 import { createElectronShellPort } from "@jini-ai/desktop-host/electron";
@@ -156,10 +157,14 @@ const studioDevUrl = !app.isPackaged && process.env.OM_STUDIO_DEV_URL ? process.
 const studioDevServer = () => studioDevUrl ? { OM_STUDIO_DEV_URL: studioDevUrl } : {};
 const serverDevLoader = studioDevUrl && process.env.OM_DEV_SERVER_LOADER;
 
-/** Only source launches forward the opt-in trace configuration to the local server. */
+/** Source launches may opt into a full trace. Every other launch keeps the local metadata log. */
 function localTraceEnvironment() {
  const { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV } = process.env;
- if (app.isPackaged || !OM_TRACE_PATH) return {};
+ if (app.isPackaged || !OM_TRACE_PATH) {
+  const directory = app.getPath("logs");
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  return { OM_TRACE_PATH: join(directory, "trace.sqlite"), OM_TRACE_CAPTURE: "metadata" };
+ }
  return { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV: studioDevUrl ? 'development' : NODE_ENV };
 }
 

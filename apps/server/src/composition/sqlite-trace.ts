@@ -27,17 +27,25 @@ const traceEnv = z.object({
     OM_TRACE_PATH: z.string().trim().min(1).max(4096).refine(path => !path.includes('\0')),
     OM_TRACE_SCENARIO: tag.default('default'),
     OM_TRACE_COMMIT: tag.optional(),
+    OM_TRACE_CAPTURE: z.enum(['full', 'metadata']).default('full'),
 });
 
+// The always-on local log: names, timing and codes only, pruned by age and size.
+const metadataLimits = { capture: 'metadata', maxAgeMs: 14 * 24 * 60 * 60 * 1000, maxBytes: 50 * 1024 * 1024 } as const;
+
 export function traceConfiguration({ env, appDb }: { env: Readonly<Record<string, string | undefined>>; appDb: string }) {
-    const allowed = env.NODE_ENV === 'development' || env.NODE_ENV === 'test';
+    // Full capture stays limited to development and test. Metadata capture is safe for any launch.
+    const allowed = env.NODE_ENV === 'development' || env.NODE_ENV === 'test' || env.OM_TRACE_CAPTURE === 'metadata';
     if (!allowed || env.OM_TRACE_PATH === undefined) return { ok: true as const, value: undefined };
     const parsed = traceEnv.safeParse(env);
     if (!parsed.success) return localFailure<never>({ code: 'invalid_input', message: 'Invalid SQLite trace environment' });
     const path = resolve(parsed.data.OM_TRACE_PATH);
     if (sameDatabaseFile({ path, appDb }))
         return localFailure<never>({ code: 'invalid_input', message: 'OM_TRACE_PATH must be separate from the application database' });
-    return { ok: true as const, value: { path, scenario: parsed.data.OM_TRACE_SCENARIO, commit: parsed.data.OM_TRACE_COMMIT } };
+    const { OM_TRACE_SCENARIO: scenario, OM_TRACE_CAPTURE: capture } = parsed.data;
+    // One fixed commit tag keeps age pruning covering rows written by earlier releases.
+    const commit = parsed.data.OM_TRACE_COMMIT ?? (capture === 'metadata' ? 'release' : undefined);
+    return { ok: true as const, value: { path, scenario, commit, capture } };
 }
 
 function canonicalPath({ path }: { path: string }): string {
@@ -142,11 +150,22 @@ interface SqliteTrace {
     tracker: Tracker; assistant: AssistantTraceHost; dispose(): Promise<void>;
 }
 
-export async function bindSqliteTrace(required: {
+type TraceBinding = {
     config?: TraceInput; openSqlite: OpenSqlite; loadModule?: LoadModule; appDb: string; projectRoot: string; clock: ClockPort;
     env: Readonly<Record<string, string | undefined>>; ownerToken: string; sessionTokens: readonly string[];
-}): Promise<SqliteTrace | undefined> {
+};
+
+/** A development trace that cannot start stops the boot. The always-on log never does. */
+export async function bindSqliteTrace(required: TraceBinding): Promise<SqliteTrace | undefined> {
     if (!required.config) return;
+    if (required.config.capture !== 'metadata') return openSqliteTrace({ ...required, config: required.config });
+    return openSqliteTrace({ ...required, config: required.config }).catch(error => {
+        createConsoleLogger({ prefix: '[sqlite trace]' }).warn({ message: 'The local trace log could not start' }, { error });
+        return undefined;
+    });
+}
+
+async function openSqliteTrace(required: TraceBinding & { config: TraceInput }): Promise<SqliteTrace> {
     const exactSecrets = serverFailureSecrets(required);
     if (!required.loadModule) throw new Error('SQLite tracing needs the server plugin loader');
     const { registry, version } = await sqliteTraceContributions({ loadModule: required.loadModule });
@@ -157,8 +176,9 @@ export async function bindSqliteTrace(required: {
         { contract: 'observability', validate: ({ provider }) => hasMethods({ port: provider, methods: ['trackOperation', 'trackRequest', 'trackAgentRun', 'trackDbQuery', 'trackOutboundCall', 'metric', 'reportError'] }) ? undefined : 'expected an observability port' },
     ] }, { onError: onFailure });
     const open = traceOpener(required);
-    const { path, scenario, commit = gitCommit(required) } = required.config;
-    const input = { path, app: 'open-marketing', scenario, commit };
+    const { path, scenario, commit = gitCommit(required), capture } = required.config;
+    const codesOnly = capture === 'metadata';
+    const input = { path, app: 'open-marketing', scenario, commit, ...(codesOnly ? metadataLimits : {}) };
     const factoryOptions = { open, exactSecrets, onFailure };
     let ai: PluginProviderLease | undefined;
     let obs: PluginProviderLease | undefined;
@@ -178,7 +198,7 @@ export async function bindSqliteTrace(required: {
             versions: { app: commit, jini: version }, observability,
         }, { redaction: { exactSecrets } });
         const tracker = createTracker({ observability });
-        const assistant = createAssistantTrace({ ...required, exactSecrets, sink, observability, reporter, onFailure });
+        const assistant = createAssistantTrace({ ...required, codesOnly, exactSecrets, sink, observability, reporter, onFailure });
         return { tracker, assistant, dispose };
     } catch (error) {
         await dispose();
