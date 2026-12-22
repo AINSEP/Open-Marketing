@@ -2,7 +2,7 @@
   "id": "slides",
   "title": "Slides",
   "summary": "Build and edit slide decks.",
-  "explanation": "Open Slides for presentation decks. List decks with om_deck_list and read one with om_deck_get, which gives the revision that changes need. Create with om_deck_create, add or change slides with om_deck_add_slide and om_deck_update_slide, and set the look with om_deck_apply_theme. Check the result with om_deck_capture and export with om_deck_export.",
+  "explanation": "Open Slides for presentation decks. List decks with om_deck_list and read one with om_deck_get, which gives the revision that changes need. Create with om_deck_create, add or change slides with om_deck_add_slide and om_deck_update_slide, and set the look with om_deck_apply_theme. Check the result with om_deck_capture and export with om_deck_export. To put a deck on screen use navigation.open with page slides and item set to the deck ID, and add tab present to start the presentation.",
   "tools": [
     "om_deck_list",
     "om_deck_get",

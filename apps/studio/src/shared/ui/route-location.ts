@@ -32,6 +32,11 @@ export function routeUrl(required: { route: string }): string | null {
   return '/' + path.replace(/^\//u, '') + (query ? '?' + query : '');
 }
 
+/** The path of a saved record below its page. A record may name a view inside it, as in <deck>/present/presenter/<slide>. */
+export function recordPath(required: { record: string }): string {
+  return required.record.split('/').map(encodeURIComponent).join('/');
+}
+
 /** Jini's Slides page reads the open deck from the fragment, so a deck's URL is '/slides#/slides/<deck>'. */
 function deckUrl(required: { route: string }): string | null {
   const path = /^#?(\/slides\/[^?]+)/u.exec(required.route)?.[1];
