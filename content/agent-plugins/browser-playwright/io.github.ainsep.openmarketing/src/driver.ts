@@ -1,4 +1,4 @@
-import { browserRefusal } from "@open-marketing/contracts";
+import { browserDownloadMessage, browserRefusal } from "@open-marketing/contracts";
 import type { BrowserActReceipt, BrowserCapabilities, BrowserDriver, BrowserHandoffRequest, BrowserHandoffState, BrowserLookRequest, BrowserLookResult,
   BrowserTab, BrowserTabsRequest, BrowserTabsResult, CallOptions, Outcome } from "@open-marketing/contracts";
 import { perform, plan } from "./actions.js";
@@ -21,6 +21,18 @@ function failed<T>(required: { message: string }): Outcome<T> { return { ok: fal
 const stopResumeMs = 15_000; // upper bound: Playwright action and look timeouts are shorter
 const delay = (input: { ms: number }) => new Promise<void>(resolve => { setTimeout(resolve, input.ms); });
 const pageUrl = (required: { url: string }) => /^https?:/.test(required.url) ? required.url.slice(0, 2048) : "about:blank";
+
+async function navigate({ page, url }: { page: TabState["page"]; url: string }): Promise<Outcome<void>> {
+  try {
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: navigationTimeoutMs });
+    return ok({ value: undefined });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/^page\.goto: Download is starting(?:\s|$)/.test(message)) return failed({ message });
+    return { ok: false, error: { code: "unavailable", retryable: false,
+      message: browserDownloadMessage } };
+  }
+}
 
 /** BrowserDriver over OM's persistent Chrome profile with the desktop relay as a fallback. Construction is inert.
  * @example createBrowserBackend({ openCdpRelay, profileRoot }) */
@@ -83,7 +95,10 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
     const page = await input.live.context.newPage();
     const tab = connection.register({ live: input.live, page });
     input.live.active = tab.tabId;
-    if (input.url) await page.goto(input.url, { waitUntil: "domcontentloaded", timeout: navigationTimeoutMs }).catch(() => undefined);
+    if (input.url) {
+      const navigated = await navigate({ page, url: input.url });
+      if (!navigated.ok) return navigated;
+    }
     return listTabs({ live: input.live, openedTabId: tab.tabId });
   }
 
@@ -96,7 +111,11 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
       case "switch": live.active = tab.tabId; await tab.page.bringToFront(); break;
       case "close": await tab.page.close({ runBeforeUnload: false }); break;
       case "release": tab.released = true; break;
-      case "navigate": await tab.page.goto(request.url, navigation).catch(() => undefined); break;
+      case "navigate": {
+        const navigated = await navigate({ page: tab.page, url: request.url });
+        if (!navigated.ok) return navigated;
+        break;
+      }
       case "history": {
         const moves = { back: () => tab.page.goBack(navigation), forward: () => tab.page.goForward(navigation), reload: () => tab.page.reload(navigation) };
         await moves[request.direction]().catch(() => undefined);

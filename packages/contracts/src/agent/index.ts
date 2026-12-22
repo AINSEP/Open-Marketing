@@ -76,8 +76,10 @@ export const toolFailureDetails = {
  no_connection: 'This tool needs a connected account.',
 } as const;
 
+export const browserDownloadMessage = 'This link starts a file download. Open the browser Downloads folder and attach the file to this chat. Download is starting.';
+
 export const toolFailureDetailSchema = z.union([
- z.literal([...Object.values(toolFailureDetails), 'Image source blocked by outbound policy',
+ z.literal([...Object.values(toolFailureDetails), browserDownloadMessage, 'Image source blocked by outbound policy',
   'The ad account is halted.', 'A halt is pending for the ad account.',
   'Campaign account halted before any write was sent']),
  z.templateLiteral([
