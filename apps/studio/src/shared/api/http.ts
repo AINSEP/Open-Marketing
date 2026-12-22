@@ -6,7 +6,7 @@ import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettings
 import { z } from 'zod';
 import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, pageQuerySchema } from '@open-marketing/contracts';
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary , mediaItemSchema, mediaPageSchema } from '@open-marketing/contracts';
-import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema, calendarPageSchema } from '@open-marketing/contracts';
+import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema, calendarPageSchema, officePageSchema, officeReplySchema } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { BrowserCommand, RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
 import { withRefreshHint } from './write-error.js';
@@ -47,10 +47,14 @@ function baseOrigin(required: { baseUrl: string }): Outcome<string> {
     } catch { return failure({ code: 'invalid_input', message: 'Invalid server URL' }); }
 }
 
-/** Enforce 256 KiB while streaming, including malformed UTF-8/JSON; always release the reader.
- * @complexity O(b) time/space, b <=256 KiB. Deadline stays active during consumption.
+/** What one request may take; a call that moves whole files states its own numbers. */
+interface RequestLimits { readonly timeoutMs: number; readonly maxBytes: number }
+const defaultLimits: RequestLimits = { timeoutMs: 15000, maxBytes: 262144 };
+
+/** Enforce the byte limit while streaming, including malformed UTF-8/JSON; always release the reader.
+ * @complexity O(b) time/space, b <= maxBytes. Deadline stays active during consumption.
  */
-async function readJson(required: { response: Response }): Promise<Outcome<unknown>> {
+async function readJson(required: { response: Response; maxBytes: number }): Promise<Outcome<unknown>> {
     const reader = required.response.body?.getReader();
     if (!reader) return failure({ code: 'protocol_mismatch', message: 'Missing server response' });
     const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -61,7 +65,7 @@ async function readJson(required: { response: Response }): Promise<Outcome<unkno
             const chunk = await reader.read();
             if (chunk.done) break;
             bytes += chunk.value.byteLength;
-            if (bytes > 262144) return failure({ code: 'limit_exceeded', message: 'Server response exceeds 256 KiB' });
+            if (bytes > required.maxBytes) return failure({ code: 'limit_exceeded', message: 'Server response exceeds ' + String(required.maxBytes / 1024) + ' KiB' });
             text += decoder.decode(chunk.value, { stream: true });
         }
         return { ok: true, value: JSON.parse(text + decoder.decode()) as unknown };
@@ -77,7 +81,7 @@ async function readJson(required: { response: Response }): Promise<Outcome<unkno
 type ReadBody<T> = (required: { response: Response }) => Promise<Outcome<T>>;
 
 /** Status and envelope must agree before a successful value is parsed by its owning validator. */
-async function receive<T>(required: { response: Response; parse: (required: { input: unknown }) => Outcome<T>; read?: ReadBody<T> }): Promise<Outcome<T>> {
+async function receive<T>(required: { response: Response; maxBytes: number; parse: (required: { input: unknown }) => Outcome<T>; read?: ReadBody<T> }): Promise<Outcome<T>> {
     if (required.response.status >= 300 && required.response.status < 400) {
         await required.response.body?.cancel();
         return failure({ code: 'protocol_mismatch', message: 'Server redirects are not permitted' });
@@ -140,13 +144,13 @@ function requestBody(required: { body?: unknown; rawBody?: Blob }): string | Blo
 }
 
 /** The deadline covers both fetch and body consumption, and an owner abort interrupts both. */
-function beginRequest({ runtime, signal, trace }: { runtime: StudioRuntime; signal?: AbortSignal; trace?: StudioTrace }) {
+function beginRequest({ runtime, timeoutMs, signal, trace }: { runtime: StudioRuntime; timeoutMs: number; signal?: AbortSignal; trace?: StudioTrace }) {
     const correlationId = trace?.correlationId ?? runtime.ids.next({});
     const traceId = trace?.traceId ?? runtime.ids.next({});
     const controller = runtime.abort();
     const abort = (): void => controller.abort();
     signal?.addEventListener('abort', abort, { once: true });
-    const timer = runtime.timers.schedule({ delayMs: 15000, callback: abort });
+    const timer = runtime.timers.schedule({ delayMs: timeoutMs, callback: abort });
     return { correlationId, traceId, signal: controller.signal, finish() {
         runtime.timers.cancel({ handle: timer });
         signal?.removeEventListener('abort', abort);
@@ -156,15 +160,16 @@ function beginRequest({ runtime, signal, trace }: { runtime: StudioRuntime; sign
 
 /** One request with injected deadlines and tracing. Writes are never retried. Cookies are sent
  * only to the current browser origin; redirects cannot move authentication to another origin.
- * @complexity One HTTP call, O(b) bounded response; timeout 15s, no retained request state.
+ * @complexity One HTTP call, O(b) bounded response; timeout 15s unless the call states its own, no retained request state.
  */
 async function request<T>(required: {
     dependencies: Dependencies; origin: Outcome<string>; path: string; method: RequestMethod; body?: unknown; rawBody?: Blob;
-    signal?: AbortSignal; trace?: StudioTrace; parse: (required: { input: unknown }) => Outcome<T>; read?: ReadBody<T>;
+    signal?: AbortSignal; trace?: StudioTrace; limits?: RequestLimits; parse: (required: { input: unknown }) => Outcome<T>; read?: ReadBody<T>;
 }): Promise<StudioStartResult<T>> {
     if (!required.origin.ok) return required.origin;
     if (required.signal?.aborted) return failure({ code: 'cancelled', message: 'Request cancelled' });
-    const { correlationId, traceId, signal, finish } = beginRequest({ runtime: required.dependencies.runtime, signal: required.signal, trace: required.trace });
+    const { timeoutMs, maxBytes } = required.limits ?? defaultLimits;
+    const { correlationId, traceId, signal, finish } = beginRequest({ runtime: required.dependencies.runtime, timeoutMs, signal: required.signal, trace: required.trace });
     const method = required.method === 'READ_POST' ? 'POST' : required.method;
     const interruption = () => ({ method: required.method, aborted: signal.aborted, ownerAborted: required.signal?.aborted ?? false });
     const runStart = required.path === '/api/runs';
@@ -180,7 +185,7 @@ async function request<T>(required: {
                 'x-trace-id': traceId, 'idempotency-key': correlationId },
             body,
         });
-        const received = await receive({ response, parse: required.parse, read: required.read });
+        const received = await receive({ response, maxBytes, parse: required.parse, read: required.read });
         const result = transportResult({ ...interruption(), result: received, status: response.status, runStart });
         outcome = result.ok ? 'succeeded' : result.error.code;
         return withIncident({ result, response });
@@ -195,6 +200,8 @@ async function request<T>(required: {
     }
 }
 
+/** Slide pictures and exported files travel in the reply, and Chrome draws an export slide by slide. */
+const officeLimits: RequestLimits = { timeoutMs: 300_000, maxBytes: 64 * 1024 * 1024 };
 /** Inert owner transport; poll cursors for incremental text, activity and terminal evidence.
  * No sample fallback and no automatic write retries.
  * @example createHttpStudioApi({ baseUrl: location.origin, fetch, runtime, observer });
@@ -225,6 +232,15 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             parse: value => parseBoundary({ schema: browserOwnerStateSchema, input: value.input }) }),
         calendarPage: input => request({ dependencies: required, origin, path: '/api/addons/v1/calendar-page', method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: calendarPageSchema, input: value.input }) }),
+        officePage: input => request({ dependencies: required, origin, path: '/api/addons/v1/office-page', method: 'GET', signal: input.signal,
+            parse: value => parseBoundary({ schema: officePageSchema, input: value.input }) }),
+        // A read sent as POST because a draft slide to preview is too long for a URL.
+        async officeCommand({ name, input, signal }) {
+            const result = await request({ dependencies: required, origin, path: '/api/addons/v1/office-command', method: 'READ_POST',
+                body: { name, input }, signal, limits: officeLimits, parse: value => parseBoundary({ schema: officeReplySchema, input: value.input }) });
+            if (result.ok || result.error.code !== 'expired') return result;
+            return failure({ code: 'expired', message: 'The slides did not answer within five minutes (' + name + '). Try again.' });
+        },
         browserBackends: input => request({ dependencies: required, origin, path: '/api/browser/backends', method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserBackendListSchema, input: value.input }) }),
         browserBackend: input => request({ dependencies: required, origin, path: '/api/browser/backend?pluginId=' + encodeURIComponent(input.pluginId), method: 'GET', signal: input.signal,

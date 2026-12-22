@@ -56,6 +56,8 @@ import { createIntegrationConnectionCard } from '../src/integration-connection-c
 import { siteGuideDefinition } from '../src/site-guide.js';
 import { routeDispositions } from '../src/inbound/route-parity.js';
 import { mountedRouteVariants, parityFailures, studioToolReferences } from './route-parity.js';
+import { bindOffice } from '../src/composition/office.js';
+import { bindOfficeFiles } from '../src/composition/office-files.js';
 import { bindSavedReports } from '../src/composition/saved-reports.js';
 import { bindAudience } from '../src/composition/audience-segments.js';
 
@@ -481,8 +483,10 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
         clock: f.clock, state: async () => null, integrations: { list: unavailable } } as unknown as Parameters<typeof bindAgentPluginBackends>[0]);
     const base = value({ result: await buildOmToolDefinitions({ context: f.owner, services, providerSettings, addons,
         siteGuide: siteGuideDefinition({ invoke: unavailable }) }) });
+    const office = bindOffice({ db: f.native, unit: f.database.unit, ids: f.ids,
+        files: bindOfficeFiles({ media: f.media, openCapture: async () => { throw new Error('The catalog fixture has no browser'); } }) });
     expect(base.some(tool => tool.name === 'om_account_bind')).toBe(false);
-    const definitions = [...base, ...value({ result: await backends.definitions({ context: f.owner }) }), ...bootOnlyDefinitions({ fixture: f })];
+    const definitions = [...base, ...value({ result: await backends.definitions({ context: f.owner }) }), ...office.definitions, ...bootOnlyDefinitions({ fixture: f })];
     return { services, definitions };
 }
 

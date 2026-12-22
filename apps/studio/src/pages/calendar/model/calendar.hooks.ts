@@ -2,13 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import type { MountedCalendar, StudioCalendarHost } from './browser.js';
-import { calendarFailure, calendarInvoke, calendarUnavailable, settledCalendarWrites, type CalendarView } from './calendar.js';
+import { watchChatWrites } from '../../../shared/api/plugin-page.js';
+import type { PluginPageChat } from '../../../shared/api/plugin-page.js';
+import { calendarFailure, calendarInvoke, calendarUnavailable, calendarWrites, type CalendarView } from './calendar.js';
 
-/** The slice of the chat session the page watches; the Studio ChatSession satisfies it. */
-export interface CalendarChat {
-    getSnapshot(): { readonly tools: readonly { operationId: string; name: string; status: string }[] };
-    subscribe(required: { listener: () => void }): () => void;
-}
+export type CalendarChat = PluginPageChat;
 
 export interface CalendarPageProps {
     readonly api: StudioApiPort;
@@ -40,7 +38,7 @@ export function useCalendarPage(props: CalendarPageProps) {
                 if (controller.signal.aborted) { if (result.ok) result.value.destroy(); return; }
                 if (!result.ok) { setView(calendarFailure({ error: result.error })); return; }
                 mounted = result.value;
-                stopWatching = watchChatWrites({ session, refresh: () => void mounted?.refresh() });
+                stopWatching = watchChatWrites({ session, changes: calendarWrites, refresh: () => void mounted?.refresh() });
                 setView({ kind: 'ready' });
             });
         return () => { controller.abort(); stopWatching(); mounted?.destroy(); for (const remove of release) remove(); element.replaceChildren(); };
@@ -65,14 +63,4 @@ async function openCalendar(input: OpenInput): Promise<Outcome<MountedCalendar>>
         { ...(input.locale ? { locale: input.locale } : {}), ...(page.value.timeZone ? { timeZone: page.value.timeZone } : {}) });
     await mounted.ready;
     return { ok: true, value: mounted };
-}
-
-/** Refresh after each newly completed calendar write in the chat dock, never for writes made before mount. */
-function watchChatWrites({ session, refresh }: { session: CalendarChat; refresh: () => void }): () => void {
-    let seen = settledCalendarWrites({ tools: session.getSnapshot().tools, seen: new Set() }).seen;
-    return session.subscribe({ listener: () => {
-        const next = settledCalendarWrites({ tools: session.getSnapshot().tools, seen });
-        seen = next.seen;
-        if (next.changed) refresh();
-    } });
 }

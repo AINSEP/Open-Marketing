@@ -9,7 +9,7 @@ const pluginInvoke = z.function({ input: [z.string(), z.unknown()], output: z.un
 /** The plugin page calls its own tool names; OM registers each one as `om_<name>`. */
 const pluginTool = /^calendar_[a-z_]{1,40}$/;
 /** Read tools never change what the calendar shows; every other completed om_calendar_* call might. */
-const changingTool = /^(?:.*__)?om_calendar_(?!list_|get_)[a-z_]{1,40}$/;
+export const calendarWrites = /^(?:.*__)?om_calendar_(?!list_|get_)[a-z_]{1,40}$/;
 const refusalCodes: Readonly<Partial<Record<AppError['code'], string>>> = { conflict: 'CHANGED', cancelled: 'ABORTED' };
 
 /** Map an OM failure onto the refusal codes the plugin's copy table knows.
@@ -33,19 +33,6 @@ export function calendarInvoke(required: { api: Pick<StudioApiPort, 'tool' | 'op
         const result = await operations.run({ ...context, name: 'om_' + name, input, schema: z.unknown(), target: required.runtime.ids.next({}) });
         return result.ok ? result.value : calendarRefusal({ error: result.error });
     });
-}
-
-/** Completed calendar writes from the chat dock that the mounted page has not refreshed for yet.
- * Seed `seen` from the snapshot at mount so earlier writes do not trigger a refresh. */
-export function settledCalendarWrites(required: { tools: readonly { operationId: string; name: string; status: string }[]; seen: ReadonlySet<string> }): { seen: Set<string>; changed: boolean } {
-    const seen = new Set(required.seen);
-    let changed = false;
-    for (const tool of required.tools) {
-        if (tool.status !== 'completed' || !changingTool.test(tool.name) || seen.has(tool.operationId)) continue;
-        seen.add(tool.operationId);
-        changed = true;
-    }
-    return { seen, changed };
 }
 
 export type CalendarView = { kind: 'loading' } | { kind: 'ready' } | { kind: 'failed'; error: AppError; off: boolean };

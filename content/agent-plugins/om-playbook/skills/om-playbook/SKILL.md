@@ -91,6 +91,19 @@ Use the `local-access` topic or `references/local-access.json`. Read the current
 
 For counts, totals, rates or a chart from a CSV or Excel file, call `spreadsheet_query` (search `spreadsheet query`) with `jiniAttachmentId: "attachment:<file ID>"` and `aggregate` steps, such as `{"aggregate":{"by":["segment"],"measures":[{"name":"rows","op":"count"},{"name":"conversions","op":"sum","column":"conversion"}]}}`. It reads the whole file in one call. Use `read_file` only to see the columns and a few rows. Never page through a large spreadsheet to add it up: the rows fill the context and the answer stops. Pass the small aggregated result to the chart. If a Spreadsheets call fails, say which step failed and retry with the corrected argument; do not fall back to reading every page.
 
+## Make a slide deck
+
+1. Get the numbers first. Total and group the attached files with `spreadsheet_query` as described above. Before drawing, check each figure you will show against the file: the groups must add up to the file's own total. Say on the slide which file, dates and currency the figures come from. Never estimate a missing value.
+2. Create the deck with `om_deck_create`: a title, one shared `style` (colors, fonts, footer) and the first slides. Write every slide with `layout: "html"` so it can show a chart, a layout and the shared style. Each slide has one message, stated in its heading, with little text.
+3. Draw charts as inline SVG from the checked figures. Label both axes with the real column or metric name and its unit, such as "Week starting" and "Spend (USD)". Do not write "X", "Y" or "Value". Start bar charts at zero, draw heights in proportion to the values, and print the values when there are few. Scripts do not run on slides.
+4. Use an image from the Library as `<img src="LIB:<media id>" alt="…">`.
+5. Add the remaining slides with `om_deck_add_slide`, one per call. Pass the deck ID and the `revision` returned by the previous call. If a call says that the deck changed, read it again with `om_deck_get` and retry on the new revision, so that the user's own edits stay.
+6. Read the finished deck once with `om_deck_get` and compare its figures with the query results. You cannot see the drawn slides, so do not claim that you checked how they look.
+7. Give the user the deck as a link, `[<deck title>](#/slides/<slug>)`, with the slug from the result. They can edit it there while you keep working on it.
+8. For a file, call `om_deck_export` with `format: "pdf"` or `"pptx"`. It saves the file to the Library. Link to the returned path. Export needs Google Chrome on this computer. If the result says that it is missing, pass on that message.
+
+`om_deck_undo` restores a slide removed with `om_deck_remove_slide`. `om_deck_delete` deletes the whole deck permanently and shows an approval card.
+
 ## Share a file from Media
 
 For “share my latest video with Sam,” find the newest active video with `om_media_list`. Use the returned creation timestamps and continue through the pages if the first page does not establish which video is newest. Check `media_share_status` for connected providers and existing links. Reuse a current link when it matches the request. Otherwise call `media_share` with the media ID and let the server choose the connected provider unless the owner requested one. If no account is connected, use **Connect an account** or guide the owner to **Media → Share**. Only offer an expiry the provider supports.

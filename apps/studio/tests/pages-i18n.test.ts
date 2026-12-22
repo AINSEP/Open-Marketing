@@ -12,6 +12,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { leadsI18n } from '../src/pages/leads/index.js';
 import { browserI18n } from '../src/pages/browser/index.js';
 import { calendarI18n } from '../src/pages/calendar/index.js';
+import { officeI18n } from '../src/pages/office/index.js';
 import { measureI18n } from '../src/pages/measure/index.js';
 import { sectionsI18n } from '../src/pages/sections/index.js';
 import { TrackingPage, trackingI18n } from '../src/pages/tracking/index.js';
@@ -34,7 +35,7 @@ it('renders a localized Marketplace status and keeps the plugin description acce
 });
 
 const dictionaries: Record<string, Record<string, Record<string, string>>> = {
-  browser: browserI18n, calendar: calendarI18n, leads: leadsI18n, measure: measureI18n, planned: plannedI18n, sections: sectionsI18n, tracking: trackingI18n, 'workspace-canvas': workspaceCanvasI18n,
+  browser: browserI18n, calendar: calendarI18n, leads: leadsI18n, measure: measureI18n, office: officeI18n, planned: plannedI18n, sections: sectionsI18n, tracking: trackingI18n, 'workspace-canvas': workspaceCanvasI18n,
 };
 
 const sourceFolders = {
@@ -42,6 +43,7 @@ const sourceFolders = {
   calendar: 'pages/calendar',
   leads: 'pages/leads',
   measure: 'pages/measure',
+  office: 'pages/office',
   planned: 'pages/planned',
   sections: 'pages/sections',
   tracking: 'pages/tracking',

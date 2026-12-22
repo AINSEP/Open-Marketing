@@ -64,6 +64,8 @@ export interface OwnerServices {
     handleChartRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     /** Jini Calendar fragment and declared assets; absent until serve.ts supplies the calendar plugin. */
     handleCalendarRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
+    /** Jini Office page, assets and slide commands; absent until serve.ts supplies the office plugin. */
+    handleOfficeRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     /** Browser driver owner routes (state, Stop-all, resume, site rules, backend choice); composition/browser.ts. */
     handleBrowserRequest?: (required: { request: HttpRequest; context: CallContext; tools?: Pick<OmTools, 'dispatch'> }) => Promise<HttpResponse>;
     integrations?: Integrations;
@@ -74,7 +76,7 @@ export interface OwnerServices {
 type OwnerInput = { request: HttpRequest; context: CallContext; services: OwnerServices };
 type CampaignRow = z.infer<typeof routes.campaigns.schema>["items"][number];
 /** Map Outcomes consistently; validate successes using the same schema the CLI reads. */
-function respond<T>(required: { outcome: Outcome<T>; schema: z.ZodType<T> }): HttpResponse {
+export function respond<T>(required: { outcome: Outcome<T>; schema: z.ZodType<T> }): HttpResponse {
     const result = required.outcome.ok ? parseBoundary({ schema: required.schema, input: required.outcome.value }) : required.outcome;
     if (result.ok) return { status: 200, body: result };
     if (result.error.code === 'limit_exceeded' && result.error.retryable) {
@@ -307,7 +309,7 @@ async function captureEvent(required: OwnerInput): Promise<HttpResponse> {
     return respond({ outcome, schema: routes.answer.schema });
 }
 
-function requestBody(required: { request: HttpRequest }): Promise<Outcome<unknown>> {
+export function requestBody(required: { request: HttpRequest }): Promise<Outcome<unknown>> {
     return required.request.readBody ? required.request.readBody({}) : Promise.resolve({ ok: true, value: required.request.body });
 }
 
@@ -634,6 +636,9 @@ async function addonOwnerRequest(required: OwnerInput): Promise<HttpResponse> {
     }
     if (required.request.path === '/api/addons/v1/calendar-page' || required.request.path.startsWith('/api/addons/v1/calendar-assets/')) {
         return required.services.handleCalendarRequest?.(required) ?? { status: 503, body: localFailure({ message: 'The Calendar plugin is not installed on this server' }) };
+    }
+    if (/^\/api\/addons\/v1\/office-(?:page$|command$|assets\/)/.test(required.request.path)) {
+        return required.services.handleOfficeRequest?.(required) ?? { status: 503, body: localFailure({ message: 'The Office plugin is not installed on this server' }) };
     }
     if (required.services.addons) return handleAddonRequest({ ...required, addons: required.services.addons });
     return { status: 503, body: localFailure({ message: 'Add-ons unavailable on this server' }) };
