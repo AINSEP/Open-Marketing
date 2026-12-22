@@ -31,7 +31,12 @@ const allowanceHandoff = 'allowance-owner-handoff';
 const allowanceProposalSchema = z.strictObject({ minorUnits: moneySchema.shape.minorUnits, revision: epochSchema });
 const tabExample = 'Use navigation.open({page:"activity",tab:"leads"}) for a tab.';
 const entityExample = 'For an entity, use page.navigate({page:"media-library",entity:{type:"media",id:"<asset-id>"}}) or navigation.open({page:"media-library",tab:"library",item:"<asset-id>"}). The Slides, Docs, Spreadsheets and PDF pages each open a saved file by its ID, for example navigation.open({page:"slides",item:"<deck-id>"}).';
+const presentationExample = 'Use when: the person asks to see a saved presentation, document, spreadsheet or PDF on screen, or to start a presentation or slideshow. To start presenting use navigation.open({page:"slides",item:"<deck-id>",tab:"present"}). Fails when: no file has that ID, the presentation has no slides, or a PDF is open for signing.';
 const selectionAdvice = 'If selection is unconfirmed, check page.context and offer to open the item from the visible list if it is not already open.';
+/** What people ask when they want a screen or saved file in front of them. */
+const searches: Readonly<Record<string, OmToolDefinition['search']>> = {
+    'navigation.open': { keywords: ['open on screen', 'start presentation', 'slideshow', 'show my deck'], queries: ['Start the slideshow for my launch deck.', 'Put that document up on my screen.'] },
+};
 const descriptions: Readonly<Record<string, string>> = {
     'page.scroll_to': `
 Use when: A published Studio control is offscreen and you want it brought into view.
@@ -48,7 +53,7 @@ Returns: wentBack is true after the driver completes. Use page.context to check 
 Side effects: Changes the route of the live frontend. It does not edit the records on either page.
 Fails when: The run has no active frontend for history navigation (unavailable), or the empty input has unexpected fields (invalid_input).`,
     'page.navigate': 'Do not pass query.tab. ' + tabExample + ' ' + entityExample + ' ' + selectionAdvice,
-    'navigation.open': 'Open a tab with {page:"activity",tab:"leads"}. ' + entityExample + ' ' + selectionAdvice,
+    'navigation.open': 'Open a tab with {page:"activity",tab:"leads"}. ' + entityExample + ' ' + presentationExample + ' ' + selectionAdvice,
     'page.fill': `In an open Studio chat, handle ${chatDisplayActionHandle} saves device-local display preferences. Pass text as JSON with tools (${chatDisplaySchema.shape.tools.options.join(', ')}), done (boolean) and thinking (boolean). For “Let me watch you work” or “Work in the background”, use ${chatWatchPreferenceHandle} with text ${watchPreferenceSchema.options.join(', ')}. The returned field confirms the saved preference for subsequent turns. For an owner-only generation allowance change, first read om_allowance_get and open Settings → Allowance with navigation.open. Then use ${allowanceHandoff} with text '{"minorUnits":400,"revision":0}', replacing the example amount and revision with the requested USD cents and the read revision. This opens a proposal only. Ask the owner to select Save limit, and read om_allowance_get after they confirm. Offer a separate owner proposal to undo, using the verified new revision. Never fill or click the owner Save control yourself.`,
 };
 const renderUiToolName = 'assistant_render_ui';
@@ -217,7 +222,7 @@ Fails when: The live chart is unavailable (unavailable), a revision changed (con
         appearanceThemePackTool(required),
         ...studioCapabilities.map((capability): OmToolDefinition => ({ name: capability.id, capability: capability.description,
             description: [capability.description, descriptions[capability.id]].filter(Boolean).join(' '),
-            revision: 'a5-1', effects: [capability.risk], policy: capability.risk, sideEffects: capability.risk === 'write' || localReadEffects.includes(capability.id) ? 'local' : 'none',
+            revision: 'a5-1', search: searches[capability.id], effects: [capability.risk], policy: capability.risk, sideEffects: capability.risk === 'write' || localReadEffects.includes(capability.id) ? 'local' : 'none',
             inputSchema: toolDescriptorSchema.shape.inputSchema.parse(capability.inputSchema),
             unavailableReason: !required.frontend ? 'NEEDS A5 composition: no authenticated frontend-session transport' : undefined,
             parse: (input: { input: unknown }) => checkedPageInput({ capability, input: input.input }),

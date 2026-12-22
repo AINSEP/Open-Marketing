@@ -76,13 +76,21 @@ export function bindCatalogMeasure(required: { repo: MeasureRepoPort; links: Tra
     }, { observer: required.observer });
 }
 
+async function activeRecords({ scope, context, repo }: { scope: CallContext['scope']; context: CallContext; repo: JiniMediaDependencies['mediaRepo'] }) {
+    if (!sameMediaScope({ expected: scope, context })) throw new MediaValidationError({ message: 'Media scope mismatch' });
+    const records = await repo.list({ workspaceId: scope.workspaceId });
+    return records.filter(record => record.status === 'active');
+}
+
 /** Bind the public media service to scoped SQL/Jini records and explicit host effects.
  * No I/O occurs at construction. Failures stay with the media boundary and its observer.
  * @example bindCatalogMedia({ db, context, clock, ids, observer, audit, effects });
  * @complexity O(1) construction; canonical lists load at most 1,001 records.
  */
 export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallContext; clock: ClockPort; ids: IdPort;
-    observer: ObserverPort; audit: AuditService; effects: MediaEffects }): MediaLibrary & ChatMedia & ReturnType<typeof createJiniLibraryFiles> & { listPublishedDocuments(input: { context: CallContext }): Promise<readonly Asset['record'][]> } {
+    observer: ObserverPort; audit: AuditService; effects: MediaEffects }): MediaLibrary & ChatMedia & ReturnType<typeof createJiniLibraryFiles> & {
+    listPublishedDocuments(input: { context: CallContext }): Promise<readonly Asset['record'][]>;
+    listPublishedImages(input: { context: CallContext }): Promise<readonly Asset['record'][]> } {
     const scope = required.context.scope;
     const dependencies: JiniMediaDependencies = { ...required.effects, ...catalogMediaRepos({ ...required, publishedOnly: true }),
         clock: { nowMs: () => required.clock.now({}) }, idGen: { newId: () => required.ids.next({}) } };
@@ -101,9 +109,10 @@ export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallC
         readAttachment: (input, options) => attachmentAdapter.read({ ...input, includeDocuments: true }, options),
         readPublishedAttachment: (input, options) => adapter.read({ ...input, includeDocuments: true }, options),
         async listPublishedDocuments({ context }: { context: CallContext }) {
-            if (!sameMediaScope({ expected: scope, context })) throw new MediaValidationError({ message: 'Media scope mismatch' });
-            const records = await dependencies.mediaRepo.list({ workspaceId: scope.workspaceId });
-            return records.filter(record => record.kind === 'document' && record.status === 'active');
+            return (await activeRecords({ scope, context, repo: dependencies.mediaRepo })).filter(record => record.kind === 'document');
+        },
+        async listPublishedImages({ context }: { context: CallContext }) {
+            return (await activeRecords({ scope, context, repo: dependencies.mediaRepo })).filter(record => record.source.contentType?.startsWith('image/'));
         },
         async uploadAttachment(input, options) {
             if (!sameMediaScope({ expected: scope, context: input.context })) return localFailure({ code: 'forbidden', message: 'Media scope mismatch' });

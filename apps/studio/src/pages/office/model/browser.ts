@@ -1,4 +1,5 @@
 /** Browser effects for the Slides page; main.ts injects the document, the API origin and the module loader. */
+import type { slidesLibrary } from './office-slides-library.js';
 import type { renderDeck } from '@jini-ai/office/slides/react';
 import { createPluginPageHost } from '../../../shared/api/plugin-page.js';
 import type { PluginPageBrowser, PluginPageHost } from '../../../shared/api/plugin-page.js';
@@ -34,9 +35,9 @@ function unconnectedPieces({ assets }: { assets: readonly string[] }): string[] 
 
 /** Mount Jini's Office with its own Slides page, adding the approved delete and the refresh signal. */
 export async function mountSlidesPage(required: SlidesOptions & {
-    host: StudioOfficeHost; assets: readonly string[]; entry: string; slides: string; root: HTMLElement; invoke: ReturnType<typeof officeInvoke>; route: OfficeRoute; locale?: string; onSaveFailed?: OnSaveFailed;
+    host: StudioOfficeHost; assets: readonly string[]; entry: string; slides: string; root: HTMLElement; invoke: ReturnType<typeof officeInvoke>; route: OfficeRoute; files: ReturnType<typeof slidesLibrary>; locale?: string; onSaveFailed?: OnSaveFailed;
 }): Promise<MountedOffice> {
-    const { host, deleteDeck, onChanged } = required;
+    const { host, deleteDeck, onChanged, files } = required;
     const mountOffice = exported<MountOffice>({ module: await host.importModule({ path: required.entry }), name: 'mountOffice' });
     const loadSlidesPage = exported<LoadSlidesPage>({ module: await host.importModule({ path: required.slides }), name: 'loadSlidesPage' });
     return mountOffice({ root: required.root, invoke: required.invoke }, {
@@ -46,7 +47,7 @@ export async function mountSlidesPage(required: SlidesOptions & {
         onSaveFailed: required.onSaveFailed,
         loaders: { slides: async () => {
             const page = await loadSlidesPage();
-            return { mount: context => page.mount({ ...context, deleteDeck, onChanged, ui: { renderStructured } }) };
+            return { mount: context => page.mount({ ...context, deleteDeck, onChanged, library: files.library, ui: { renderStructured, ...files.ui } }) };
         } },
     });
 }

@@ -4,7 +4,7 @@ import { studioNavigationTargetSchema } from "@open-marketing/contracts";
 import type { BrowserRoutePort } from "../../features/navigate/index.js";
 import type { StudioRuntime, TimerPort } from "../../shared/api/index.js";
 import { browserVoiceInput } from "./browser-speech.js";
-import { currentRoute, goToRoute } from "../../shared/ui/route-location.js";
+import { currentRoute, goToRoute, recordPath } from "../../shared/ui/route-location.js";
 
 /** Access may itself throw in restricted browser contexts; appearance then uses System. */
 export function browserStorage(required: { host: Window }): Storage | null {
@@ -46,7 +46,7 @@ export function browserRoutes(required: { host: Window }): BrowserRoutePort {
       const parsed = studioNavigationTargetSchema.safeParse(input.target);
       if (!parsed.success) return { ok: false, error: { code: "invalid_input", message: "Unsupported browser route", retryable: false } };
       try {
-        const record = input.record === undefined ? '' : '/' + encodeURIComponent(input.record);
+        const record = input.record === undefined ? '' : '/' + recordPath({ record: input.record });
         goToRoute({ route: parsed.data + record + (input.query ? '?' + input.query : '') }, { host });
         return { ok: true, value: parsed.data };
       }

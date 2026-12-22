@@ -1326,6 +1326,20 @@ it('renames a document that is in no folder by title alone and keeps its other d
     } finally { await f.close(); }
 });
 
+it('lists pictures and presentations for the Slides pickers', async () => {
+    const f = await fixture({ decodeWithSharp: true });
+    try {
+        const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#4499dd' } }).png().toBuffer();
+        const upload = async ({ filename, bytes, kind }: { filename: string; bytes: Buffer; kind: 'media' | 'document' }) =>
+            value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes, filename, kind, contentTypes: ['image/png'] }) }).record.id;
+        const picture = await upload({ filename: 'banner.png', bytes: png, kind: 'media' });
+        const deck = await upload({ filename: 'pitch.pptx', bytes: Buffer.from('PK\u0003\u0004deck'), kind: 'document' });
+        const list = listOfficeLibrary({ media: f.media });
+        expect((await list({ context: f.owner, pattern: 'image' })).items.map(({ id }) => id)).toEqual([picture]);
+        expect((await list({ context: f.owner, pattern: /\.pptx$/iu })).items.map(({ id }) => id)).toEqual([deck]);
+    } finally { await f.close(); }
+});
+
 it('imports a verified XLSX worksheet and erases the local profile with its contact', async () => {
     const f = await fixture();
     try {

@@ -186,8 +186,8 @@ export function readOfficeDocument({ documents, command }: { documents: ReturnTy
 }
 
 export function readOfficeLibrary({ context, value, listLibrary }: { context: CallContext; value: unknown; listLibrary: ReturnType<typeof listOfficeLibrary> }) {
-    const input = z.strictObject({ kind: z.enum(['word', 'sheet', 'pdf']), cursor: idSchema.optional() });
-    const patterns = { word: /\.docx?$/iu, sheet: /\.(csv|tsv|xlsx)$/iu, pdf: /\.pdf$/iu };
+    const input = z.strictObject({ kind: z.enum(['word', 'sheet', 'pdf', 'slides', 'image']), cursor: idSchema.optional() });
+    const patterns = { word: /\.docx?$/iu, sheet: /\.(csv|tsv|xlsx)$/iu, pdf: /\.pdf$/iu, slides: /\.pptx$/iu, image: 'image' as const };
     return officeToolAttempt({ work: () => {
         const { kind, cursor } = input.parse(value);
         return listLibrary({ context, pattern: patterns[kind], cursor });
