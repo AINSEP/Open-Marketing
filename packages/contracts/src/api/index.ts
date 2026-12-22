@@ -275,7 +275,8 @@ export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 export const conversationCursorSchema = z.string().min(1).max(8192);
 export const conversationListSchema = z.strictObject({ items: z.array(conversationSummarySchema).max(100), cursor: conversationCursorSchema.nullable() });
 export type ConversationList = z.infer<typeof conversationListSchema>;
-export const conversationSchema = z.strictObject({ conversation: conversationSummarySchema, messages: z.array(chatMessageSchema).max(100), surfaces: z.array(a2uiSurfacePayloadSchema).max(20).optional(), cursor: conversationCursorSchema.nullable() });
+export const conversationSchema = z.strictObject({ conversation: conversationSummarySchema, messages: z.array(chatMessageSchema).max(100), surfaces: z.array(a2uiSurfacePayloadSchema).max(100).optional(),
+  omittedChartRunIds: z.array(idSchema).max(100).optional().describe('Runs whose saved charts did not fit in this response.'), cursor: conversationCursorSchema.nullable() });
 export type Conversation = z.infer<typeof conversationSchema>;
 export const conversationReadSchema = z.strictObject({ conversationId: idSchema, limit: z.number().int().min(1).max(100), cursor: conversationCursorSchema.optional() });
 export type ConversationRead = z.infer<typeof conversationReadSchema>;

@@ -281,6 +281,41 @@ it('returns the saved chart on conversation read and scopes the source events', 
   ] })]);
  } finally { f.close(); }
 });
+/** Draw charts in one accepted run, the way the live run records them. */
+async function drawnCharts({ f, count, rows }: { f: Awaited<ReturnType<typeof fixture>>; count: number; rows: number }) {
+ const { runId, conversationId } = await accepted({ f });
+ const data = Array.from({ length: rows }, (_, index) => ({ channel: index + '-' + 'x'.repeat(60), clicks: index }));
+ const chart = { id: 'root', component: 'chart.spec', spec: { kind: 'bar', categoryKey: 'channel', data, series: [{ key: 'clicks' }] } };
+ for (let index = 0; index < count; index++) {
+  const operationId = 'render-' + index;
+  value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: index * 2 + 1, kind: 'tool_requested' }),
+   payload: { type: 'tool_requested', call: { operationId, name: 'assistant_render_ui', input: { components: [chart] } } } } }) });
+  value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: index * 2 + 2, kind: 'tool_result' }),
+   payload: { type: 'tool_result', operationId, result: { status: 'completed', output: { surfaceId: 'chart-' + index, runId, invocationId: 'invocation-' + index,
+    frontendSessionId: 'frontend', status: 'rendered', placement: 'chat', charts: [{ renderer: 'fixture' }] } } } } }) });
+ }
+ value({ result: await f.runs.record({ context, event: event({ runId, sequence: count * 2 + 1, kind: 'ended' }) }) });
+ return { runId, history: value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 100 } }) }) };
+}
+it('restores all 30 charts of a long chat', async () => {
+ const f = await fixture();
+ try {
+  const { history } = await drawnCharts({ f, count: 30, rows: 2 });
+  expect(history.surfaces?.map(surface => surface.surfaceId)).toEqual(Array.from({ length: 30 }, (_, index) => 'chart-' + index));
+  expect(history.omittedChartRunIds).toBeUndefined();
+ } finally { f.close(); }
+});
+it('keeps the newest charts under the browser limit and names the run whose older charts are missing', async () => {
+ const f = await fixture();
+ try {
+  const { runId, history } = await drawnCharts({ f, count: 40, rows: 100 });
+  const restored = history.surfaces?.length ?? 0;
+  expect(restored).toBeGreaterThan(0); expect(restored).toBeLessThan(40);
+  expect(history.surfaces?.at(-1)?.surfaceId).toBe('chart-39');
+  expect(history.omittedChartRunIds).toEqual([runId]);
+  expect(Buffer.byteLength(JSON.stringify({ ok: true, value: history }))).toBeLessThanOrEqual(256 * 1024);
+ } finally { f.close(); }
+});
 it('Jini commits acceptance before launch; exact duplicates persist once, changed duplicates and gaps fail', async () => {
  const f = await fixture();
  try {

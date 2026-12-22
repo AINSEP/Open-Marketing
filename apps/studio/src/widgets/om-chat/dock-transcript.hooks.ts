@@ -9,7 +9,7 @@ import { AGENT_FAILURE_EVENT, projectAgentFailureMessage } from '@jini-ai/admin/
 import { formatUserFacingError } from '@jini-ai/core';
 import { agentPluginsPayloadSchema, browserHandoffStateSchema, type ConfirmationCard } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
-import { a2uiSlotId, a2uiSlotName, surfaceSlotData, addonInstallSlot, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
+import { a2uiSlotId, a2uiSlotName, omittedChartsSlotName, surfaceSlotData, addonInstallSlot, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { ResolveAddonName } from '../../shared/api/addon-display-name.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import type { ChartProviderRegistry } from '../../features/chart-providers/index.js';
@@ -120,7 +120,7 @@ export function useDockRegistry(required: TranscriptHost & { providers?: ChartPr
 /** Convert validated history to Jini, including pending slots even before any assistant text.
  * Returns a fresh presentation transcript; session history and authority are unchanged.
  * @example savedMessages({ state, sample: false })
- * @complexity O(messages + cards + surfaces) time/space, bounded to 200/50/20 retained items.
+ * @complexity O(messages + cards + surfaces) time/space; messages and cards are bounded to 200/50 retained items.
  */
 export function savedMessages(required: { state: ChatState; sample?: boolean }): JiniMessage[] {
   const messages = required.state.messages.map<JiniMessage>(message => ({ id: message.id, role: message.role, content: message.text, attachments: message.attachments,
@@ -134,6 +134,10 @@ export function savedMessages(required: { state: ChatState; sample?: boolean }):
     const message = byRun.get(surface.anchorRunId ?? surface.runId);
     if (message) message.events = [...(message.events ?? [{ kind: 'text', text: message.content }]), slot];
     else slots.push(slot);
+  }
+  for (const runId of required.state.omittedChartRunIds ?? []) {
+    const message = byRun.get(runId);
+    if (message) message.events = [...(message.events ?? [{ kind: 'text', text: message.content }]), { kind: 'ext', name: omittedChartsSlotName, data: { id: runId } }];
   }
   if (!slots.length) return messages;
   const last = messages.findLast(message => message.role === 'assistant');
@@ -220,6 +224,7 @@ function registerRenderers(required: { registry: ExtEventRendererRegistry; host:
   }), required.registry.register({ name: addonInstallSlot, renderer: render => createElement(DockAddonInstall, render) }, { slotKey: slotIdentity }),
     required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }),
     required.registry.register({ name: 'om.browser-handoff', renderer: render => createElement(BrowserHandoffLink, { data: render.events.at(-1) }) }),
+    required.registry.register({ name: omittedChartsSlotName, renderer: () => createElement(OmittedCharts) }),
     required.registry.register({ name: 'om.sample-usage', renderer: () => createElement(SampleUsageEvidence) }),
     required.registry.register({ name: a2uiSlotName, renderer: render => createElement(SurfaceSlot, { render, host: required.host, providers: required.providers }) }, { slotKey: slotIdentity })];
   return () => { dispose.forEach(unregister => unregister()); };
@@ -239,6 +244,11 @@ const postMcpUiAnswer: typeof fetch = async (input, init) => {
   if (input !== mcpUiAnswerPath || init?.method !== 'POST') throw new Error('Invalid MCP-UI answer route');
   return window.fetch(mcpUiAnswerPath, { ...init, method: 'POST', credentials: 'same-origin', redirect: 'error' });
 };
+
+function OmittedCharts() {
+  const t = useT();
+  return createElement('p', { role: 'note' }, t('Some charts from this reply are no longer shown. Ask the assistant to draw them again.'));
+}
 
 function SampleUsageEvidence() {
  const t = useT();

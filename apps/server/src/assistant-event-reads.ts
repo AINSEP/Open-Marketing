@@ -62,7 +62,7 @@ export function bindAssistantEventReads(required: { kernel: Pick<KyselyKernel<un
       AND json_extract(request.data, '$.payload.call.name') IN ('assistant_render_ui', 'assistant_chart_surface')
       AND json_extract(receipt.data, '$.payload.result.status') = 'completed'
       AND json_extract(receipt.data, '$.payload.result.output.status') = 'rendered'
-    ORDER BY m.position DESC, receipt.cursor DESC LIMIT 100`);
+    ORDER BY m.position DESC, receipt.cursor DESC LIMIT 500`);
    return rows.reverse().map(row => ({ call: JSON.parse(row.call) as unknown, result: JSON.parse(row.result) as unknown }));
   },
   usageEvidence: required => kernel.query(sql<Record<string, unknown>>`SELECT r.run_id, json_extract(r.settings_json,'$.settings.mode') AS mode,

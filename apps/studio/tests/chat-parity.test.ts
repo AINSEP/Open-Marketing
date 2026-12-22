@@ -13,6 +13,7 @@ import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
 import { chatRecovery, pickerAgents, pickerSelection, recoveryRuntime, runtimeChoice, runtimeInventory, runtimeReadiness, sampleRuntimes } from '../src/widgets/om-chat/runtime.rules.js';
 import { approvalSummary } from '../src/widgets/om-chat/approval-summary.rules.js';
 import { usageEvents } from '../src/features/chat-run/index.js';
+import { updateChatSurface } from '../src/features/chat-run/model/a2ui-slot.js';
 import { createHttpStudioApi, parseStudioEvent } from '../src/shared/api/index.js';
 import { getAgentDef } from '@jini-ai/agent-runtime';
 import { conversationUsage, formatUsageCost } from '@jini-ai/chat';
@@ -632,6 +633,24 @@ it.each(['empty', 'user', 'assistant'] as const)('restores pending cards and sur
     ]);
     expect(state).toEqual(before);
     expect(savedMessages({ state })).toEqual(messages);
+  } finally { host.dispose(); }
+});
+
+it('keeps every chart of a long chat', () => {
+  const payload = (surfaceId: string) => ({ type: 'a2ui' as const, version: 'v1.0' as const, surfaceId, invocationId: 'invocation', runId: 'run', frontendSessionId: 'frontend', messages: [{ version: 'v1.0' }] });
+  const surfaces = Array.from({ length: 30 }, (_, index) => payload('chart-' + index))
+    .reduce<ReturnType<typeof updateChatSurface>>((kept, next) => updateChatSurface({ surfaces: kept, payload: next }), []);
+  expect(surfaces.map(surface => surface.surfaceId)).toEqual(Array.from({ length: 30 }, (_, index) => 'chart-' + index));
+});
+
+it('marks the reply whose saved charts were left out', () => {
+  const host = testStudio();
+  try {
+    const messages = ['old', 'new'].map(runId => ({ id: runId, role: 'assistant' as const, text: runId, runId }));
+    const saved = savedMessages({ state: { ...host.props.session.getSnapshot(), messages, omittedChartRunIds: ['old', 'not-loaded'] } });
+    expect(saved).toHaveLength(2);
+    expect(saved[0].events).toEqual([{ kind: 'text', text: 'old' }, { kind: 'ext', name: 'om.omitted-charts', data: { id: 'old' } }]);
+    expect(saved[1].events).toBeUndefined();
   } finally { host.dispose(); }
 });
 

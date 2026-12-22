@@ -41,26 +41,37 @@ interface Dependencies {
  closeLiveChat?(required: { context: CallContext; conversationId: string }): Promise<Outcome<void>>;
  storedCharts?: Pick<AssistantEventReads, 'chartOperations'> & { clock: ClockPort; ids: IdPort };
  eventReads: Pick<AssistantEventReads, 'usageEvidence' | 'approvalCardRefs'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
+/** Restore the newest charts that fit the browser's response limit, and name the runs whose charts did not.
+ * @complexity O(saved chart operations), at most 100 restored charts. */
 async function conversationSurfaces({ storedCharts, context, conversationId, maxBytes }: {
  storedCharts: Dependencies['storedCharts']; context: CallContext; conversationId: string; maxBytes: number;
-}) {
- if (!storedCharts || maxBytes <= 0) return [];
- const charts = createLiveChartSurfaces();
- charts.restore({ conversationId, operations: await storedCharts.chartOperations({ ...context.scope, conversationId }) });
+}): Promise<Pick<Conversation, 'surfaces' | 'omittedChartRunIds'>> {
+ if (!storedCharts || maxBytes <= 0) return {};
+ const operations = await storedCharts.chartOperations({ ...context.scope, conversationId });
+ const charts = createLiveChartSurfaces({ limit: operations.length });
+ charts.restore({ conversationId, operations });
+ const saved = charts.snapshots({ conversationId }).reverse();
+ const runIds = [...new Set(saved.map(({ origin }) => origin.runId))].slice(0, 100);
+ let remaining = maxBytes - Buffer.byteLength(JSON.stringify(runIds));
+ if (remaining <= 0) return {};
  const surfaces: A2uiSurfacePayload[] = [];
- let remaining = Math.min(64 * 1024, maxBytes);
- for (const { origin, components } of charts.snapshots({ conversationId }).reverse()) {
-  const { surfaceId, invocationId, runId, frontendSessionId } = origin;
-  const messages = prepareUiSurface({ clock: storedCharts.clock, ids: storedCharts.ids, surfaceId, input: { components } });
-  if (!messages.ok) continue;
-  const parsed = a2uiSurfacePayloadSchema.safeParse({ type: 'a2ui', version: 'v1.0', surfaceId, invocationId, runId, frontendSessionId, messages: messages.value });
-  if (!parsed.success) continue;
-  const size = Buffer.byteLength(JSON.stringify(parsed.data));
-  if (size > remaining) break;
-  surfaces.push(parsed.data);
+ const omitted = new Set<string>();
+ for (const { origin, components } of saved) {
+  const surface = restoredSurface({ storedCharts, origin, components });
+  const size = surface ? Buffer.byteLength(JSON.stringify(surface)) + 1 : 0;
+  if (!surface || size > remaining || surfaces.length === 100) { omitted.add(origin.runId); continue; }
+  surfaces.push(surface);
   remaining -= size;
  }
- return surfaces.reverse();
+ const omittedChartRunIds = runIds.filter(runId => omitted.has(runId));
+ return { ...(surfaces.length ? { surfaces: surfaces.reverse() } : {}), ...(omittedChartRunIds.length ? { omittedChartRunIds } : {}) };
+}
+function restoredSurface({ storedCharts, origin, components }: { storedCharts: NonNullable<Dependencies['storedCharts']> }
+ & ReturnType<ReturnType<typeof createLiveChartSurfaces>['snapshots']>[number]): A2uiSurfacePayload | undefined {
+ const { surfaceId, invocationId, runId, frontendSessionId } = origin;
+ const messages = prepareUiSurface({ clock: storedCharts.clock, ids: storedCharts.ids, surfaceId, input: { components } });
+ if (!messages.ok) return;
+ return a2uiSurfacePayloadSchema.safeParse({ type: 'a2ui', version: 'v1.0', surfaceId, invocationId, runId, frontendSessionId, messages: messages.value }).data;
 }
 const defaults: AssistantSettings = { mode: 'sandbox', model: 'sandbox', connectionId: null };
 function modelChoices(required: { declaration?: ModelProvider }) {
@@ -214,9 +225,9 @@ export function createConversations(required: Dependencies): Conversations {
      runId: message.runId, runStatus: message.runStatus,
      ...(message.runId && cardsByRun.has(message.runId) ? { approvalCardIds: cardsByRun.get(message.runId) } : {}),
      ...(message.role === 'assistant' && message.runId && message.events?.some(event => event.kind === 'usage') ? { usage: await readUsage({ eventReads: required.eventReads, runId: message.runId, ...input.context.scope }) } : {}) }))), cursor: page.nextCursor ?? null };
-   const surfaces = input.query.cursor ? [] : await conversationSurfaces({ ...input, storedCharts: required.storedCharts,
-    maxBytes: 256 * 1024 - Buffer.byteLength(JSON.stringify(history)) - 128 });
-   return parseBoundary({ schema: conversationSchema, input: { ...history, ...(surfaces.length ? { surfaces } : {}) } });
+   const charts = input.query.cursor ? {} : await conversationSurfaces({ ...input, storedCharts: required.storedCharts,
+    maxBytes: 256 * 1024 - Buffer.byteLength(JSON.stringify(history)) - 256 });
+   return parseBoundary({ schema: conversationSchema, input: { ...history, ...charts } });
   } }),
   setSettings: input => boundary({ ...input, operation: 'assistant.settings.write', work: async () => {
    const parsed = parseBoundary({ schema: assistantSettingsSchema, input: input.settings });
