@@ -1,5 +1,5 @@
 {
-  "id": "99-post-drafts",
+  "id": "99-drafts",
   "why": "Save a post as a draft with no publisher connected, list it, change it, and delete it behind the card.",
   "guards": "Local draft records only. Nothing is queued, posted or sent.",
   "surfaces": [
