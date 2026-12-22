@@ -8,7 +8,7 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { chartSpecSchema } from '@jini-ai/ui/charts';
 import type { ChartInstance, ChartMountOptions, ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
 import { renderHeading } from './heading.js';
-import { chartOption } from './options.js';
+import { appearanceAttributes, appearanceKey, chartOption } from './options.js';
 import { applyChartTheme } from '@jini-ai/ui/charts/browser';
 
 use([LineChart, BarChart, FunnelChart, HeatmapChart, PieChart, GridComponent, TooltipComponent, LegendComponent, VisualMapComponent, GraphicComponent, LabelLayout, LegacyGridContainLabel, CanvasRenderer]);
@@ -32,35 +32,44 @@ function validate({ spec }: { spec: ChartSpec }): ChartSpec {
   const parsed = chartSpecSchema.safeParse(spec);
   if (!parsed.success) throw new ChartProviderError({ code: 'invalid_spec', cause: parsed.error });
   const next = parsed.data;
-  if (!kinds.includes(next.kind) || !next.categoryKey || next.series.length === 0) throw new ChartProviderError({ code: 'invalid_spec' });
-  if (next.kind === 'combo' && next.series.length !== 2) throw new ChartProviderError({ code: 'invalid_spec' });
-  if (next.data.length * next.series.length > 5000) throw new ChartProviderError({ code: 'invalid_spec' });
-  if (isSingleSeries({ kind: next.kind }) && next.series.length !== 1) throw new ChartProviderError({ code: 'invalid_spec' });
-  validateRows({ spec: next });
+  if (!kinds.includes(next.kind) || !next.categoryKey) throw new ChartProviderError({ code: 'invalid_spec' });
+  if (!validSeriesCount({ spec: next }) || next.data.length * next.series.length > 5000) throw new ChartProviderError({ code: 'invalid_spec' });
+  if (next.kind === 'heatmap' && next.data.length === 0) throw missingHeatmapValue({ key: next.series[0]!.key });
+  for (const [index, row] of next.data.entries()) validateRow({ row, spec: next, rowNumber: index + 1 });
   return next;
 }
 
-function validateRows({ spec }: { spec: ChartSpec }): void {
-  if (spec.kind === 'heatmap' && spec.data.length === 0) throw missingHeatmapValue({ key: spec.series[0]!.key });
-  for (const row of spec.data) validateRow({ row, spec });
+function validSeriesCount({ spec }: { spec: ChartSpec }): boolean {
+  if (spec.kind === 'combo') return spec.series.length === 2;
+  if (isSingleSeries({ kind: spec.kind })) return spec.series.length === 1;
+  return spec.series.length > 0;
 }
 
-function validateRow({ row, spec }: { row: ChartSpec['data'][number]; spec: ChartSpec }): void {
-  const category = row[spec.categoryKey!];
-  if (typeof category !== 'string' && !(typeof category === 'number' && Number.isFinite(category))) throw new ChartProviderError({ code: 'invalid_spec' });
-  for (const series of spec.series) {
-    const value = row[series.key];
-    if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidValue({ kind: spec.kind, key: series.key });
-    if (isSingleSeries({ kind: spec.kind }) && value < 0) throw new ChartProviderError({ code: 'invalid_spec' });
-  }
+function validateRow({ row, spec, rowNumber }: { row: ChartSpec['data'][number]; spec: ChartSpec; rowNumber: number }): void {
+  const categoryKey = spec.categoryKey!;
+  const category = row[categoryKey];
+  if (typeof category !== 'string' && typeof category !== 'number')
+    throw invalidCell({ rowNumber, key: categoryKey, expected: 'a category name or number' });
+  const nonnegative = isSingleSeries({ kind: spec.kind });
+  for (const { key } of spec.series)
+    row[key] = numericCell({ value: row[key], rowNumber, key, nonnegative });
+}
+
+function numericCell({ value, rowNumber, key, nonnegative }: {
+  value: ChartSpec['data'][number][string] | undefined; rowNumber: number; key: string; nonnegative: boolean;
+}): number | null {
+  if (!nonnegative && (value === null || (typeof value === 'string' && !value.trim()))) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidCell({ rowNumber, key, expected: 'a number' });
+  if (nonnegative && value < 0) throw invalidCell({ rowNumber, key, expected: 'a nonnegative number' });
+  return value;
+}
+
+function invalidCell({ rowNumber, key, expected }: { rowNumber: number; key: string; expected: string }): ChartProviderError {
+  return new ChartProviderError({ code: 'invalid_spec', message: `Row ${rowNumber}, column "${key}" must contain ${expected}.` });
 }
 
 function missingHeatmapValue({ key }: { key: string }): ChartProviderError {
   return new ChartProviderError({ code: 'invalid_spec', message: `Heatmap column "${key}" must contain numeric values.` });
-}
-
-function invalidValue({ kind, key }: { kind: ChartSpec['kind']; key: string }): ChartProviderError {
-  return kind === 'heatmap' ? missingHeatmapValue({ key }) : new ChartProviderError({ code: 'invalid_spec' });
 }
 
 function isSingleSeries({ kind }: { kind: ChartSpec['kind'] }): boolean {
@@ -87,15 +96,20 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
   let observer: ResizeObserver | undefined;
   let destroyed = false;
   let current: RenderInput | undefined;
+  let themeSignature: string | undefined;
   let width = 0;
   let height = 0;
   const view = element.ownerDocument.defaultView!;
+  const scheme = view.matchMedia?.('(prefers-color-scheme: dark)');
+  const appearanceObserver = new view.MutationObserver(refreshAppearance);
   const lineY = ({ value }: { value: number }) => chart!.convertToPixel({ yAxisIndex: 1 }, value);
   /** Disconnect callbacks before disposing the renderer; always remove the owned frame. */
   function destroy(_input = {}, _options = {}): void {
     if (destroyed) return;
     destroyed = true;
     observer?.disconnect(); view.removeEventListener('resize', resize);
+    appearanceObserver.disconnect();
+    scheme?.removeEventListener?.('change', refreshAppearance);
     try { chart?.dispose(); }
     catch (cause) { throw new ChartProviderError({ code: 'render_failed', cause }); }
     finally { frame.remove(); }
@@ -115,6 +129,7 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
       else if (width !== plot.clientWidth || height !== plot.clientHeight) chart.resize();
       chart.setOption(nextOption, { notMerge: true });
       current = render;
+      themeSignature = appearanceKey({ element: plot, theme: next.theme }).signature;
       width = plot.clientWidth;
       height = plot.clientHeight;
     } catch (cause) { throw new ChartProviderError({ code: 'render_failed', cause }); }
@@ -130,8 +145,24 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
       height = plot.clientHeight;
     } catch (cause) { options.onError?.(new ChartProviderError({ code: 'render_failed', cause })); }
   }
+  function refreshAppearance(): void {
+    if (destroyed || !current) return;
+    const { signature } = appearanceKey({ element: plot, theme: current.theme });
+    if (signature === themeSignature) return;
+    try {
+      chart!.setOption(chartOption({ ...current, element: plot, lineY, initial: false }), { notMerge: true });
+      themeSignature = signature;
+    }
+    catch (cause) { options.onError?.(new ChartProviderError({ code: 'render_failed', cause })); }
+  }
   try {
     update({ ...input, spec });
+    const root = element.ownerDocument.documentElement;
+    const { scope } = appearanceKey({ element: plot, theme: input.theme });
+    const attributeOptions = { attributeFilter: appearanceAttributes };
+    appearanceObserver.observe(root, attributeOptions);
+    if (scope !== root) appearanceObserver.observe(scope, attributeOptions);
+    scheme?.addEventListener?.('change', refreshAppearance);
     const Observer = (view as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
     if (Observer) { observer = new Observer(resize); observer.observe(plot); }
     else view.addEventListener('resize', resize);

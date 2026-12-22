@@ -12,13 +12,11 @@ import type { CallContext, ToolCall } from '@open-marketing/contracts';
 import { createChartAssets, handleChartAssetRequest } from '../src/inbound/chart-assets.js';
 import type { ExecutablePluginHostDependencies } from '../src/plugin-host.js';
 import { createExecutablePluginHost, executablePackageRoot, retainOmChartProviders } from '../src/plugin-host.js';
+import { createSqlAddonRepository } from '../src/addons.js';
 import { executableHostPorts, bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import Database from 'better-sqlite3';
-import { bootServer, type BootedServer } from '../src/composition/index.js';
-import { createNodeBootIo } from '../src/composition/serve.js';
-import { createOmTools } from '../src/om-tools.js';
-import { chartProviderDefinitions } from '../src/om-tools/workspace.js';
+import type { BootedServer } from '../src/composition/index.js';
 import { createMemoryConfirmationExchange } from '@open-marketing/safety';
 import { chartProviderListSchema, chartProviderPageSchema } from '@open-marketing/contracts';
 import { removeStateRoot } from './state-root.js';
@@ -32,6 +30,8 @@ const stylesheet = '.fixture { color: var(--om-text); }';
 const digest = (required: { text: string }) => 'sha256-' + createHash('sha256').update(required.text).digest('hex');
 
 it('pages large retained inventories and rejects a cursor after a toggle', async () => {
+    const { createOmTools } = await import('../src/om-tools.js');
+    const { chartProviderDefinitions } = await import('../src/om-tools/workspace.js');
     const f = await packageFixture();
     const charts = createChartAssets({});
     const clock = { now: () => 1000 }, ids = { next: () => randomUUID() };
@@ -276,7 +276,7 @@ it.each(['charts-echarts', 'charts-chartjs'])('%s ships a standalone bundle with
     expect(Buffer.from(files.get('server/index.mjs')!).toString()).not.toContain('import');
 });
 
-it('seeds all three chart plugins enabled and preserves revisions and owner disables on restart', async () => {
+it('seeds all three chart plugins enabled, upgrades shipped revisions, and preserves owner disables on restart', async () => {
     const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'om-chart-seed-')));
     const native = new Database(':memory:');
     let binding: ReturnType<typeof bindServerAddons> | undefined;
@@ -309,6 +309,15 @@ it('seeds all three chart plugins enabled and preserves revisions and owner disa
         const asset = providers.find(provider => provider.id === 'plugin.recharts')!.javascript;
         expect((await binding.handleChartRequest({ context, request: { method: 'GET', path: asset } })).status).toBe(200);
         expect(await binding.addons.setEnabled({ context, request: { kind: 'plugin', id: 'charts-recharts', enabled: false } })).toMatchObject({ ok: true });
+        const repo = createSqlAddonRepository({ db });
+        const shippedRevisions = new Map([
+            ['charts-echarts', 'e1ebe2f1fbf0a8ef7d4523014763398c945a9b8b406e70f534cbe2c4fb352be5'],
+            ['charts-chartjs', '79aeab019b023bdb34fd57c7df174c6802e580e378c2a1557717c988b10d6f04'],
+        ]);
+        for (const addon of initial.value.items) {
+            const revision = shippedRevisions.get(addon.id);
+            if (revision) await repo.save({ context, addon: { ...addon, revision } });
+        }
         await binding.dispose();
         binding = bindServerAddons(dependencies);
         expect(await binding.start()).toEqual({ ok: true, value: undefined });
@@ -320,6 +329,8 @@ it('seeds all three chart plugins enabled and preserves revisions and owner disa
 });
 
 it('dispatches chart inventory/assets through real boot owner authentication and enable/disable', async () => {
+    const { bootServer } = await import('../src/composition/index.js');
+    const { createNodeBootIo } = await import('../src/composition/serve.js');
     const root = await fs.mkdtemp(join(tmpdir(), 'om-chart-http-'));
     let server: BootedServer | undefined;
     try {

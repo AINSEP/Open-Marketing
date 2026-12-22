@@ -38,3 +38,15 @@ export function readableAssistantMessage({ message }: { message: ChatMessage }):
   return { ...message, content: supportedHeadings({ text: message.content }),
     ...(message.events ? { events: readableEvents({ events: message.events }) } : {}) };
 }
+
+/** Jini updates the transcript array while retaining unchanged message objects. */
+export function createTranscriptProjection({ project }: { project: (input: { message: ChatMessage }) => ChatMessage }) {
+  const cached = new WeakMap<ChatMessage, ChatMessage>();
+  return ({ messages }: { messages: readonly ChatMessage[] }) => messages.map(message => {
+    const existing = cached.get(message);
+    if (existing) return existing;
+    const rendered = project({ message });
+    cached.set(message, rendered);
+    return rendered;
+  });
+}
