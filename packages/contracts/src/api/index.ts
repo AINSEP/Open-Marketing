@@ -336,6 +336,10 @@ export const toolResultOutputSchema = z.unknown()
  .pipe(z.json())
  .refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= fileToolOutputMaxBytes, "Tool output exceeds its byte limit");
 
+/** A tool output that is a picture. The agent shows the model the image itself and saves only the text in the conversation. */
+export const toolImageOutputSchema = z.strictObject({ image: z.strictObject({ mimeType: z.enum(['image/jpeg', 'image/png']), data: z.base64().min(1) }), text: z.string() });
+export type ToolImageOutput = z.infer<typeof toolImageOutputSchema>;
+
 /** Pending means no tool output yet. A completed result carries the actual bounded output. */
 export const toolResultSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("completed"), output: toolResultOutputSchema }),

@@ -519,6 +519,20 @@ it('bounds retained bytes and keeps a terminal error when a provider floods larg
     } finally { await runtime.dispose({}); await f.dispose(); }
 });
 
+it('shows the model a tool picture as an image and saves only its text', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const data = Buffer.from('drawn slide').toString('base64');
+    f.client.executeTool = async () => ({ ok: true, value: { status: 'completed', output: { image: { mimeType: 'image/jpeg', data }, text: 'Slide 1 of 4.' } } });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(async () => expect((await f.events()).at(-1)?.kind).toBe('ended'));
+        expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([{ type: 'tool_result', tool_use_id: 'provider-call', content: [
+            { type: 'text', text: 'Slide 1 of 4.' }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }] }]);
+        const saved = f.published.filter(event => event.kind === 'tool_result').map(event => toolResultPayloadSchema.parse(event.payload).result);
+        expect(saved).toEqual([{ status: 'completed', output: { text: 'Slide 1 of 4.' } }]);
+    } finally { await f.dispose(); }
+});
+
 it('finishes an answer that reads more than 2 MB and shortens only its saved history', async () => {
     const reads = 16;
     const f = await fixture({ transport: 'memory',

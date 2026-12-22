@@ -46,6 +46,33 @@ export function officePdfTools({ library }: { library: Library }) {
                 const file = await readPdf({ library, context, id: value.id });
                 return extractPage({ api: await getApi(), file, page: value.page, offset: value.offset });
             } }),
+        define({ name: 'find_text', policy: 'read', capability: 'Find a word or phrase in a Library PDF and list the pages that contain it',
+            schema: target.extend({ text: z.string().trim().min(1).max(200) }),
+            work: async ({ context, value }) => {
+                const file = await readPdf({ library, context, id: value.id });
+                return findText({ api: await getApi(), file, text: value.text });
+            } }),
+        define({ name: 'merge', policy: 'write', capability: 'Combine PDFs from the Library, in the given order, into one new PDF',
+            schema: z.strictObject({ ids: z.array(target.shape.id).min(2).max(20), name: z.string().trim().min(1).max(200).describe('Name for the new file.') }),
+            work: async ({ context, value, signal }) => {
+                const files = await Promise.all(value.ids.map(id => readPdf({ library, context, id })));
+                const bytes = pdfValue({ result: await (await getApi()).merge({ files }) });
+                return library.save({ context, signal, file: { name: baseName({ name: value.name }) + '.pdf', mimeType: 'application/pdf', bytes } });
+            } }),
+        define({ name: 'split', policy: 'write', capability: 'Save page ranges of a Library PDF as separate new PDFs',
+            schema: target.extend({ ranges: z.array(z.strictObject({ start: page, end: page })).min(1).max(20)
+                .describe('One-based page ranges, including both ends. Each range becomes one file.') }),
+            work: async ({ context, value, signal }) => {
+                const file = await readPdf({ library, context, id: value.id });
+                const parts = pdfValue({ result: await (await getApi()).split({ bytes: file.bytes, ranges: value.ranges }) });
+                const files = [];
+                for (const [index, bytes] of parts.entries()) {
+                    const { start, end } = value.ranges[index]!;
+                    const name = baseName(file) + (start === end ? ' page ' + start : ' pages ' + start + '-' + end) + '.pdf';
+                    files.push(await library.save({ context, signal, file: { name, mimeType: 'application/pdf', bytes } }));
+                }
+                return { files };
+            } }),
         edit({ name: 'rotate_pages', capability: 'Save a PDF copy with selected one-based pages rotated',
             schema: selection.extend({ degrees: z.union([z.literal(90), z.literal(180), z.literal(270), z.literal(-90), z.literal(-180), z.literal(-270)]) }),
             apply: ({ api, file, value }) => api.rotate({ bytes: file.bytes, pages: value.pages, degrees: value.degrees }) }),
@@ -106,6 +133,23 @@ async function extractPage({ api, file, page, offset }: { api: PdfApi; file: Off
     const text = pages[0]?.text ?? '';
     const next = Math.min(text.length, offset + 10_000);
     return { page, text: text.slice(offset, next), ...(next < text.length ? { nextOffset: next } : { nextPage: page + 1 }) };
+}
+
+const maxMatches = 50;
+
+function baseName({ name }: { name: string }) {
+    return name.replace(/\.pdf$/iu, '');
+}
+
+async function findText({ api, file, text }: { api: PdfApi; file: OfficeFile; text: string }) {
+    const pages = pdfValue({ result: await api.extractText({ bytes: file.bytes }) });
+    // PDF text breaks lines inside phrases, so any run of spaces matches any other.
+    const words = text.split(/\s+/u).map(word => word.replace(/[\\^$.*+?()[\]{}|/-]/gu, '\\$&'));
+    const pattern = new RegExp(words.join('\\s+'), 'giu');
+    const matches = pages.flatMap(({ page, text: content }) => Array.from(content.matchAll(pattern), ({ 0: { length }, index }) =>
+        ({ page, context: content.slice(Math.max(0, index - 80), index + length + 80).replace(/\s+/gu, ' ').trim() })));
+    return { count: matches.length, pages: [...new Set(matches.map(({ page }) => page))].slice(0, 500), matches: matches.slice(0, maxMatches),
+        ...(pages.some(({ text: content }) => content.trim()) ? {} : { message: 'This PDF has no selectable text, so it may be a scan.' }) };
 }
 
 export function bindOfficePdfReads({ library }: { library: Library }) {

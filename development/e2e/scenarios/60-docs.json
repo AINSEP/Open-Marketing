@@ -1,6 +1,6 @@
 {
   "id": "60-docs",
-  "why": "Draft a launch brief, revise and undo it, keep a draft copy, round-trip it through Word, approve moving it to Trash, restore it, then open the copy on the Docs page.",
+  "why": "Draft a launch brief, revise and undo it, keep a draft copy and add a budget section to it, suggest a new figure and accept it, round-trip it through Word, approve moving it to Trash, restore it, then open the copy on the Docs page.",
   "guards": "Only the synthetic brief in this disposable workspace can receive the exact Trash approval. The Word file is saved to the local Library.",
   "surfaces": ["web"],
   "live": false,
@@ -13,7 +13,7 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Keep a draft copy of the launch brief, make a Word version and open that as a new document, then move the original to Trash and bring it back.",
+      "text": "Keep a draft copy of the launch brief with a 7,500 dollar creator budget added, suggest raising it to 8,000 dollars and accept that, make a Word version and open that as a new document, then move the original to Trash and bring it back.",
       "decisions": [
         {
           "choice": "allow",
@@ -28,7 +28,8 @@
     {"do": "visible", "target": {"css": ".jini-office-docs-title:has-text('Lumen Beauty launch brief draft')"}},
     {"do": "reload"},
     {"do": "visible", "target": {"css": ".jini-office-docs-title:has-text('Lumen Beauty launch brief draft')"}},
-    {"do": "visible", "target": {"css": ".jini-office-docs-word-processor:has-text('25-34 year olds')"}}
+    {"do": "visible", "target": {"css": ".jini-office-docs-word-processor:has-text('Launch the Glow Drops to 25-34 year olds')"}},
+    {"do": "visible", "target": {"css": ".jini-office-docs-word-processor strong:has-text('USD 8,000 for creators.')"}}
   ],
   "modelTurns": [
     {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_doc_list", "input": {}}}]},
@@ -39,6 +40,30 @@
     },
     {
       "after": "om_doc_duplicate",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_doc_insert", "input": {"id": "{{result.om_doc_duplicate.id}}", "revision": "{{result.om_doc_duplicate.revision}}", "markdown": "## Budget\n\nUSD 5,000 for creators."}}}]
+    },
+    {
+      "after": "om_doc_insert",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_doc_replace_section", "input": {"id": "{{result.om_doc_insert.id}}", "revision": "{{result.om_doc_insert.revision}}", "section": 2, "markdown": "## Creator budget\n\nUSD 7,500 for creators."}}}]
+    },
+    {
+      "after": "om_doc_replace_section",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_doc_replace_text", "input": {"id": "{{result.om_doc_replace_section.id}}", "revision": "{{result.om_doc_replace_section.revision}}", "find": "Glow serum", "replace": "Glow Drops"}}}]
+    },
+    {
+      "after": "om_doc_replace_text",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_doc_format", "input": {"id": "{{result.om_doc_replace_text.id}}", "revision": "{{result.om_doc_replace_text.revision}}", "section": 2, "bold": true}}}]
+    },
+    {
+      "after": "om_doc_format",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_doc_replace_text", "input": {"id": "{{result.om_doc_format.id}}", "revision": "{{result.om_doc_format.revision}}", "suggest": true, "find": "7,500", "replace": "8,000"}}}]
+    },
+    {
+      "after": "om_doc_replace_text",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_doc_accept", "input": {"id": "{{result.om_doc_replace_text.id}}", "revision": "{{result.om_doc_replace_text.revision}}"}}}]
+    },
+    {
+      "after": "om_doc_accept",
       "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_doc_export", "input": {"id": "{{brief.id}}", "revision": "{{undone.revision}}", "format": "docx"}}}]
     },
     {
@@ -71,6 +96,12 @@
     "calls": [
       {"name": "om_doc_list", "result": {"status": "completed", "output": {"items": [{"id": "{{brief.id}}", "title": "Lumen Beauty launch brief", "revision": 4, "trashed": false}]}}},
       {"name": "om_doc_duplicate", "result": {"status": "completed", "output": {"title": "Lumen Beauty launch brief draft", "revision": 1, "canUndo": false}}},
+      {"name": "om_doc_insert", "result": {"status": "completed", "output": {"title": "Lumen Beauty launch brief draft", "revision": 2, "canUndo": true}}},
+      {"name": "om_doc_replace_section", "result": {"status": "completed", "output": {"revision": 3}}},
+      {"name": "om_doc_replace_text", "result": {"status": "completed", "output": {"revision": 4}}},
+      {"name": "om_doc_format", "result": {"status": "completed", "output": {"revision": 5}}},
+      {"name": "om_doc_replace_text", "result": {"status": "completed", "output": {"revision": 6, "pending": 1}}},
+      {"name": "om_doc_accept", "result": {"status": "completed", "output": {"revision": 7}}},
       {
         "name": "om_doc_export",
         "input": {"id": "{{brief.id}}", "revision": "{{undone.revision}}", "format": "docx"},

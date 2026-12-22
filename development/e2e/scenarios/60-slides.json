@@ -1,6 +1,6 @@
 {
   "id": "60-slides",
-  "why": "Edit a report deck with every slide tool, export it to a real PDF, approve deleting a second deck, then open the remaining deck on the Slides page.",
+  "why": "Edit a report deck with every slide tool, look at a drawn slide, export it to a real PDF, approve deleting a second deck, then open the remaining deck on the Slides page.",
   "guards": "Only the synthetic draft deck in this disposable workspace can receive the exact deletion approval. The PDF is drawn by the installed Chrome and saved to the local Library.",
   "surfaces": ["web"],
   "live": false,
@@ -91,7 +91,7 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Export the November results slides as a PDF, delete the Outline draft deck and list what is left.",
+      "text": "Check how the results slide looks, export the November results slides as a PDF, delete the Outline draft deck and list what is left.",
       "decisions": [
         {
           "choice": "allow",
@@ -114,6 +114,11 @@
     {
       "after": "om_deck_get",
       "resultIncludes": ["November results"],
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_deck_capture", "input": {"id": "{{created.id}}", "revision": "{{renamed.revision}}", "slideId": "{{created.slides.0.id}}"}}}]
+    },
+    {
+      "after": "om_deck_capture",
+      "resultIncludes": ["Slide 2 of 4"],
       "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_deck_export", "input": {"id": "{{created.id}}", "revision": "{{renamed.revision}}", "format": "pdf"}}}]
     },
     {
@@ -186,6 +191,12 @@
             "style": {"footer": "Lumen Beauty"}
           }
         }
+      },
+      {
+        "name": "om_deck_capture",
+        "input": {"id": "{{created.id}}", "revision": "{{renamed.revision}}", "slideId": "{{created.slides.0.id}}"},
+        "result": {"status": "completed", "output": {"text": "Slide 2 of 4, {{created.slides.0.id}}, deck revision 10."}},
+        "receipt": {"status": "completed"}
       },
       {
         "name": "om_deck_export",

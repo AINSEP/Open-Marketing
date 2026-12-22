@@ -1,18 +1,22 @@
 /** Slide decks end to end on OM's side: Jini's real slide tools and SQLite store, a stand-in Library and a
  * stand-in Chrome. No browser is started here; a real Chrome PDF needs its own check. */
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { strFromU8, unzipSync } from 'fflate';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
-import type { CallContext, Outcome } from '@open-marketing/contracts';
+import { toolImageOutputSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { bindOffice } from '../src/composition/office.js';
 import { bindOfficeFiles, openChromeCapture } from '../src/composition/office-files.js';
 import { loadBundledOffice } from '../src/composition/office-package.js';
 import { bundledOffice } from '../src/composition/serve.js';
+import { compactToolPicture } from '../src/composition/tool-picture.js';
 import { handleOfficePageRequest, officeAssetPrefix, officeCommandPath, officeEntryPath } from '../src/inbound/office-page.js';
 import { createPluginPage, type PluginPageReader } from '../src/inbound/plugin-page.js';
+import { fitsToolOutput } from '../src/om-tool-schema.js';
 import type { HttpRequest } from '../src/ports.js';
 import { createFixture } from './boot-fixture.js';
 
@@ -101,7 +105,7 @@ describe('slide tools for the assistant', () => {
         expect(Object.fromEntries(office.definitions.map(({ name, policy }) => [name, policy]))).toEqual({
             om_deck_list: 'read', om_deck_get: 'read', om_deck_create: 'write', om_deck_add_slide: 'write', om_deck_update_slide: 'write',
             om_deck_duplicate_slide: 'write', om_deck_move_slide: 'write', om_deck_move_to: 'write', om_deck_remove_slide: 'write',
-            om_deck_rename: 'write', om_deck_set_style: 'write', om_deck_apply_theme: 'write', om_deck_undo: 'write', om_deck_export: 'write', om_deck_delete: 'destructive' });
+            om_deck_rename: 'write', om_deck_set_style: 'write', om_deck_apply_theme: 'write', om_deck_undo: 'write', om_deck_capture: 'read', om_deck_export: 'write', om_deck_delete: 'destructive' });
         expect(office.definitions.filter(({ prepareReview }) => prepareReview).map(({ name }) => name)).toEqual(['om_deck_delete']);
         const add = office.definitions.find(({ name }) => name === 'om_deck_add_slide')!;
         expect(add.inputSchema).toMatchObject({ type: 'object', required: expect.arrayContaining(['id', 'revision', 'slide']) });
@@ -135,7 +139,7 @@ describe('slide tools for the assistant', () => {
         const attempts = [['get', { id: deck.id }], ['add_slide', { ...target, slide: reportDeck.slides[0] }], ['update_slide', { ...target, slideId, patch: { title: 'Taken' } }],
             ['duplicate_slide', { ...target, slideId }], ['move_slide', { ...target, slideId, direction: 'down' }], ['move_to', { ...target, slideId, position: 2 }],
             ['remove_slide', { ...target, slideId }], ['rename', { ...target, title: 'Taken' }], ['set_style', { ...target, style: { footer: 'Taken' } }], ['apply_theme', { ...target, theme: 'fern' }],
-            ['undo', target], ['export', { ...target, format: 'pdf' }], ['delete', target]] as const;
+            ['undo', target], ['capture', { ...target, slideId }], ['export', { ...target, format: 'pdf' }], ['delete', target]] as const;
         for (const [name, input] of attempts)
             expect(await call({ name: 'om_deck_' + name, input, context: otherWorkspace }), name).toMatchObject({ ok: false });
         expect(await tool({ name: 'om_deck_delete' }).prepareReview!({ context: otherWorkspace, input: target })).toMatchObject({ ok: false });
@@ -143,6 +147,25 @@ describe('slide tools for the assistant', () => {
         expect(await office.run({ id: 'deck.get', actor: 'user', context: otherWorkspace, value: { id: deck.id } })).toMatchObject({ ok: false });
         expect(await call({ name: 'om_deck_get', input: { id: deck.id } })).toMatchObject({ ok: true, value: { title: 'November report', revision: 1 } });
     } }));
+
+    it('shows the assistant one drawn slide as a small JPEG', async () => withOffice({ work: async ({ call, capture }) => {
+        const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
+        const slideId = deck.slides[0]!.id;
+        const shot = await call({ name: 'om_deck_capture', input: { id: deck.id, revision: 1, slideId } });
+        expect(shot).toMatchObject({ ok: true, value: { text: `Slide 1 of 2, ${slideId}, deck revision 1.` } });
+        const { image } = toolImageOutputSchema.parse(shot.ok ? shot.value : undefined);
+        expect(image.mimeType).toBe('image/jpeg');
+        expect([...Buffer.from(image.data, 'base64').subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+        expect(capture.loaded.join('')).toContain('Leads rose 12%');
+        expect(await call({ name: 'om_deck_capture', input: { id: deck.id, revision: 2, slideId } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    } }));
+
+    it('shrinks a detailed picture until it fits in a tool result', async () => {
+        const noise = await sharp(randomBytes(960 * 540 * 3), { raw: { width: 960, height: 540, channels: 3 } }).png().toBuffer();
+        const picture = await compactToolPicture({ content: [{ type: 'image', mimeType: 'image/png', data: noise.toString('base64') }, { type: 'text', text: 'Slide 1 of 1.' }] });
+        expect(picture).toMatchObject({ ok: true, value: { text: 'Slide 1 of 1.' } });
+        expect(fitsToolOutput({ value: picture.ok ? picture.value : undefined })).toBe(true);
+    });
 
     it('names the deck on the delete card, then deletes only the revision the owner saw', async () => withOffice({ work: async ({ call, tool }) => {
         const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });

@@ -1,7 +1,7 @@
 {
   "id": "60-spreadsheets",
-  "why": "Keep a channel budget, undo a wrong figure, export it to Excel, open that file as a new spreadsheet, then open it on the Spreadsheets page.",
-  "guards": "Only synthetic budget figures in this disposable workspace are written. The Excel file is saved to the local Library. OM never creates suggestions, so accepting them must report a failure.",
+  "why": "Keep a channel budget, undo a wrong figure, total it and save the total, suggest a new figure and accept it, export it to Excel, open that file as a new spreadsheet, then open it on the Spreadsheets page.",
+  "guards": "Only synthetic budget figures in this disposable workspace are written. The Excel file is saved to the local Library.",
   "surfaces": ["web"],
   "live": false,
   "seed": [
@@ -11,7 +11,7 @@
     {"do": "tool", "name": "om_sheet_undo", "save": "undone", "input": {"id": "{{budget.id}}", "revision": "{{mistake.revision}}"}}
   ],
   "steps": [
-    {"do": "prompt", "text": "Check the Q1 channel budget, then give me an Excel copy and open that copy as its own spreadsheet."},
+    {"do": "prompt", "text": "Check and total the Q1 channel budget, save the total as a CSV, suggest 900 for Social and accept that, then give me an Excel copy and open that copy as its own spreadsheet."},
     {"do": "navigate", "route": "/spreadsheets"},
     {"do": "click", "target": {"css": ".jini-office-spreadsheets__file button:has-text('Q1 channel budget.xlsx')"}},
     {"do": "visible", "target": {"css": "section.jini-office-spreadsheets h2[data-title]:has-text('Q1 channel budget.xlsx')"}},
@@ -29,11 +29,30 @@
     {
       "after": "om_sheet_read_range",
       "resultIncludes": ["Social"],
-      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_sheet_accept", "input": {"id": "{{budget.id}}", "revision": "{{undone.revision}}"}}}]
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_sheet_inspect", "input": {"id": "{{budget.id}}"}}}]
+    },
+    {
+      "after": "om_sheet_inspect",
+      "resultIncludes": ["Spend (USD)"],
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_sheet_query", "input": {"id": "{{budget.id}}", "sql": "SELECT SUM(\"Spend (USD)\") AS total FROM sheet"}}}]
+    },
+    {
+      "after": "om_sheet_query",
+      "resultIncludes": ["2000"],
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_sheet_save_result", "input": {"id": "{{budget.id}}", "sql": "SELECT SUM(\"Spend (USD)\") AS total FROM sheet", "name": "Q1 total"}}}]
+    },
+    {
+      "after": "om_sheet_save_result",
+      "resultIncludes": ["Q1 total.csv"],
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_sheet_write_cells", "input": {"id": "{{budget.id}}", "revision": "{{undone.revision}}", "suggest": true, "patch": {"op": "sheet.set_range", "range": "B3", "values": [[900]]}}}}]
+    },
+    {
+      "after": "om_sheet_write_cells",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_sheet_accept", "input": {"id": "{{budget.id}}", "revision": "{{result.om_sheet_write_cells.revision}}"}}}]
     },
     {
       "after": "om_sheet_accept",
-      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_sheet_export", "input": {"id": "{{budget.id}}", "revision": "{{undone.revision}}", "format": "xlsx"}}}]
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_sheet_export", "input": {"id": "{{budget.id}}", "revision": "{{result.om_sheet_accept.revision}}", "format": "xlsx"}}}]
     },
     {
       "after": "om_sheet_export",
@@ -44,7 +63,7 @@
       "after": "om_sheet_import",
       "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_sheet_read_range", "input": {"id": "{{result.om_sheet_import.id}}", "range": "A1:B3"}}}]
     },
-    {"after": "om_sheet_read_range", "text": ["The Excel copy is in your Library and open as a new spreadsheet. There were no suggestions to accept."]}
+    {"after": "om_sheet_read_range", "text": ["The Excel copy is in your Library and open as a new spreadsheet. It includes the accepted figure of 900 for Social."]}
   ],
   "expect": {
     "operationReceipts": [
@@ -56,15 +75,19 @@
     "calls": [
       {"name": "om_sheet_list", "result": {"status": "completed", "output": {"items": [{"id": "{{budget.id}}", "title": "Q1 channel budget", "revision": 4}]}}},
       {"name": "om_sheet_read_range", "result": {"status": "completed", "output": {"id": "{{budget.id}}", "revision": 4, "sheet": "Sheet1", "values": [["Channel", "Spend (USD)"], ["Search", 1200], ["Social", 800]]}}},
-      {"name": "om_sheet_accept", "result": {"error": {"code": "unavailable"}}},
+      {"name": "om_sheet_inspect", "result": {"status": "completed", "output": {"sheet": "Sheet1", "sheets": ["Sheet1"], "rowCount": 2, "columnCount": 2, "columns": [{"name": "Channel", "type": "VARCHAR"}, {"name": "Spend (USD)", "type": "DOUBLE"}]}}},
+      {"name": "om_sheet_query", "result": {"status": "completed", "output": {"columns": ["total"], "rows": [[2000]], "truncated": false}}},
+      {"name": "om_sheet_save_result", "result": {"status": "completed", "output": {"name": "Q1 total.csv"}}, "receipt": {"status": "completed"}},
+      {"name": "om_sheet_write_cells", "result": {"status": "completed", "output": {"revision": 5, "pending": 1}}},
+      {"name": "om_sheet_accept", "result": {"status": "completed", "output": {"revision": 6}}},
       {
         "name": "om_sheet_export",
-        "input": {"id": "{{budget.id}}", "revision": "{{undone.revision}}", "format": "xlsx"},
+        "input": {"id": "{{budget.id}}", "revision": 6, "format": "xlsx"},
         "result": {"status": "completed", "output": {"name": "Q1 channel budget.xlsx"}},
         "receipt": {"status": "completed"}
       },
       {"name": "om_sheet_import", "result": {"status": "completed", "output": {"title": "Q1 channel budget.xlsx", "revision": 1}}},
-      {"name": "om_sheet_read_range", "result": {"status": "completed", "output": {"revision": 1, "values": [["Channel", "Spend (USD)"], ["Search", 1200], ["Social", 800]]}}}
+      {"name": "om_sheet_read_range", "result": {"status": "completed", "output": {"revision": 1, "values": [["Channel", "Spend (USD)"], ["Search", 1200], ["Social", 900]]}}}
     ],
     "cards": 0,
     "noPost": true

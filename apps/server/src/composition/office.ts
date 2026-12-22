@@ -11,6 +11,7 @@ import type { OmToolDefinition } from '../om-tool-types.js';
 import { scopeKey } from './calendar.js';
 import { localFailure } from './local-auth.js';
 import type { OfficeFiles } from './office-files.js';
+import { compactToolPicture } from './tool-picture.js';
 
 type Stores = { decks: DeckStore; markups: ReturnType<typeof openSlideMarkups> };
 type Actor = 'user' | 'agent';
@@ -19,7 +20,7 @@ type RunInput = { id: string; actor: Actor; context: CallContext; value: unknown
 
 /** Jini's slide tools the assistant gets, as om_deck_*. The others open, present or draw the page itself. */
 const assistantTools = new Set(['list', 'get', 'create', 'add_slide', 'update_slide', 'duplicate_slide', 'move_slide', 'move_to',
-    'remove_slide', 'rename', 'set_style', 'apply_theme', 'undo', 'export'].map(name => 'deck.' + name));
+    'remove_slide', 'rename', 'set_style', 'apply_theme', 'undo', 'capture', 'export'].map(name => 'deck.' + name));
 /** These read the Library through its own database calls, so they must not hold the connection lease. */
 const libraryTools = new Set(['chart', 'image', 'preview', 'capture', 'export'].map(name => 'deck.' + name));
 const storesMax = 64;
@@ -27,6 +28,8 @@ const failureCodes: Readonly<Record<string, AppError['code']>> = {
     'stale-revision': 'conflict', 'stale-delete-revision': 'conflict', 'already-exists': 'conflict', cancelled: 'cancelled',
     'missing-capability': 'unavailable', 'io-failed': 'unavailable', 'transaction-closed': 'unavailable', 'transaction-failed': 'unavailable',
 };
+const pictureOutput = z.object({ content: z.array(z.discriminatedUnion('type', [
+    z.object({ type: z.literal('image'), mimeType: z.string(), data: z.string() }), z.object({ type: z.literal('text'), text: z.string() })])) });
 const deleteInput = z.strictObject({ id: idSchema.describe('Deck slug or ID from om_deck_list.'),
     revision: z.number().int().positive().describe('Current deck revision from om_deck_get.') });
 export type Office = ReturnType<typeof bindOffice>;
@@ -107,7 +110,11 @@ function toolDefinition({ tool, run }: { tool: ToolRegistration; run(input: RunI
     const { id, description, inputSchema, readOnly } = tool.descriptor;
     const text = assistantText({ text: description ?? '' });
     const base = serviceDefinition({ name: assistantToolName({ id }), capability: text.replace(/\.$/, ''), schema: z.record(z.string(), z.unknown()),
-        policy: readOnly ? 'read' : 'write', invoke: ({ context, value, signal }) => run({ id, actor: 'agent', context, value, signal }) });
+        policy: readOnly ? 'read' : 'write',
+        invoke: async ({ context, value, signal }) => {
+            const result = await run({ id, actor: 'agent', context, value, signal });
+            return id === 'deck.capture' && result.ok ? settle({ work: () => compactToolPicture(pictureOutput.parse(result.value)) }) : result;
+        } });
     // Expose Jini's own input schema; Jini validates every field again when the tool runs.
     return { ...base, description: text, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(JSON.parse(assistantText({ text: JSON.stringify(inputSchema) }))) };
 }
