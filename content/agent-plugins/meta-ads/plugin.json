@@ -16,6 +16,7 @@
         "instagram_media_insights": "instagram reach, reel statistics, engagement metrics, media interactions"
       },
       "toolInputSchemas": {
+        "campaign.validate.v1": {"examples": [{"operationId": "example-reference", "plan": {}}]},
         "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["201"]}]},
         "campaign_deploy_paused": {"examples": [{"plan": {"campaign": {"kind": "create-campaign", "name": "Example campaign", "objective": "OUTCOME_TRAFFIC", "specialAdCategories": []}, "adset": {"kind": "create-adset", "name": "Example group", "campaignId": {"from": "campaign"}, "targeting": {"age_min": 18, "age_max": 65}, "billingEvent": "IMPRESSIONS", "optimizationGoal": "LINK_CLICKS", "dailyBudgetMinor": 1000, "schedule": {"start": 1911945600000, "end": 1912032000000}}, "ad": {"kind": "create-ad", "name": "Example ad", "adsetId": {"from": "adset"}, "creativeId": "123", "destinationUrl": "https://example.test"}}}]},
         "instagram_media_insights": {"examples": [{"mediaId": "804"}]},
@@ -135,7 +136,7 @@
           "capabilityId": "campaign.create-paused.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "37fa8f55e9d8607e1f326f11319442fec93f03a4ea751645fd5476244985d410",
+          "schemaFingerprint": "c8e91686084c73c10e6c62851ae4745d80e6a774d1b7a406e6f1f285929b5f32",
           "admitted": true,
           "effects": [
             "write"
@@ -262,10 +263,20 @@
           ]
         },
         {
+          "capabilityId": "campaign.validate.v1",
+          "version": 1,
+          "pluginId": "meta-ads",
+          "schemaFingerprint": "a3a316c91e2568d63bb90f9acacdba5660b65a1b2cc7aa48b85f0a1b0635c131",
+          "admitted": true,
+          "effects": [
+            "read"
+          ]
+        },
+        {
           "capabilityId": "report.metrics.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "a00f591fd501776f9d7b84b81b68f0f2f01d3e1663d44778bc00097ff643fb01",
+          "schemaFingerprint": "a3a316c91e2568d63bb90f9acacdba5660b65a1b2cc7aa48b85f0a1b0635c131",
           "admitted": true,
           "effects": [
             "read"
@@ -275,7 +286,7 @@
           "capabilityId": "campaign.status.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "a00f591fd501776f9d7b84b81b68f0f2f01d3e1663d44778bc00097ff643fb01",
+          "schemaFingerprint": "a3a316c91e2568d63bb90f9acacdba5660b65a1b2cc7aa48b85f0a1b0635c131",
           "admitted": true,
           "effects": [
             "read"
@@ -285,7 +296,7 @@
           "capabilityId": "tracking.tag.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "a00f591fd501776f9d7b84b81b68f0f2f01d3e1663d44778bc00097ff643fb01",
+          "schemaFingerprint": "a3a316c91e2568d63bb90f9acacdba5660b65a1b2cc7aa48b85f0a1b0635c131",
           "admitted": true,
           "effects": [
             "read"

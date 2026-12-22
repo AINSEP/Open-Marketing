@@ -1,3 +1,4 @@
+import { validateCampaignDeployment } from "./campaign-deployment.js";
 import { metaCurrencyExponent } from "./reporting.js";
 import { z } from "zod";
 import { capabilityCatalog, metricBatchSchema } from "@open-marketing/contracts";
@@ -43,13 +44,14 @@ type ReadCall = (required: { edge: string; parameters: Record<string, string> })
  * @complexity O(1) setup; handlers share the bounded reader's per-invocation limits.
  * @example createCapabilities({ fetch, credentials, clock, observer, wait, configuration })
  */
-export const createCapabilities = ((required: PluginCapabilityDependencies): Reads & PluginCapabilities & ReturnType<typeof createCampaignControlCapabilities> & ReturnType<typeof createLeadFormCapabilities> => {
+export const createCapabilities = ((required: PluginCapabilityDependencies): Reads & Record<"campaign.validate.v1", PluginCapability<"campaign.validate.v1">> & PluginCapabilities & ReturnType<typeof createCampaignControlCapabilities> & ReturnType<typeof createLeadFormCapabilities> => {
   const configured = createConfiguredDispatch(required);
   const audiences = createAudienceCapabilities({ configured });
   const controls = createCampaignControlCapabilities({ configured, clock: required.clock });
   const leadForms = createLeadFormCapabilities({ configured, dependencies: required });
   if (!configured.ok) return {
     "report.metrics.v1": async () => configured,
+    "campaign.validate.v1": async () => configured,
     "campaign.status.v1": async () => configured,
     "tracking.tag.v1": async () => configured,
     ...audiences,
@@ -58,7 +60,8 @@ export const createCapabilities = ((required: PluginCapabilityDependencies): Rea
   };
   const { configuration, dispatch } = configured.value;
   const { scope, connectionId, accountId } = configuration;
-  return { ...createReadCapabilities({ binding: { scope, connectionId, accountId }, dispatch, clock: required.clock }), ...audiences, ...controls, ...leadForms };
+  const validate: PluginCapability<"campaign.validate.v1"> = (call, options) => validateCampaignDeployment({ dependencies: required, call }, options);
+  return { "campaign.validate.v1": validate, ...createReadCapabilities({ binding: { scope, connectionId, accountId }, dispatch, clock: required.clock }), ...audiences, ...controls, ...leadForms };
 }) satisfies PluginCapabilitiesFactory;
 
 /** Bind only the activation handlers with the billing proof supplied by the eligible host. */
