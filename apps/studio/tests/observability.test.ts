@@ -60,7 +60,7 @@ it('one click/request/failure pair uses existing headers and preserves the respo
     headers = new Headers(init?.headers); writes++;
     return new Response(JSON.stringify(failed), { status: 503, headers: { 'x-incident-id': headers.get('x-trace-id')! } });
   } });
-  const observability = { ...createNoopObservabilityPort({}), trackRequest() { return { end() { throw new Error('tracker'); } }; } };
+  const observability = { ...createNoopObservabilityPort({}), trackOperation() { return { run<T>(fn: () => T) { return fn(); }, end() { throw new Error('tracker'); } }; } };
   const { api, runtime: observed } = instrumentStudioApi({ api: raw, runtime, observability });
   observed.track({ name: 'approval.clicked' }, { properties: { cardId: card.cardId, operationId: card.operationId, choice: 'allow', durationMs: 12 } });
   expect(await api.approve({ response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toEqual({
@@ -79,7 +79,7 @@ it('each throwing diagnostic destination preserves approval results and invocati
     const approve = vi.fn(async () => recorded); const throwing = () => { throw new Error('diagnostic'); };
     const observed = instrumentStudioApi({ api: { ...raw, approve, captureEvent: fault === 'capture' ? throwing : raw.captureEvent },
       runtime: { ...runtime, ids: fault === 'ids' ? { next: throwing } : runtime.ids, clock: fault === 'clock' ? { now: throwing } : runtime.clock },
-      observability: { ...createNoopObservabilityPort({}), ...(fault === 'tracker' ? { trackRequest: throwing } : {}) } });
+      observability: { ...createNoopObservabilityPort({}), ...(fault === 'tracker' ? { trackOperation: throwing } : {}) } });
     expect(() => observed.runtime.track({ name: 'approval.clicked' }, { properties: { cardId: 'c', operationId: 'o', choice: 'cancel', durationMs: 0 } })).not.toThrow();
     expect(await observed.api.approve({ response })).toEqual(recorded); expect(approve).toHaveBeenCalledTimes(1);
   }

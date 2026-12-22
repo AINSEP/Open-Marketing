@@ -889,6 +889,20 @@ it('refuses ZIP traversal before installation and closes the archive', async () 
     } finally { await binding.dispose(); await f.dispose(); }
 });
 
+it('tells the uploader what was wrong with an archive', async () => {
+    const entry = (path: string, kind: 'file' | 'other', size: number): ArchiveEntry => ({ kind, path, size, async *read() { yield new Uint8Array(1); } });
+    for (const [bad, message] of [
+        [entry('.DS_Store', 'file', 1), /File path not allowed: ".DS_Store"/],
+        [entry('link', 'other', 1), /link or special file/],
+        [entry('big.bin', 'file', 16777217), /larger than 16 MiB/],
+        [entry('short.bin', 'file', 2), /recorded size/],
+    ] as const) {
+        const archive = stubArchive({ entries: [bad] });
+        expect(await decodeAddonUpload({ upload: { kind: 'zip', base64: 'AAAA' }, archiveReader: archive.reader }))
+            .toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringMatching(message) } });
+    }
+});
+
 it('accepts 4096 ZIP entries and refuses 4097 before installation, counting directories', async () => {
     const f = await fixture({});
     const entries: ArchiveEntry[] = Array.from({ length: 4096 }, (_, index) => ({ kind: 'directory', path: 'd' + index + '/', size: 0, async *read() {} }));

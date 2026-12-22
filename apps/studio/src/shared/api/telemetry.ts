@@ -38,8 +38,9 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
       capture({ event: event.data });
     } });
   };
-  /** Matches Jini's coming reportError shape; only fixed codes and validated identifiers cross it. */
-  const reportError = (input: { error: string; context: { name: string; trace?: StudioTrace; response?: ApprovalResponse } }): void => {
+  /** Server diagnostic for a failed approval; only fixed codes and validated identifiers cross it.
+   * Expected failures stay a tracker outcome, so the port's incident reporting is not used for them. */
+  const captureSubmitFailure = (input: { error: string; context: { name: string; trace?: StudioTrace; response?: ApprovalResponse } }): void => {
     const { context } = input;
     const response = context.response;
     if (context.name !== 'approve' || !response) return;
@@ -47,19 +48,20 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
       cardId: response.cardId, operationId: response.operationId,
       correlationId: context.trace?.correlationId, traceId: context.trace?.traceId, errorCode: input.error } }) });
   };
-  /** Mirrors trackOperation({ name, attributes }) -> end({ outcome, failed }); first end wins. */
-  const trackOperation = (input: { name: string; attributes: { trace?: StudioTrace; response?: ApprovalResponse; signal?: AbortSignal } }) => {
-    const tracker = attempt({ run: () => required.observability.trackRequest({ method: 'API', path: 'api.' + input.name }, { requestId: input.attributes.trace?.correlationId }) });
+  /** One Jini operation tracker per API call; the first end wins (abort and late results race). */
+  const startOperation = (input: { name: string; trace?: StudioTrace; response?: ApprovalResponse; signal?: AbortSignal }) => {
+    const tracker = attempt({ run: () => required.observability.trackOperation({ name: 'api.' + input.name,
+      attributes: input.trace ? { requestId: input.trace.correlationId } : {} }) });
     let ended = false;
     const end = (result: { outcome: string; failed: boolean }): void => {
       if (ended) return;
       ended = true;
-      attempt({ run: () => input.attributes.signal?.removeEventListener('abort', aborted) });
-      attempt({ run: () => tracker?.end({ statusCode: result.failed ? 500 : 200, routePattern: 'api.' + input.name }) });
-      if (result.failed) reportError({ error: result.outcome, context: { name: input.name, trace: input.attributes.trace, response: input.attributes.response } });
+      attempt({ run: () => input.signal?.removeEventListener('abort', aborted) });
+      attempt({ run: () => tracker?.end(result) });
+      if (result.failed) captureSubmitFailure({ error: result.outcome, context: input });
     };
-    const aborted = (): void => end({ outcome: input.attributes.signal?.reason === 'timeout' ? 'timeout' : 'cancelled', failed: true });
-    attempt({ run: () => input.attributes.signal?.addEventListener('abort', aborted, { once: true }) });
+    const aborted = (): void => end({ outcome: input.signal?.reason === 'timeout' ? 'timeout' : 'cancelled', failed: true });
+    attempt({ run: () => input.signal?.addEventListener('abort', aborted, { once: true }) });
     return { end };
   };
   /** Preserve receiver, arguments and outcomes; only approve consumes the immediately preceding click. */
@@ -70,7 +72,7 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
     if (input.name === 'approve') click = undefined;
     const matches = card && accepted && card.cardId === accepted.cardId && card.operationId === accepted.operationId && card.choice === accepted.choice;
     const trace = matches ? accepted.trace : nextTrace();
-    const operation = trackOperation({ name: input.name, attributes: { trace, response: card, signal: args.signal } });
+    const operation = startOperation({ name: input.name, trace, response: card, signal: args.signal });
     const call = () => Reflect.apply(input.method, input.owner, [{ ...args, trace }]) as Promise<Outcome<unknown>>;
     if (input.name === 'events') return observedStream({ call: () => Reflect.apply(input.method, input.owner, [{ ...args, trace }]), end: operation.end });
     return observedCall({ call, end: operation.end });
