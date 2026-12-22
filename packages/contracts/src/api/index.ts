@@ -33,7 +33,7 @@ export const officePageSchema = z.strictObject({
 export type OfficePage = z.infer<typeof officePageSchema>;
 /** One read from an Office page, including local preview bytes. Saved edits run through the Office tools. */
 export const officeCommandSchema = z.strictObject({
-  name: z.enum(["deck.get", "deck.list", "deck.open", "deck.present", "deck.save", "deck.preview", "deck.capture", "deck.image", "deck.chart", "deck.export", "doc.list", "doc.get", "sheet.list", "sheet.get", "pdf.read", "pdf.inspect", "pdf.preview", "pdf.viewerAsset", "office.library"]),
+  name: z.enum(["deck.get", "deck.list", "deck.open", "deck.present", "deck.save", "deck.preview", "deck.capture", "deck.image", "deck.chart", "deck.export", "doc.list", "doc.get", "sheet.list", "sheet.get", "pdf.read", "pdf.inspect", "pdf.preview", "pdf.viewerAsset", "pdf.find", "office.library"]),
   input: z.record(z.string(), z.unknown()),
 });
 export type OfficeCommand = z.infer<typeof officeCommandSchema>;

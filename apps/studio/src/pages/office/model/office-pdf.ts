@@ -97,10 +97,11 @@ function pdfBridge({ connection, changed, viewChanged, state, counts }: { connec
             viewChanged.emit();
             return state.current;
         },
-        find: unavailable,
+        find: async input => await readOfficePiece({ ...connection, name: 'pdf.find', input: { id: input.id, query: input.query, pages: input.pages } }) as Awaited<ReturnType<PdfBridge['find']>>,
         import: async () => [],
-        share: unavailable,
-        rename: unavailable,
+        // The assistant can already read every Library PDF, so there is nothing to switch on.
+        share: async () => undefined,
+        rename: input => renamePdf({ connection, changed, ...input }),
         save: unavailable,
         startSigning: unavailable,
         signing: { state: async () => ({ draft: { revision: 0, fields: [], appearances: {} }, saved: null }),
@@ -110,6 +111,29 @@ function pdfBridge({ connection, changed, viewChanged, state, counts }: { connec
 
 function nextPdfView({ previous, changes }: { previous: PdfViewState; changes: PdfViewChanges }) {
     return { ...previous, ...changes, pageNavigation: previous.pageNavigation + (changes.page === undefined ? 0 : 1) };
+}
+
+async function renamePdf({ connection, changed, id, name }: { connection: PieceConnection; changed: ReturnType<typeof signals>; id: string; name: string }) {
+    const item = await mediaItem({ connection, id });
+    const title = name.trim().replace(/\.pdf$/iu, '');
+    await runOfficeTool({ ...connection, name: 'om_media_update_details',
+        input: { assetId: id, details: { title, alt: item.alt, caption: item.caption, credit: item.credit } } });
+    changed.emit();
+    return { id, name: title + '.pdf', created: item.createdAt, status: 'local' as const, pages: null, signing: { fields: 0, pending: 0 } };
+}
+
+/** The media update replaces every editorial field, so read the current ones first. */
+async function mediaItem({ connection, id }: { connection: PieceConnection; id: string }) {
+    const media = connection.api.media;
+    if (!media) throw failure({ code: 'missing-capability', message: 'This Studio has no Library connection.' });
+    let cursor: string | undefined;
+    do {
+        const page = requireValue({ result: await media.list({ status: 'active', cursor, signal: connection.signal }) });
+        const item = page.items.find(entry => entry.id === id);
+        if (item) return item;
+        cursor = page.cursor ?? undefined;
+    } while (cursor && !connection.signal.aborted);
+    throw failure({ code: 'not-found', message: 'This PDF is unavailable in the Library.' });
 }
 
 const pageCount = z.object({ pageCount: z.number().int().positive() });

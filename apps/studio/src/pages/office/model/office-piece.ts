@@ -54,7 +54,7 @@ type OfficeToolName =
     | 'om_doc_rename' | 'om_doc_restore' | 'om_doc_trash' | 'om_doc_undo'
     | 'om_sheet_accept' | 'om_sheet_create' | 'om_sheet_export' | 'om_sheet_import'
     | 'om_sheet_undo' | 'om_sheet_write_cells' | 'om_sheet_rename' | 'om_sheet_duplicate' | 'om_sheet_trash' | 'om_sheet_restore'
-    | 'om_pdf_fill' | 'om_pdf_reorder_pages' | 'om_pdf_rotate_pages' | 'om_media_trash';
+    | 'om_pdf_fill' | 'om_pdf_reorder_pages' | 'om_pdf_rotate_pages' | 'om_media_trash' | 'om_media_update_details';
 
 export async function runOfficeTool({ api, runtime, signal, name, input }: Pick<PieceConnection, 'api' | 'runtime' | 'signal'> & { name: OfficeToolName; input: unknown }) {
     const operations = api.toolOperations;
