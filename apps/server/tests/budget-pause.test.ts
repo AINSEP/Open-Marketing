@@ -3,8 +3,9 @@ import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import type { CallContext, CampaignKey, Outcome } from '@open-marketing/contracts';
-import { alertCandidates, appendAlerts, runBudgetPause, writePauseOnBudget, type AlertEvidence, type BudgetPausePorts,
+import { alertCandidates, appendAlerts, dailyPacingEvidence, runBudgetPause, writePauseOnBudget, type AlertEvidence, type BudgetPausePorts,
     type CampaignPacingReading } from '../src/alerts/index.js';
+import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
 import { bindBudgetPause, type BudgetPauseDependencies } from '../src/composition/budget-pause.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { createFormWorkers } from '../src/composition/workers.js';
@@ -58,6 +59,34 @@ it('pauses an overspending campaign, records it and sends one message with no li
         spendMicros: '30000000', budgetMicros: '10000000', currency: 'USD' });
     expect(fake.seen.messages[0]).toContain('Spend: 30.00 USD. Budget: 10.00 USD.');
     expect(fake.seen.messages[0]).not.toContain('http');
+});
+
+it('alerts on and pauses a campaign whose budget sits on its ad set', async () => {
+    const binding = { scope: context.scope, accountId: '1234567890', connectionId: 'connection' };
+    const account = { account_id: binding.accountId };
+    const responses: Record<string, unknown> = {
+        '': { ...account, id: 'act_' + binding.accountId, currency: 'USD', timezone_name: 'UTC' },
+        '/campaigns': { data: [{ ...account, id: '201', effective_status: 'ACTIVE' }] },
+        '/ads': { data: [] },
+        '/adsets': { data: [{ ...account, id: '301', campaign_id: '201', effective_status: 'ACTIVE', daily_budget: '1000', lifetime_budget: '0',
+            start_time: '2026-10-01T00:00:00+0000', end_time: '2026-10-30T00:00:00+0000', is_budget_schedule_enabled: false }] },
+    };
+    const reads = metaSource.createReadCapabilities({ binding, clock: { now: () => now }, async dispatch(input) {
+        return { ok: true, value: responses[input.request.endpoint.split('/act_' + binding.accountId)[1]!] };
+    } });
+    const status = await reads['campaign.status.v1']({ context, connection: { connectionId: 'connection', accountId: binding.accountId }, input: { vendorCampaignIds: ['201'] } });
+    if (!status.ok) throw new Error(status.error.code);
+    const key: CampaignKey = { pluginId: 'meta-ads', accountId: binding.accountId, vendorCampaignId: '201' };
+    const pacing = dailyPacingEvidence({ campaign: key, observation: status.value.campaigns[0]!, observedAt: status.value.observedAt, now,
+        partitions: [{ day: payload.localDay, batch: { timezone: 'UTC', currency: 'USD', freshness: 'fresh', complete: true, retrievedAt: now,
+            rows: [{ entity: { grain: 'campaign', vendorCampaignId: '201' }, metrics: { spend: '30000000' } }] } } as never] });
+    if (!pacing) throw new Error('no pacing evidence');
+    const alerts = alertCandidates({ now, pendingCards: [], statuses: [], pacing: [pacing] });
+    expect(alerts).toMatchObject({ ok: true, value: [{ kind: 'pacing', overspent: true }] });
+    const fake = ports({ readings: [reading({ evidence: pacing })] });
+    await runBudgetPause({ context, payload: { campaign: key, localDay: payload.localDay }, operationId: 'operation', now, ports: fake.value });
+    expect(fake.seen.pauses).toBe(1);
+    expect(fake.seen.notices[0]).toMatchObject({ outcome: 'paused', spendMicros: '30000000', budgetMicros: '10000000' });
 });
 
 it('does nothing when the switch is off', async () => {
