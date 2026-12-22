@@ -52,12 +52,15 @@ export const studioToolFailureText = {
  query: '. Use navigation.open with a tab.',
  component: '].props. Put fields directly beside id and component.',
  chartFallback: 'The chart could not be rendered. Studio displays its data as a table fallback.',
+ heatmapColumnPrefix: 'Heatmap column "',
+ heatmapColumnSuffix: '" must contain numeric values.',
 } as const;
 
 export const phoneValidationReason = 'needs a valid number with an area code or country code';
 
 const studioToolFailureReasonSchema = z.union([
  z.literal(studioToolFailureText.chartFallback),
+ z.templateLiteral([studioToolFailureText.heatmapColumnPrefix, z.string().regex(/^[\p{L}\p{N}_. -]{1,120}$/u), studioToolFailureText.heatmapColumnSuffix]),
  z.templateLiteral(['Invalid ', z.enum(['query', 'query.tab']), studioToolFailureText.query]),
  z.templateLiteral(['Invalid components[', z.string().regex(/^[0-9]{1,2}$/), studioToolFailureText.component]),
 ]);
@@ -73,6 +76,7 @@ export const toolFailureDetails = {
  no_connection: 'This tool needs a connected account.',
 } as const;
 
+export const browserDownloadMessage = 'This link starts a file download. Open the browser Downloads folder and attach the file to this chat. Download is starting.';
 /** One line of authored text, so a refusal can carry the site, account or next step. */
 const failureLine = z.string().regex(/^.{1,1000}$/);
 /** A browser refusal must reach the user with its reason: what stopped the action and what to do next. */
@@ -86,7 +90,7 @@ const browserFailureReasonSchema = z.union([
 ]);
 
 export const toolFailureDetailSchema = z.union([
- z.literal([...Object.values(toolFailureDetails), 'Image source blocked by outbound policy',
+ z.literal([...Object.values(toolFailureDetails), browserDownloadMessage, 'Image source blocked by outbound policy',
   'The ad account is halted.', 'A halt is pending for the ad account.',
   'Campaign account halted before any write was sent']),
  z.templateLiteral([
@@ -147,25 +151,7 @@ export const frontendResultSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("failed"), invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema, error: appErrorSchema }),
 ]);
 export type FrontendResult = z.infer<typeof frontendResultSchema>;
-/** Count declared components across create/update messages without interpreting vendor wire data.
- * @complexity O(1) time/space per message; component bodies are not traversed here.
- */
-function surfaceComponentCount(required: { message: z.infer<typeof boundedJsonSchema> }): number {
- const message = required.message;
- if (typeof message !== "object" || message === null || Array.isArray(message)) return 0;
- return [message.createSurface, message.updateComponents].reduce<number>((total, body) => {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) return total;
-  return total + (Array.isArray(body.components) ? body.components.length : 0);
- }, 0);
-}
-
-/** A2UI v1.0 transport envelope. Jini owns message, catalog, props and component-tree validation.
- * Transport bounds: depth 16 and 64 KiB per envelope, 100 declared components in total.
- */
-export const a2uiSurfacePayloadSchema = z.strictObject({ type: z.literal("a2ui"), surfaceId: idSchema, invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema, version: z.literal("v1.0"), messages: z.array(boundedJsonSchema).min(1).max(100) })
- .refine(value => value.messages.reduce<number>((total, message) => total + surfaceComponentCount({ message }), 0) <= 100, "Surface exceeds 100 components")
- .refine(value => boundedJsonSchema.safeParse(value).success, "Surface exceeds JSON limits");
-export type A2uiSurfacePayload = z.infer<typeof a2uiSurfacePayloadSchema>;
+export { a2uiSurfacePayloadSchema, type A2uiSurfacePayload } from '../api/index.js';
 /** Rendered is an explicit browser acknowledgement, never inferred from silence. */
 export const surfaceAcknowledgementSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("sent"), surfaceId: idSchema, invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema }),

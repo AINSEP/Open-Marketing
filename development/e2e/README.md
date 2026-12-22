@@ -112,8 +112,8 @@ xvfb-run -a -s '-screen 0 1600x1000x24' \
 OpenCode uses `subq/subq-savant-1.4`. A case is eligible when it has a
 `hardFixture` or `cli: true` and `live: 'web'`. The cases check saved state
 (database projections, tool receipts, cards), not the model's words. The
-Higgsfield quote, account halt, campaign edit, chart edit and leads import
-cases (`80-higgs` to `84-leads`, in `hard/regressions.mjs`) also run as
+Higgsfield quote, account halt, campaign edit, chart edit, leads import and
+lead tag cases (`80-higgs` to `86-tags`, in `hard/regressions.mjs`) also run as
 scripted cases in normal CI.
 
 Hard caps: 25 model turns per scenario and 15 minutes per scenario, enforced by

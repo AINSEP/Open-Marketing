@@ -6,8 +6,8 @@ import { chartCapability, chartCatalogManifests, chartSpecPropsSchema, chartSpec
     CHART_SPEC_COMPONENT_ID, LEGACY_CHART_KINDS, legacyChartSpec, withSeriesLabels } from '@jini-ai/ui/charts';
 import type { ChartProviderRegistry } from '@jini-ai/ui/charts';
 import type { ChartSpec } from '@jini-ai/core/contracts/charts';
-import { providerSpec } from './charts.js';
-import { mountChart } from '@jini-ai/ui/charts/browser';
+import { providerSpec, unsupportedChartMessage } from './charts.js';
+import { mountChart, type MountedChart } from '@jini-ai/ui/charts/browser';
 
 type Inventory = { providers: ChartProviderRegistry; siteProvider: string; loading?: boolean };
 
@@ -25,7 +25,7 @@ export function reportRegistry(input: Inventory) {
                 const parsed = kind ? legacyChartSpec({ kind, props }) : chartSpecSchema.parse(props.spec);
                 return withSeriesLabels({ spec: generic ? parsed : { ...parsed, provider: manifest.provider } });
             }, [props]);
-            return useReportFrame({ ...input, spec });
+            return createElement(ReportFrame, { ...input, spec });
         }
         return { ...manifest, Component: ReportChart };
     });
@@ -35,29 +35,83 @@ export function reportRegistry(input: Inventory) {
 
 /** One saved chart drawn outside chat with the same frame, provider choice and table fallback. */
 export function SavedReportChart(props: Inventory & { spec: ChartSpec }) {
-    return useReportFrame(props);
+    return createElement(ReportFrame, props);
 }
 
-function useReportFrame({ spec, providers, siteProvider, loading }: Inventory & { spec: ChartSpec }) {
+function ReportFrame(props: Inventory & { spec: ChartSpec }) {
+    const t = useT();
+    if (props.spec.data.length) return createElement(MountedReportFrame, props);
+    return createElement('div', { className: 'om-report' },
+        createElement('div', { className: 'jini-chart-host', 'data-om-chart-empty': '' },
+            createElement('p', { role: 'status' }, t('No data for this period'))));
+}
+
+function MountedReportFrame({ spec, providers, siteProvider, loading }: Inventory & { spec: ChartSpec }) {
     const ref = useRef<HTMLDivElement>(null);
+    const mounted = useRef<{ chart: MountedChart; signature: string } | null>(null);
+    const failures = useRef(new Map<string, string>());
     const t = useT();
     const label = t('Total');
     const reporter = useUiFailureReporter();
+    const signature = JSON.stringify(spec);
+    useLayoutEffect(() => () => {
+        mounted.current?.chart.destroy({});
+        mounted.current = null;
+    }, [providers, siteProvider, loading, reporter]);
     useLayoutEffect(() => {
         const element = ref.current!;
+        if (mounted.current?.signature === signature) return;
         element.setAttribute('aria-busy', 'true');
         if (loading) return;
-        // OM draws its own formatted totals row, so Jini's fallback must not also draw one.
-        const chart = mountChart({ element, spec: providerSpec({ spec }), registry: providers }, { siteProvider, reporter });
-        let active = true;
-        void chart.ready.then(() => {
-            if (!active) return;
+        const model = providerSpec({ spec });
+        const previous = mounted.current;
+        failures.current.clear();
+        // OM formats totals after Jini presents the provider or its fallback.
+        const chart = previous?.chart ?? mountChart({ element, spec: model, registry: providers }, {
+            siteProvider, reporter, onProviderError: ({ provider, error }) => { failures.current.set(provider, error instanceof Error ? error.message : String(error)); },
+        });
+        const revision = { chart, signature };
+        mounted.current = revision;
+        const ready = previous ? chart.update({ spec: model }) : chart.ready;
+        void ready.then(() => {
+            if (mounted.current !== revision) return;
             presentReportTable({ element, spec, label });
+            presentRendererOutcome({ element, spec: model, providers, preference: spec.provider ?? siteProvider, failures: failures.current });
             element.setAttribute('aria-busy', 'false');
         });
-        return () => { active = false; chart.destroy({}); };
-    }, [spec, providers, siteProvider, loading, reporter, label]);
+    });
     return createElement('div', { className: 'om-report' },
         createElement('div', { ref, className: 'jini-chart-host' }),
         createElement(Skeleton, { className: 'om-chart-loading', height: 'var(--jini-chart-height, 17.5rem)', width: '100%' }));
+}
+
+function presentRendererOutcome({ element, spec, providers, preference, failures }: {
+    element: HTMLElement; spec: ChartSpec; providers: ChartProviderRegistry; preference: string; failures: ReadonlyMap<string, string>;
+}) {
+    const fallback = element.querySelector<HTMLElement>('[data-chart-fallback]');
+    if (!fallback) return;
+    element.querySelector('[data-chart-provider-notice]')?.remove();
+    if (spec.kind === 'table') return;
+    const actual = element.querySelector<HTMLElement>('[data-om-chart-provider]')?.dataset.omChartProvider;
+    if (fallback.hidden && actual === preference) return;
+    const requested = providers.resolveById({ id: preference });
+    const unsupported = requested?.supports?.({ spec }) === false;
+    const reason = failures.get(preference) ?? (unsupported ? unsupportedChartMessage({ id: preference, spec }) : undefined);
+    if (fallback.hidden) {
+        if (actual && reason) {
+            const notice = element.ownerDocument.createElement('p');
+            notice.setAttribute('role', 'status');
+            notice.dataset.chartProviderNotice = '';
+            notice.textContent = `${reason} Rendered with ${actual}.`;
+            element.prepend(notice);
+        }
+        return;
+    }
+    const message = reason ?? failures.values().next().value;
+    if (!message) return;
+    const notice = fallback.querySelector('[data-chart-failure]') ?? element.ownerDocument.createElement('p');
+    notice.setAttribute('role', 'status');
+    notice.setAttribute('data-chart-failure', '');
+    notice.textContent = message;
+    fallback.prepend(notice);
 }

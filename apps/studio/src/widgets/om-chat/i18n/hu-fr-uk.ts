@@ -1,5 +1,6 @@
 export const copyHuFrUk = {
   "hu": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "A válasz néhány diagramja már nem látható. Kérd meg az asszisztenst, hogy rajzolja meg őket újra.",
     "Only images saved in Media can be shown here.": "Itt csak a Médiában mentett képek jeleníthetők meg.",
     "Add-on install": "Bővítmény telepítése",
     "Install requested": "Telepítés kérve",
@@ -143,6 +144,7 @@ export const copyHuFrUk = {
     "Try again with another AI": "Újrapróbálás másik MI-vel"
   },
   "fr": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "Certains graphiques de cette réponse ne sont plus affichés. Demandez à l’assistant de les redessiner.",
     "Only images saved in Media can be shown here.": "Seules les images enregistrées dans Médias peuvent être affichées ici.",
     "Add-on install": "Installation d’une extension",
     "Install requested": "Installation demandée",
@@ -286,6 +288,7 @@ export const copyHuFrUk = {
     "Try again with another AI": "Réessayer avec une autre IA"
   },
   "uk": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "Деякі діаграми з цієї відповіді більше не показуються. Попросіть асистента намалювати їх знову.",
     "Only images saved in Media can be shown here.": "Тут можна показувати лише зображення, збережені в розділі «Медіа».",
     "Add-on install": "Встановлення додатка",
     "Install requested": "Запит на встановлення надіслано",

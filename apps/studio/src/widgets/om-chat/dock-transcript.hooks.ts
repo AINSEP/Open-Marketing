@@ -9,7 +9,7 @@ import { AGENT_FAILURE_EVENT, projectAgentFailureMessage } from '@jini-ai/admin/
 import { formatUserFacingError } from '@jini-ai/core';
 import { agentPluginsPayloadSchema, browserHandoffStateSchema, type ConfirmationCard } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
-import { a2uiSlotId, a2uiSlotName, surfaceSlotData, addonInstallSlot, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
+import { a2uiSlotId, a2uiSlotName, omittedChartsSlotName, surfaceSlotData, addonInstallSlot, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { ResolveAddonName } from '../../shared/api/addon-display-name.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import type { ChartProviderRegistry } from '../../features/chart-providers/index.js';
@@ -18,7 +18,7 @@ import { readApprovalCard } from '../../features/approve/index.js';
 import { ChatApproval } from './ChatApproval.js';
 import { A2uiSurface } from './A2uiSurface.js';
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
-import { readableAssistantMessage } from './dock-markdown.rules.js';
+import { createTranscriptProjection, readableAssistantMessage } from './dock-markdown.rules.js';
 import { useBoundedFolderComposer } from './dock-folders.hooks.js';
 import { useConversationDraft } from './dock-draft.hooks.js';
 
@@ -60,7 +60,10 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
     pane.cancelQueuedMessage(request, options);
     if (queued) releaseQueuedAttachments({ attachments: queued.attachments });
   };
-  const displayed = useMemo(() => visible.map(message => readableAssistantMessage({ message: displayPluginNames({ message: displayFailure(message), resolveName: binding.resolveName }) })), [visible, binding.resolveName]);
+  const projectTranscript = useMemo(() => createTranscriptProjection({
+    project: ({ message }) => readableAssistantMessage({ message: displayPluginNames({ message: displayFailure(message), resolveName: binding.resolveName }) }),
+  }), [binding.resolveName]);
+  const displayed = useMemo(() => projectTranscript({ messages: visible }), [visible, projectTranscript]);
   return { ...pane, sendBlocker: pane.sendBlocker === 'model-resolving' ? null : pane.sendBlocker, composer, cancelQueuedMessage, conversation: { ...pane.conversation, messages: displayed, cancel,
     sendError: retained ? null : pane.conversation.sendError } };
 }
@@ -117,14 +120,25 @@ export function useDockRegistry(required: TranscriptHost & { providers?: ChartPr
 /** Convert validated history to Jini, including pending slots even before any assistant text.
  * Returns a fresh presentation transcript; session history and authority are unchanged.
  * @example savedMessages({ state, sample: false })
- * @complexity O(messages + cards + surfaces) time/space, bounded to 200/50/20 retained items.
+ * @complexity O(messages + cards + surfaces) time/space; messages and cards are bounded to 200/50 retained items.
  */
 export function savedMessages(required: { state: ChatState; sample?: boolean }): JiniMessage[] {
   const messages = required.state.messages.map<JiniMessage>(message => ({ id: message.id, role: message.role, content: message.text, attachments: message.attachments,
     createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt, runId: message.runId, runStatus: message.runStatus,
     events: savedMessageEvents({ message, sample: required.sample }) }));
   const slots: AgentEvent[] = [...(required.state.mcpSurfaces ?? []).map(surface => ({ kind: 'ext' as const, name: 'mcp-ui', data: surface.resource })),...required.state.cards.map(card => ({ kind: 'ext' as const, name: 'om.approval', data: { id: card.cardId } })),
-    ...required.state.surfaces.map(surface => ({ kind: 'ext' as const, name: a2uiSlotName, data: surfaceSlotData(surface) }))];
+    ];
+  const byRun = new Map(messages.filter(message => message.role === 'assistant' && message.runId).map(message => [message.runId, message]));
+  for (const surface of required.state.surfaces) {
+    const slot = { kind: 'ext' as const, name: a2uiSlotName, data: surfaceSlotData(surface) };
+    const message = byRun.get(surface.anchorRunId ?? surface.runId);
+    if (message) message.events = [...(message.events ?? [{ kind: 'text', text: message.content }]), slot];
+    else slots.push(slot);
+  }
+  for (const runId of required.state.omittedChartRunIds ?? []) {
+    const message = byRun.get(runId);
+    if (message) message.events = [...(message.events ?? [{ kind: 'text', text: message.content }]), { kind: 'ext', name: omittedChartsSlotName, data: { id: runId } }];
+  }
   if (!slots.length) return messages;
   const last = messages.findLast(message => message.role === 'assistant');
   if (!last) return [...messages, { id: 'om-extensions', role: 'assistant', content: '', events: slots }];
@@ -186,7 +200,12 @@ function ApprovalRecord({ active, cardId, host }: { active?: ConfirmationCard; c
 function SurfaceSlot(required: { render: ExtEventRenderProps; host: TranscriptHost; providers?: ChartProviderRegistry }) {
   const state = usePortSnapshot(required.host.session);
   const id = slotIdentity({ data: required.render.events.at(-1) });
-  const surface = state.surfaces.find(item => a2uiSlotId(item) === id);
+  const slot = state.surfaces.find(item => a2uiSlotId(item) === id);
+  const surface = useMemo(() => {
+    if (!slot) return;
+    const { anchorRunId: _anchorRunId, ...payload } = slot;
+    return payload;
+  }, [slot]);
   return surface ? createElement(A2uiSurface, { surface, api: required.host.api, runtime: required.host.runtime, providers: required.providers, chartsLoading: required.host.chartsLoading,
     siteProvider: required.host.siteProvider,
     acknowledgementEnabled: required.host.session.currentRun()?.runId === surface.runId,
@@ -205,6 +224,7 @@ function registerRenderers(required: { registry: ExtEventRendererRegistry; host:
   }), required.registry.register({ name: addonInstallSlot, renderer: render => createElement(DockAddonInstall, render) }, { slotKey: slotIdentity }),
     required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }),
     required.registry.register({ name: 'om.browser-handoff', renderer: render => createElement(BrowserHandoffLink, { data: render.events.at(-1) }) }),
+    required.registry.register({ name: omittedChartsSlotName, renderer: () => createElement(OmittedCharts) }),
     required.registry.register({ name: 'om.sample-usage', renderer: () => createElement(SampleUsageEvidence) }),
     required.registry.register({ name: a2uiSlotName, renderer: render => createElement(SurfaceSlot, { render, host: required.host, providers: required.providers }) }, { slotKey: slotIdentity })];
   return () => { dispose.forEach(unregister => unregister()); };
@@ -224,6 +244,11 @@ const postMcpUiAnswer: typeof fetch = async (input, init) => {
   if (input !== mcpUiAnswerPath || init?.method !== 'POST') throw new Error('Invalid MCP-UI answer route');
   return window.fetch(mcpUiAnswerPath, { ...init, method: 'POST', credentials: 'same-origin', redirect: 'error' });
 };
+
+function OmittedCharts() {
+  const t = useT();
+  return createElement('p', { role: 'note' }, t('Some charts from this reply are no longer shown. Ask the assistant to draw them again.'));
+}
 
 function SampleUsageEvidence() {
  const t = useT();

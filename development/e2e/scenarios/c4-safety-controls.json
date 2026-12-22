@@ -22,7 +22,8 @@
         },
         {
           "choice": "allow",
-          "card": {"classification": "write", "arguments": {"tool": "om_halt_account", "input": {"accountId": "sandbox-account"}}}
+          "card": {"classification": "write", "reviewTitle": "Pause all ads on sandbox-account. Nothing new starts on this account until you resume it.",
+            "arguments": {"tool": "om_halt_account", "input": {"accountId": "sandbox-account"}}}
         },
         {
           "choice": "allow",

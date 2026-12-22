@@ -68,8 +68,8 @@ function anthropicResults({ messages }) {
 /** The owner's latest message. OpenAI's format sends a tool's picture as an extra user message, which is not one. */
 function activePrompt({ messages }) {
   return messages.filter(({ role }) => role === 'user')
-    .map(({ content }) => Array.isArray(content) ? content[0]?.text : content)
-    .findLast(text => !text?.startsWith('Image output from tool `'));
+    .map(({ content }) => ({ text: Array.isArray(content) ? content[0]?.text : content }))
+    .findLast(({ text }) => !text?.startsWith('Image output from tool `'))?.text;
 }
 
 function toolResults({ body }) {

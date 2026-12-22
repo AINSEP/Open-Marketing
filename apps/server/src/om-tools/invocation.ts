@@ -6,6 +6,7 @@ import { toolPolicy, type ActivationGuard, type StoredToolOperation as Operation
 import { checkedDigest, financialToolInput, unknownState } from './dispatch-operation.js';
 import type { WorkTrace } from '../composition/work-trace.js';
 import { observeOperationFailure } from './operation-observation.js';
+import { isUnsentRefusal } from './unsent-refusal.js';
 import { readRunAttachmentToolName } from './run-attachments.js';
 import { fitsToolOutput } from '../om-tool-schema.js';
 
@@ -80,7 +81,7 @@ export function createToolInvocation(required: {
         if (parsed.ok) { operation.state = { status: 'completed', operationId, output: parsed.value }; return; }
         if (!input.threw) observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: parsed.error });
         const mediaImport = operation.call.name === 'om_media_import' || operation.call.name === 'media_import_from_url';
-        const refused = input.definition.sideEffects === 'external-stop' || input.activationRefusal || parsed === zeroHandoffCampaignHalt || (input.definition.preflight && parsed.error.code === 'forbidden')
+        const refused = input.definition.sideEffects === 'external-stop' || input.activationRefusal || isUnsentRefusal({ result: parsed }) || parsed === zeroHandoffCampaignHalt || (input.definition.preflight && parsed.error.code === 'forbidden')
             || (mediaImport && mediaIngressRefusals.has(parsed.error.code + ':' + parsed.error.message));
         operation.state = refused || (operation.policy === 'read' && !result.ok)
             ? { status: 'failed', operationId, error: parsed.error } : unknownState({ operation, error: parsed.error });
