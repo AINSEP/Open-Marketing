@@ -9,7 +9,7 @@ import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.
 import { AgentRuntimes } from "../../pages/ai-agents/index.js";
 import { PlannedPage } from "../../pages/planned/index.js";
 import { CalendarPage } from "../../pages/calendar/index.js";
-import { OfficePage } from "../../pages/office/index.js";
+import { OfficePage, useOfficeSaveNotice } from "../../pages/office/index.js";
 import { AudiencePage } from "../../pages/audience/index.js";
 import { ReportsPage } from "../../pages/reports/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
@@ -41,6 +41,7 @@ export function Shell(props: ShellProps) {
   const review = useOperationReview(props);
   useStudioTooltips();
   const toggleSlot = useToggleSlot();
+  const officeSaves = useOfficeSaveNotice();
   const { fullPageChat } = shell.chatRoute;
   return <div className="shell" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
     <TooltipLayer />
@@ -48,7 +49,7 @@ export function Shell(props: ShellProps) {
     <Sidebar shell={shell} api={props.api} />
     <main id={WORKSPACE_CANVAS_HANDLE} className="workspace-main" inert={review.card !== null} tabIndex={-1} aria-label={t('Workspace canvas')}
       {...agentHandle({ handle: WORKSPACE_CANVAS_HANDLE }, { role: "region", page: shell.target })}>
-      <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} settingsRef={shell.settingsRef} openSettings={shell.openSettings} api={props.api} appearance={shell.appearance} toggleRef={toggleSlot.ref}
+      <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} settingsRef={shell.settingsRef} openSettings={shell.openSettings} api={props.api} appearance={shell.appearance} toggleRef={toggleSlot.ref} notice={officeSaves.notice}
         heading={{ label: shell.page.label, description: shell.page.description, ref: shell.headingRef }} />
       <div className="canvas-content">
         {shell.error && <p role="alert" className="error-notice">{shell.error}</p>}
@@ -65,9 +66,9 @@ export function Shell(props: ShellProps) {
         {shell.target === "/audience" && <AudiencePage api={props.api} runtime={props.runtime} />}
         {shell.target === "/reports" && <ReportsPage api={props.api} runtime={props.runtime} charts={props.charts} siteProvider={chartPreference.provider} />}
         {shell.target === "/calendar" && <CalendarPage api={props.api} runtime={props.runtime} session={props.session} host={props.calendar} revision={props.addonRevision ?? props.reconnectVersion} />}
-        {(shell.target === "/docs" || shell.target === "/spreadsheets") && <OfficePage piece={shell.target === "/docs" ? "docs" : "spreadsheet"} api={props.api} runtime={props.runtime} session={props.session} host={props.office} revision={props.addonRevision ?? props.reconnectVersion} />}
-        {shell.target === "/pdf" && <OfficePage piece="pdf" api={props.api} runtime={props.runtime} session={props.session} host={props.office} revision={props.addonRevision ?? props.reconnectVersion} />}
-        {shell.target === "/slides" && <OfficePage api={props.api} runtime={props.runtime} session={props.session} host={props.office} revision={props.addonRevision ?? props.reconnectVersion} />}
+        {(shell.target === "/docs" || shell.target === "/spreadsheets") && <OfficePage piece={shell.target === "/docs" ? "docs" : "spreadsheet"} api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
+        {shell.target === "/pdf" && <OfficePage piece="pdf" api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
+        {shell.target === "/slides" && <OfficePage api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
         <WorkspacePage shell={shell} host={props} />
       </div>
       <OMChatPane workspace={shell.snapshot?.workspace} fullPage={fullPageChat} inventory={shell.inventory} deferDefault={shell.target === '/ai-agents'} installedAddons={shell.installedAddons} siteProvider={chartPreference.provider}

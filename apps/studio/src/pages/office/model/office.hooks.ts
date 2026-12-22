@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useT } from '@jini-ai/ui';
 import type { Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
@@ -8,8 +9,8 @@ import type { OfficePiece } from './office-piece.js';
 import { mountOfficePiece } from './office-mount.js';
 import { officePageAsset } from './office-assets.js';
 import { mountSlidesPage } from './browser.js';
-import type { MountedOffice, StudioOfficeHost } from './browser.js';
-import { deckDeletion, deckWrites, officeBroken, officeFailure, officeInvoke, officeRoute, officeUnavailable, type OfficeView } from './office.js';
+import type { MountedOffice, OnSaveFailed, StudioOfficeHost } from './browser.js';
+import { deckDeletion, deckWrites, saveFailureText, officeBroken, officeFailure, officeInvoke, officeRoute, officeUnavailable, type OfficeSaveFailure, type OfficeView } from './office.js';
 
 export interface OfficePageProps {
     readonly piece?: OfficePiece;
@@ -20,6 +21,8 @@ export interface OfficePageProps {
     /** Changes when add-ons change, so switching the plugin on reopens the page without a reload. */
     readonly revision?: number;
     readonly locale?: string;
+    /** Reports edits that failed to save after the owner left the page. Keep it stable: a new function reopens the page. */
+    readonly onSaveFailed?: OnSaveFailed;
 }
 type OpenInput = Omit<OfficePageProps, 'revision'> & { container: HTMLElement; signal: AbortSignal; release: (() => void)[] };
 
@@ -27,7 +30,7 @@ type OpenInput = Omit<OfficePageProps, 'revision'> & { container: HTMLElement; s
 export function useOfficePage(props: OfficePageProps) {
     const container = useRef<HTMLDivElement>(null);
     const [view, setView] = useState<OfficeView>({ kind: 'loading' });
-    const { api, runtime, session, host, revision, locale, piece } = props;
+    const { api, runtime, session, host, revision, locale, piece, onSaveFailed } = props;
     const address = useSyncExternalStore(piece ? watchOfficeAddress : ignoreOfficeAddress, piece ? currentRoute : emptyOfficeAddress);
     useEffect(() => {
         const element = container.current;
@@ -36,7 +39,7 @@ export function useOfficePage(props: OfficePageProps) {
         const release: (() => void)[] = [];
         let mounted: MountedOffice | undefined;
         setView({ kind: 'loading' });
-        void openOffice({ api, runtime, session, locale, host, piece, container: element, signal: controller.signal, release })
+        void openOffice({ api, runtime, session, locale, host, piece, onSaveFailed, container: element, signal: controller.signal, release })
             .catch((error: unknown) => officeBroken({ message: error instanceof Error ? error.message : String(error) }))
             .then(result => {
                 if (controller.signal.aborted) { if (result.ok) result.value.destroy(); return; }
@@ -45,8 +48,16 @@ export function useOfficePage(props: OfficePageProps) {
                 setView({ kind: 'ready' });
             });
         return () => { controller.abort(); mounted?.destroy(); for (const remove of release) remove(); element.replaceChildren(); };
-    }, [api, runtime, session, host, revision, locale, piece, address]);
+    }, [api, runtime, session, host, revision, locale, piece, address, onSaveFailed]);
     return { container, view };
+}
+
+/** The app shows this notice, because the Office page is gone by the time a save made on leaving can fail. */
+export function useOfficeSaveNotice() {
+    const t = useT();
+    const [failure, setFailure] = useState<OfficeSaveFailure | null>(null);
+    const notice = failure && { message: saveFailureText({ failure, t }), dismiss: () => setFailure(null) };
+    return { notice, onSaveFailed: setFailure };
 }
 
 const watchOfficeAddress: Parameters<typeof useSyncExternalStore>[0] = listener => {
@@ -78,9 +89,9 @@ async function openOffice(input: OpenInput): Promise<Outcome<MountedOffice>> {
     const root = host.render({ container: input.container, html });
     if (!root) return officeBroken({ message: 'The Office fragment has no Office section' });
     const mounted = await mountSlidesPage({
-        host, assets, entry, slides, root, locale: input.locale, route: officeRoute({ hash: currentRoute() }),
+        host, assets, entry, slides, root, locale: input.locale, onSaveFailed: input.onSaveFailed, route: officeRoute({ hash: currentRoute() }),
         invoke: officeInvoke({ api, runtime, officeCommand: api.officeCommand, signal }),
-        library: { deleteDeck: deckDeletion({ api, runtime, signal }) },
+        deleteDeck: deckDeletion({ api, runtime, signal }),
         onChanged: ({ listener }) => watchChatWrites({ session, changes: deckWrites, refresh: listener }),
     });
     await mounted.ready;
