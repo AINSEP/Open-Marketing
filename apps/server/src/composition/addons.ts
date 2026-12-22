@@ -844,19 +844,34 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         }
         checked({ result: await externalMcp.setPluginEnabled({ context, pluginId: addon.id, enabled: false }) });
         await publishAgent({ context, addon, connections });
+        // An activation write re-reads every installed package, so an add-on that is already on waits for it too.
+        const later = input.deferSessions && addon.enabled && activation.verdict === 'active';
+        if (!later && (addon.enabled || activation.verdict === 'active') && !await activateAgent({ addon })) return;
+        if (addon.enabled) await resumeAgent({ addon, activate: later, defer: input.deferSessions });
+    }
+
+    /** Write the catalog's choice into the activation record. False means the package cannot run here. */
+    async function activateAgent(input: { addon: AddonSummary }): Promise<boolean> {
+        const { addon } = input;
         try {
-            if (addon.enabled || activation.verdict === 'active')
-                await lifecycle.setAgentPluginEnabled({ workspaceId: scopeId, pluginId: addon.id, enabled: addon.enabled, actor: 'system:restore' });
+            await lifecycle.setAgentPluginEnabled({ workspaceId: scopeId, pluginId: addon.id, enabled: addon.enabled, actor: 'system:restore' });
+            return true;
         } catch (error) {
             if (!(error instanceof AgentPluginHostIncompatibleError)) throw error;
             await quarantineAgent({ addon });
-            return;
+            return false;
         }
-        if (!addon.enabled) return;
-        if (!input.deferSessions) return connectAgent({ addon });
-        deferred.add({ pluginId: addon.id, connect: async () => {
+    }
+
+    async function resumeAgent({ addon, activate, defer }: { addon: AddonSummary; activate: boolean; defer: boolean }): Promise<void> {
+        const resume = async (): Promise<void> => {
+            if (activate && !await activateAgent({ addon })) return;
             await connectAgent({ addon });
-            required.changed?.({ context, pluginId: addon.id });
+        };
+        if (!defer) return resume();
+        deferred.add({ pluginId: addon.id, connect: async () => {
+            await resume();
+            required.changed?.({ context: required.context, pluginId: addon.id });
         } });
     }
 

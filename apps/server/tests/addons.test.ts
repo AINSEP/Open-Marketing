@@ -298,6 +298,9 @@ it('reports ready before saved MCP sessions connect, and an owner disable still 
         await writeBundledFixture({ root: f.root, files: { ...files, 'plugin.json': JSON.stringify(manifest), 'mcp.json': declaration } });
         const restarted = bindServerAddons({ ...f.dependencies, sessions: { ...f.dependencies.sessions, reload: () => gate } });
         expect(await restarted.start({ deferSessions: true })).toMatchObject({ ok: true });
+        // Already on: its activation write (which re-reads every package) has not run before ready.
+        const activations = (await fs.readdir(f.root, { recursive: true })).find(name => name.endsWith('/activations.json'))!;
+        expect(readFileSync(join(f.root, activations), 'utf8')).not.toContain('system:restore');
         const disabling = restarted.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled: false } });
         release();
         expect(await disabling).toMatchObject({ ok: true, value: { enabled: false } });
