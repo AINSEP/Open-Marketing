@@ -108,3 +108,23 @@ async function extractPage({ api, file, page, offset }: { api: PdfApi; file: Off
     return { page, text: text.slice(offset, next), nextOffset: next < text.length ? next : undefined,
         nextPage: next === text.length ? page + 1 : undefined };
 }
+
+export function bindOfficePdfReads({ library }: { library: Library }) {
+    let api: ReturnType<typeof pdfApi> | undefined;
+    const getApi = () => api ??= pdfApi().catch((error: unknown) => { api = undefined; throw error; });
+    const asset = z.strictObject({ kind: z.enum(['cMapUrl', 'standardFontDataUrl', 'wasmUrl']), filename: z.string().max(128) });
+    const preview = target.extend({ values: z.record(z.string(), z.union([z.string(), z.boolean(), z.array(z.string()), z.null()])).optional() });
+    return (command: { id: string; value: unknown; context: CallContext }) => officeToolAttempt({ work: async () => {
+        if (command.id === 'pdf.viewerAsset') {
+            const { readPdfViewerAsset } = await import('@jini-ai/office/pdf/pdfjs-node');
+            return readPdfViewerAsset(asset.parse(command.value));
+        }
+        const { id, values } = preview.parse(command.value);
+        const file = await readPdf({ library, context: command.context, id });
+        if (command.id === 'pdf.read') return file.bytes;
+        const engine = await getApi();
+        if (command.id === 'pdf.inspect') return engine.inspect(file);
+        if (command.id === 'pdf.preview') return pdfValue({ result: await engine.fillForm({ bytes: file.bytes, values: values ?? {} }) });
+        throw new OfficeError('missing-capability', 'The PDF read command is unavailable.');
+    } });
+}

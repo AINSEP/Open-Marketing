@@ -66,6 +66,7 @@ export function Shell(props: ShellProps) {
         {shell.target === "/reports" && <ReportsPage api={props.api} runtime={props.runtime} charts={props.charts} siteProvider={chartPreference.provider} />}
         {shell.target === "/calendar" && <CalendarPage api={props.api} runtime={props.runtime} session={props.session} host={props.calendar} revision={props.addonRevision ?? props.reconnectVersion} />}
         {(shell.target === "/docs" || shell.target === "/spreadsheets") && <OfficePage piece={shell.target === "/docs" ? "docs" : "spreadsheets"} api={props.api} runtime={props.runtime} session={props.session} host={props.office} revision={props.addonRevision ?? props.reconnectVersion} />}
+        {shell.target === "/pdf" && <OfficePage piece="pdf" api={props.api} runtime={props.runtime} session={props.session} host={props.office} revision={props.addonRevision ?? props.reconnectVersion} />}
         {shell.target === "/slides" && <OfficePage api={props.api} runtime={props.runtime} session={props.session} host={props.office} revision={props.addonRevision ?? props.reconnectVersion} />}
         <WorkspacePage shell={shell} host={props} />
       </div>

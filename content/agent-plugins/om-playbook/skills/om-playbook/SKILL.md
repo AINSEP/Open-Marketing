@@ -106,11 +106,15 @@ For counts, totals, rates or a chart from a CSV or Excel file, call `spreadsheet
 
 ## Write a document
 
-Use Docs for briefs, messaging drafts, reports and text that the owner will edit. Start with `om_doc_create` or use `om_doc_import_files` with a Word file from the Library. Read the latest revision with `om_doc_read` before editing or exporting. If the result includes `nextOffset`, pass it back with the same revision to continue reading. Give the owner the editable link at `/docs/<id>` or use `om_doc_export` and share the returned Library link. PDF export uses the installed Chrome or Chromium.
+Use Docs for briefs, messaging drafts, reports and text that the owner will edit. Start with `om_doc_create` or use `om_doc_import_files` with a Word file from the Library. Read the latest revision with `om_doc_read` before editing or exporting. If the result includes `nextOffset`, pass it back with the same revision to continue reading. Give the owner the editable link at `/docs/<id>` or use `om_doc_export` and share the returned Library link. PDF export uses the installed Chrome or Chromium. Move an unwanted document to Trash with `om_doc_trash`; the owner reviews the action before it runs. Use `om_doc_restore` to recover it.
 
 ## Work with a spreadsheet
 
 Use Spreadsheets for editable campaign tables and formulas. Open a Library CSV, TSV or XLSX with `om_sheet_import`, or start a blank workbook with `om_sheet_create`. For a saved workbook, use `om_sheet_read_range` with an A1 range and follow `nextOffset` using the same range and revision. Inspect how a file represents currency and percentages before treating those cells as numbers. Pass the current revision to `om_sheet_write_cells` and use `om_sheet_export` to save an XLSX or CSV to the Library.
+
+## Read and prepare a PDF
+
+Use PDF for reading an existing Library PDF, inspecting AcroForm fields, and saving a filled or rearranged copy. Use `om_pdf_list` to find the file, `om_pdf_inspect` for fields and page count, and `om_pdf_extract` for selectable text. Follow `nextOffset` to finish a long page. Use `om_pdf_fill` with the exact form field names or the page tools to rotate, reorder or omit pages in a new Library copy. Give the user the saved copy link.
 
 ## Share a file from Media
 

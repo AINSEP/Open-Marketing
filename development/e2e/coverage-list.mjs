@@ -36,6 +36,7 @@ export const coverage = {
   '/audience': [['25', '79-audience'], {}],
   '/inbox': [['25'], {}],
   '/spreadsheets': [['25'], {}],
+  '/pdf': [['25'], {}],
   '/docs': [['25'], {}],
   '/slides': [['25'], {}],
   '/automations': [['25'], {}],

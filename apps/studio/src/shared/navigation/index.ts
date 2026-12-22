@@ -97,6 +97,7 @@ export const NAV_ICONS = {
   "freelancers": "<path d=\"M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16\" />\n  <rect width=\"20\" height=\"14\" x=\"2\" y=\"6\" rx=\"2\" />",
   "store": "<path d=\"m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7\" />\n  <path d=\"M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8\" />\n  <path d=\"M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4\" />\n  <path d=\"M2 7h20\" />\n  <path d=\"M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7\" />",
   "connect": "<path d=\"M9 17H7A5 5 0 0 1 7 7h2\" />\n  <path d=\"M15 7h2a5 5 0 1 1 0 10h-2\" />\n  <line x1=\"8\" x2=\"16\" y1=\"12\" y2=\"12\" />",
+  "pdf": "<path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 16h8\"/>",
   "spreadsheets": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18m-18 6h18M9 3v18m6-18v18\"/>",
   "docs": "<path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z\"/><path d=\"M14 2v6h6M8 13h8M8 17h8\"/>",
   "slides": "<path d=\"M2 3h20\" />\n  <path d=\"M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3\" />\n  <path d=\"m7 21 5-5 5 5\" />",
@@ -147,6 +148,7 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/automations": { label: "Automations", description: "Saved routines, like a report of last week\u2019s numbers sent to you every Monday.", icon: NAV_ICONS.automations },
   "/docs": { label: "Docs", description: "Write and edit documents.", icon: NAV_ICONS.docs },
   "/spreadsheets": { label: "Spreadsheets", description: "Edit and analyze spreadsheets.", icon: NAV_ICONS.spreadsheets },
+  "/pdf": { label: "PDF", description: "Read and arrange Library PDFs.", icon: NAV_ICONS.pdf },
   "/slides": { label: "Slides", description: "Make slide decks here or ask the assistant to build one.", icon: NAV_ICONS.slides },
   "/reports": { label: "Reports", description: "Shareable summaries built from Measure.", icon: NAV_ICONS.reports },
 };
@@ -175,7 +177,7 @@ export const NAV_TOP = ["workspaces", "/ai-agents", "/chat", "playground"] as co
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
   { label: "CREATE", targets: ["creative", "media-library", "campaigns", "/calendar"] },
   { label: "AUDIENCE", targets: ["/audience", "/inbox"] },
-  { label: "OFFICE", targets: ["/docs", "/slides", "/spreadsheets"] },
+  { label: "OFFICE", targets: ["/docs", "/slides", "/spreadsheets", "/pdf"] },
   { label: "INSIGHTS", targets: ["measure", "/reports", "activity"] },
   { label: "AUTOMATE", targets: ["/automations", "browser"] },
   { label: "MARKETPLACE", targets: ["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"] },

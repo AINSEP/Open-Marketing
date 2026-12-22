@@ -106,7 +106,7 @@ import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader 
 import { bindOffice } from './office.js';
 import { bindOfficeDocuments } from './office-docs.js';
 import { officeDocumentTools, readOfficeDocument, readOfficeLibrary } from './office-doc-tools.js';
-import { officePdfTools } from './office-pdf.js';
+import { bindOfficePdfReads, officePdfTools } from './office-pdf.js';
 import { bindOfficeSheets, officeSheetTools, readOfficeSheet } from './office-sheets.js';
 import { bindOfficeDocumentFiles, bindOfficeFiles, bindOfficeLibrary, listOfficeLibrary, openChromeCapture } from './office-files.js';
 import { officePluginId } from './office-package.js';
@@ -1097,12 +1097,14 @@ function bootOffice(required: { office?: BundledOffice; addons: BootResources['a
     const sheets = bindOfficeSheets(required.database);
     const sheetTools = officeSheetTools({ sheets, library, ids: required.ids });
     const listLibrary = listOfficeLibrary(required);
-    const pdfTools = officePdfTools({ library: { ...library, listPdfs: input => listLibrary({ ...input, pattern: /\.pdf$/iu }) } });
+    const pdfLibrary = { ...library, listPdfs: (input: { context: CallContext; cursor?: string }) => listLibrary({ ...input, pattern: /\.pdf$/iu }) };
+    const pdfTools = officePdfTools({ library: pdfLibrary });
+    const pdfReads = bindOfficePdfReads({ library: pdfLibrary });
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId: officePluginId });
     const page = createPluginPage({ reader: { ...bundled.page, findVerdict }, entryPath: officeEntryPath, assetPrefix: officeAssetPrefix });
     return {
         definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await findVerdict(input) ? [...office.definitions, ...documentTools, ...sheetTools, ...pdfTools] : [] }),
-        handleRequest: (input: { request: HttpRequest; context: CallContext }) => handleOfficePageRequest({ ...input, page, findVerdict, run: command => runOfficeCommand({ command, office, documents, sheets, listLibrary }), observer: required.observer }),
+        handleRequest: (input: { request: HttpRequest; context: CallContext }) => handleOfficePageRequest({ ...input, page, findVerdict, run: command => runOfficeCommand({ command, office, documents, sheets, pdfReads, listLibrary }), observer: required.observer }),
     };
 }
 
@@ -1126,10 +1128,11 @@ function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: Bo
     };
 }
 
-function runOfficeCommand({ command, office, documents, sheets, listLibrary }: { command: Parameters<ReturnType<typeof bindOffice>['run']>[0];
-    office: ReturnType<typeof bindOffice>; documents: ReturnType<typeof bindOfficeDocuments>; sheets: ReturnType<typeof bindOfficeSheets>; listLibrary: ReturnType<typeof listOfficeLibrary> }) {
+function runOfficeCommand({ command, office, documents, sheets, pdfReads, listLibrary }: { command: Parameters<ReturnType<typeof bindOffice>['run']>[0];
+    office: ReturnType<typeof bindOffice>; documents: ReturnType<typeof bindOfficeDocuments>; sheets: ReturnType<typeof bindOfficeSheets>; pdfReads: ReturnType<typeof bindOfficePdfReads>; listLibrary: ReturnType<typeof listOfficeLibrary> }) {
     if (command.id.startsWith('doc.')) return readOfficeDocument({ documents, command });
     if (command.id.startsWith('sheet.')) return readOfficeSheet({ sheets, command });
+    if (command.id.startsWith('pdf.')) return pdfReads(command);
     if (command.id === 'office.library') return readOfficeLibrary({ context: command.context, value: command.value, listLibrary });
     return office.run(command);
 }

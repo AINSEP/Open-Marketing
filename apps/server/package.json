@@ -79,6 +79,7 @@
     "papaparse": "5.7.1",
     "parse5": "8.0.1",
     "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438",
     "playwright": "npm:playwright-core@1.61.1",
     "pptxgenjs": "4.0.1",
     "semver": "7.8.6",

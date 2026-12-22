@@ -43,6 +43,10 @@ export async function mountOfficePiece(input: PieceConnection & { root: HTMLElem
 }
 
 async function loadPiece(input: PieceConnection & { piece: OfficePiece }) {
+    if (input.piece === 'pdf') {
+        const { connectPdf } = await import('./office-pdf.js');
+        return connectPdf(input);
+    }
     if (input.piece === 'spreadsheets') {
         const { connectSpreadsheets } = await import('./office-spreadsheets.js');
         return connectSpreadsheets(input);

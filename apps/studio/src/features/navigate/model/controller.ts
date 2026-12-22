@@ -27,7 +27,7 @@ const DEFAULT_TARGET = "workspaces";
 function readBrowserTarget(required: { browser: BrowserRoutePort | null }) {
   const value = required.browser?.read({});
   const route = value === "" ? DEFAULT_TARGET : value;
-  return studioNavigationTargetSchema.safeParse(typeof route === 'string' ? route.split('?')[0]?.replace(/^(\/(?:slides|docs|spreadsheets))\/.+$/u, '$1') : route);
+  return studioNavigationTargetSchema.safeParse(typeof route === 'string' ? route.split('?')[0]?.replace(/^(\/(?:slides|docs|spreadsheets|pdf))\/.+$/u, '$1') : route);
 }
 /** A completed result requires a committed React canvas. Missing browser and deadlines fail honestly.
  * The bounded per-instance action cache prevents duplicate native navigation effects.
