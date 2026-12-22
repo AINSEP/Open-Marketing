@@ -121,7 +121,8 @@ describe('owner endpoints', () => {
 
     it('answers with no records when there is no local store', async () => {
         expect((await call({ method: 'GET', path: '/api/observability/summary' })).body)
-            .toEqual({ ok: true, value: { window: '24h', from: 5, to: 5, recording: false, truncated: false, groups: [] } });
+            .toEqual({ ok: true, value: { window: '24h', from: 5, to: 5, recording: false, truncated: false, groups: [],
+                status: { lastRecordAt: null, records: 0, fileBytes: null, exporting: false } } });
         expect((await call({ method: 'GET', path: '/api/observability/traces/' + traceId })).status).toBe(200);
     });
 

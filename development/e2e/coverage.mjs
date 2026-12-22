@@ -36,6 +36,9 @@ async function soon({ scope }) {
 }
 
 const tabChecks = {
+  async timings({ scope }) {
+    await scope.getByRole('table').or(scope.getByText('Nothing has been timed in this range yet.', { exact: true })).first().waitFor();
+  },
   async brand({ scope }) {
     await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
     await exact({ scope, text: 'No brand profile yet' }).waitFor();

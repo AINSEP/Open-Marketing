@@ -58,6 +58,7 @@ export function Shell(props: ShellProps) {
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
         {shell.target === "appearance" && <AppearancePicker appearance={shell.appearance} />}
         <DedicatedSettings shell={shell} host={props} />
+        {shell.target === "observability" && props.api.observability && <ObservabilityPage api={props.api} runtime={props.runtime} />}
         {shell.target === "browser" && <BrowserPage api={props.api} runtime={props.runtime} handoffOperationId={shell.handoffOperationId} />}
         {shell.target === "playground" && <Playground onOpenAssistant={shell.focusAssistant} onPrompt={shell.openPrompt} />}
         {shell.target === "settings" && shell.settingsReady && <ShellSettings shell={shell} host={props} chartPreference={chartPreference} />}
@@ -118,9 +119,6 @@ function ShellSettings({ shell, host, chartPreference }: {
   });
   if (host.api.budgetAlerts) contributions.push({
     id: 'budget-alerts', label: t('Budget alerts'), content: <BudgetAlertSettings api={host.api} runtime={host.runtime} />,
-  });
-  if (host.api.observability) contributions.push({
-    id: 'observability', label: t('Observability'), content: <ObservabilityPage api={host.api} runtime={host.runtime} />,
   });
   if (shell.allowanceTab) contributions.push({ id: 'allowance', label: t('Allowance'), content: allowance });
   return <SettingsSections language={<WorkspaceLanguage {...host.language} />} contributions={contributions}

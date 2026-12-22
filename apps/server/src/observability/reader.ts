@@ -1,6 +1,7 @@
 /** Percentiles and one trace's spans, read from the local store's `spans` table over its own connection.
  * Exact from stored spans. Reads are paged with a yield between pages, so requests keep being served.
  * A file that cannot be read answers as not recording; the file is left as it is. */
+import { statSync } from 'node:fs';
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import type Database from 'better-sqlite3';
 import type { ObservabilityGroup, ObservabilitySummary, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
@@ -65,8 +66,22 @@ function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): vo
     }
 }
 
+/** Both answers come from the time index, without reading the rows. */
+function storedRecords({ db }: { db: Database.Database | undefined }): { records: number; lastRecordAt: number | null } {
+    return db?.prepare<[], { records: number; lastRecordAt: number | null }>(
+        'SELECT (SELECT COUNT(*) FROM spans) AS records, (SELECT MAX(started_at) FROM spans) AS lastRecordAt').get()
+        ?? { records: 0, lastRecordAt: null };
+}
+
+/** The store's size with its write-ahead log; null when there is no file to measure. */
+export function storeBytes({ path }: { path: string }): number | null {
+    const sizes = [path, path + '-wal'].map(file => statSync(file, { throwIfNoEntry: false })?.size);
+    return sizes[0] === undefined ? null : sizes[0] + (sizes[1] ?? 0);
+}
+
 export function createTraceReader(required: { open: () => Database.Database; now: () => number },
-    optional: { warn?: (input: { error: unknown }) => void } = {}) {
+    optional: { warn?: (input: { error: unknown }) => void; fileBytes?: () => number | null; exporting?: boolean } = {}) {
+    const exporting = optional.exporting ?? false;
     let connection: Database.Database | undefined;
     /** One warning per outage; a good read arms it again. */
     let warned = false;
@@ -111,7 +126,8 @@ export function createTraceReader(required: { open: () => Database.Database; now
         const db = database();
         const read = db ? await readGroups({ db, from: range.from }) : { groups: new Map() as Groups, truncated: false };
         const groups = [...read.groups.values()].map(group).sort((left, right) => right.p95Ms - left.p95Ms);
-        return { window, ...range, recording: true, truncated: read.truncated || groups.length > maxGroups, groups: groups.slice(0, maxGroups) };
+        const status = { ...storedRecords({ db }), fileBytes: optional.fileBytes?.() ?? null, exporting };
+        return { window, ...range, recording: true, truncated: read.truncated || groups.length > maxGroups, groups: groups.slice(0, maxGroups), status };
     }
 
     async function summary({ window }: { window: ObservabilityWindow }): Promise<ObservabilitySummary> {
@@ -123,7 +139,8 @@ export function createTraceReader(required: { open: () => Database.Database; now
             return result;
         } catch (error) {
             unreadable({ error });
-            return { window, ...range, recording: false, truncated: false, groups: [] };
+            return { window, ...range, recording: false, truncated: false, groups: [],
+                status: { lastRecordAt: null, records: 0, fileBytes: null, exporting } };
         }
     }
 

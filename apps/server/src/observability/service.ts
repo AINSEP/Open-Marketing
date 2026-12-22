@@ -10,11 +10,12 @@ export interface ObservabilityService {
 }
 
 /** With no local store the answers say `recording: false` and carry nothing. */
-export function createObservabilityService(required: { timing: Timing; now: () => number }, optional: { reader?: TraceReader } = {}): ObservabilityService {
-    const { reader } = optional;
+export function createObservabilityService(required: { timing: Timing; now: () => number }, optional: { reader?: TraceReader; exporting?: boolean } = {}): ObservabilityService {
+    const { reader, exporting = false } = optional;
     return {
         summary: async ({ window }) => reader ? reader.summary({ window })
-            : { window, from: required.now(), to: required.now(), recording: false, truncated: false, groups: [] },
+            : { window, from: required.now(), to: required.now(), recording: false, truncated: false, groups: [],
+                status: { lastRecordAt: null, records: 0, fileBytes: null, exporting } },
         trace: ({ traceId }) => reader ? reader.trace({ traceId }) : { traceId, truncated: false, spans: [] },
         record: ({ spans }) => ({ accepted: required.timing.browser({ spans }) }),
     };

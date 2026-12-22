@@ -16,11 +16,11 @@ describe('observability screen rules', () => {
     expect(duration({ ms: 90_000, locale: 'en' })).toBe('1.5 min');
     expect(duration({ ms: 7_200_000, locale: 'en' })).toBe('2 hr');
   });
-  it('shows pages apart from actions, slowest first', () => {
+  it('shows each kind of work in its own table, slowest first', () => {
     const groups = [group({ name: 'page.open', label: 'a', p95Ms: 10 }), group({ name: 'db.query', label: 'b', p95Ms: 90 }),
       group({ name: 'page.open', label: 'c', p95Ms: 20 })];
     expect(visibleGroups({ groups, view: 'pages', sort: 'p95Ms' }).map(item => item.label)).toEqual(['c', 'a']);
-    expect(visibleGroups({ groups, view: 'actions', sort: 'p95Ms' }).map(item => item.label)).toEqual(['b']);
+    expect(visibleGroups({ groups, view: 'database', sort: 'p95Ms' }).map(item => item.label)).toEqual(['b']);
   });
   it('keeps the fixed label when a page has no sidebar name', () => {
     expect(spanTitle({ name: 'page.open', label: 'unknown-page', t: key => key })).toBe('unknown-page');

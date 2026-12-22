@@ -4,7 +4,7 @@ import { createConsoleLogger } from '@jini-ai/core/primitives';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import { createTracker } from '@jini-ai/diagnostics/observability/node';
 import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
-import { createTraceReader } from '../observability/reader.js';
+import { createTraceReader, storeBytes } from '../observability/reader.js';
 import { createTiming } from '../observability/timing.js';
 import { createObservabilityService } from '../observability/service.js';
 import { bindOtelTrace } from './otel-trace.js';
@@ -26,8 +26,10 @@ export async function bindObservability(required: Input, optional: { tracker?: T
     const reader = trace ? createTraceReader({ now: () => required.clock.now({}),
         open: () => required.openSqlite({ path: trace.local.path }) }, {
         warn: ({ error }) => createConsoleLogger({ prefix: '[sqlite trace]' }).warn({ message: 'The local trace log could not be read' }, { error }),
+        fileBytes: () => storeBytes({ path: trace.local.path }),
+        exporting: exporter !== undefined,
     }) : undefined;
-    const service = createObservabilityService({ timing, now: () => required.clock.now({}) }, { reader });
+    const service = createObservabilityService({ timing, now: () => required.clock.now({}) }, { reader, exporting: exporter !== undefined });
     return { tracker, timing, service, assistant: trace?.assistant, port,
         async dispose(): Promise<void> {
             reader?.close();

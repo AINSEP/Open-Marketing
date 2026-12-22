@@ -55,6 +55,16 @@ export const observabilityGroupSchema = z.strictObject({
     p50Ms: storedMilliseconds, p90Ms: storedMilliseconds, p95Ms: storedMilliseconds, p99Ms: storedMilliseconds,
     slowest: z.array(z.strictObject({ traceId: traceIdSchema, startedAt: epochSchema, durationMs: storedMilliseconds, failed: z.boolean() })).max(5),
 });
+/** Whether timing is really being kept. No file path, address or header of any outside service. */
+export const observabilityStatusSchema = z.strictObject({
+    /** Start of the newest stored span; null when nothing is stored or the store cannot be read. */
+    lastRecordAt: epochSchema.nullable(),
+    records: count,
+    /** Size of the local store on disk; null when there is none to measure. */
+    fileBytes: count.nullable(),
+    /** True when timing is also sent to an outside service. */
+    exporting: z.boolean(),
+});
 export const observabilitySummarySchema = z.strictObject({
     window: observabilityWindowSchema, from: epochSchema, to: epochSchema,
     /** False when local tracing is off; `groups` is then empty. */
@@ -62,6 +72,7 @@ export const observabilitySummarySchema = z.strictObject({
     /** True when the window held more spans than one summary reads; the newest ones are counted. */
     truncated: z.boolean(),
     groups: z.array(observabilityGroupSchema).max(500),
+    status: observabilityStatusSchema,
 });
 export const traceSpanSchema = z.strictObject({
     spanId: spanIdSchema, parentSpanId: spanIdSchema.nullable(), name: z.string().max(128), label: z.string().max(256),
@@ -80,6 +91,7 @@ export type BrowserSpanBatch = z.infer<typeof browserSpanBatchSchema>;
 export type BrowserSpanReceipt = z.infer<typeof browserSpanReceiptSchema>;
 export type ObservabilityWindow = z.infer<typeof observabilityWindowSchema>;
 export type ObservabilityGroup = z.infer<typeof observabilityGroupSchema>;
+export type ObservabilityStatus = z.infer<typeof observabilityStatusSchema>;
 export type ObservabilitySummary = z.infer<typeof observabilitySummarySchema>;
 export type TraceSpan = z.infer<typeof traceSpanSchema>;
 export type TraceDetail = z.infer<typeof traceDetailSchema>;
