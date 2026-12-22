@@ -68,7 +68,10 @@ export type TrackingTagOutput = z.infer<typeof trackingTagOutputSchema>;
 /** Vendor dry run of one exact deployment plan; the plugin owns the plan schema. */
 export const campaignValidateInputSchema = z.strictObject({ operationId: idSchema, plan: z.record(z.string(), z.unknown()) });
 /** Vendor rejection/uncertainty is a failed Outcome, never a status. */
-export const campaignValidateOutputSchema = z.strictObject({ status: z.literal("validated") });
+const campaignLevelSchema = z.enum(["campaign", "adset", "creative", "ad"]);
+/** A vendor may check only some levels; `unsupported` means nothing could be checked. */
+export const campaignValidateOutputSchema = z.strictObject({ status: z.enum(["validated", "unsupported"]),
+  validated: z.array(campaignLevelSchema).max(4).optional(), notValidated: z.array(campaignLevelSchema).max(4).optional() });
 export type CampaignValidateOutput = z.infer<typeof campaignValidateOutputSchema>;
 /** Card evidence; argumentsDigest equals the constituent envelope.argumentsDigest that dispatch rechecks. */
 export const campaignValidationEvidenceSchema = z.strictObject({ pluginDigest: digestSchema, schemaFingerprint: digestSchema,

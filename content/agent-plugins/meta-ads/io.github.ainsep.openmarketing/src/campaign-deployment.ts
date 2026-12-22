@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
-import { callContextSchema, pluginConfigurationSchema, idSchema, digestSchema } from "@open-marketing/contracts";
-import type { CampaignDeploymentRequired, CampaignDeploymentReceipt, CallOptions, Outcome } from "@open-marketing/contracts";
+import { callContextSchema, pluginConfigurationSchema, idSchema, digestSchema, campaignValidateInputSchema } from "@open-marketing/contracts";
+import type { AppError, CallContext, CampaignDeploymentRequired, CampaignDeploymentReceipt, CampaignValidateOutput, CallOptions, Outcome, PluginCapability, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { budgetFields, commandSchema, vendorIdSchema } from "./commands.js";
 import { boundedJson, digest, failure, parse } from "./boundary.js";
 import type { MetaInstagramDispatch } from "./instagram.js";
@@ -113,6 +113,48 @@ async function createDeployment(required: Deployment & { job: CampaignDeployment
     if (!result.ok) return failedCreation({ input, references, record: null, failed: { error: result.error, step } }, optional);
   }
   return readDeployment({ input, references, record: null }, optional);
+}
+
+/** Meta runs its field checks and creates nothing. Without exactly this parameter the same POST creates a campaign.
+ * https://developers.facebook.com/docs/marketing-api/reference/ad-account/campaigns/ */
+const validationOnly = { execution_options: ["validate_only"] } as const;
+const notChecked: CampaignValidateOutput = { status: "unsupported", notValidated: ["campaign", "adset", "creative", "ad"] };
+const campaignChecked: CampaignValidateOutput = { status: "validated", validated: ["campaign"], notValidated: ["adset", "creative", "ad"] };
+/** Only these say the plan itself is wrong (or the owner stopped). Anything else means the check could not run. */
+const planProblems: readonly AppError["code"][] = ["invalid_input", "conflict", "cancelled"];
+
+/** Ask Meta to check the campaign level of a launch plan. No journal, no retries, nothing is created.
+ * An unavailable check answers `unsupported` so that it never blocks a launch.
+ * @example await validateCampaignDeployment({ dependencies, call }, { signal })
+ * @complexity At most 20 bounded creative reads and one POST. */
+export async function validateCampaignDeployment(required: { dependencies: PluginCapabilityDependencies; call: Parameters<PluginCapability<"campaign.validate.v1">>[0] }, optional?: CallOptions): Promise<Outcome<CampaignValidateOutput>> {
+  const { call, dependencies } = required;
+  const input = campaignValidateInputSchema.safeParse(call.input);
+  if (!input.success) return failure({ code: "invalid_input", message: "Invalid Meta validation input" });
+  const context: CallContext = call.context;
+  const checked = checkInput({ input: { context, ...call.connection, operationId: input.data.operationId, plan: input.data.plan, dependencies } });
+  if (!checked.ok) return checked;
+  for (const ad of plannedAds(checked.value)) {
+    const destination = await verifyDestination({ input: checked.value, ad }, optional);
+    if (!destination.ok) return uncheckedOrRejected(destination);
+  }
+  return dryRunCampaign({ input: checked.value }, optional);
+}
+
+/** The one POST of a check: creation's exact campaign body, still PAUSED, marked validate-only. */
+async function dryRunCampaign(required: { input: Checked }, optional?: CallOptions): Promise<Outcome<CampaignValidateOutput>> {
+  const { input } = required;
+  const body = { ...creationBody({ input, step: { kind: "campaign" }, references: {} }), ...validationOnly };
+  const reply = await graph({ input, method: "POST", path: `act_${input.accountId}/campaigns`, parameters: form({ body }) }, { ...optional, effect: "read" });
+  if (!reply.ok) return uncheckedOrRejected(reply);
+  const answer = z.object({ success: z.unknown(), id: z.unknown() }).safeParse(reply.value);
+  if (!answer.success) return { ok: true, value: notChecked };
+  if (answer.data.id !== undefined) return failure({ code: "conflict", message: `Meta answered a check with campaign ${String(answer.data.id).slice(0, 64)}. A paused campaign may have been created; look for it in Ads Manager before launching.` });
+  return { ok: true, value: answer.data.success === true ? campaignChecked : notChecked };
+}
+
+function uncheckedOrRejected(reply: Extract<Outcome<unknown>, { ok: false }>): Outcome<CampaignValidateOutput> {
+  return planProblems.includes(reply.error.code) ? reply : { ok: true, value: notChecked };
 }
 
 /** Prove ownership and the immutable single-link destination before any writes. */
@@ -261,7 +303,7 @@ async function readStep(required: { input: Checked; step: Step; references: Refe
 }
 
 /** Parse the complete snapshot before checkpoint/credentials; the server dispatch owns authority. O(b), <=64KiB. */
-function checkInput(required: { input: CampaignDeploymentRequired }): Outcome<Checked> {
+function checkInput(required: { input: Pick<CampaignDeploymentRequired, "context" | "operationId" | "connectionId" | "accountId" | "plan" | "dependencies"> }): Outcome<Checked> {
   const input = required.input;
   const bounded = boundedJson({ input: { context: input.context, operationId: input.operationId, connectionId: input.connectionId, accountId: input.accountId, plan: input.plan }, maxBytes: 65536 });
   if (!bounded.ok) return bounded;
@@ -324,11 +366,11 @@ function observedFields(required: { body: Record<string, unknown> }): Record<str
 }
 function form(required: { body: Record<string, unknown> }): Record<string, string> { return Object.fromEntries(Object.entries(required.body).map(([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)])); }
 /** Host dispatch owns per-fetch final authority and audit. Exceptions never erase saved IDs. O(b). */
-async function graph(required: { input: Checked; method: "GET" | "POST"; path: string; parameters: Record<string, string> }, optional?: CallOptions): Promise<Outcome<unknown>> {
+async function graph(required: { input: Checked; method: "GET" | "POST"; path: string; parameters: Record<string, string> }, optional?: CallOptions & { effect?: "read" }): Promise<Outcome<unknown>> {
   const { input } = required;
   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Meta deployment cancelled" });
   try { return await input.dependencies.dispatch({ context: input.context, operationId: input.operationId, connectionId: input.connectionId, timeoutMs: 15000,
-    effect: { operationId: input.operationId, connectionId: input.connectionId, accountId: input.accountId, effects: [required.method === "GET" ? "read" : "write"], argumentsDigest: digest({ value: { plan: input.plan, operationId: input.operationId, apiVersion: adsGraphVersion } }), moneyExposure: null, requiredLimit: null },
+    effect: { operationId: input.operationId, connectionId: input.connectionId, accountId: input.accountId, effects: [optional?.effect ?? (required.method === "GET" ? "read" : "write")], argumentsDigest: digest({ value: { plan: input.plan, operationId: input.operationId, apiVersion: adsGraphVersion } }), moneyExposure: null, requiredLimit: null },
     request: { method: required.method, endpoint: `https://graph.facebook.com/${adsGraphVersion}/` + required.path, parameters: required.parameters } }, optional); }
   catch { return failure({ code: "unavailable", message: "Meta deployment outcome unknown" }); }
 }

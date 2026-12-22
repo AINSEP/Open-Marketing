@@ -3,7 +3,7 @@ import { cooldownRefusal, type createEgressLane, type EgressAttempt } from './eg
 /** Installed vendor namespaces contribute to the ONE catalog. Vendor codecs stay in their packages. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { browserCompanionInstallationSchema, timeWindowSchema } from '@open-marketing/contracts';
+import { campaignValidateOutputSchema, browserCompanionInstallationSchema, timeWindowSchema } from '@open-marketing/contracts';
 import type { BrowserBackendList, BrowserCompanionInstallation } from '@open-marketing/contracts';
 import { createMailAdapterContext, createMailProviderRegistry } from '@jini-ai/platform/mail';
 import type { MailProviderModule, MailerSendResult } from '@jini-ai/platform/mail';
@@ -1035,13 +1035,18 @@ async function validatedDestination(required: { context: CallContext; target: Ne
         const result = await validator.invoke({ context, input: { operationId: hash({ value: ['validate', args.input.operationId] }),
             connectionId: args.input.connectionId, accountId: args.input.accountId, arguments: { operationId: args.input.operationId, plan: args.input.arguments.plan } } });
         if (!result.ok) return result;
-        status = 'validated';
+        status = evidenceStatus({ output: result.value });
     }
     const evidence = { pluginDigest, schemaFingerprint, argumentsDigest, status,
         evidenceDigest: canonicalDigest({ value: { pluginDigest, schemaFingerprint, argumentsDigest, status } }) };
     const constituent: CampaignConstituent = { arguments: boundedJsonSchema.parse(args) as CampaignConstituent['arguments'], pluginDigest, schemaFingerprint,
         envelope: { operationId: args.input.operationId, connectionId: args.input.connectionId, accountId: args.input.accountId, effects: ['write'], argumentsDigest, moneyExposure: null, requiredLimit: null } };
     return { ok: true, value: { constituent, evidence, review: review.data } };
+}
+/** The card says vendor-validated only when no level was left unchecked. */
+function evidenceStatus(required: { output: unknown }): CampaignValidationEvidence['status'] {
+    const output = campaignValidateOutputSchema.safeParse(required.output);
+    return output.success && output.data.status === 'validated' && !output.data.notValidated?.length ? 'validated' : 'unsupported';
 }
 /** Shared catalog name derivation for direct reads and campaign dry runs; no I/O. */
 export function capabilityToolName(required: { pluginId: string; capabilityId: string }): string {
