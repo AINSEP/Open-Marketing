@@ -80,8 +80,8 @@ async function rangeReply({ sheets, value }: { sheets: Sheets; value: { id: stri
         // Read and continuation metadata come from one saved workbook revision.
         const result = readRange(current, value.sheet, page.range, sheetLimits);
         const nextOffset = offset + page.cells < page.total ? offset + page.cells : undefined;
-        const reply = { ...result, id: value.id, revision: current.revision, nextOffset,
-            ...(nextOffset === undefined ? {} : { message: 'Call om_sheet_read_range with the original range, this revision, and offset equal to nextOffset.' }) };
+        const reply = { ...result, id: value.id, revision: current.revision,
+            ...(nextOffset === undefined ? {} : { nextOffset, message: 'Call om_sheet_read_range with the original range, this revision, and offset equal to nextOffset.' }) };
         if (Buffer.byteLength(JSON.stringify(reply)) <= 64 * 1024) return reply;
     }
     throw new OfficeError('invalid-range', 'The cell exceeds the spreadsheet cell size limit.');
@@ -110,7 +110,7 @@ export function officeSheetTools({ sheets, library, ids }: {
             schema: z.strictObject({ after: idSchema.optional() }),
             work: async ({ sheets, value }) => {
                 const { items, next } = await sheets.list({ after: value.after as WorkbookRef | undefined, limit: 50 });
-                return { items: items.map(({ ref, row, revision }) => ({ id: ref, title: row.title, revision })), next };
+                return { items: items.map(({ ref, row, revision }) => ({ id: ref, title: row.title, revision })), ...(next === undefined ? {} : { next }) };
             } }),
         define({ name: 'create', capability: 'Create a spreadsheet with a blank worksheet', policy: 'write',
             schema: z.strictObject({ title: z.string().trim().min(1).max(200) }),

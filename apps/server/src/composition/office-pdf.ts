@@ -98,15 +98,14 @@ async function inspectPdf({ api, file, offset }: { api: PdfApi; file: OfficeFile
     const { fields, pageCount, encrypted, signed, hasTextLayer } = pdfValue({ result: await api.inspect(file) });
     const size = Math.min(fields.length, offset + 25);
     const items = fields.slice(offset, size).map(field => ({ name: field.name, type: field.type }));
-    return { pageCount, encrypted, signed, hasTextLayer, fields: items, nextOffset: size < fields.length ? size : undefined };
+    return { pageCount, encrypted, signed, hasTextLayer, fields: items, ...(size < fields.length ? { nextOffset: size } : {}) };
 }
 
 async function extractPage({ api, file, page, offset }: { api: PdfApi; file: OfficeFile; page: number; offset: number }) {
     const pages = pdfValue({ result: await api.extractText({ bytes: file.bytes, pages: [page] }) });
     const text = pages[0]?.text ?? '';
     const next = Math.min(text.length, offset + 10_000);
-    return { page, text: text.slice(offset, next), nextOffset: next < text.length ? next : undefined,
-        nextPage: next === text.length ? page + 1 : undefined };
+    return { page, text: text.slice(offset, next), ...(next < text.length ? { nextOffset: next } : { nextPage: page + 1 }) };
 }
 
 export function bindOfficePdfReads({ library }: { library: Library }) {

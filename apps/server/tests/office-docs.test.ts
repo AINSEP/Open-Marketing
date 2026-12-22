@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
-import type { CallContext } from '@open-marketing/contracts';
+import { boundedJsonSchema, type CallContext } from '@open-marketing/contracts';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { bindOfficeDocuments } from '../src/composition/office-docs.js';
 
@@ -51,6 +51,7 @@ it('paginates a long document without exceeding the tool result budget', async (
     const { pageDocument } = await import('../src/composition/office-doc-tools.js');
     const text = 'Campaign summary with "quoted" metrics.\n'.repeat(3000);
     const document = { title: 'November report', revision: 1, text, sections: [{ heading: 'Campaign summary', level: 1, section: 1 }] };
+    expect(boundedJsonSchema.safeParse(pageDocument({ document, offset: text.length - 100 })).success).toBe(true);
     const first = pageDocument({ document, offset: 0 });
     expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThanOrEqual(64 * 1024);
     expect(first.nextOffset).toBeGreaterThan(0);

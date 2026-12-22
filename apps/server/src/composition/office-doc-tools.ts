@@ -19,8 +19,8 @@ export function pageDocument({ document, offset }: { document: DocumentText; off
     // JSON can escape a single UTF-16 code unit as six bytes.
     const next = Math.min(offset + textPageSize, text.length);
     const nextOffset = next < text.length ? next : undefined;
-    return { title, revision, offset, text: text.slice(offset, next), nextOffset,
-        ...(nextOffset !== undefined ? { message: 'Call om_doc_read again with the same ID and revision, and offset equal to nextOffset.' } : {}) };
+    return { title, revision, offset, text: text.slice(offset, next),
+        ...(nextOffset !== undefined ? { nextOffset, message: 'Call om_doc_read again with the same ID and revision, and offset equal to nextOffset.' } : {}) };
 }
 
 export function officeDocumentTools({ documents, files }: {
@@ -37,7 +37,7 @@ export function officeDocumentTools({ documents, files }: {
             schema: z.strictObject({ after: idSchema.optional().describe('Pass the previous next cursor to continue.'), includeTrashed: z.boolean().optional() }),
             work: async ({ docs, value }) => {
                 const { items, next } = await docs.list({ after: value.after as DocRef | undefined, limit: 50, includeTrashed: value.includeTrashed });
-                return { items: items.map(({ ref, row, revision, trashed }) => ({ id: ref, title: row.title, revision, trashed })), next };
+                return { items: items.map(({ ref, row, revision, trashed }) => ({ id: ref, title: row.title, revision, trashed })), ...(next === undefined ? {} : { next }) };
             } }),
         define({ name: 'read', capability: 'Read document text, with an offset for the next part of a long document', policy: 'read',
             schema: target.extend({ revision: revision.shape.revision.optional(), offset: textOffset }),

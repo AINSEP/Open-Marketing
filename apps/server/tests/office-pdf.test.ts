@@ -1,6 +1,6 @@
 import { PDFDocument } from 'pdf-lib';
 import { expect, it, vi } from 'vitest';
-import type { CallContext } from '@open-marketing/contracts';
+import { boundedJsonSchema, type CallContext } from '@open-marketing/contracts';
 import { officePdfTools } from '../src/composition/office-pdf.js';
 import { OfficeError } from '@jini-ai/office/storage';
 
@@ -28,8 +28,11 @@ it('reads and edits a Library PDF only in its own workspace', async () => {
         save: vi.fn(async (_input: { file: import('@jini-ai/office/export').OfficeFile }) => ({ libraryId: id, name: asset.name, reference: 'LIB:' + id, path: '/api/media/' + id + '/content' })),
     };
     const tools = officePdfTools({ library });
-    const call = ({ name, input, principal = context }: { name: string; input: unknown; principal?: CallContext }) =>
-        tools.find(tool => tool.name === name)!.invoke({ input, context: principal });
+    const call = async ({ name, input, principal = context }: { name: string; input: unknown; principal?: CallContext }) => {
+        const result = await tools.find(tool => tool.name === name)!.invoke({ input, context: principal });
+        if (result.ok) expect(boundedJsonSchema.safeParse(result.value).success, name).toBe(true);
+        return result;
+    };
     expect(await call({ name: 'om_pdf_list', input: {}, principal: other })).toMatchObject({ ok: true, value: { items: [] } });
     expect(await call({ name: 'om_pdf_extract', input: { id, page: 2 }, principal: other })).toMatchObject({ ok: false });
     const rotation = { id, pages: [1], degrees: 90 };

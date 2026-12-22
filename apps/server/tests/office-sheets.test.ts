@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
-import type { CallContext } from '@open-marketing/contracts';
+import { boundedJsonSchema, type CallContext } from '@open-marketing/contracts';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { bindOfficeSheets, officeSheetTools, sheetRangePage } from '../src/composition/office-sheets.js';
 
@@ -62,10 +62,15 @@ it('imports a large UTF-16 tab-separated campaign export through the Library too
             save: vi.fn(),
         };
         const tools = officeSheetTools({ sheets, library, ids });
-        const call = ({ name, input }: { name: string; input: unknown }) => tools.find(tool => tool.name === name)!.invoke({ input, context: owner });
+        const call = async ({ name, input }: { name: string; input: unknown }) => {
+            const result = await tools.find(tool => tool.name === name)!.invoke({ input, context: owner });
+            if (result.ok) expect(boundedJsonSchema.safeParse(result.value).success, name).toBe(true);
+            return result;
+        };
         expect(await call({ name: 'om_sheet_import', input: { reference: 'LIB:google-ads-upload' } })).toMatchObject({
             ok: true, value: { id: 'google-ads-report', revision: 1 },
         });
+        expect(await call({ name: 'om_sheet_list', input: {} })).toMatchObject({ ok: true });
         expect(await call({ name: 'om_sheet_read_range', input: { id: 'google-ads-report', range: 'A25001:C25001' } })).toMatchObject({
             ok: true, value: { values: [['Brand Search', '$1,245.50', '12.34%']] },
         });
