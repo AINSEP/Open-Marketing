@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
+import { withDocsIcons } from '../ui/DocsGlyph.js';
 import { downloadOfficeFile, importOfficePage, lastingSignal, officeAction, officeField, officeLibraryPicker, listOfficeFiles, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
 import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.js';
 
@@ -45,7 +46,7 @@ export async function connectDocs(connection: PieceConnection) {
                 subscribe,
                 loadEditor: async () => {
                     await import('@jini-ai/office/docs/styles.css');
-                    return import('@jini-ai/office/docs/tiptap');
+                    return withDocsIcons({ adapter: await import('@jini-ai/office/docs/tiptap') });
                 },
                 delivery: { download: z.function({ input: [z.unknown()] }).implement(file => downloadOfficeFile({ file, root: scope.root })) },
             });
