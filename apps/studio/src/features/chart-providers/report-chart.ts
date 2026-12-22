@@ -41,6 +41,7 @@ export function SavedReportChart(props: Inventory & { spec: ChartSpec }) {
 function useReportFrame({ spec, providers, siteProvider, loading }: Inventory & { spec: ChartSpec }) {
     const ref = useRef<HTMLDivElement>(null);
     const mounted = useRef<{ chart: MountedChart; signature: string } | null>(null);
+    const failure = useRef<string | undefined>(undefined);
     const t = useT();
     const label = t('Total');
     const reporter = useUiFailureReporter();
@@ -56,18 +57,32 @@ function useReportFrame({ spec, providers, siteProvider, loading }: Inventory & 
         if (loading) return;
         const model = providerSpec({ spec });
         const previous = mounted.current;
+        failure.current = undefined;
         // OM formats totals after Jini presents the provider or its fallback.
-        const chart = previous?.chart ?? mountChart({ element, spec: model, registry: providers }, { siteProvider, reporter });
+        const chart = previous?.chart ?? mountChart({ element, spec: model, registry: providers }, {
+            siteProvider, reporter, onProviderError: ({ error }) => { failure.current ??= error instanceof Error ? error.message : String(error); },
+        });
         const revision = { chart, signature };
         mounted.current = revision;
         const ready = previous ? chart.update({ spec: model }) : chart.ready;
         void ready.then(() => {
             if (mounted.current !== revision) return;
             presentReportTable({ element, spec, label });
+            presentProviderFailure({ element, message: failure.current });
             element.setAttribute('aria-busy', 'false');
         });
     });
     return createElement('div', { className: 'om-report' },
         createElement('div', { ref, className: 'jini-chart-host' }),
         createElement(Skeleton, { className: 'om-chart-loading', height: 'var(--jini-chart-height, 17.5rem)', width: '100%' }));
+}
+
+function presentProviderFailure({ element, message }: { element: HTMLElement; message?: string }) {
+    const fallback = element.querySelector<HTMLElement>('[data-chart-fallback]');
+    if (!fallback || fallback.hidden || !message) return;
+    const notice = fallback.querySelector('[data-chart-failure]') ?? element.ownerDocument.createElement('p');
+    notice.setAttribute('role', 'status');
+    notice.setAttribute('data-chart-failure', '');
+    notice.textContent = message;
+    fallback.prepend(notice);
 }

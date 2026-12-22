@@ -115,3 +115,14 @@ it('keeps the finished assistant row when a new reply streams', () => {
     expect(first[0]?.content).toBe('### Weekly spend');
     expect(next[0]).toBe(first[0]);
 });
+
+it('keeps the provider error visible when the chart falls back to its table', async () => {
+    const message = 'Row 1, column "spend" must contain a number.';
+    const mount = () => { throw new Error(message); };
+    const loaded = await loadStudioChartProviders({ descriptors: [descriptor], importModule: async () => ({ mount }),
+        dependencies: { signal: new AbortController().signal, loadStylesheet: async () => () => {} } });
+    if (!loaded.ok) throw new Error(loaded.error.code);
+    const entry = reportRegistry({ providers: loaded.value, siteProvider: 'echarts' }).list().find(item => item.id === CHART_SPEC_COMPONENT_ID)!;
+    const view = render(createElement(entry.Component, { spec: demoSpec }));
+    await waitFor(() => expect(view.container.querySelector('[data-chart-failure]')?.textContent).toBe(message));
+});
