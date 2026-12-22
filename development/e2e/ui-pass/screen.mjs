@@ -1,0 +1,137 @@
+// Put the app into a look, a size and a dock state, open a screen, photograph it and measure it.
+import { join } from 'node:path';
+import { press } from './guard.mjs';
+import { focusState, measureDom } from './measure.mjs';
+import { looks, photoName, sizes } from './plan.mjs';
+
+const draft = '[data-agent-label="Message draft"]';
+// Same key as Studio's dock-open hook.
+const dockKey = 'om.chat-dock.v1';
+const busy = /^(?:Loading|Checking)(?: (?:your |the )?.+)?(?:…|\.{3})?$/i;
+const aliases = { '/addons/integrations': '/addons/agent-plugins', plugins: '/addons/plugins' };
+
+const visit = ({ session, hash }) => session.page.goto(session.origin + '/#' + hash);
+
+export async function applyLook({ session, look }) {
+  if (session.look === look) return;
+  const { theme, mode } = looks[look], { page } = session;
+  await page.setViewportSize(sizes.wide);
+  await visit({ session, hash: 'appearance' });
+  await press({ page, key: 'theme:' + theme });
+  await page.locator('[data-agent-element="appearance-mode"]').selectOption(mode);
+  await page.locator('html[data-color-scheme="' + mode + '"]').waitFor({ timeout: 10_000 });
+  await page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
+  session.look = look;
+}
+
+/** Studio remembers the dock for the tab, so set that and reload: the toggle can sit under the dock on a phone. */
+async function setDock({ page, open }) {
+  if (await page.locator(draft).isVisible() === open) return true;
+  await page.evaluate(([key, value]) => sessionStorage.setItem(key, value), [dockKey, String(open)]);
+  await page.reload();
+  return page.locator(draft).waitFor({ state: open ? 'visible' : 'hidden', timeout: 10_000 }).then(() => true, () => false);
+}
+
+async function settle({ page, holding }) {
+  await page.locator('main').first().waitFor({ timeout: 15_000 });
+  if (!holding) await page.getByText(busy).filter({ visible: true }).first().waitFor({ state: 'hidden', timeout: 15_000 });
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  await page.waitForTimeout(holding ? 1_500 : 600);
+}
+
+function arrived({ page, route }) {
+  if (!route) return true;
+  const hash = decodeURIComponent(new URL(page.url()).hash.slice(1)).split('?')[0];
+  return [route, aliases[route]].includes(hash);
+}
+
+const mainText = ({ page }) => page.locator('main').first().innerText();
+
+async function openTab({ page, tab }) {
+  const target = page.locator('[role="tab"][data-tab-id="' + tab + '"]').first();
+  await target.waitFor({ timeout: 10_000 });
+  if (await target.getAttribute('aria-selected') === 'true') return [];
+  const before = await mainText({ page });
+  await press({ page, key: 'tab:' + tab });
+  await page.waitForTimeout(500);
+  return before === await mainText({ page }) ? ['deadTab: ' + tab + ' changes nothing'] : [];
+}
+
+/** The document never scrolls here, so grow the window to the tallest scroller and shoot, then put it back. */
+async function shoot({ page, file, size }) {
+  const tall = await page.evaluate(() => Math.max(0, ...[...document.querySelectorAll('main, main *')]
+    .filter(e => /(auto|scroll)/.test(getComputedStyle(e).overflowY)).map(e => e.scrollHeight - e.clientHeight)));
+  if (tall > 0) await page.setViewportSize({ width: size.width, height: Math.min(size.height + tall, 4000) });
+  await page.screenshot({ path: file, type: 'jpeg', quality: 70 });
+  if (tall > 0) await page.setViewportSize(size);
+}
+
+/** Fail or hold every read so the screen's own error or loading state shows. */
+async function starve({ page, state }) {
+  if (state !== 'error' && state !== 'loading') return;
+  await page.route('**/api/**', route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    if (state === 'loading') return undefined;
+    return route.fulfill({ status: 500, contentType: 'application/json',
+      body: JSON.stringify({ ok: false, error: { code: 'unavailable', message: 'Could not load. Try again.' } }) });
+  });
+}
+
+export async function photographScreen({ session, unit, view, out }) {
+  const { page } = session, size = sizes[view.size];
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await applyLook({ session, look: view.look });
+  await page.setViewportSize(size);
+  await visit({ session, hash: 'appearance' });
+  await starve({ page, state: unit.state });
+  await visit({ session, hash: unit.hash });
+  if (unit.state === 'error' || unit.state === 'loading') await page.reload();
+  await settle({ page, holding: unit.state === 'loading' });
+  if (!arrived({ page, route: unit.route })) throw new Error('Address changed to another screen');
+  const findings = unit.tab ? await openTab({ page, tab: unit.tab }) : [];
+  if (unit.route !== '/chat' && !await setDock({ page, open: view.dock })) throw new Error('Chat dock would not ' + (view.dock ? 'open' : 'close'));
+  await settle({ page, holding: unit.state === 'loading' });
+  const measured = await page.evaluate(measureDom);
+  const file = photoName({ ...unit, ...view, state: unit.state === 'full' && !session.seeded ? 'unseeded' : unit.state });
+  await shoot({ page, file: join(out, file), size });
+  return { file, findings, measured };
+}
+
+/** Tab must stay inside, Escape must close, focus must return to the control that opened it. */
+async function keyboardChecks({ page, opener }) {
+  const findings = [];
+  for (let step = 0; step < 20 && !findings.length; step += 1) {
+    await page.keyboard.press('Tab');
+    const at = await page.evaluate(focusState);
+    if (!at.inModal) findings.push('focusLeftSurface: ' + at.element);
+    else if (!at.ring) findings.push('noFocusRing: ' + at.element);
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  if (await page.locator('dialog:modal, [role="menu"]').filter({ visible: true }).count()) findings.push('escapeDidNotClose');
+  else if (!await opener.evaluate(element => element === document.activeElement).catch(() => false))
+    findings.push('focusNotReturned');
+  return findings;
+}
+
+export async function photographDialog({ session, unit, view, out }) {
+  const { page } = session, size = sizes[view.size];
+  await applyLook({ session, look: view.look });
+  await page.setViewportSize(size);
+  await visit({ session, hash: unit.on });
+  await page.reload();
+  await settle({ page });
+  if (!await setDock({ page, open: unit.dock })) throw new Error('Chat dock would not move');
+  let opener;
+  for (const key of unit.open) {
+    const target = await press({ page, key });
+    opener ??= target;
+    await page.waitForTimeout(400);
+  }
+  if (!await page.locator('dialog[open], [role="dialog"], [role="menu"]').filter({ visible: true }).count())
+    throw new Error('Nothing opened');
+  const measured = await page.evaluate(measureDom);
+  const file = photoName({ ...unit, ...view });
+  await page.screenshot({ path: join(out, file), type: 'jpeg', quality: 70 });
+  return { file, findings: await keyboardChecks({ page, opener }), measured };
+}
