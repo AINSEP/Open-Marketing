@@ -16,6 +16,9 @@ const maxRangeCells = 256;
 const sheetLimits = { cellChars: 4096, formulaChars: 4096 };
 const target = z.strictObject({ id: idSchema });
 const revision = target.extend({ revision: z.number().int().positive() });
+const sql = z.string().trim().min(1).max(20_000)
+    .describe('One read-only SQLite SELECT over the table named sheet. Row 1 holds the column names; quote names with spaces, such as "Spend (USD)".');
+const question = target.extend({ sql, sheet: sheetName.optional() });
 
 export function bindOfficeSheets({ kernel, unit, reads }: Database) {
     const transact: OfficeSqliteKernel['transact'] = work => unit.transaction({ work });
@@ -30,21 +33,44 @@ export function bindOfficeSheets({ kernel, unit, reads }: Database) {
             ...store,
             read: ref => reads.transaction({ work: () => store.read(ref) }),
         }, await adapters);
+        const { saved } = await adapters;
         return {
             port,
+            /** Inspect or query the worksheets of a saved workbook. */
+            async table({ ref }: { ref: WorkbookRef }) {
+                const snapshot = await port.open({ ref });
+                return { snapshot, ...saved({ snapshot }) };
+            },
             list: (query: RowQuery<WorkbookRef>) => reads.transaction({ work: () => store.list(query) }),
             readRange: (input: Parameters<typeof port.readRange>[0]) => port.readRange(input),
         };
     };
 }
 
+type Query = { sheet?: string; sql: string; signal: AbortSignal };
+
 async function spreadsheetAdapters() {
     const [{ createNodeSheetCodec, encodeWorkbook }, { detectCsvDelimiter }, { readXlsx }, { xlsxExporter }, { createWorkbookSqliteAnalysis }] =
         await Promise.all([import('@jini-ai/office/spreadsheets/xlsx'), import('@jini-ai/file-processor/csv-dialect'),
             import('@jini-ai/file-processor/read/xlsx'), import('@jini-ai/file-processor/write/xlsx'), import('@jini-ai/office/spreadsheets/sqlite')]);
     const processor = { readXlsx, writeXlsx: xlsxExporter.write, detectCsvDelimiter };
-    return { sheetLimits, sheets: createSheets({ codec: createNodeSheetCodec(processor), analysis: createWorkbookSqliteAnalysis(), sheetLimits }),
-        encode: encodeWorkbook(processor) };
+    const codec = createNodeSheetCodec(processor);
+    const analysis = createWorkbookSqliteAnalysis();
+    // Stay under the 64 KiB tool result. Results saved to a file have no such limit.
+    const replyAnalysis = createWorkbookSqliteAnalysis({ responseBudget: { bytes: 48 * 1024 } });
+    /** Read worksheets directly from storage. A CSV round trip would escape negative numbers stored as text. */
+    const saved = ({ snapshot: { workbook } }: { snapshot: WorkbookSnapshot }) => {
+        const open = async () => workbook.worksheets;
+        const source = { format: workbook.format, bytes: new Uint8Array() };
+        const reply = createSheets({ codec: { ...codec, open }, analysis: replyAnalysis, sheetLimits });
+        const file = createSheets({ codec: { ...codec, open }, analysis, sheetLimits });
+        return {
+            inspect: ({ sheet }: { sheet?: string }) => reply.inspect({ ...source, sheet }),
+            query: (input: Query) => reply.query({ ...source, ...input }),
+            csv: async (input: Query) => file.encodeResult({ result: await file.query({ ...source, ...input }, { save: true }) }),
+        };
+    };
+    return { sheetLimits, sheets: createSheets({ codec, analysis, sheetLimits }), encode: encodeWorkbook(processor), saved };
 }
 
 function cellAddress({ column, row }: { column: number; row: number }) {
@@ -118,6 +144,22 @@ export function officeSheetTools({ sheets, library, ids }: {
         define({ name: 'read_range', capability: 'Read a page of values and formulas from an A1 spreadsheet range', policy: 'read',
             schema: target.extend({ range: a1Range, sheet: sheetName.optional(), offset: z.number().int().nonnegative().optional(), revision: revision.shape.revision.optional() }),
             work: rangeReply }),
+        define({ name: 'inspect', capability: 'List the worksheets, column names, column types, row count and first rows of a saved spreadsheet', policy: 'read',
+            schema: target.extend({ sheet: sheetName.optional() }),
+            work: async ({ sheets, value }) => inspectReply({ table: await sheets.table({ ref: value.id as WorkbookRef }), sheet: value.sheet }) }),
+        define({ name: 'query', capability: 'Count, total, filter or group the rows of a saved spreadsheet with SQL', policy: 'read', schema: question,
+            work: async ({ sheets, value: { id, ...query }, signal = neverAborted() }) => {
+                const { snapshot, ...table } = await sheets.table({ ref: id as WorkbookRef });
+                const result = await table.query({ ...query, signal });
+                return { id, revision: snapshot.revision, ...result,
+                    ...(result.truncated ? { message: 'Only the first rows fit. Group or filter the rows, or save the whole result with om_sheet_save_result.' } : {}) };
+            } }),
+        define({ name: 'save_result', capability: 'Save the full result of a spreadsheet SQL query as a CSV file in the Library', policy: 'write',
+            schema: question.extend({ name: z.string().trim().min(1).max(200).describe('Name for the new file.') }),
+            work: async ({ sheets, context, value: { id, name, ...query }, signal = neverAborted() }) => {
+                const { csv } = await sheets.table({ ref: id as WorkbookRef });
+                return library.save({ context, signal, file: { name: name.replace(/\.csv$/iu, '') + '.csv', mimeType: 'text/csv', bytes: await csv({ ...query, signal }) } });
+            } }),
         define({ name: 'write_cells', capability: 'Apply a spreadsheet patch to write cells, formulas or sheet layout', policy: 'write',
             schema: revision.extend({ patch: sheetPatchSchema }),
             work: async ({ sheets, value }) => summary({ snapshot: await sheets.port.edit({ ref: value.id as WorkbookRef, expectedRevision: value.revision, patch: value.patch }) }) }),
@@ -134,6 +176,24 @@ export function officeSheetTools({ sheets, library, ids }: {
                 ref: value.id as WorkbookRef, expectedRevision: value.revision, format: value.format, sheet: value.sheet,
             }) }) }),
     ];
+}
+
+function neverAborted() {
+    return new AbortController().signal;
+}
+
+const maxColumns = 200;
+
+async function inspectReply({ table, sheet }: { table: Awaited<ReturnType<Sheets['table']>>; sheet?: string }) {
+    const { snapshot } = table;
+    const { columns, sample, ...facts } = await table.inspect({ sheet });
+    const cells = snapshot.workbook.worksheets.find(({ name }) => name === facts.sheet)?.cells ?? [];
+    const uncalculated = cells.filter(({ formula, value }) => formula && value === null).length;
+    // A wide sheet can exceed the tool result limit through its sample alone.
+    const fits = Buffer.byteLength(JSON.stringify(sample)) <= 24 * 1024;
+    return { id: snapshot.ref, title: snapshot.title, revision: snapshot.revision, ...facts,
+        columnCount: columns.length, columns: columns.slice(0, maxColumns), ...(fits ? { sample } : {}),
+        ...(uncalculated ? { uncalculatedFormulas: uncalculated, message: 'These formulas have no saved result, so a query reads them as empty.' } : {}) };
 }
 
 function summary({ snapshot }: { snapshot: WorkbookSnapshot }) {

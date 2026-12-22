@@ -59,6 +59,38 @@ it('paginates a long document without exceeding the tool result budget', async (
     expect(first.text + second.text).toEqual(text.slice(0, second.nextOffset));
 });
 
+it('changes one part of a document and leaves the rest as the owner wrote it', async () => {
+    const { officeDocumentTools } = await import('../src/composition/office-doc-tools.js');
+    const native = new Database(':memory:');
+    try {
+        const context = owner({ workspaceId: 'workspace-a' });
+        const database = bindServerDatabase({ native, context, observer: { observe: vi.fn() } });
+        const documents = bindOfficeDocuments({ ...database, ids: { next: () => 'launch-brief' } });
+        const tools = officeDocumentTools({ documents, files: { importWord: vi.fn(), exportDocument: vi.fn() } });
+        const call = ({ name, input }: { name: string; input: object }) =>
+            tools.find(tool => tool.name === name)!.invoke({ input: { id: 'launch-brief', ...input }, context });
+        const docs = await documents({ context });
+        await docs.create({ title: 'Launch brief', markdown: '# Launch\n\nMeet the **Glow serum**.\n\n## Budget\n\nTo be agreed.\n\n## Dates\n\nMarch 3.' });
+        expect(await call({ name: 'om_doc_read', input: {} })).toMatchObject({ ok: true, value: { sectionCount: 3, sections: [
+            { section: 1, heading: 'Launch', level: 1 }, { section: 2, heading: 'Budget', level: 2 }, { section: 3, heading: 'Dates', level: 2 }] } });
+        expect(await call({ name: 'om_doc_replace_section', input: { revision: 1, section: 2, markdown: 'USD 7,500 for creators.' } })).toMatchObject({ ok: true, value: { revision: 2 } });
+        expect(await call({ name: 'om_doc_insert', input: { revision: 2, afterSection: 2, markdown: '## Channels\n\nTikTok.' } })).toMatchObject({ ok: true, value: { revision: 3 } });
+        expect(await call({ name: 'om_doc_replace_text', input: { revision: 3, find: 'Glow serum', replace: 'Glow Drops' } })).toMatchObject({ ok: true, value: { revision: 4 } });
+        expect(await call({ name: 'om_doc_format', input: { revision: 4, section: 4, italic: true } })).toMatchObject({ ok: true, value: { revision: 5 } });
+        const { html } = await docs.open({ ref: 'launch-brief' as import('@jini-ai/office/docs').DocRef });
+        const blocks = ['<strong>Glow Drops</strong>', '>Budget<', 'USD 7,500 for creators.', '>Channels<', 'TikTok.', '<em>March 3.</em>'];
+        const positions = blocks.map(block => html.indexOf(block));
+        expect(positions.every(position => position >= 0), html).toBe(true);
+        expect(positions).toEqual([...positions].sort((left, right) => left - right));
+        expect(html).not.toContain('To be agreed.');
+        expect(await call({ name: 'om_doc_insert', input: { revision: 1, markdown: 'Too late.' } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(await call({ name: 'om_doc_replace_section', input: { revision: 5, section: 9, markdown: 'Nowhere.' } })).toMatchObject({
+            ok: false, error: { code: 'invalid_input', message: expect.stringContaining('om_doc_read') } });
+    } finally {
+        native.close();
+    }
+});
+
 it('round trips Word exports through the workspace Library and reports missing Chrome', async () => {
     const { bindOfficeDocumentFiles } = await import('../src/composition/office-files.js');
     const context = owner({ workspaceId: 'workspace-a' });

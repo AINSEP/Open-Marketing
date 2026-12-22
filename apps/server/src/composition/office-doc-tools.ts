@@ -1,4 +1,4 @@
-import { fromMarkdown, OfficeError, readDocument, type DocRef, type DocSnapshot } from '@jini-ai/office/docs';
+import { fromMarkdown, OfficeError, readDocument, type DocRef, type DocSnapshot, type DocumentPatch } from '@jini-ai/office/docs';
 import { idSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { serviceDefinition, workspaceItemReview } from '../om-tools/service-definition.js';
@@ -7,19 +7,25 @@ import type { bindOfficeDocuments } from './office-docs.js';
 import type { OfficeDocumentFiles, listOfficeLibrary } from './office-files.js';
 
 type Documents = Awaited<ReturnType<ReturnType<typeof bindOfficeDocuments>>>;
-type DocumentText = { title: string; revision: number; text: string };
+type DocumentText = { title: string; revision: number } & Pick<ReturnType<typeof readDocument>, 'text' | 'sections'>;
 const target = z.strictObject({ id: idSchema.describe('Document ID from om_doc_list.') });
 const revision = target.extend({ revision: z.number().int().positive().describe('Current document revision.') });
 const title = z.string().trim().min(1).max(200);
 const textOffset = z.number().int().nonnegative().optional().describe('Pass the previous nextOffset to continue.');
 const textPageSize = 10_000;
+const maxSections = 100;
+const markdown = z.string().trim().min(1).max(60_000);
+const section = z.number().int().positive().describe('Section number from om_doc_read.');
 
 export function pageDocument({ document, offset }: { document: DocumentText; offset: number }) {
-    const { title, revision, text } = document;
+    const { title, revision, text, sections } = document;
     // JSON can escape a single UTF-16 code unit as six bytes.
     const next = Math.min(offset + textPageSize, text.length);
     const nextOffset = next < text.length ? next : undefined;
-    return { title, revision, offset, text: text.slice(offset, next),
+    // Later parts leave out the headings: their numbers stay the same within a revision.
+    const outline = offset > 0 ? {} : { sectionCount: sections.length,
+        sections: sections.slice(0, maxSections).map(({ heading, ...rest }) => ({ ...rest, heading: heading.slice(0, 80) })) };
+    return { title, revision, ...outline, offset, text: text.slice(offset, next),
         ...(nextOffset !== undefined ? { nextOffset, message: 'Call om_doc_read again with the same ID and revision, and offset equal to nextOffset.' } : {}) };
 }
 
@@ -32,6 +38,15 @@ export function officeDocumentTools({ documents, files }: {
             invoke: async input => officeToolAttempt({ work: async () => tool.work({ ...input, docs: await documents(input) }) }) });
     }
 
+    /** Change part of the document and leave the rest as the owner wrote it. */
+    function edit<T extends z.input<typeof revision>>(tool: { name: string; capability: string; schema: z.ZodType<T>;
+        patch(input: { fields: Omit<T, 'id' | 'revision'> }): DocumentPatch }) {
+        return define({ ...tool, policy: 'write', work: async ({ docs, value }) => {
+            const { id, revision, ...fields } = value;
+            return summary({ doc: await docs.edit({ ...revisionTarget({ id, revision }), patch: tool.patch({ fields }) }) });
+        } });
+    }
+
     return [
         define({ name: 'list', capability: 'List saved documents in the current workspace', policy: 'read',
             schema: z.strictObject({ after: idSchema.optional().describe('Pass the previous next cursor to continue.'), includeTrashed: z.boolean().optional() }),
@@ -39,12 +54,12 @@ export function officeDocumentTools({ documents, files }: {
                 const { items, next } = await docs.list({ after: value.after as DocRef | undefined, limit: 50, includeTrashed: value.includeTrashed });
                 return { items: items.map(({ ref, row, revision, trashed }) => ({ id: ref, title: row.title, revision, trashed })), ...(next === undefined ? {} : { next }) };
             } }),
-        define({ name: 'read', capability: 'Read document text, with an offset for the next part of a long document', policy: 'read',
+        define({ name: 'read', capability: 'Read document text and its numbered heading sections, with an offset for the next part of a long document', policy: 'read',
             schema: target.extend({ revision: revision.shape.revision.optional(), offset: textOffset }),
             work: async ({ docs, value }) => {
                 const doc = await docs.open({ ref: value.id as DocRef });
                 if (value.revision !== undefined && value.revision !== doc.revision) throw new OfficeError('stale-revision', 'The document changed. Read the latest revision from offset zero.');
-                return { id: value.id, ...pageDocument({ document: { ...doc, text: readDocument(doc).text }, offset: value.offset ?? 0 }) };
+                return { id: value.id, ...pageDocument({ document: { ...doc, ...readDocument(doc) }, offset: value.offset ?? 0 }) };
             } }),
         define({ name: 'create', capability: 'Create a document from Markdown', policy: 'write',
             schema: z.strictObject({ title, markdown: z.string().max(60_000).default('') }),
@@ -56,6 +71,22 @@ export function officeDocumentTools({ documents, files }: {
                 const patch = { op: 'doc.edit' as const, html: value.html ?? fromMarkdown(value.markdown ?? '') };
                 return summary({ doc: await docs.edit({ ...revisionTarget(value), patch }) });
             } }),
+        edit({ name: 'insert', capability: 'Add Markdown to a document at the start, after a section or at the end',
+            schema: revision.extend({ markdown, afterSection: z.number().int().nonnegative().optional()
+                .describe('Section number from om_doc_read. Use 0 for the start, or omit it for the end.') }),
+            patch: ({ fields }) => ({ op: 'doc.insert', ...fields }) }),
+        edit({ name: 'replace_section', capability: 'Rewrite one numbered section of a document in Markdown',
+            schema: revision.extend({ section, markdown: markdown.describe('New section text. Start with a heading to replace the heading too.') }),
+            patch: ({ fields }) => ({ op: 'doc.replace_section', ...fields }) }),
+        edit({ name: 'replace_text', capability: 'Find exact text in a document and replace it, keeping the formatting around it',
+            schema: revision.extend({ find: z.string().min(1).max(4096), replace: z.string().max(60_000),
+                occurrence: z.union([z.literal('all'), z.number().int().positive()]).optional().describe('Which match to replace. Every match by default.') }),
+            patch: ({ fields }) => ({ op: 'doc.replace_text', ...fields }) }),
+        edit({ name: 'format', capability: 'Set bold, italic, underline, font or alignment for a section or a whole document',
+            schema: revision.extend({ section: section.optional().describe('Section number from om_doc_read. Omit it for the whole document.'),
+                bold: z.boolean().optional(), italic: z.boolean().optional(), underline: z.boolean().optional(),
+                font: z.string().trim().min(1).max(120).optional(), align: z.enum(['left', 'center', 'right', 'justify']).optional() }),
+            patch: ({ fields }) => ({ op: 'doc.format', ...fields }) }),
         define({ name: 'rename', capability: 'Rename a saved document', policy: 'write', schema: revision.extend({ title }),
             work: async ({ docs, value }) => summary({ doc: await docs.rename({ ...revisionTarget(value), title: value.title }) }) }),
         define({ name: 'duplicate', capability: 'Duplicate a document under a new title', policy: 'write', schema: target.extend({ title }),
@@ -92,12 +123,20 @@ function summary({ doc }: { doc: DocSnapshot }) {
     return { id: doc.target.ref, title: doc.title, revision: doc.revision, canUndo: doc.canUndo };
 }
 
+const failureCodes: Partial<Record<string, 'conflict' | 'invalid_input'>> = {
+    'stale-revision': 'conflict', 'not-found': 'invalid_input', 'bad-format': 'invalid_input',
+    'invalid-range': 'invalid_input', 'invalid-data': 'invalid_input', bad_sql: 'invalid_input',
+};
+
 export async function officeToolAttempt<T>({ work }: { work(): Promise<T> }): Promise<Outcome<T>> {
     try {
         return { ok: true, value: await work() };
     } catch (error) {
-        const code = error instanceof OfficeError ? ({ 'stale-revision': 'conflict', 'not-found': 'invalid_input', 'bad-format': 'invalid_input' } as const)[error.code as 'stale-revision' | 'not-found' | 'bad-format'] : undefined;
-        return localFailure({ code: code ?? 'unavailable', message: errorMessage({ error }).slice(0, 1024) });
+        // SQLite failures carry a code without being an OfficeError.
+        const code = error instanceof Error && 'code' in error ? failureCodes[String(error.code)] : undefined;
+        // Jini's errors name its own read command. The assistant only has ours.
+        const message = errorMessage({ error }).replaceAll('doc.read', 'om_doc_read');
+        return localFailure({ code: code ?? 'unavailable', message: message.slice(0, 1024) });
     }
 }
 
