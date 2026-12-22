@@ -16,7 +16,7 @@ import type { FrontendSessions } from './frontend.js';
 import type { AssistantRunRequest } from '@open-marketing/contracts';
 import { surfaceAcknowledgementSchema } from '@open-marketing/contracts';
 import type { ClockPort, IdPort } from '@open-marketing/contracts';
-import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, approvalResponseSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolPageSchema, toolResultSchema, toolSearchSchema } from '@open-marketing/contracts';
+import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, approvalResponseSchema, conversationCursorSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolPageSchema, toolResultSchema, toolSearchSchema } from '@open-marketing/contracts';
 import type { ApproverRef, CallContext, CallOptions, Outcome, PageQuery, StudioContribution } from '@open-marketing/contracts';
 import type { FormSubjectPort } from '@open-marketing/forms';
 import { stageSchema as leadStageInputSchema, type LeadsService } from '@open-marketing/leads';
@@ -49,6 +49,7 @@ export interface OwnerServices {
     readonly campaigns: CampaignRepoPort;
     campaignDeployments?: (required: { context: CallContext; drafts: readonly { campaignId: string; draftOperationId: string }[] }, optional?: CallOptions) => Promise<Outcome<CampaignDeploymentSummary[]>>;
     readonly safety: SafetyRepoPort;
+    accountLabel?(required: { context: CallContext; accountId: string }, optional?: CallOptions): Promise<Outcome<string>>;
     readonly confirmations: ConfirmationExchangePort;
     formSubjects?: FormSubjectPort;
     leads?: LeadsService;
@@ -63,6 +64,8 @@ export interface OwnerServices {
     handleChartRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     /** Jini Calendar fragment and declared assets; absent until serve.ts supplies the calendar plugin. */
     handleCalendarRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
+    /** Jini Office page, assets and slide commands; absent until serve.ts supplies the office plugin. */
+    handleOfficeRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     /** Browser driver owner routes (state, Stop-all, resume, site rules, backend choice); composition/browser.ts. */
     handleBrowserRequest?: (required: { request: HttpRequest; context: CallContext; tools?: Pick<OmTools, 'dispatch'> }) => Promise<HttpResponse>;
     integrations?: Integrations;
@@ -72,10 +75,8 @@ export interface OwnerServices {
 }
 type OwnerInput = { request: HttpRequest; context: CallContext; services: OwnerServices };
 type CampaignRow = z.infer<typeof routes.campaigns.schema>["items"][number];
-const uploadRefusalCodes = new Set(['invalid_input', 'limit_exceeded']);
-
 /** Map Outcomes consistently; validate successes using the same schema the CLI reads. */
-function respond<T>(required: { outcome: Outcome<T>; schema: z.ZodType<T> }): HttpResponse {
+export function respond<T>(required: { outcome: Outcome<T>; schema: z.ZodType<T> }): HttpResponse {
     const result = required.outcome.ok ? parseBoundary({ schema: required.schema, input: required.outcome.value }) : required.outcome;
     if (result.ok) return { status: 200, body: result };
     if (result.error.code === 'limit_exceeded' && result.error.retryable) {
@@ -88,8 +89,8 @@ function respond<T>(required: { outcome: Outcome<T>; schema: z.ZodType<T> }): Ht
 }
 
 /** Unique query fields were checked at transport; route rejects extras and enforces limit 1..100. */
-function pageQuery(required: { request: HttpRequest }): Outcome<PageQuery> {
-    return parseBoundary({ schema: z.strictObject({ limit: z.string().regex(/^\d+$/).default('25').transform(Number), cursor: idSchema.optional() }).pipe(pageQuerySchema),
+function pageQuery(required: { request: HttpRequest }, { cursor = pageQuerySchema.shape.cursor.unwrap() }: { cursor?: typeof idSchema } = {}): Outcome<PageQuery> {
+    return parseBoundary({ schema: z.strictObject({ limit: z.string().regex(/^\d+$/).default('25').transform(Number), cursor: cursor.optional() }).pipe(pageQuerySchema.extend({ cursor: cursor.optional() })),
         input: required.request.query ?? {} });
 }
 
@@ -268,7 +269,7 @@ async function campaign(required: OwnerInput & { id: string }): Promise<HttpResp
 }
 
 async function approval(required: OwnerInput & { id: string }): Promise<HttpResponse> {
-    const result = await required.services.confirmations.get({ context: required.context, cardId: required.id });
+    const result = await required.services.confirmations.get({ context: required.context, cardId: required.id, includeDecision: true });
     if (!result.ok) return respond({ outcome: result, schema: routes.approval.schema });
     if (!result.value) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Card unavailable in scope' }) };
     const response = respond({ outcome: readCard({ input: result.value }), schema: routes.approval.schema });
@@ -308,7 +309,7 @@ async function captureEvent(required: OwnerInput): Promise<HttpResponse> {
     return respond({ outcome, schema: routes.answer.schema });
 }
 
-function requestBody(required: { request: HttpRequest }): Promise<Outcome<unknown>> {
+export function requestBody(required: { request: HttpRequest }): Promise<Outcome<unknown>> {
     return required.request.readBody ? required.request.readBody({}) : Promise.resolve({ ok: true, value: required.request.body });
 }
 
@@ -325,6 +326,19 @@ async function halt(required: OwnerInput): Promise<HttpResponse> {
     if (!parsed.ok) return respond({ outcome: parsed, schema: routes.halt.schema });
     const result = await required.services.safety.halt({ context: required.context, adAccountId: parsed.value.accountId });
     return respond({ outcome: result.ok ? { ok: true, value: { accountId: parsed.value.accountId, status: 'pending' as const } } : result, schema: routes.halt.schema });
+}
+
+export const resumeInput = z.strictObject({ accountId: idSchema.describe('External ad account ID.'),
+    haltEpoch: z.int().positive().describe('Current halt epoch from om_safety_status.') });
+
+async function resume(required: OwnerInput): Promise<HttpResponse> {
+    const body = await requestBody(required);
+    if (!body.ok) return respond({ outcome: body, schema: routes.resume.schema });
+    const parsed = parseBoundary({ schema: resumeInput, input: body.value });
+    if (!parsed.ok) return respond({ outcome: parsed, schema: routes.resume.schema });
+    const { accountId, haltEpoch } = parsed.value;
+    const result = await required.services.safety.resume({ context: required.context, adAccountId: accountId, haltEpoch });
+    return respond({ outcome: result, schema: routes.resume.schema });
 }
 
 /** Owner acknowledgement uses the existing bound service; identity never comes from the body.
@@ -382,6 +396,7 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         case 'GET /api/safety/approvals': return approvals(required);
         case 'GET /api/safety/allowance': return respond({ outcome: await required.services.safety.getGenerationAllowanceView({ context: required.context }), schema: routes.allowance.schema });
         case 'POST /api/safety/halt': return halt(required);
+        case 'POST /api/safety/resume': return resume(required);
         case 'POST /api/alerts/acknowledge': return acknowledgeAlert(required);
         case 'POST /api/attachments': return uploadAttachment(required);
         case 'DELETE /api/attachments': return rollbackAttachments(required);
@@ -467,7 +482,7 @@ async function resourceRequest(required: OwnerInput): Promise<HttpResponse> {
 function mediaUnavailable(): HttpResponse { return { status: 503, body: localFailure({ message: 'Media unavailable on this server' }) }; }
 
 /** Owner authentication precedes this lazy raw read. File format admission ignores Content-Type.
- * @complexity One bounded upload, no retry; fixed failures never include filenames or upstream text.
+ * @complexity One bounded upload, no retry; a refused upload keeps the media service's real cause.
  */
 async function uploadAttachment(required: OwnerInput): Promise<HttpResponse> {
     const query = parseBoundary({ schema: z.strictObject({ name: chatAttachmentSchema.shape.name, batch: idSchema.optional(),
@@ -487,10 +502,8 @@ async function uploadAttachment(required: OwnerInput): Promise<HttpResponse> {
     const upload = provisional ? required.services.media.uploadAttachment?.({ ...input, kind, batchId: query.value.batch }, options)
         : required.services.media.uploadImage(input, options);
     return Promise.resolve(upload).then(asset => {
-        const unavailable = kind === 'document' ? 'Document upload unavailable' : 'Image upload unavailable';
-        if (!asset) return respond({ outcome: localFailure({ message: unavailable }), schema: chatAttachmentSchema });
-        if (!asset.ok) return respond({ outcome: localFailure({ code: asset.error.code,
-            message: uploadRefusalCodes.has(asset.error.code) ? asset.error.message : unavailable }), schema: chatAttachmentSchema });
+        if (!asset) return respond({ outcome: localFailure({ message: kind === 'document' ? 'Document upload unavailable' : 'Image upload unavailable' }), schema: chatAttachmentSchema });
+        if (!asset.ok) return respond({ outcome: localFailure({ code: asset.error.code, message: asset.error.message }), schema: chatAttachmentSchema });
         return respond({ outcome: { ok: true, value: { path: asset.value.record.id, name: asset.value.record.originalFilename ?? query.value.name,
             kind: kind === 'document' ? 'file' as const : 'image' as const, size: bytes.value.length } }, schema: chatAttachmentSchema });
     });
@@ -560,7 +573,7 @@ async function cancelRun(required: OwnerInput & { runs: OwnerRunPort; runId: str
 /** Owner conversation/settings surfaces reuse I-0 schemas and Jini's bounded owner store. */
 async function conversationList(required: OwnerInput): Promise<HttpResponse> {
  const raw = required.request.query ?? {};
- const parsed = parseBoundary({ schema: z.strictObject({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: idSchema.optional(), query: z.string().trim().max(200).optional(), disposition: conversationDispositionSchema.optional() }), input: raw });
+ const parsed = parseBoundary({ schema: z.strictObject({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: conversationCursorSchema.optional(), query: z.string().trim().max(200).optional(), disposition: conversationDispositionSchema.optional() }), input: raw });
  const query = parsed;
  if (!query.ok) return respond({ outcome: query, schema: routes.conversations.schema });
  const outcome = required.services.conversations ? await required.services.conversations.list({ context: required.context, query: query.value }) : localFailure({ message: 'Conversation storage unavailable' });
@@ -580,7 +593,7 @@ async function conversationRead(required: OwnerInput): Promise<HttpResponse> {
  if (!matchesRoute({ request: required.request, route: 'GET /api/conversations/:id' }, { path: /^\/api\/conversations\// })) return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Method unavailable' }) };
  const match = /^\/api\/conversations\/([^/]+)$/.exec(required.request.path);
  if (!match) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Conversation unavailable' }) };
- const id = resourceId({ segment: match[1] }); const query = pageQuery(required);
+ const id = resourceId({ segment: match[1] }); const query = pageQuery(required, { cursor: conversationCursorSchema });
  if (!id.ok) return respond({ outcome: id, schema: routes.conversation.schema });
  if (!query.ok) return respond({ outcome: query, schema: routes.conversation.schema });
  const outcome = required.services.conversations ? await required.services.conversations.read({ context: required.context, conversationId: id.value, query: query.value }) : localFailure({ message: 'Conversation storage unavailable' });
@@ -623,6 +636,9 @@ async function addonOwnerRequest(required: OwnerInput): Promise<HttpResponse> {
     }
     if (required.request.path === '/api/addons/v1/calendar-page' || required.request.path.startsWith('/api/addons/v1/calendar-assets/')) {
         return required.services.handleCalendarRequest?.(required) ?? { status: 503, body: localFailure({ message: 'The Calendar plugin is not installed on this server' }) };
+    }
+    if (/^\/api\/addons\/v1\/office-(?:page$|command$|assets\/)/.test(required.request.path)) {
+        return required.services.handleOfficeRequest?.(required) ?? { status: 503, body: localFailure({ message: 'The Office plugin is not installed on this server' }) };
     }
     if (required.services.addons) return handleAddonRequest({ ...required, addons: required.services.addons });
     return { status: 503, body: localFailure({ message: 'Add-ons unavailable on this server' }) };

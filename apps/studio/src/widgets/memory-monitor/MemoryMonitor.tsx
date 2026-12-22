@@ -12,7 +12,7 @@ export function MemoryMonitor(props: { api: StudioApiPort }) {
   const monitor = useMemoryMonitor({ api: props.api });
   if (!monitor.enabled) return null;
   return <>
-    <button className="memory-chip" type="button" role="menuitem" onClick={monitor.toggle} aria-label={monitor.chip.label} data-warning={monitor.chip.warning ? 'true' : undefined} aria-haspopup="dialog">
+    <button className="memory-chip" type="button" role="menuitem" tabIndex={-1} onClick={monitor.toggle} aria-label={monitor.chip.label} data-warning={monitor.chip.warning ? 'true' : undefined} aria-haspopup="dialog">
       <span>{t('Memory use')}</span><span className="memory-chip-text">{monitor.chip.text}</span>
     </button>
     {monitor.open && <MemoryDialog monitor={monitor} />}

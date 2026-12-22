@@ -11,10 +11,10 @@
   },
   "dependencies": { "echarts": "6.1.0" },
   "devDependencies": {
-    "@jini-ai/core": "0.7.39",
-    "@jini-ai/ui": "0.7.39",
+    "@jini-ai/core": "0.7.45",
+    "@jini-ai/ui": "0.7.45",
     "@types/node": "24.10.1",
-    "zod": "3.25.76",
+    "zod": "4.6.7",
     "esbuild": "0.28.1",
     "jsdom": "27.2.0",
     "typescript": "5.9.3",

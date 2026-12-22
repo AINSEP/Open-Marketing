@@ -15,7 +15,7 @@ export type MarketplaceNavigationTarget = z.infer<typeof marketplaceNavigationTa
 export const plannedNavigationTargetSchema = z.enum(["/connect", "/inbox", "/automations"]);
 export type PlannedNavigationTarget = z.infer<typeof plannedNavigationTargetSchema>;
 
-export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents"), z.literal("/calendar"), z.literal("/audience"), z.literal("/reports"), z.enum(["/settings/forms", "/settings/brand", "/settings/messaging"])]);
+export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents"), z.literal("/calendar"), z.literal("/slides"), z.literal("/docs"), z.literal("/spreadsheets"), z.literal("/pdf"), z.literal("/audience"), z.literal("/reports"), z.enum(["/settings/forms", "/settings/brand", "/settings/messaging"])]);
 export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
 /** The Calendar agent plugin's trusted fragment: inert HTML plus the asset URLs the server will serve for it. */
 export const calendarPageSchema = z.strictObject({
@@ -25,6 +25,24 @@ export const calendarPageSchema = z.strictObject({
   timeZone: z.string().min(1).max(100).optional(),
 });
 export type CalendarPage = z.infer<typeof calendarPageSchema>;
+/** The Office agent plugin's trusted fragment and the asset URLs the server will serve for it. */
+export const officePageSchema = z.strictObject({
+  html: z.string().max(1_048_576),
+  assets: z.array(z.string().regex(/^\/api\/addons\/v1\/office-assets\/[A-Za-z0-9_./-]{1,300}$/).refine(path => !path.split("/").includes(".."), "Asset paths stay inside the plugin")).max(64),
+});
+export type OfficePage = z.infer<typeof officePageSchema>;
+/** One read from an Office page, including local preview bytes. Saved edits run through the Office tools. */
+export const officeCommandSchema = z.strictObject({
+  name: z.enum(["deck.get", "deck.list", "deck.open", "deck.present", "deck.save", "deck.preview", "deck.capture", "deck.image", "deck.chart", "deck.export", "doc.list", "doc.get", "sheet.list", "sheet.get", "pdf.read", "pdf.inspect", "pdf.preview", "pdf.viewerAsset", "office.library"]),
+  input: z.record(z.string(), z.unknown()),
+});
+export type OfficeCommand = z.infer<typeof officeCommandSchema>;
+/** A command's result: plain data, or an image or exported file as base64. */
+export const officeReplySchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("value"), value: z.unknown() }),
+  z.strictObject({ kind: z.literal("bytes"), base64: z.string(), name: z.string().optional() }),
+]);
+export type OfficeReply = z.infer<typeof officeReplySchema>;
 /** Frontend capabilities accepted on an authenticated Studio attachment. */
 export const studioPageToolIds: readonly string[] = Object.freeze([
  'navigation.list', 'navigation.open', 'page.context', 'page.navigate', 'page.find_elements',
@@ -44,7 +62,8 @@ export const approvalReviewCopySchema = z.object({
     reviewTitle: z.string().trim().min(1).max(320).optional(),
     reviewFacts: z.array(z.strictObject({ label: z.string().trim().min(1).max(60), value: z.string().trim().min(1).max(2048) })).max(6).optional(),
 });
-export const confirmationCardSchema = z.strictObject({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, arguments: z.record(z.string(), z.json()), allowedChoices: z.array(approvalChoiceSchema).min(1).max(4), expiresAt: epochSchema, classification: z.enum(["write", "destructive", "spend", "generation"]) }).extend(approvalReviewCopySchema.shape);
+export const confirmationCardSchema = z.strictObject({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, arguments: z.record(z.string(), z.json()), allowedChoices: z.array(approvalChoiceSchema).min(1).max(4), expiresAt: epochSchema, classification: z.enum(["write", "destructive", "spend", "generation"]),
+ decision: z.enum(["approved", "denied"]).optional() }).extend(approvalReviewCopySchema.shape);
 export const approvalResponseSchema = z.strictObject({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, choice: approvalChoiceSchema });
 export type ConfirmationCard = z.infer<typeof confirmationCardSchema>;
 export type ApprovalResponse = z.infer<typeof approvalResponseSchema>;
@@ -95,7 +114,7 @@ export type MediaItem = z.infer<typeof mediaItemSchema>;
 export type MediaPage = z.infer<typeof mediaPageSchema>;
 export type MediaDetails = z.infer<typeof mediaDetailsSchema>;
 export const chatMessageSchema = z.strictObject({ id: idSchema, role: z.enum(["user", "assistant"]), text: z.string().max(65536), attachments: chatAttachmentsSchema.optional(), usage: assistantUsageSchema.optional(), createdAt: epochSchema.optional(), startedAt: epochSchema.optional(), endedAt: epochSchema.optional(),
- runId: idSchema.optional(), runStatus: z.enum(['queued', 'running', 'succeeded', 'failed', 'canceled']).optional() });
+ approvalCardIds: z.array(idSchema).max(50).optional(), runId: idSchema.optional(), runStatus: z.enum(['queued', 'running', 'succeeded', 'failed', 'canceled']).optional() });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
 
@@ -117,6 +136,26 @@ export const boundedJsonSchema = z.unknown()
  .refine(value => boundedJsonDepth({ value, depth: 0 }), "JSON nesting exceeds 16")
  .pipe(z.json())
  .refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= 65536, "JSON exceeds 64 KiB");
+
+/** Count declared components across create/update messages without interpreting vendor wire data.
+ * @complexity O(1) time/space per message; component bodies are not traversed here.
+ */
+function surfaceComponentCount(required: { message: z.infer<typeof boundedJsonSchema> }): number {
+ const message = required.message;
+ if (typeof message !== "object" || message === null || Array.isArray(message)) return 0;
+ return [message.createSurface, message.updateComponents].reduce<number>((total, body) => {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return total;
+  return total + (Array.isArray(body.components) ? body.components.length : 0);
+ }, 0);
+}
+
+/** A2UI v1.0 transport envelope. Jini owns message, catalog, props and component-tree validation.
+ * Transport bounds: depth 16 and 64 KiB per envelope, 100 declared components in total.
+ */
+export const a2uiSurfacePayloadSchema = z.strictObject({ type: z.literal("a2ui"), surfaceId: idSchema, invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema, version: z.literal("v1.0"), messages: z.array(boundedJsonSchema).min(1).max(100) })
+ .refine(value => value.messages.reduce<number>((total, message) => total + surfaceComponentCount({ message }), 0) <= 100, "Surface exceeds 100 components")
+ .refine(value => boundedJsonSchema.safeParse(value).success, "Surface exceeds JSON limits");
+export type A2uiSurfacePayload = z.infer<typeof a2uiSurfacePayloadSchema>;
 
 /** A tool's JSON Schema document. No byte or description limit: vendor catalogs ship large schemas.
  * The only bound is nesting depth 64, a stack guard for the recursive parsers and Ajv compile;
@@ -190,6 +229,7 @@ const nativeCliCapabilities = z.strictObject({ shell: z.boolean().describe("Perm
 /** Frozen server-owned launch policy; chat prompts cannot change it. */
 export const cliLaunchSchema = z.strictObject({ runtimeId: idSchema, pluginId: idSchema, pluginRevision: idSchema,
  permissionMode: z.enum(['restricted', 'bypass']), nativeToolAccess: z.boolean(), cliParity: z.boolean(),
+ nativeImageGeneration: z.literal(true).optional(),
  nativeBrowserExtension: z.boolean().optional(), browserFallbackGuidance: cliBrowserGuidanceSchema.optional(),
  nativeCapabilities: nativeCliCapabilities,
  settingSources: z.array(z.string().max(32)).max(8).optional(), allowedTools: cliAllowedToolsSchema.optional(), disallowedTools: cliDisallowedToolsSchema.optional(),
@@ -249,20 +289,28 @@ export const conversationMoveSchema = z.strictObject({ conversationId: idSchema.
 export type ConversationMove = z.infer<typeof conversationMoveSchema>;
 export const conversationSummarySchema = z.strictObject({ conversationId: idSchema, title: z.string().max(200), createdAt: epochSchema, updatedAt: epochSchema, messageCount: z.number().int().nonnegative().optional() });
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
-export const conversationListSchema = z.strictObject({ items: z.array(conversationSummarySchema).max(100), cursor: idSchema.nullable() });
+// Jini SQL chat cursors encode the owner scope and page anchor as an opaque token.
+export const conversationCursorSchema = z.string().min(1).max(8192);
+export const conversationListSchema = z.strictObject({ items: z.array(conversationSummarySchema).max(100), cursor: conversationCursorSchema.nullable() });
 export type ConversationList = z.infer<typeof conversationListSchema>;
-export const conversationSchema = z.strictObject({ conversation: conversationSummarySchema, messages: z.array(chatMessageSchema).max(100), cursor: idSchema.nullable() });
+export const conversationSchema = z.strictObject({ conversation: conversationSummarySchema, messages: z.array(chatMessageSchema).max(100), surfaces: z.array(a2uiSurfacePayloadSchema).max(100).optional(),
+  omittedChartRunIds: z.array(idSchema).max(100).optional().describe('Runs whose saved charts did not fit in this response.'), cursor: conversationCursorSchema.nullable() });
 export type Conversation = z.infer<typeof conversationSchema>;
-export const conversationReadSchema = z.strictObject({ conversationId: idSchema, limit: z.number().int().min(1).max(100), cursor: idSchema.optional() });
+export const conversationReadSchema = z.strictObject({ conversationId: idSchema, limit: z.number().int().min(1).max(100), cursor: conversationCursorSchema.optional() });
 export type ConversationRead = z.infer<typeof conversationReadSchema>;
 /** Internal native continuation receipt. Only the scoped agent context can read it back. */
 export const cliSessionRefSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$/);
 export const cliSessionSchema = z.strictObject({ sessionRef: cliSessionRefSchema, sessionKey: digestSchema, systemDigest: digestSchema, screenDigest: digestSchema,
  cumulativeCostUsdMicros: micros.optional() });
 export type CliSession = z.infer<typeof cliSessionSchema>;
+const workspaceTimeSchema = z.strictObject({
+ nowIso: z.iso.datetime(), nowEpochMs: epochSchema, timeZone: z.string().min(1).max(64),
+ localDate: z.iso.date(), localWeekday: z.enum(['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
+});
+
 /** Text context stays within 40 messages/128 KiB; four current-turn images add at most 100 MB. */
 export const assistantContextSchema = z.strictObject({ settings: assistantSettingsSchema, cliLaunch: cliLaunchSchema.optional(), protocol: modelProtocolSchema.optional(), messages: z.array(chatMessageSchema).max(40),
- locale: localeSchema.optional(), attachments: chatAttachmentsSchema.optional(), cliSession: cliSessionSchema.optional(),
+ locale: localeSchema.optional(), workspaceTime: workspaceTimeSchema.optional(), attachments: chatAttachmentsSchema.optional(), cliSession: cliSessionSchema.optional(),
  images: z.array(z.strictObject({ mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
   data: z.string().min(4).max(4 * Math.ceil(chatImageMaxBytes / 3)).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(value => value.length % 4 === 0) })).max(chatMaxImages).optional() })
  .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined, cliSession: undefined })).length <= 131072, "Context exceeds 128 KiB");
@@ -287,6 +335,10 @@ export const toolResultOutputSchema = z.unknown()
  .refine(value => boundedJsonDepth({ value, depth: 0 }), "JSON nesting exceeds 16")
  .pipe(z.json())
  .refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= fileToolOutputMaxBytes, "Tool output exceeds its byte limit");
+
+/** A tool output that is a picture. The agent shows the model the image itself and saves only the text in the conversation. */
+export const toolImageOutputSchema = z.strictObject({ image: z.strictObject({ mimeType: z.enum(['image/jpeg', 'image/png']), data: z.base64().min(1) }), text: z.string() });
+export type ToolImageOutput = z.infer<typeof toolImageOutputSchema>;
 
 /** Pending means no tool output yet. A completed result carries the actual bounded output. */
 export const toolResultSchema = z.discriminatedUnion("status", [

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { campaignMissingItemSchema } from "../launch/index.js";
 import { appErrorSchema, callContextSchema, digestSchema, epochSchema, idSchema, scopeSchema } from "../values/index.js";
 import { boundedJsonSchema, confirmationCardSchema, excludedAgentPluginIdsSchema, studioScreenSchema, toolCallSchema, toolResultSchema } from "../api/index.js";
 export const runGrantMetadataSchema = z.strictObject({ grantId: idSchema, agentInstanceId: idSchema, scope: scopeSchema, conversationId: idSchema, runId: idSchema, capabilities: z.array(idSchema).max(100), expiresAt: epochSchema, revoked: z.boolean(), protocolVersion: z.literal(1), authenticationEpoch: epochSchema });
@@ -30,14 +31,91 @@ export interface CancellationReceipt { readonly runId: string; readonly status: 
 export interface AgentHealth { readonly protocolVersion: 1; readonly ready: boolean; readonly runtime: "unavailable" | "available" }
 
 /** Typed payloads are additive: legacy runEventSchema remains compatible with sandbox events. */
-export const toolRequestedPayloadSchema = z.strictObject({ type: z.literal("tool_requested"), call: toolCallSchema });
+export const toolDisplayNameSchema = z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u);
+export const toolRequestedPayloadSchema = z.strictObject({ type: z.literal("tool_requested"), call: toolCallSchema, displayName: toolDisplayNameSchema.optional() });
 export type ToolRequestedPayload = z.infer<typeof toolRequestedPayloadSchema>;
+/** Public failure reasons are authored here; tool and transport diagnostics are untrusted. */
+export const toolFailureReasons = {
+ not_implemented: 'This tool is not implemented.',
+ invalid_input: 'Check the tool arguments and try again.',
+ unauthenticated: 'Authentication is required for this tool.',
+ forbidden: 'This tool call was denied.',
+ unavailable: 'This tool or its connection is unavailable.',
+ conflict: 'The request conflicts with the current state.',
+ cancelled: 'The tool call was cancelled.',
+ expired: 'The tool request expired.',
+ protocol_mismatch: 'The tool returned an unexpected response.',
+ limit_exceeded: 'The tool exceeded a size or usage limit.',
+} as const satisfies Record<z.infer<typeof appErrorSchema>['code'], string>;
+
+export const studioToolFailureText = {
+ page: '" is not a Studio page. Read navigation.list for the page IDs.',
+ query: '. Use navigation.open with a tab.',
+ component: '].props. Put fields directly beside id and component.',
+ chartFallback: 'The chart could not be rendered. Studio displays its data as a table fallback.',
+ heatmapColumnPrefix: 'Heatmap column "',
+ heatmapColumnSuffix: '" must contain numeric values.',
+} as const;
+
+export const phoneValidationReason = 'needs a valid number with an area code or country code';
+
+const studioToolFailureReasonSchema = z.union([
+ z.literal(studioToolFailureText.chartFallback),
+ z.templateLiteral([studioToolFailureText.heatmapColumnPrefix, z.string().regex(/^[\p{L}\p{N}_. -]{1,120}$/u), studioToolFailureText.heatmapColumnSuffix]),
+ z.templateLiteral(['Invalid ', z.enum(['query', 'query.tab']), studioToolFailureText.query]),
+ z.templateLiteral(['Invalid components[', z.string().regex(/^[0-9]{1,2}$/), studioToolFailureText.component]),
+]);
+
+const missingCampaignFields = z.union([
+ z.literal(''),
+ z.templateLiteral([', ', campaignMissingItemSchema]),
+ z.templateLiteral([', ', campaignMissingItemSchema, ', ', campaignMissingItemSchema]),
+]);
+export const toolFailureDetails = {
+ not_found: 'The requested record was not found.',
+ already_deleted: 'The requested record was already deleted.',
+ no_connection: 'This tool needs a connected account.',
+} as const;
+
+export const browserDownloadMessage = 'This link starts a file download. Open the browser Downloads folder and attach the file to this chat. Download is starting.';
+/** One line of authored text, so a refusal can carry the site, account or next step. */
+const failureLine = z.string().regex(/^.{1,1000}$/);
+/** A browser refusal must reach the user with its reason: what stopped the action and what to do next. */
+const browserFailureReasonSchema = z.union([
+ z.literal(['Get approval for this exact post before clicking.', 'The post changed after approval. Ask for approval of the updated version before clicking.',
+  'Ask the owner to approve this while they are here.', 'The owner must confirm the posting account.']),
+ z.templateLiteral(['browser.', z.string().regex(/^[a-z_]{1,40}$/)]),
+ z.templateLiteral(['browser.', z.string().regex(/^[a-z_]{1,40}$/), ': ', failureLine]),
+ z.templateLiteral(['Switch to ', failureLine, ' in Chrome, then tell me.']),
+ z.templateLiteral(['Open the account menu on ', failureLine, ' so I can see which account is signed in, then tell me.']),
+]);
+
+export const toolFailureDetailSchema = z.union([
+ z.literal([...Object.values(toolFailureDetails), browserDownloadMessage, 'Image source blocked by outbound policy',
+  'The ad account is halted.', 'A halt is pending for the ad account.',
+  'Campaign account halted before any write was sent']),
+ z.templateLiteral([
+  z.string().regex(/^(?=.{1,160}$)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]{1,6}\])*$/),
+  ': ',
+  z.enum(['must not be empty', 'is below the minimum', 'exceeds the maximum', 'use a supported value',
+   'has the wrong type or is missing', 'has an invalid format', phoneValidationReason]),
+ ]),
+ studioToolFailureReasonSchema,
+ browserFailureReasonSchema,
+ z.templateLiteral(['Missing: ', campaignMissingItemSchema, missingCampaignFields]),
+ z.templateLiteral(['"', z.string().regex(/^[A-Za-z0-9/_-]{1,120}$/), studioToolFailureText.page]),
+]);
+
 export const toolResultPayloadSchema = z.strictObject({
  type: z.literal("tool_result"),
  operationId: idSchema,
  result: z.union([toolResultSchema, z.strictObject({
   status: z.literal("failed"),
-  error: z.strictObject({ code: appErrorSchema.shape.code, message: z.enum(["OM tool call failed.", "The tool arguments need correction.", "The tool request is not in the expected format."]) }),
+  error: z.strictObject({ code: appErrorSchema.shape.code, message: z.union([toolFailureDetailSchema, z.literal([
+   ...Object.values(toolFailureReasons), "OM tool call failed.", "The tool arguments need correction.",
+   "The tool request is not in the expected format.", "Open Marketing could not record the tool result.",
+   "Plugin guidance is excluded in this conversation.",
+  ])]) }),
  }), z.strictObject({
   status: z.literal("unknown"),
   error: z.strictObject({ code: appErrorSchema.shape.code, message: z.literal("OM could not verify the outcome. Reconcile before retrying.") }),
@@ -52,7 +130,7 @@ export type ApprovalPayload = z.infer<typeof approvalPayloadSchema>;
 /** The live strip receives cumulative snapshots of delivered instruction sources only. */
 export const agentPluginUsageLimit = 24;
 export const agentPluginUsageItemSchema = z.strictObject({
- id: idSchema, name: z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u),
+ id: idSchema, name: toolDisplayNameSchema,
 });
 export type AgentPluginUsageItem = z.infer<typeof agentPluginUsageItemSchema>;
 export const agentPluginsPayloadSchema = z.strictObject({
@@ -75,25 +153,7 @@ export const frontendResultSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("failed"), invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema, error: appErrorSchema }),
 ]);
 export type FrontendResult = z.infer<typeof frontendResultSchema>;
-/** Count declared components across create/update messages without interpreting vendor wire data.
- * @complexity O(1) time/space per message; component bodies are not traversed here.
- */
-function surfaceComponentCount(required: { message: z.infer<typeof boundedJsonSchema> }): number {
- const message = required.message;
- if (typeof message !== "object" || message === null || Array.isArray(message)) return 0;
- return [message.createSurface, message.updateComponents].reduce<number>((total, body) => {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) return total;
-  return total + (Array.isArray(body.components) ? body.components.length : 0);
- }, 0);
-}
-
-/** A2UI v1.0 transport envelope. Jini owns message, catalog, props and component-tree validation.
- * Transport bounds: depth 16 and 64 KiB per envelope, 100 declared components in total.
- */
-export const a2uiSurfacePayloadSchema = z.strictObject({ type: z.literal("a2ui"), surfaceId: idSchema, invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema, version: z.literal("v1.0"), messages: z.array(boundedJsonSchema).min(1).max(100) })
- .refine(value => value.messages.reduce<number>((total, message) => total + surfaceComponentCount({ message }), 0) <= 100, "Surface exceeds 100 components")
- .refine(value => boundedJsonSchema.safeParse(value).success, "Surface exceeds JSON limits");
-export type A2uiSurfacePayload = z.infer<typeof a2uiSurfacePayloadSchema>;
+export { a2uiSurfacePayloadSchema, type A2uiSurfacePayload } from '../api/index.js';
 /** Rendered is an explicit browser acknowledgement, never inferred from silence. */
 export const surfaceAcknowledgementSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("sent"), surfaceId: idSchema, invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema }),

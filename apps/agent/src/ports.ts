@@ -5,6 +5,7 @@ export interface HttpRequest { readonly path: string; readonly method: "GET" | "
 export interface HttpResponse { readonly status: number; readonly body: unknown }
 export interface HttpListenerPort { start(required: { handle: (required: HttpRequest) => Promise<HttpResponse> }): Promise<Outcome<void>>; stop(required: Record<string, never>): Promise<Outcome<void>> }
 export interface JiniRuntimePort {
+ closeLiveChat?(required: { chatId: string; principalId: string }): Promise<Outcome<{ closed: true }>>;
  inventory?(required: { refresh?: boolean; providerEnv?: Record<string, string[]> }): Promise<Outcome<import('@open-marketing/contracts').CliInventory>>;
  startRun(required: StartRunRequest): Promise<Outcome<RunReceipt>>;
  cancelRun(required: CancelRunRequest): Promise<Outcome<CancellationReceipt>>;
@@ -27,6 +28,7 @@ export interface ModelClient {
     load(required: { run: StartRunRequest; signal: AbortSignal }): Promise<Outcome<AssistantContext & { documents?: readonly RunDocument[] }>>;
     publish(required: { run: StartRunRequest; event: RunEvent; signal: AbortSignal }): Promise<Outcome<void>>;
     executeTool(required: { run: StartRunRequest; call: ToolCall; signal: AbortSignal }): Promise<ModelToolReply>;
+    toolDisplayName?(required: { run: StartRunRequest; name: string; operationId: string; signal: AbortSignal }): Promise<string | undefined>;
     loadTools?(required: { run: StartRunRequest; signal: AbortSignal }): Promise<Outcome<readonly ToolDescriptor[]>>;
     operation?(required: { run: StartRunRequest; operationId: string; signal: AbortSignal }): Promise<Outcome<ToolOperation>>;
     readCard?(required: { run: StartRunRequest; operationId: string; signal: AbortSignal }): Promise<Outcome<ConfirmationCard | null>>;

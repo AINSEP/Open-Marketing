@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { idSchema } from '@open-marketing/contracts';
-import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
+import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import type { StudioRow } from '../../../shared/api/index.js';
 import { useProjectionRevision } from '../../../shared/api/projections.js';
 import type { WorkspaceCanvasProps } from './WorkspaceCanvas.hooks.js';

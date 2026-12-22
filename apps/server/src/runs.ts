@@ -8,6 +8,7 @@ import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { DOCUMENT_CONTENT_TYPES, decodeDocumentUtf8, DOCUMENT_EXTRACTION_LIMITS, sniffContentType, withSha256Lock } from '@jini-ai/cms/media';
 import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { sql } from 'kysely';
+import { z } from 'zod';
 import type { MediaLibrary } from '@open-marketing/media-library';
 import { addonZipExtension, chatDocumentMaxBytes, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
 import type { ChatAttachmentRef, AssistantContext, CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
@@ -15,6 +16,7 @@ import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation } from './conversations.js';
 import { conversationCliSessions, publicAssistantEvent } from './conversation-cli-sessions.js';
 import { localFailure } from './composition/local-auth.js';
+import { readWorkspaceTime, type WorkspaceClock } from './composition/local-calendar.js';
 import { createRunFileReader, runFileResult, type ReadRunAttachmentFile } from './om-tools/run-attachments.js';
 import type { OwnerRunPort } from './ports.js';
 import { assistantEventLimit, runDeadlineMs } from './run-limits.js';
@@ -38,7 +40,7 @@ export interface AssistantRuns {
  document?(required: { grant: RunGrantMetadata; assetId: string; signal?: AbortSignal }): Promise<Outcome<{ bytes: Uint8Array; contentType: string }>>;
  initialize(required: { context: CallContext }): Promise<Outcome<void>>;
 }
-interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'readPublishedAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[] }
+interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'readPublishedAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[]; workspaceClock?: WorkspaceClock }
 type RunRow = AssistantDatabase['om_assistant_runs'];
 type EventInput = { deps: Dependencies; context: CallContext; event: RunEvent };
 
@@ -75,7 +77,7 @@ async function page(required: { deps: Dependencies; row: RunRow; after: number }
  */
 export type WorkspaceDocumentReader = (input: { context: CallContext; id: string; maxBytes: number }, options?: CallOptions) => Promise<{ bytes: Uint8Array; name: string; mime?: string } | undefined>;
 
-export function createAssistantRuns(required: Dependencies): AssistantRuns & { readWorkspaceDocument: WorkspaceDocumentReader; readAttachmentFile: ReadRunAttachmentFile; hasRunPackage(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean>; leadAttachmentIdByName(required: { context: CallContext; name: string }): Promise<string | undefined> } {
+export function createAssistantRuns(required: Dependencies): AssistantRuns & { localImportScope(required: { context: CallContext }): ReturnType<typeof localImportScope>; readWorkspaceDocument: WorkspaceDocumentReader; readAttachmentFile: ReadRunAttachmentFile; hasRunPackage(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean>; leadAttachmentIdByName(required: { context: CallContext; name: string }): Promise<string | undefined> } {
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
  const cliSessions = conversationCliSessions(required);
  const reader = createRunFileReader({});
@@ -104,6 +106,7 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { r
    const context = grantContext(input);
    return boundary({ context, operation: 'assistant.document.read', work: () => runDocument({ deps: required, context, ...input }) });
   },
+  localImportScope: input => localImportScope({ ...input, deps: required }),
   readWorkspaceDocument: (input, options) => workspaceDocument({ ...input, deps: required }, options),
   readAttachmentFile: input => boundary({ ...input, operation: 'assistant.document.tool', work: () => attachmentFile({ ...input, deps: required, reader }) }),
   hasRunPackage(input) {
@@ -126,6 +129,20 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { r
    return { ok: true, value: undefined };
   } }),
  };
+}
+
+const localImportTurn = z.object({ userMessage: z.object({ role: z.literal('user'), content: z.string().max(65536) }) });
+
+/** A path outside the runtime workspace must come from the accepted user turn. */
+async function localImportScope(input: { context: CallContext; deps: Dependencies }) {
+ const { principal, scope } = input.context;
+ if (principal.kind !== 'agent') return;
+ const row = await ownedRun({ ...input, runId: principal.runId });
+ if (!row || !activeRun({ ...input, row })) return;
+ const accepted = await input.deps.durable.find({ runId: principal.runId, principalId: scope.ownerId }, {});
+ if (!accepted || accepted.conversationId !== row.conversation_id || accepted.workspaceId !== scope.workspaceId) return;
+ const turn = localImportTurn.parse(JSON.parse(accepted.request.contextRef));
+ return { conversationId: row.conversation_id, prompt: turn.userMessage.content };
 }
 
 /** File receipts frozen into the authenticated current turn. Owners use scoped storage and have none here. */
@@ -196,7 +213,8 @@ async function prepareRun(required: { deps: Dependencies; context: CallContext; 
    const conversationId = created.value.conversationId;
    const contextResult = await deps.conversations.modelContext({ context, conversationId, settings: configuration.value.settings }, { configuration: configuration.value });
    if (!contextResult.ok) return contextResult;
-   return { ok: true, value: { conversationId, modelContext: contextResult.value } };
+   const workspaceTime = deps.workspaceClock && readWorkspaceTime(deps.workspaceClock);
+   return { ok: true, value: { conversationId, modelContext: { ...contextResult.value, ...(workspaceTime ? { workspaceTime } : {}) } } };
 }
 /** Acceptance and OM cursor metadata share one kernel transaction. The Jini launch callback only
  * records dispatch identity here; effects run after this function commits.
@@ -268,19 +286,21 @@ async function acceptAttachments(required: { deps: Dependencies; context: CallCo
  const refs: ChatAttachmentRef[] = [];
  for (const ref of parsed.data) {
   const canonical = await acceptedAttachment({ ...required, ref });
-  if (!canonical) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
-  refs.push(canonical);
+  if (!canonical.ok) return canonical;
+  refs.push(canonical.value);
  }
  return checkTurnAttachments({ refs, mode: required.mode });
 }
-async function acceptedAttachment(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef }): Promise<ChatAttachmentRef | undefined> {
+async function acceptedAttachment(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef }): Promise<Outcome<ChatAttachmentRef>> {
  const { deps, context, ref } = required;
- if (ref.kind === 'file') {
-  const stored = await deps.media.packageAttachment?.({ context, id: ref.path });
-  if (stored) return stored.name === ref.name && stored.size === ref.size ? ref : undefined;
+ const stored = ref.kind === 'file' ? await deps.media.packageAttachment?.({ context, id: ref.path }) : undefined;
+ if (stored) {
+  return stored.name === ref.name && stored.size === ref.size ? { ok: true, value: ref }
+   : localFailure({ code: 'invalid_input', message: 'Invalid attachment. Its name or size does not match the stored package.' });
  }
  const loaded = await readRunAttachment(required);
- if (loaded.ok) return loaded.value.ref;
+ if (loaded.ok) return { ok: true, value: loaded.value.ref };
+ return localFailure({ code: 'invalid_input', message: `Invalid attachment. ${loaded.error.message}`.slice(0, 1024) });
 }
 function checkTurnAttachments(required: { refs: ChatAttachmentRef[]; mode: 'sandbox' | 'model' | 'cli' }): Outcome<ChatAttachmentRef[]> {
  const { refs } = required;
@@ -386,7 +406,7 @@ async function attachmentFile(required: Parameters<ReadRunAttachmentFile>[0] & {
   signal, attachments: { resolveAttachment: (input, options) => workspaceDocument({ ...required, ...input }, options) },
  });
  if (signal?.aborted || !await activeFileCaller(required)) return unavailableDocument();
- return runFileResult({ result });
+ return runFileResult({ result, attachmentId });
 }
 
 /** Resolve opaque document IDs within the active caller's workspace, including published Library assets. */

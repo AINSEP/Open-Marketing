@@ -6,7 +6,7 @@ import type { createNodeListener, NodeListener } from '@jini-ai/http-kit/node-li
 import { REQUEST_ID_HEADER, resolveTraceIds, type ResolvedTraceIds } from '@jini-ai/http-kit/request-id';
 import { z } from 'zod';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { appErrorSchema, addonFolderJsonMaxBytes, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, modelBrokerMaxBytes } from '@open-marketing/contracts';
+import { appErrorSchema, addonFolderJsonMaxBytes, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, fileToolOutputMaxBytes, modelBrokerMaxBytes } from '@open-marketing/contracts';
 import type { AppError, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpListenerPort, HttpRequest, HttpResponse, LocalRequestGuard } from '../ports.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from '../composition/local-auth.js';
@@ -63,13 +63,16 @@ function allowedMethod(required: { method: string | undefined; url: string | und
     return required.method === 'DELETE' && (required.url === '/c' || required.url === '/api/attachments' || /^\/api\/conversations\/[^/?#\\]+$/.test(required.url ?? ''));
 }
 
-/** Raw uploads and model requests have explicit bounds; ordinary JSON stays at 128 KiB. */
+const ordinaryJsonMaxBytes = 128 * 1024;
+
+/** Agent events can carry a full tool output in addition to the ordinary JSON envelope. */
 function bodyLimit(required: { path: string; query: Record<string, string> }): number {
     if (required.path === '/api/attachments' && required.query.name !== undefined) return attachmentLimit({ name: required.query.name, kind: required.query.kind });
     if (required.path === '/api/media/upload') return libraryUploadBodyLimit;
     if (required.path === '/api/dev/events') return 2048;
     if (required.path === '/api/addons/v1/install') return addonFolderJsonMaxBytes;
-    return required.path.startsWith('/api/agent/v1/model/') ? modelBrokerMaxBytes : 131072;
+    if (/^\/api\/agent\/v1\/runs\/[^/]+\/events$/.test(required.path)) return fileToolOutputMaxBytes + ordinaryJsonMaxBytes;
+    return required.path.startsWith('/api/agent/v1/model/') ? modelBrokerMaxBytes : ordinaryJsonMaxBytes;
 }
 
 function attachmentLimit(required: { name: string; kind?: string }): number {

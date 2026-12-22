@@ -1,3 +1,4 @@
+import { workspaceMemoryDefinitions } from './workspace-memory.js';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
 import type { z } from 'zod';
 import { buildUiToolDefinitions } from '../ui-tools.js';
@@ -7,6 +8,7 @@ import type { ProviderReaders } from '../alerts/provider-settings.js';
 import type { OwnerServices } from '../inbound/owner.js';
 import type { routes } from '../cli/http.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
+import type { WorkspaceClock } from '../composition/local-calendar.js';
 import type { OmFeatureServices } from './feature-services.js';
 import { localAccessDefinitions } from './local-access.js';
 import type { LocalAccessSettings } from '../composition/local-access-settings.js';
@@ -38,7 +40,7 @@ import { collectionsDefinitions } from './collections.js';
  * A failed package description marks only that source unavailable; catalog-list failures propagate.
  * @complexity Fixed read bindings plus D2's bounded source loading; no second plugin registry.
  */
-export async function buildOmToolDefinitions(required: { context: CallContext; name?: string; services: OwnerServices & OmFeatureServices & { localAccess?: LocalAccessSettings }; addons?: AddonToolDependencies; providerSettings?: ProviderReaders; siteGuide?: OmToolDefinition; readRunAttachmentFile?: ReadRunAttachmentFile; chartProviders?: (required: { context: CallContext }) => Promise<Outcome<z.infer<typeof routes.chartProviders.schema>>> }): Promise<Outcome<readonly OmToolDefinition[]>> {
+export async function buildOmToolDefinitions(required: { context: CallContext; name?: string; workspaceClock?: WorkspaceClock; services: OwnerServices & OmFeatureServices & { localAccess?: LocalAccessSettings }; addons?: AddonToolDependencies; providerSettings?: ProviderReaders; siteGuide?: OmToolDefinition; readRunAttachmentFile?: ReadRunAttachmentFile; chartProviders?: (required: { context: CallContext }) => Promise<Outcome<z.infer<typeof routes.chartProviders.schema>>> }): Promise<Outcome<readonly OmToolDefinition[]>> {
     if (required.name === savedResultsToolName) {
         const reporting = required.services.reporting;
         return { ok: true, value: reporting ? [savedResultsDefinition({ reporting })] : [] };
@@ -62,10 +64,11 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...localAccessDefinitions({ settings: services.localAccess }),
         ...runDefinitions(required),
         ...attachments,
-        ...mediaDefinitions({ media: services.media }),
+        ...workspaceMemoryDefinitions({ memory: services.workspaceMemory }),
+        ...mediaDefinitions({ media: services.media, readLocalImport: services.readLocalImport }),
         ...mediaBatchDefinitions({ media: services.media }),
         ...mediaShareDefinitions({ sharing: services.mediaSharing }),
-        ...currentWorkspaceDefinitions(),
+        ...currentWorkspaceDefinitions(required),
         ...experimentDefinitions(),
         ...safetyDefinitions(required),
         ...brandDefinitions({ brand: services.brand }),
@@ -73,7 +76,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...leadEntryDefinitions(services),
         ...organicPostDefinitions(services),
         ...creativeDefinitions({ creative: services.creative }),
-        ...contactDefinitions({ contacts: services.contacts }),
+        ...contactDefinitions({ contacts: services.contacts, language: services.ownerLanguage }),
         ...contactListDefinitions({ contacts: services.contacts }),
         ...audienceDefinitions({ audience: services.audience }),
         ...formDefinitions({ forms: services.forms }),

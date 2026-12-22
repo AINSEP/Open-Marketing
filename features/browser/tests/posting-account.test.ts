@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { BrowserCommit } from "@open-marketing/contracts";
-import { agentContext, context, setup, value } from "./fixtures.js";
+import { agentContext, context, message, setup, value } from "./fixtures.js";
 import { memoryPostingAccounts, postingAccountSuite } from "./posting-account-suite.js";
 
 postingAccountSuite({ name: "memory posting accounts", create: memoryPostingAccounts });
@@ -41,6 +41,41 @@ it.each(["signed-in account", "saved account"])("refuses the click if the %s cha
     return { ok: true, value: { op: "element", element: { ...result.value.element, name: "@Bob" } } };
   });
   const click = vi.spyOn(driver, "act");
-  expect(await service.commit({ context, operationId: "click", request, posting })).toMatchObject({ ok: false, error: { message: expect.stringContaining(changed === "saved account" ? "Switch to Bob" : "Switch to Alice") } });
+  const onSending = vi.fn();
+  expect(await service.commit({ context, operationId: "click", request, posting, onSending })).toMatchObject({ ok: false, error: { message: expect.stringContaining(changed === "saved account" ? "Switch to Bob" : "Switch to Alice") } });
   expect(click).not.toHaveBeenCalled();
+  expect(onSending).not.toHaveBeenCalled();
+});
+
+/** A tab with a draft ready to post, and refs from one snapshot. */
+async function draftPost() {
+  const f = setup();
+  const tabId = await f.openTab();
+  const accountRef = await f.ref({ tabId, name: "@Alice" });
+  const request: BrowserCommit = { tabId, kind: "publish", action: { kind: "click", button: "left", ref: await f.ref({ tabId, name: "Post" }) },
+    label: "Post", summary: "Publish the update", posting: { accountRef, destination: "Feed", content: "Exact text", media: [] } };
+  return { ...f, request };
+}
+
+it("reviews and sends a post with the refs the agent already has", async () => {
+  const { service, driver, request } = await draftPost();
+  const { posting } = value(await service.checkCommit({ context: agentContext, request }));
+  expect(posting).toMatchObject({ expected: null, observed: { handle: "@Alice" } });
+  const onSending = vi.fn(() => expect(driver.calls).not.toContain("act:click"));
+  expect(value(await service.commit({ context, operationId: "click", request, posting, onSending })).status).not.toBe("unknown");
+  expect(driver.calls).toContain("act:click");
+  expect(onSending).toHaveBeenCalledOnce();
+});
+
+it("names the real reason when the account cannot be read", async () => {
+  const stale = await draftPost();
+  const posting = { ...stale.request.posting!, accountRef: "0.account" };
+  expect(message(await stale.service.checkCommit({ context: agentContext, request: { ...stale.request, posting } }))).toMatch(/^browser\.stale_ref/);
+  const moved = await draftPost();
+  const tabs = moved.driver.tabs.bind(moved.driver);
+  vi.spyOn(moved.driver, "tabs").mockImplementation(async (query, options) => {
+    const listed = value(await tabs(query, options));
+    return { ok: true, value: { tabs: listed.tabs.map(tab => ({ ...tab, url: "https://other.example/" })) } };
+  });
+  expect(message(await moved.service.checkCommit({ context: agentContext, request: moved.request }))).toMatch(/^browser\.stale_ref: the tab moved to another site/);
 });

@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCommandInputRecovery } from '@jini-ai/core';
 import { META_TOOLS, scriptedCall } from '@jini-ai/mcp';
 import { assertCommandSurface, createCommandSurfaceFixture } from '@jini-ai/mcp/testing';
 import { expect, it } from 'vitest';
@@ -20,10 +21,32 @@ const callContext: CallContext = {
 };
 const context = { callContext, operationId: 'trusted-operation' };
 
+type SurfaceReply = Awaited<ReturnType<ReturnType<typeof bindOmCommandSurface>['call']>>;
+
+// Jini 0.7.42 emits type details that its own conformance fixture does not yet accept.
+function fixtureRecovery({ reply }: { reply: SurfaceReply }): SurfaceReply {
+    const recovery = readCommandInputRecovery({ value: reply.structuredContent });
+    const first = reply.content[0];
+    if (!recovery || first?.type !== 'text') return reply;
+    const endOfHeader = first.text.indexOf('\n') + 1;
+    expect(JSON.parse(first.text.slice(endOfHeader))).toEqual(recovery);
+    expect(recovery.issues).toEqual(expect.arrayContaining([
+        expect.objectContaining({ path: '/recordId', expectedType: 'string', receivedType: 'undefined' }),
+        expect.objectContaining({ path: '/limit', expectedType: 'integer', receivedType: 'string' }),
+        expect.objectContaining({ path: '/unexpected', receivedType: 'boolean' }),
+    ]));
+    const legacy = { ...recovery, issues: recovery.issues.map(({ path, kind, schema }) => ({ path, kind, schema })) };
+    return { ...reply, structuredContent: legacy,
+        content: [{ ...first, text: first.text.slice(0, endOfHeader) + JSON.stringify(legacy) }, ...reply.content.slice(1)] };
+}
+
 it('runs Jini conformance through the OM surface with the original context and host operation ID', async () => {
     const fixture = createCommandSurfaceFixture({ context });
     const surface = bindOmCommandSurface(fixture.host);
-    await assertCommandSurface(surface, { fixture });
+    await assertCommandSurface({
+        tools: surface.tools,
+        async call(request, options) { return fixtureRecovery({ reply: await surface.call(request, options) }); },
+    }, { fixture });
     expect(fixture.dispatches.length).toBeGreaterThan(0);
     for (const call of fixture.dispatches) {
         expect(call.context.callContext).toBe(callContext);
@@ -111,8 +134,11 @@ it('returns catalog ownership as MCP metadata only when a plugin command runs', 
     const reply = await binding.call({ ...host, ...scriptedCall(plugin.name, {}) });
     expect(reply._meta).toMatchObject({ 'io.github.ainsep.openmarketing/toolPlugin': sourcePackage });
     expect(reply.content).toEqual([{ type: 'text', text: '{"status":"completed","output":{"count":3}}' }]);
-    for (const call of [scriptedCall(guidance.name, {}), scriptedCall(core.name, {}),
-        { name: META_TOOLS.describe, input: { id: plugin.name } }]) {
+    for (const id of [plugin.name, guidance.name]) {
+        const described = await binding.call({ ...host, name: META_TOOLS.describe, input: { id } });
+        expect(described._meta).toEqual({ 'io.github.ainsep.openmarketing/toolDisplayName': sourcePackage.name });
+    }
+    for (const call of [scriptedCall(guidance.name, {}), scriptedCall(core.name, {})]) {
         const untouched = await binding.call({ ...host, ...call });
         expect(untouched._meta).toBeUndefined();
     }

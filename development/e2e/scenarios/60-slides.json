@@ -1,0 +1,221 @@
+{
+  "id": "60-slides",
+  "why": "Edit a report deck with every slide tool, look at a drawn slide, export it to a real PDF, approve deleting a second deck, then open the remaining deck on the Slides page.",
+  "guards": "Only the synthetic draft deck in this disposable workspace can receive the exact deletion approval. The PDF is drawn by the installed Chrome and saved to the local Library.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {
+      "do": "tool",
+      "name": "om_deck_create",
+      "save": "created",
+      "input": {
+        "title": "November report",
+        "slides": [
+          {
+            "title": "Results",
+            "layout": "html",
+            "notes": "Lead with orders.",
+            "html": "<section class='p-16'><h1 class='text-5xl'>482 orders</h1><p class='text-2xl'>Up 18% on October.</p></section>"
+          },
+          {
+            "title": "Channels",
+            "layout": "html",
+            "notes": "",
+            "html": "<section class='p-16'><h1 class='text-5xl'>Meta brought most orders</h1><p class='text-2xl'>301 of 482 orders.</p></section>"
+          }
+        ]
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_deck_add_slide",
+      "save": "added",
+      "input": {
+        "id": "{{created.id}}",
+        "revision": "{{created.revision}}",
+        "slide": {
+          "title": "Next steps",
+          "layout": "html",
+          "notes": "",
+          "html": "<section class='p-16'><h1 class='text-5xl'>Next steps</h1><p class='text-2xl'>Test two new videos.</p></section>"
+        }
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_deck_update_slide",
+      "save": "updated",
+      "input": {"id": "{{created.id}}", "revision": "{{added.revision}}", "slideId": "{{added.slides.2.id}}", "patch": {"title": "December plan", "notes": "Ask for the budget."}}
+    },
+    {
+      "do": "tool",
+      "name": "om_deck_duplicate_slide",
+      "save": "duplicated",
+      "input": {"id": "{{created.id}}", "revision": "{{updated.revision}}", "slideId": "{{created.slides.1.id}}"}
+    },
+    {
+      "do": "tool",
+      "name": "om_deck_move_slide",
+      "save": "moved",
+      "input": {"id": "{{created.id}}", "revision": "{{duplicated.revision}}", "slideId": "{{added.slides.2.id}}", "direction": "up"}
+    },
+    {
+      "do": "tool",
+      "name": "om_deck_move_to",
+      "save": "placed",
+      "input": {"id": "{{created.id}}", "revision": "{{moved.revision}}", "slideId": "{{duplicated.slides.2.id}}", "position": 1}
+    },
+    {
+      "do": "tool",
+      "name": "om_deck_remove_slide",
+      "save": "removed",
+      "input": {"id": "{{created.id}}", "revision": "{{placed.revision}}", "slideId": "{{duplicated.slides.2.id}}"}
+    },
+    {"do": "tool", "name": "om_deck_undo", "save": "undone", "input": {"id": "{{created.id}}", "revision": "{{removed.revision}}"}},
+    {
+      "do": "tool",
+      "name": "om_deck_set_style",
+      "save": "styled",
+      "input": {"id": "{{created.id}}", "revision": "{{undone.revision}}", "style": {"footer": "Lumen Beauty"}}
+    },
+    {"do": "tool", "name": "om_deck_rename", "save": "renamed", "input": {"id": "{{created.id}}", "revision": "{{styled.revision}}", "title": "November results"}},
+    {
+      "do": "tool",
+      "name": "om_deck_create",
+      "save": "draft",
+      "input": {"title": "Outline draft", "slides": [{"title": "Outline", "layout": "bullets", "notes": "", "bullets": ["Orders", "Channels"]}]}
+    },
+    {"do": "tool", "name": "om_deck_apply_theme", "save": "themed", "input": {"id": "{{draft.id}}", "revision": "{{draft.revision}}", "theme": "fern"}}
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Check how the results slide looks, export the November results slides as a PDF, delete the Outline draft deck and list what is left.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "exact": true,
+          "labels": ["Delete this slide deck permanently?", "Outline draft"],
+          "card": {"classification": "destructive", "arguments": {"tool": "om_deck_delete", "input": {"id": "{{draft.id}}", "revision": "{{themed.revision}}"}}}
+        }
+      ]
+    },
+    {"do": "navigate", "route": "/slides"},
+    {"do": "click", "target": {"css": "a.jini-office-slide-tile:has-text('November results')"}},
+    {"do": "visible", "target": {"role": "navigation", "name": "Deck slides"}},
+    {"do": "reload"},
+    {"do": "visible", "target": {"role": "navigation", "name": "Deck slides"}},
+    {"do": "click", "target": {"role": "link", "name": "All decks"}},
+    {"do": "visible", "target": {"css": "a.jini-office-slide-tile:has-text('November results')"}}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_deck_get", "input": {"id": "{{created.id}}"}}}]},
+    {
+      "after": "om_deck_get",
+      "resultIncludes": ["November results"],
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_deck_capture", "input": {"id": "{{created.id}}", "revision": "{{renamed.revision}}", "slideId": "{{created.slides.0.id}}"}}}]
+    },
+    {
+      "after": "om_deck_capture",
+      "resultIncludes": ["Slide 2 of 4"],
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_deck_export", "input": {"id": "{{created.id}}", "revision": "{{renamed.revision}}", "format": "pdf"}}}]
+    },
+    {
+      "after": "om_deck_export",
+      "resultIncludes": ["November results.pdf"],
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_deck_delete", "input": {"id": "{{draft.id}}", "revision": "{{themed.revision}}"}}}]
+    },
+    {"after": "om_deck_delete", "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_deck_list", "input": {}}}]},
+    {"after": "om_deck_list", "text": ["The PDF is in your Library. November results is the only deck left."]}
+  ],
+  "expect": {
+    "operationReceipts": [
+      {
+        "name": "om_deck_create",
+        "state": {"status": "completed", "output": {"title": "November report", "revision": 1, "designed": true, "slides": [{"title": "Results"}, {"title": "Channels"}]}}
+      },
+      {
+        "name": "om_deck_add_slide",
+        "state": {"status": "completed", "output": {"id": "{{created.id}}", "revision": 2, "slides": [{"title": "Results"}, {"title": "Channels"}, {"title": "Next steps"}]}}
+      },
+      {
+        "name": "om_deck_update_slide",
+        "state": {"status": "completed", "output": {"id": "{{created.id}}", "revision": 3, "slides": [{"title": "Results"}, {"title": "Channels"}, {"title": "December plan"}]}}
+      },
+      {
+        "name": "om_deck_duplicate_slide",
+        "state": {
+          "status": "completed",
+          "output": {"id": "{{created.id}}", "revision": 4, "slides": [{"title": "Results"}, {"title": "Channels"}, {"title": "Channels"}, {"title": "December plan"}]}
+        }
+      },
+      {
+        "name": "om_deck_move_slide",
+        "state": {
+          "status": "completed",
+          "output": {"id": "{{created.id}}", "revision": 5, "slides": [{"title": "Results"}, {"title": "Channels"}, {"title": "December plan"}, {"title": "Channels"}]}
+        }
+      },
+      {
+        "name": "om_deck_move_to",
+        "state": {
+          "status": "completed",
+          "output": {"id": "{{created.id}}", "revision": 6, "slides": [{"title": "Channels"}, {"title": "Results"}, {"title": "Channels"}, {"title": "December plan"}]}
+        }
+      },
+      {
+        "name": "om_deck_remove_slide",
+        "state": {"status": "completed", "output": {"id": "{{created.id}}", "revision": 7, "slides": [{"title": "Results"}, {"title": "Channels"}, {"title": "December plan"}]}}
+      },
+      {
+        "name": "om_deck_undo",
+        "state": {
+          "status": "completed",
+          "output": {"id": "{{created.id}}", "revision": 8, "slides": [{"title": "Channels"}, {"title": "Results"}, {"title": "Channels"}, {"title": "December plan"}]}
+        }
+      },
+      {"name": "om_deck_set_style", "state": {"status": "completed", "output": {"id": "{{created.id}}", "revision": 9}}},
+      {"name": "om_deck_rename", "state": {"status": "completed", "output": {"id": "{{created.id}}", "revision": 10, "title": "November results"}}},
+      {"name": "om_deck_apply_theme", "state": {"status": "completed", "output": {"id": "{{draft.id}}", "revision": 2, "theme": "fern"}}}
+    ],
+    "calls": [
+      {
+        "name": "om_deck_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "title": "November results",
+            "revision": 10,
+            "slides": [{"title": "Channels"}, {"title": "Results"}, {"title": "Channels"}, {"title": "December plan"}],
+            "style": {"footer": "Lumen Beauty"}
+          }
+        }
+      },
+      {
+        "name": "om_deck_capture",
+        "input": {"id": "{{created.id}}", "revision": "{{renamed.revision}}", "slideId": "{{created.slides.0.id}}"},
+        "result": {"status": "completed", "output": {"text": "Slide 2 of 4, {{created.slides.0.id}}, deck revision 10."}},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "om_deck_export",
+        "input": {"id": "{{created.id}}", "revision": "{{renamed.revision}}", "format": "pdf"},
+        "result": {"status": "completed", "output": {"name": "November results.pdf", "revision": 10}},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "om_deck_delete",
+        "input": {"id": "{{draft.id}}", "revision": "{{themed.revision}}"},
+        "result": {"status": "completed", "output": {"id": "{{draft.id}}", "deleted": true}},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "om_deck_list",
+        "result": {"status": "completed", "output": {"decks": [{"id": "{{created.id}}", "title": "November results", "revision": 10, "slideCount": 4}]}}
+      }
+    ],
+    "cards": 1,
+    "noPost": true
+  }
+}

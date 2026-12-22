@@ -28,6 +28,7 @@ async function fixture({ traceEnabled, mode = 'model' }: { traceEnabled: boolean
   async health() { return { ok: true, value: { protocolVersion: 1, runtime: 'available', ready: true } }; },
   async *events() {},
   async cancel() { throw new Error('Unexpected cancellation'); },
+  async closeLiveChat() { throw new Error('Unexpected live chat close'); },
   async inventory() { throw new Error('Unexpected inventory request'); },
  };
  const persistence: AssistantRuns = {

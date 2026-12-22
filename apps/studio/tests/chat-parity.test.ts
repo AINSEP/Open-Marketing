@@ -13,6 +13,7 @@ import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
 import { chatRecovery, pickerAgents, pickerSelection, recoveryRuntime, runtimeChoice, runtimeInventory, runtimeReadiness, sampleRuntimes } from '../src/widgets/om-chat/runtime.rules.js';
 import { approvalSummary } from '../src/widgets/om-chat/approval-summary.rules.js';
 import { usageEvents } from '../src/features/chat-run/index.js';
+import { updateChatSurface } from '../src/features/chat-run/model/a2ui-slot.js';
 import { createHttpStudioApi, parseStudioEvent } from '../src/shared/api/index.js';
 import { getAgentDef } from '@jini-ai/agent-runtime';
 import { conversationUsage, formatUsageCost } from '@jini-ai/chat';
@@ -127,6 +128,22 @@ it('allows a ready API model while a local CLI is still being discovered', async
   try {
     await host.props.session.refresh();
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    expect(screen.queryByText('Checking your AI tools…')).toBeNull();
+    expect(screen.getByPlaceholderText<HTMLTextAreaElement>('Ask the assistant to do something…').disabled).toBe(false);
+  } finally { host.dispose(); }
+});
+
+it('waits for the selected model catalog without showing a standing banner', async () => {
+  const host = testStudio();
+  host.props.api.settings = async () => ({ ok: true, value: {
+    settings: { mode: 'cli', provider: 'fixture', runtimeId: 'fixture', model: 'default', connectionId: null },
+    ready: false, status: 'ready', runtimes: [{ id: 'cli:fixture', runtimeId: 'fixture', mode: 'cli', name: 'Fixture CLI',
+      available: true, discoveryPending: true, authStatus: 'unknown', models: [], reasoningOptions: [] }],
+  } });
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    expect(screen.queryByText('Waiting for the active model catalog.')).toBeNull();
     expect(screen.queryByText('Checking your AI tools…')).toBeNull();
     expect(screen.getByPlaceholderText<HTMLTextAreaElement>('Ask the assistant to do something…').disabled).toBe(false);
   } finally { host.dispose(); }
@@ -369,8 +386,7 @@ it('renames the active conversation through Jini’s title callback despite stal
     const title = screen.getByRole('textbox', { name: 'Rename chat' });
     fireEvent.change(title, { target: { value: 'My requested title' } });
     fireEvent.keyDown(title, { key: 'Enter' });
-    // Owner rule: the header title is cut at 20 characters.
-    expect(await screen.findByText('Accepted normalized…')).toBeDefined();
+    expect(await screen.findByText(renamed.title)).toBeDefined();
     expect(host.props.api.renameConversation).toHaveBeenCalledExactlyOnceWith({ conversationId: saved.conversationId, title: 'My requested title' });
     expect(host.props.session.getSnapshot().conversations.find(row => row.conversationId === saved.conversationId)?.title).toBe(renamed.title);
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
@@ -617,6 +633,24 @@ it.each(['empty', 'user', 'assistant'] as const)('restores pending cards and sur
     ]);
     expect(state).toEqual(before);
     expect(savedMessages({ state })).toEqual(messages);
+  } finally { host.dispose(); }
+});
+
+it('keeps every chart of a long chat', () => {
+  const payload = ({ surfaceId }: { surfaceId: string }) => ({ type: 'a2ui' as const, version: 'v1.0' as const, surfaceId, invocationId: 'invocation', runId: 'run', frontendSessionId: 'frontend', messages: [{ version: 'v1.0' }] });
+  const surfaces = Array.from({ length: 30 }, (_, index) => payload({ surfaceId: 'chart-' + index }))
+    .reduce<ReturnType<typeof updateChatSurface>>((kept, next) => updateChatSurface({ surfaces: kept, payload: next }), []);
+  expect(surfaces.map(surface => surface.surfaceId)).toEqual(Array.from({ length: 30 }, (_, index) => 'chart-' + index));
+});
+
+it('marks the reply whose saved charts were left out', () => {
+  const host = testStudio();
+  try {
+    const messages = ['old', 'new'].map(runId => ({ id: runId, role: 'assistant' as const, text: runId, runId }));
+    const saved = savedMessages({ state: { ...host.props.session.getSnapshot(), messages, omittedChartRunIds: ['old', 'not-loaded'] } });
+    expect(saved).toHaveLength(2);
+    expect(saved[0].events).toEqual([{ kind: 'text', text: 'old' }, { kind: 'ext', name: 'om.omitted-charts', data: { id: 'old' } }]);
+    expect(saved[1].events).toBeUndefined();
   } finally { host.dispose(); }
 });
 
@@ -960,7 +994,7 @@ it('rolls back only the failed selection even when its first upload acknowledgem
     const [kept, partial, rejected, lost, skipped] = ['kept.txt', 'partial.csv', 'rejected.pdf', 'lost.txt', 'skipped.md']
       .map(name => new File(['fixture'], name));
     await expect(upload([kept])).resolves.toEqual([attachmentReference({ file: kept })]);
-    await expect(upload([partial, rejected])).rejects.toThrow('This PDF could not be read. Choose a readable PDF and try again.');
+    await expect(upload([partial, rejected])).rejects.toThrow('This PDF could not be read. Choose a readable PDF and try again. Fixture rejected the document.');
     await expect(upload([lost, skipped])).rejects.toThrow('outcome unknown');
     expect(uploads).toHaveLength(4);
     expect(uploads.map(upload => upload.kind)).toEqual(Array(4).fill('document'));
@@ -1014,6 +1048,32 @@ it('opens a document from reloaded chat history through the scoped media downloa
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     await user.click(await screen.findByRole('button', { name: 'Open saved-plan.pdf' }));
     expect(open).toHaveBeenCalledWith('/api/media/saved-document/content', '_blank', 'noopener');
+  } finally { open.mockRestore(); host.dispose(); }
+});
+
+it('previews a CSV from reloaded chat history instead of downloading it', async () => {
+  const host = testStudio(), user = userEvent.setup();
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ ok: false, error: { code: 'unavailable', message: 'Saved file is gone', retryable: false } }, { status: 404 }))
+    .mockResolvedValue(new Response('keyword,clicks\nlipstick,12\n'));
+  const api = createHttpStudioApi({ baseUrl: 'http://localhost', runtime: host.props.runtime, fetch, observer: { observe() {} } });
+  host.props.api.media = api.media;
+  host.props.api.conversation = async () => ({ ok: true, value: {
+    conversation: { conversationId: 'restored-csv', title: 'Saved CSV chat', createdAt: 100, updatedAt: 100 },
+    messages: [{ id: 'saved-message', role: 'user', text: 'Review the attachment.',
+      attachments: [{ path: 'saved-csv', kind: 'file', name: 'keywords.csv', size: 27 }] }], cursor: null,
+  } });
+  try {
+    await host.props.session.selectConversation({ conversationId: 'restored-csv' });
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    const chip = await screen.findByRole('button', { name: 'Open keywords.csv' });
+    await user.click(chip);
+    expect(await screen.findByText('keywords.csv: Saved file is gone')).toBeTruthy();
+    await user.click(chip);
+    expect(await screen.findByRole('cell', { name: 'lipstick', hidden: true })).toBeTruthy();
+    expect(String(fetch.mock.calls[0]![0])).toBe('http://localhost/api/media/saved-csv/content');
+    expect(open).not.toHaveBeenCalled();
   } finally { open.mockRestore(); host.dispose(); }
 });
 
@@ -1225,9 +1285,31 @@ it('shows reported CLI costs and preserves the server partial total without deri
  expect(unknown[0]).not.toHaveProperty('costUsd');
 });
 
+it('renders the approval decision beside its saved assistant reply after reopening a chat', async () => {
+  const host = testStudio();
+  const card: ConfirmationCard = { cardId: 'decided-card', operationId: 'delete-operation', argumentsDigest: 'a'.repeat(64),
+    classification: 'destructive', expiresAt: 0, allowedChoices: ['allow', 'cancel'], decision: 'denied',
+    arguments: { tool: 'om_conversations_delete', input: { conversationId: 'old-conversation' } } };
+  host.props.api.approvalCard = vi.fn(async () => ({ ok: true as const, value: card }));
+  host.props.api.conversation = async ({ conversationId }) => ({ ok: true, value: {
+    conversation: { conversationId, title: 'Saved approval', createdAt: 1, updatedAt: 1 }, cursor: null,
+    messages: [{ id: 'saved-reply', role: 'assistant', text: 'I kept the conversation.', approvalCardIds: [card.cardId] }],
+  } });
+  try {
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    await act(async () => host.props.session.selectConversation({ conversationId: 'saved-conversation' }));
+    expect(await screen.findByText('Denied · Delete this conversation?')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+    expect(host.props.api.approvalCard).toHaveBeenCalledWith(expect.objectContaining({ cardId: card.cardId }));
+  } finally { host.dispose(); }
+});
+
 it('uses the built-in live plugin strip and sends its exclusion only for the same chat', async () => {
   const host = testStudio(), starts: Array<string[] | undefined> = [];
   const conversationId = 'usage-chat';
+  host.props.api.addons!.list = async () => ({ ok: true, value: { items: [
+    { id: 'fixture-guide', name: 'Workspace field guide', kind: 'agent-plugin', version: '1', revision: '1', description: '', enabled: true },
+  ], cursor: null } });
   host.props.api.conversation = async ({ conversationId }) => ({ ok: true, value: { conversation: { conversationId, title: 'Chat', createdAt: 1, updatedAt: 1 }, messages: [], cursor: null } });
   host.props.api.start = async input => {
     starts.push(input.excludedAgentPluginIds);
@@ -1239,7 +1321,7 @@ it('uses the built-in live plugin strip and sends its exclusion only for the sam
     const events: RunEvent[] = [
       { ...identity, eventId: 'usage', sequence: 1, kind: 'agent_plugins', payload: {
         type: 'agent_plugins', conversationId: input.runId === 'run-3' ? 'other-chat' : conversationId,
-        state: { decision: null, excluded: [] }, plugins: first ? [{ id: 'fixture-guide', name: 'Fixture guide' }] : [],
+        state: { decision: null, excluded: [] }, plugins: first ? [{ id: 'fixture-guide', name: 'fixture-guide' }] : [],
       } },
       { ...identity, eventId: 'end', sequence: 2, kind: 'ended', payload: {} },
     ];
@@ -1251,8 +1333,8 @@ it('uses the built-in live plugin strip and sends its exclusion only for the sam
     const composer = screen.getByPlaceholderText('Ask the assistant to do something…');
     fireEvent.change(composer, { target: { value: 'Load guidance' } });
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    await user.click(await screen.findByRole('button', { name: 'Stop using Fixture guide' }));
-    expect(screen.queryByRole('button', { name: 'Stop using Fixture guide' })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Stop using Workspace field guide' }));
+    expect(screen.queryByRole('button', { name: 'Stop using Workspace field guide' })).toBeNull();
     await waitFor(() => expect(host.props.session.getSnapshot().status).toBe('complete'));
     fireEvent.change(composer, { target: { value: 'Follow up' } });
     await user.click(screen.getByRole('button', { name: 'Send' }));

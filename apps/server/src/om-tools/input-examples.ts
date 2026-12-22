@@ -64,6 +64,7 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "om_forms_preview": {"slug": "sample-enquiries"},
     "om_forms_publish": {"publication": {"publicationId": "form_publication_123","formDefinitionId": "sample-enquiries","slug": "sample-enquiries","version": 1,"fields": [{"id": "email","label": "Email","type": "email","required": true}],"consent": [],"publishedAt": 1790000000000}},
     "om_forms_submissions": {"publicationId": "form_publication_123","page": {"limit": 10}},
+    "om_resume_account": {"accountId": "account_123", "haltEpoch": 1},
     "om_halt_account": {"accountId": "account_123"},
     "om_jobs_cancel": {"jobId": "record_123"},
     "om_jobs_get": {"jobId": "record_123"},

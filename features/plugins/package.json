@@ -22,11 +22,7 @@
     "test": "vitest run tests"
   },
   "dependencies": {
-    "@jini-ai/agent-plugins": "0.7.39",
-    "@open-marketing/contracts": "workspace:*",
-    "semver": "7.8.6",
-    "yaml": "2.8.4",
-    "zod": "4.6.7"
+    "@open-marketing/contracts": "workspace:*"
   },
   "devDependencies": {
     "vitest": "4.1.12"

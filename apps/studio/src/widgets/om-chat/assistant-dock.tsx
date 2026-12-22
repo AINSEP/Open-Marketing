@@ -14,7 +14,7 @@ import { ChatCleanupPanel, ChatCleanupSelectionActions } from '@jini-ai/chat/rea
 import type { WiredChatCleanup } from '@jini-ai/chat/react/chat-cleanup/chat-cleanup.hooks';
 import { dockSettingsMenuSections } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
 import { CHAT_TOOL_CALL_OPTIONS } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
-import { RemixIcon, useT } from '@jini-ai/ui';
+import { RemixIcon, Toast, useT } from '@jini-ai/ui';
 import { InfoTip } from '@jini-ai/ui/admin-widgets';
 import { Button, Switch } from '@jini-ai/ui-kit/react';
 import { redactChatText } from '../../features/chat-run/index.js';
@@ -29,7 +29,6 @@ import { isDesktopAdmin } from './dock-folders.hooks.js';
 import { skillInstallConfirmationHost } from './dock-skills.hooks.js';
 import { useStudioRunContext } from './dock-reply.hooks.js';
 import { useDockTitle } from './dock-title.hooks.js';
-import { headerTitle } from './dock-title.rules.js';
 import { StudioChatContext, useStudioChatPane } from './dock-transcript.hooks.js';
 
 type PaneBinding = AssistantDockBinding['pane'];
@@ -130,9 +129,8 @@ function StudioTitle({ title, displayTitle, onRename, disabled, report }: Compon
   const { busy } = useDockHost();
   const t = useChatT();
   const rename = useDockTitle({ onRename });
-  const { label, tooltip } = headerTitle({ title: displayTitle });
   return rename.editing ? <ConversationTitleEditor report={report} title={title} onCancel={rename.cancel} onCommit={rename.commit} />
-    : <button type="button" className="jini-conv-title-button" aria-label={t('Rename chat')} title={tooltip} disabled={busy || disabled} onClick={rename.edit}>{label}</button>;
+    : <button type="button" className="jini-conv-title-button" aria-label={t('Rename chat')} disabled={busy || disabled} onClick={rename.edit}>{displayTitle}</button>;
 }
 
 function StudioLeadingAccessory(props: ComponentProps<typeof DockLeadingAccessory>) {
@@ -176,14 +174,12 @@ function StudioStatus() {
       {watch.status === 'This action is available in background.' && <Button onPress={watch.background} agentHandle="chat-watch-background">{t('Run in background')}</Button>}
       {watch.status === 'Watch paused' && <Button onPress={watch.resume} agentHandle="chat-watch-resume" attrs={{ 'data-watch-resume': '' }}>{t('Resume watch')}</Button>}
       {attachmentNotice && <div className="jini-chat-pane__error" role="alert">{attachmentNotice}</div>}
-      {recovery && <div className="om-chat-recovery" role="alert" data-agent-element="chat-turn-recovery">
-        <p>{recovery.message}</p>
-        {recovery.retry && <Button onPress={recovery.retry} agentHandle="chat-retry-another-ai">{t('Try again with another AI')}</Button>}
-      </div>}
+      {recovery && <Toast className="om-chat-recovery" role="alert" tone="error" ttlMs={0} message={recovery.message}
+        onDismiss={runtime.dismissRecovery} onAction={recovery.retry} actionLabel={t('Try again with another AI')} />}
       {state.secureNotice && <p role={state.secureRefused ? 'alert' : undefined} className={state.secureRefused ? 'om-chat-refusal' : undefined}>{secureText}</p>}
       {blocked && <p className="om-chat-setup">{t('No AI connected.')} <button type="button" className="om-chat-setup-link" onClick={chooseAnother} data-agent-element="chat-choose-another-ai" data-agent-label={t('Set up AI')} data-agent-role="button">{t('Set up AI')}</button></p>}
       {runtime.scanNotice && <p role="alert">{runtime.scanNotice}</p>}
-      {modeText && !blocked && !runtime.scanNotice && <span>{modeText}</span>}{navigationText && <p>{navigationText}</p>}{statusNotice && <p className="om-chat-run-notice">{statusNotice}</p>}
+      {modeText && !blocked && !runtime.checking && !runtime.scanNotice && <span>{modeText}</span>}{navigationText && <p>{navigationText}</p>}{statusNotice && <p className="om-chat-run-notice">{statusNotice}</p>}
     </div>
   </>;
 }

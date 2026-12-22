@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { adCopySchema, idSchema, moneySchema, neutralCampaignLaunchSchema } from "@open-marketing/contracts";
+import { campaignMissingItemSchema, adCopySchema, idSchema, moneySchema, neutralCampaignLaunchSchema } from "@open-marketing/contracts";
 
 /** Pure campaign DTOs shared by the feature, Studio and the CLI. Deployment keeps its own strict schema. */
 const launchFields = neutralCampaignLaunchSchema.out;
@@ -16,7 +16,7 @@ export const campaignDailySpendCapSchema = moneySchema.refine(value => value.min
 const localCampaignFields = { ...launchFields.pick({ name: true, objective: true, schedule: true }).shape,
   ads: campaignAdsSchema.describe("Complete list of ads when replacing campaign creative."), dailySpendCap: campaignDailySpendCapSchema.describe("Daily spend cap of the local paused campaign.") };
 const localState = z.enum(["draft", "paused"]);
-export const campaignMissingItemSchema = z.enum(["image", "link", "ad account"]);
+export { campaignMissingItemSchema };
 export const campaignRefSchema = z.strictObject({ campaignId: idSchema.describe("Saved local campaign ID."), expectedRevision: campaignRevisionSchema.describe("Revision from the latest campaign detail, or 0 if absent.") });
 export const duplicateCampaignSchema = z.strictObject({ campaignId: idSchema.describe("ID of the campaign to copy."), name: localCampaignFields.name.optional().describe("Name for the copy. Omit to derive it from the source name.") });
 const patch = z.strictObject({ ...localCampaignFields, dailySpendCap: localCampaignFields.dailySpendCap.nullable().describe("New daily cap for a paused plan, or null to clear it.") }).partial()

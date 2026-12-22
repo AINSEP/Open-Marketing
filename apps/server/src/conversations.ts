@@ -3,14 +3,16 @@ import type { KyselyKernel } from '@jini-ai/db/kernel';
 /** Owner-scoped Jini history; OM settings contain identifiers, never provider credentials. */
 import { deriveConversationTitle } from '@jini-ai/chat';
 import type { ChatHistoryStore, ChatStore, ChatOwnerScope, ChatConversation } from '@jini-ai/chat/store';
-import { assistantContextSchema, assistantSettingsSchema, conversationListSchema, conversationSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
-import type { AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, ConversationDisposition, ConversationMove, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
+import { a2uiSurfacePayloadSchema, assistantContextSchema, assistantSettingsSchema, conversationListSchema, conversationSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
+import type { A2uiSurfacePayload, ClockPort, AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, ConversationDisposition, ConversationMove, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { Integrations } from './integrations.js';
 import { readModelProviders, readProvider, selectedModel } from './model-providers.js';
 import { readCliRuntimes, selectedCli, type CliInventoryReader, type CliCatalog } from './cli-runtimes.js';
 import { discoverAgentPlugins, type AgentPluginDiscovery } from './agent-plugin-discovery.js';
 import type { AssistantEventReads } from './assistant-event-reads.js';
+import { createLiveChartSurfaces } from './chart-surfaces.js';
+import { prepareUiSurface } from './ui-tools.js';
 import { readUsage } from './model-usage.js';
 import { readOwnerLanguage } from './owner-language.js';
 import { localFailure } from './composition/local-auth.js';
@@ -35,7 +37,42 @@ export interface Conversations {
  runConfiguration(required: { context: CallContext }): Promise<Outcome<RunConfiguration>>;
  modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }, options?: { configuration: RunConfiguration }): Promise<Outcome<AssistantContext>>;
 }
-interface Dependencies { eventReads: Pick<AssistantEventReads, 'usageEvidence'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
+interface Dependencies {
+ closeLiveChat?(required: { context: CallContext; conversationId: string }): Promise<Outcome<void>>;
+ storedCharts?: Pick<AssistantEventReads, 'chartOperations'> & { clock: ClockPort; ids: IdPort };
+ eventReads: Pick<AssistantEventReads, 'usageEvidence' | 'approvalCardRefs'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
+/** Restore the newest charts that fit the browser's response limit, and name the runs whose charts did not.
+ * @complexity O(saved chart operations), at most 100 restored charts. */
+async function conversationSurfaces({ storedCharts, context, conversationId, maxBytes }: {
+ storedCharts: Dependencies['storedCharts']; context: CallContext; conversationId: string; maxBytes: number;
+}): Promise<Pick<Conversation, 'surfaces' | 'omittedChartRunIds'>> {
+ if (!storedCharts || maxBytes <= 0) return {};
+ const operations = await storedCharts.chartOperations({ ...context.scope, conversationId });
+ const charts = createLiveChartSurfaces({ limit: operations.length });
+ charts.restore({ conversationId, operations });
+ const saved = charts.snapshots({ conversationId }).reverse();
+ const runIds = [...new Set(saved.map(({ origin }) => origin.runId))].slice(0, 100);
+ let remaining = maxBytes - Buffer.byteLength(JSON.stringify(runIds));
+ if (remaining <= 0) return {};
+ const surfaces: A2uiSurfacePayload[] = [];
+ const omitted = new Set<string>();
+ for (const { origin, components } of saved) {
+  const surface = restoredSurface({ storedCharts, origin, components });
+  const size = surface ? Buffer.byteLength(JSON.stringify(surface)) + 1 : 0;
+  if (!surface || size > remaining || surfaces.length === 100) { omitted.add(origin.runId); continue; }
+  surfaces.push(surface);
+  remaining -= size;
+ }
+ const omittedChartRunIds = runIds.filter(runId => omitted.has(runId));
+ return { ...(surfaces.length ? { surfaces: surfaces.reverse() } : {}), ...(omittedChartRunIds.length ? { omittedChartRunIds } : {}) };
+}
+function restoredSurface({ storedCharts, origin, components }: { storedCharts: NonNullable<Dependencies['storedCharts']> }
+ & ReturnType<ReturnType<typeof createLiveChartSurfaces>['snapshots']>[number]): A2uiSurfacePayload | undefined {
+ const { surfaceId, invocationId, runId, frontendSessionId } = origin;
+ const messages = prepareUiSurface({ clock: storedCharts.clock, ids: storedCharts.ids, surfaceId, input: { components } });
+ if (!messages.ok) return;
+ return a2uiSurfacePayloadSchema.safeParse({ type: 'a2ui', version: 'v1.0', surfaceId, invocationId, runId, frontendSessionId, messages: messages.value }).data;
+}
 const defaults: AssistantSettings = { mode: 'sandbox', model: 'sandbox', connectionId: null };
 function modelChoices(required: { declaration?: ModelProvider }) {
  return (required.declaration?.models ?? []).map(model => ({ id: model.id, label: model.label.slice(0, 80), reasoning: model.efforts.map(({ id, label }) => ({ id, label: label.slice(0, 80) })) }));
@@ -142,10 +179,20 @@ export function createConversations(required: Dependencies): Conversations {
    const renamed = await store(input).rename({ id: input.conversationId, title: title.data });
    return renamed ? { ok: true, value: summary({ conversation: renamed }) } : localFailure({ code: 'forbidden', message: 'Conversation unavailable in owner scope' });
   } }),
-  delete: input => boundary({ ...input, operation: 'assistant.conversations.delete', work: async () => {
-   const result = await moveStoredConversation({ ...input, kernel: required.kernel, transition: { to: 'trashed' } });
-   return result.ok ? { ok: true, value: { deleted: true as const } } : result;
-  } }),
+  async delete(input) {
+   const result = await boundary({ ...input, operation: 'assistant.conversations.delete', work: async () => {
+    const moved = await moveStoredConversation({ ...input, kernel: required.kernel, transition: { to: 'trashed' } });
+    return moved.ok ? { ok: true, value: { deleted: true as const } } : moved;
+   } });
+   const closeLiveChat = required.closeLiveChat;
+   if (result.ok && closeLiveChat) {
+    await boundary({ ...input, operation: 'assistant.conversations.close_live_chat', work: async () => {
+     const trashed = await store({ context: input.context, disposition: 'trashed' }).get({ id: input.conversationId });
+     return trashed ? closeLiveChat(input) : { ok: true, value: undefined };
+    } });
+   }
+   return result;
+  },
   move: input => boundary({ ...input, operation: 'assistant.conversations.move', work: () =>
    moveStoredConversation({ ...input, kernel: required.kernel, transition: conversationTransitions[input.move] }) }),
   list: input => boundary({ ...input, operation: 'assistant.conversations.list', work: async () => {
@@ -165,10 +212,22 @@ export function createConversations(required: Dependencies): Conversations {
    const owned = store(input); const conversation = await owned.get({ id: input.conversationId });
    if (!conversation) return localFailure({ code: 'forbidden', message: 'Conversation unavailable in owner scope' });
    const page = await owned.pageMessages({ conversationId: input.conversationId }, input.query);
-   return parseBoundary({ schema: conversationSchema, input: { conversation: summary({ conversation }),
+   const runIds = page.items.flatMap(message => message.role === 'assistant' && message.runId ? [message.runId] : []);
+   const refs = await required.eventReads.approvalCardRefs({ ...input.context.scope, runIds });
+   const cardsByRun = new Map<string, string[]>();
+   for (const { runId, cardId } of [...refs].reverse()) {
+    const ids = cardsByRun.get(runId) ?? [];
+    ids.push(cardId);
+    cardsByRun.set(runId, ids);
+   }
+   const history = { conversation: summary({ conversation }),
     messages: await Promise.all(page.items.map(async message => ({ id: message.id, role: message.role, text: message.content, attachments: message.attachments, createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt,
      runId: message.runId, runStatus: message.runStatus,
-     ...(message.role === 'assistant' && message.runId && message.events?.some(event => event.kind === 'usage') ? { usage: await readUsage({ eventReads: required.eventReads, runId: message.runId, ...input.context.scope }) } : {}) }))), cursor: page.nextCursor ?? null } });
+     ...(message.runId && cardsByRun.has(message.runId) ? { approvalCardIds: cardsByRun.get(message.runId) } : {}),
+     ...(message.role === 'assistant' && message.runId && message.events?.some(event => event.kind === 'usage') ? { usage: await readUsage({ eventReads: required.eventReads, runId: message.runId, ...input.context.scope }) } : {}) }))), cursor: page.nextCursor ?? null };
+   const charts = input.query.cursor ? {} : await conversationSurfaces({ ...input, storedCharts: required.storedCharts,
+    maxBytes: 256 * 1024 - Buffer.byteLength(JSON.stringify(history)) - 256 });
+   return parseBoundary({ schema: conversationSchema, input: { ...history, ...charts } });
   } }),
   setSettings: input => boundary({ ...input, operation: 'assistant.settings.write', work: async () => {
    const parsed = parseBoundary({ schema: assistantSettingsSchema, input: input.settings });

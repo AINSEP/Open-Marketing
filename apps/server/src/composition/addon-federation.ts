@@ -8,7 +8,7 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv
 import { createHash } from 'node:crypto';
 import { listJiniHttpMcpTools, createJiniHttpMcpTransport, createJiniStdioMcpTransport, digestArguments,
   type ExternalToolResult, type JiniHttpTransportDependencies, type JiniStdioTransportDependencies, type McpTransportPort } from '@open-marketing/federation';
-import { addonToolEffectsSchema, boundedJsonSchema, callContextSchema, chatDocumentMaxBytes, idSchema, parseBoundary, toolDescriptorSchema,
+import { addonToolEffectsSchema, boundedJsonSchema, callContextSchema, chatDocumentMaxBytes, idSchema, parseBoundary, toolDescriptorSchema, toolDisplayNameSchema,
   type AppError, type CallContext, type CallOptions, type ObserverPort, type Outcome } from '@open-marketing/contracts';
 import { toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
 import type { AgentPluginState, bindAgentPluginJobs } from './agent-plugin-backends.js';
@@ -267,7 +267,7 @@ async function discoveredDefinitions(required: Parameters<typeof bindingDefiniti
     unavailableTools: z.record(z.string(), z.string().max(512)).optional(), argumentConstraints: toolArgumentConstraintsSchema.optional(),
     generations: toolGenerationsSchema.optional() }).passthrough()).parse(state?.metadata.servers ?? {});
   const server = servers[serverId];
-  const displayName = z.string().trim().catch('').parse(state?.metadata.displayName).slice(0, 64);
+  const displayName = toolDisplayNameSchema.safeParse(state?.displayName ?? state?.metadata.displayName).data;
   const sourcePackage = pluginId ? { id: pluginId, name: displayName || pluginId } : undefined;
   const packageLabel = pluginId && (displayName && displayName !== pluginId ? displayName + ' (' + pluginId + ')' : pluginId);
   const definitions = required.tools.flatMap(tool => {
@@ -324,7 +324,8 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
     : advertisedDescription || tool.name;
   const description = attachmentAware(tool)
     ? label.replace('\nArguments:', '\nArguments: For a workspace file, pass attachment:<file ID> as jiniAttachmentId.') : label;
-  const definition: OmToolDefinition = { name, description, sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
+  const definition: OmToolDefinition = { name, description, displayName: required.sourcePackage?.name ?? binding.connection.connectionId,
+    sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
       + (host ? ':' + sha({ value: required.generation }).slice(0, 16) : ''),
     unavailableReason: required.unavailable ?? (policy === 'internal' ? 'This operation runs through the typed consent or halt workflow' : undefined),

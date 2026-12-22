@@ -5,7 +5,7 @@ import type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStat
 import type { LocalAccess, Locale, ConversionSettingsStatus, A2uiSurfacePayload, SurfaceAcknowledgement, StudioContribution, StudioScreen, ToolCall, ToolResult, MailProviderSettings } from '@open-marketing/contracts';
 import type { AgentPluginsPayload, ChatAttachmentRef, MediaDetails, MediaItem, MediaPage, AssistantSettings, AssistantSettingsStatus, Conversation, ConversationList, ConversationSummary, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, CancellationReceipt, ChatMessage, ConfirmationCard, NavigationResult, Outcome, ApprovalResponse, RunEvent, NavigationAction, Money, ClockPort, IdPort, CaptureEvent } from "@open-marketing/contracts";
 import type { StudioPages } from "./snapshot-pages.js";
-import type { BrowserBackendForm, BrowserBackendList, BrowserOwnerState, CalendarPage } from '@open-marketing/contracts';
+import type { BrowserBackendForm, BrowserBackendList, BrowserOwnerState, CalendarPage, OfficePage, OfficeReply } from '@open-marketing/contracts';
 import type { ZodType } from 'zod';
 import type { ProjectionRevisions } from './projections.js';
 /** Owner browser commands mapped to catalog settings and handoff operations. */
@@ -80,6 +80,10 @@ export interface StudioApiPort {
   browserState?(required: { signal?: AbortSignal }): Promise<Outcome<BrowserOwnerState>>;
   /** The Calendar agent plugin's trusted fragment; a failure means it is not installed, not switched on, or unreachable. */
   calendarPage?(required: { signal?: AbortSignal }): Promise<Outcome<CalendarPage>>;
+  /** The Office agent plugin's trusted fragment; failures mean the same as for the Calendar page. */
+  officePage?(required: { signal?: AbortSignal }): Promise<Outcome<OfficePage>>;
+  /** One read of the Slides page, run as the signed-in user. Edits run the om_deck_* tools. */
+  officeCommand?(required: { name: string; input: unknown; signal?: AbortSignal }): Promise<Outcome<OfficeReply>>;
   browserBackends?(required: { signal?: AbortSignal }): Promise<Outcome<BrowserBackendList>>;
   browserBackend?(required: { pluginId: string; signal?: AbortSignal }): Promise<Outcome<BrowserBackendForm>>;
   browserCommand?(required: { command: BrowserCommand; signal?: AbortSignal }): Promise<Outcome<null>>;
@@ -131,6 +135,7 @@ export interface StudioApiPort {
     upload?(required: { filename: string; dataBase64: string; alt?: string; signal?: AbortSignal }): Promise<Outcome<MediaItem>>;
     list(required: { status: MediaItem['status']; cursor?: string; signal?: AbortSignal }): Promise<Outcome<MediaPage>>;
     contentUrl(required: { id: string }): string;
+    content?(required: { id: string; signal?: AbortSignal }): Promise<Outcome<ArrayBuffer>>;
     saveDetails(required: { id: string; details: MediaDetails }): Promise<Outcome<MediaItem>>;
     restore(required: { id: string }): Promise<Outcome<MediaItem>>;
     purge(required: { id: string }): Promise<Outcome<{ purged: true }>>;
@@ -140,6 +145,7 @@ export interface StudioApiPort {
   runStatus?(required: { runId: string; after?: number; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ runId: string; status: 'running' | 'completed' | 'cancelled' | 'interrupted'; usage?: import('@open-marketing/contracts').AssistantUsage }>>;
   events(required: { runId: string; after: number; signal: AbortSignal; trace?: StudioTrace }): AsyncIterable<RunEventDelivery>;
   cancel(required: { runId: string; reason: "owner" | "expired"; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<CancellationReceipt>>;
+  approvalSession?(required: { signal: AbortSignal }): Promise<Outcome<{ signedIn: boolean }>>;
   approve(required: { response: ApprovalResponse; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ status: "recorded" }>>;
   acknowledgeNavigation(required: { result: NavigationResult; trace?: StudioTrace }): Promise<Outcome<{ status: "recorded" }>>;
 }

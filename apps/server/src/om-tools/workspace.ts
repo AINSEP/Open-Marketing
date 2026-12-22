@@ -3,21 +3,22 @@ import { chartProviderCursorSchema, chartProviderPageSchema, idSchema, pageQuery
 import { z } from 'zod';
 import { type OwnerServices, readStudioSnapshot } from '../inbound/owner.js';
 import { localFailure } from '../composition/local-auth.js';
+import { readWorkspaceTime, type WorkspaceClock } from '../composition/local-calendar.js';
 import type { OmFeatureServices } from './feature-services.js';
 import { serviceDefinition } from './service-definition.js';
 import { routes } from '../cli/http.js';
 
-export function currentWorkspaceDefinitions() {
+export function currentWorkspaceDefinitions({ workspaceClock }: { workspaceClock?: WorkspaceClock }) {
     const empty = z.strictObject({});
     return [
-        { ...serviceDefinition({ name: 'om_workspace_current', capability: `Show the identity of the workspace you are using.
-Use when: You need to know which workspace or owner scope applies to the current call.
+        { ...serviceDefinition({ name: 'om_workspace_current', capability: `Show the current workspace and its date, time and time zone.
+Use when: You need to identify the active workspace or resolve a relative date or time.
 Don't use when: You want to browse other workspaces — use om_workspaces_list instead.
 Arguments: The authenticated session supplies the active workspace.
-Returns: An object with ownerId and workspaceId. Use workspaceId to identify the active workspace.
+Returns: ownerId, workspaceId, nowIso, nowEpochMs, timeZone, localDate and localWeekday. Use the local date and time zone for relative scheduling.
 Side effects: None; read-only.
 Fails when: Unexpected arguments are supplied to this zero-input lookup (invalid_input)`, schema: empty, policy: 'read',
-            invoke: async ({ context }) => ({ ok: true, value: context.scope }) }),
+            invoke: async ({ context }) => ({ ok: true, value: { ...context.scope, ...(workspaceClock && readWorkspaceTime(workspaceClock)) } }) }),
             search: { keywords: ['current workspace', 'active', 'where am I'],
                 queries: ['Which workspace am I in?', 'What\'s the name of this workspace?'] } },
     ];
@@ -91,11 +92,13 @@ export function accountBindingDefinitions({ services }: { services: Pick<OmFeatu
         { ...serviceDefinition({ name: 'om_account_binding_get', capability: `Look up the workspace binding for an external account.
 Use when: You want to find which saved integration connection owns a particular account ID.
 Don't use when: You need to link a newly discovered account — use om_account_bind instead.
-Arguments: Use the exact external account ID. Include the pluginId when it could match multiple providers.
+Arguments: Use the exact external account ID. Omit it when unknown. Include the pluginId when it could match multiple providers.
 Returns: A binding or null. Use connectionId and externalAccountId for later calls.
 Side effects: None; read-only.
-Fails when: The account ID matches multiple providers without a plugin filter (conflict), or workspace access is denied (forbidden)`, policy: 'read', schema: z.strictObject({ externalAccountId: idSchema.describe('Account ID assigned by the external platform.'), pluginId: idSchema.optional().describe('Plugin ID to disambiguate account IDs shared by providers.') }),
-            invoke: ({ context, value, signal }) => services.accountBindings!.find({ context, ...value }, { signal }) }),
+Fails when: The account ID matches multiple providers without a plugin filter (conflict), or workspace access is denied (forbidden)`, policy: 'read', schema: z.strictObject({ externalAccountId: idSchema.or(z.literal('')).optional().describe('Account ID assigned by the external platform, if known.'), pluginId: idSchema.optional().describe('Plugin ID to disambiguate account IDs shared by providers.') }),
+            invoke: async ({ context, value: { externalAccountId, pluginId }, signal }) => externalAccountId
+                ? services.accountBindings!.find({ context, externalAccountId, pluginId }, { signal })
+                : { ok: true, value: null } }),
             search: { keywords: ['connected account', 'account mapping', 'linked'],
                 queries: ['Is this ad account linked here?', 'Which workspace is this account bound to?'] } },
     ];

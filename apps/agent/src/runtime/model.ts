@@ -2,10 +2,11 @@ import { addonZipExtension } from '@open-marketing/contracts';
 /** One OM event/cancellation owner for provider and CLI turns; every tool effect goes through OM. */
 import { runProviderToolTurn } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
-import { agentPluginUsageLimit, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema } from '@open-marketing/contracts';
-import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliSession, ClockPort, IdPort, Outcome, RunEvent, StartRunRequest, ToolDescriptor } from '@open-marketing/contracts';
+import { agentPluginUsageLimit, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
+import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliSession, ClockPort, IdPort, Outcome, RunEvent, StartRunRequest, ToolDescriptor, ToolResultPayload } from '@open-marketing/contracts';
 import { executeOmTool } from './om-tools.js';
 import { replyLanguage } from './reply-language.js';
+import { savedToolResult } from './saved-tool-result.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
 
 export type { ModelClient } from '../ports.js';
@@ -15,7 +16,8 @@ interface ModelRun {
     usedPlugins: Map<string, AgentPluginUsageItem>;
     reply: { started: boolean; breakBeforeText: boolean };
     usage?: { inputTokens?: number; outputTokens?: number; costUsdMicros?: string };
-    terminal: boolean; settled: boolean; bytes: number; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
+    replaceableEvents: Set<number>;
+    terminal: boolean; settled: boolean; bytes: number; savedToolBytes: number; limitReached?: string; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }
 /** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
 export interface CliTurnRunner {
@@ -60,25 +62,62 @@ function active(required: { state: ModelRun; deps: ModelDependencies }): boolean
     return !required.state.terminal && !required.state.signal.aborted && admitted({ run: required.state.request, clock: required.deps.clock });
 }
 
+/** Every limit that can end an answer names itself, so the owner and the trace see why it stopped. */
+function historyLimit({ state, bytes }: { state: ModelRun; bytes: number }): string | undefined {
+    if (state.events.length >= 8191) return 'This answer reached the limit of 8,192 saved steps for one answer.';
+    if (state.bytes + bytes > 2095104) return 'This answer reached the limit of 2,097,152 bytes of saved history for one answer.';
+}
+
 /** Append before publication for control polling. Reserve one terminal slot and 2 KiB;
+ * big tool results are shortened in saved history once their share is used, never sent short to the assistant;
  * callback publication is ordered and bounded by the same retained-event limits.
  * @complexity O(b) per event serialization; <=8,192 events and <=2 MiB retained data/run.
  */
-function append(required: { state: ModelRun; deps: ModelDependencies; kind: RunEvent['kind']; payload: RunEvent['payload']; terminal?: boolean }): void {
+function append(required: { state: ModelRun; deps: ModelDependencies; kind: RunEvent['kind']; payload: RunEvent['payload']; terminal?: boolean }): Promise<ProviderToolResult | undefined> {
     const { state, deps } = required;
+    const tool = completedToolPayload(required);
+    const saved = tool && savedToolResult({ payload: tool, usedBytes: state.savedToolBytes });
     const event: RunEvent = { protocolVersion: 1, eventId: deps.ids.next({}), runId: state.request.runId,
         sequence: state.events.length + 1, correlationId: state.request.context.correlationId, traceId: state.request.context.traceId,
-        kind: required.kind, payload: required.payload };
+        kind: required.kind, payload: saved?.payload ?? required.payload };
     const bytes = new TextEncoder().encode(JSON.stringify(event)).length;
-    if (!required.terminal && (state.events.length >= 8191 || state.bytes + bytes > 2095104)) throw new Error('Model event limit reached');
-    state.bytes += bytes; state.events.push(event);
-    state.publications = state.publications.then(async () => {
-        if (state.signal.aborted) return;
-        const published = await deps.client.publish({ run: state.request, event, signal: state.signal });
-        if (!published.ok) { state.controller.abort(); throw new Error('Model event publication unavailable'); }
-    });
-    // Observe rejection immediately; executeRun awaits the original chain and records an error.
+    const limit = required.terminal ? undefined : historyLimit({ state, bytes });
+    if (limit) {
+        state.limitReached = limit;
+        throw new Error(limit);
+    }
+    state.bytes += bytes; state.savedToolBytes += saved?.bytes ?? 0; state.events.push(event);
+    if (tool) state.replaceableEvents.add(event.sequence);
+    const publication = state.publications.then(() => publishEvent({ state, deps, event, tool, bytes }))
+        .finally(() => { state.replaceableEvents.delete(event.sequence); });
+    state.publications = publication.then(() => undefined);
     void state.publications.catch(() => undefined);
+    return publication;
+}
+
+function completedToolPayload({ kind, payload: input }: Pick<RunEvent, 'kind' | 'payload'>): ToolResultPayload | undefined {
+    if (kind !== 'tool_result') return;
+    const payload = toolResultPayloadSchema.safeParse(input).data;
+    if (payload?.result.status === 'completed') return payload;
+}
+
+async function publishEvent({ state, deps, event, tool, bytes }: {
+    state: ModelRun; deps: ModelDependencies; event: RunEvent; tool?: ToolResultPayload; bytes: number;
+}): Promise<ProviderToolResult | undefined> {
+    const publish = (record: RunEvent) => deps.client.publish({ run: state.request, event: record, signal: state.signal });
+    if (state.signal.aborted) return;
+    const published = await publish(event);
+    if (published.ok) return;
+    const { code } = published.error;
+    if (tool && (code === 'limit_exceeded' || code === 'invalid_input')) {
+        const error = { code, message: 'Open Marketing could not record the tool result.' } as const;
+        const replacement = { ...event, payload: { type: 'tool_result', operationId: tool.operationId, result: { status: 'failed', error } } };
+        state.events[event.sequence - 1] = replacement;
+        state.bytes += Buffer.byteLength(JSON.stringify(replacement)) - bytes;
+        if ((await publish(replacement)).ok) return { content: JSON.stringify(error), isError: true };
+    }
+    state.controller.abort();
+    throw new Error('Model event publication unavailable');
 }
 
 /** Provider callbacks are synchronous. Only text deltas are forwarded here; errors become fixed
@@ -137,11 +176,17 @@ function validContext(required: { context: AssistantContext; run: StartRunReques
  return required.context.settings.mode === 'model' && required.run.grant.capabilities.includes('model') && Boolean(required.context.protocol && required.context.settings.provider);
 }
 /** Both transports use exactly this OM execution/approval seam. */
-function callOmTool(required: { call: ProviderToolCall; state: ModelRun; deps: ModelDependencies; signal?: AbortSignal }): Promise<ProviderToolResult> {
+async function callOmTool(required: { call: ProviderToolCall; state: ModelRun; deps: ModelDependencies; signal?: AbortSignal }): Promise<ProviderToolResult> {
  required.state.reply.breakBeforeText = required.state.reply.started;
  const signal = required.signal ? AbortSignal.any([required.state.signal, required.signal]) : required.state.signal;
- return executeOmTool({ ...required, state: { ...required.state, signal }, isActive: () => !signal.aborted && active(required), emit: event => append({ ...required, ...event }),
+ const results: Promise<ProviderToolResult | undefined>[] = [];
+ const output = await executeOmTool({ ...required, state: { ...required.state, signal }, isActive: () => !signal.aborted && active(required),
+  emit(event) {
+   const publication = append({ ...required, ...event });
+   if (event.kind === 'tool_result') results.push(publication);
+  },
   pluginUsed: plugin => recordPlugin({ ...required, plugin }) });
+ return (await Promise.all(results)).find(result => result !== undefined) ?? output;
 }
 function recordPlugin(required: { state: ModelRun; deps: ModelDependencies; plugin: AgentPluginUsageItem }): void {
  const { usedPlugins } = required.state;
@@ -170,7 +215,7 @@ async function performModelTurn(required: Turn): Promise<void> {
  const { state, deps } = required;
  if (!required.context.protocol || !required.context.settings.provider) throw new Error('Model adapters unavailable');
     const run = state.request;
-    const current = { role: 'user' as const, content: run.prompt + studioScreenPrompt({ run }) + studioDrawingPrompt({ run }) + attachmentPrompt({ context: required.context }), ...(required.context.images?.length ? { images: required.context.images } : {}) };
+    const current = { role: 'user' as const, content: run.prompt + workspaceTimePrompt(required.context) + studioScreenPrompt({ run }) + studioDrawingPrompt({ run }) + attachmentPrompt({ context: required.context }), ...(required.context.images?.length ? { images: required.context.images } : {}) };
     const messages = [...required.context.messages.slice(-39).map(message => ({ role: message.role, content: message.text })), current];
     const tools = state.tools.map(tool => ({ id: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
     const language = replyLanguage(required.context);
@@ -189,12 +234,22 @@ async function performModelTurn(required: Turn): Promise<void> {
         return;
     }
     if (!deps.adapters) throw new Error('Model adapters unavailable');
+    const { workspaceTime } = required.context;
+    const datePrompt = workspaceTime && { now: () => new Date(workspaceTime.nowEpochMs), timeZone: workspaceTime.timeZone };
     const result = await runProviderToolTurn({ protocol: required.context.protocol, adapters: deps.adapters, apiKey: state.request.runBearer!,
         model: required.context.settings.model, system, messages, tools,
         executeTool: call => callOmTool({ call, state, deps }), onEvent: event => providerEvent({ event, ...required }),
-    }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: agentPluginUsageLimit, signal: state.signal });
+    }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: agentPluginUsageLimit, signal: state.signal, datePrompt });
     if (!active(required)) throw new Error('Model run interrupted');
     if (result.stopReason !== 'stop') throw new Error('Model turn interrupted');
+}
+
+/** The host clock and zone are authoritative for relative references in both agent runtimes. */
+export function workspaceTimePrompt({ workspaceTime }: Pick<AssistantContext, 'workspaceTime'>): string {
+ if (!workspaceTime) return '';
+ const { nowIso, nowEpochMs, timeZone, localDate, localWeekday } = workspaceTime;
+ return '\n\nWorkspace time at the start of this turn: ' + localWeekday + ', ' + localDate + ' (' + timeZone + '). Current instant '
+    + nowIso + ' (' + nowEpochMs + ' epoch ms). Use this local date and time zone for relative dates and times.';
 }
 
 /** Studio identifiers are hints for finding a target through the catalog. */
@@ -281,10 +336,11 @@ async function executeRun(required: { state: ModelRun; deps: ModelDependencies }
 
 /** Only our closed CLI failure envelope crosses the process boundary. */
 function runtimeFailure(required: { error: unknown; state: ModelRun }): RunEvent['payload'] {
- if (!required.state.request.grant.capabilities.includes('cli')) return { code: 'unavailable' };
+ const limit: Record<string, string> = required.state.limitReached ? { detail: required.state.limitReached } : {};
+ if (!required.state.request.grant.capabilities.includes('cli')) return { code: 'unavailable', ...limit };
  if (required.state.signal.aborted) return { code: 'unavailable', category: 'timeout' };
  const parsed = cliFailureSchema.safeParse(required.error);
- return parsed.success ? parsed.data : { code: 'unavailable', category: 'cli_failed' };
+ return { ...(parsed.success ? parsed.data : { code: 'unavailable', category: 'cli_failed' }), ...limit };
 }
 
 /** Inert, instance-owned provider/CLI run owner, retaining at most 32 runs. No composition or service
@@ -312,7 +368,7 @@ export function createModelRuntime(required: ModelDependencies): JiniRuntimePort
             const deadline = required.client.deadline({ timeoutMs: deadlineAt - required.clock.now({}) });
             const controller = new AbortController();
             const state: ModelRun = { request: structuredClone(parsed.value), events: [], controller, signal: AbortSignal.any([controller.signal, deadline.signal]),
-                terminal: false, settled: false, bytes: 0, tools: [], usedPlugins: new Map(), reply: { started: false, breakBeforeText: false }, publications: Promise.resolve(), releaseDeadline: deadline.dispose };
+                terminal: false, settled: false, bytes: 0, savedToolBytes: 0, replaceableEvents: new Set(), tools: [], usedPlugins: new Map(), reply: { started: false, breakBeforeText: false }, publications: Promise.resolve(), releaseDeadline: deadline.dispose };
             runs.set(input.runId, state);
             state.work = executeRun({ state, deps: required });
             return { ok: true, value: { runId: input.runId, status: 'pending' } };
@@ -328,7 +384,9 @@ export function createModelRuntime(required: ModelDependencies): JiniRuntimePort
         async events(input) {
             const state = runs.get(input.runId);
             if (!state) return failure({ code: 'forbidden' });
-            return { ok: true, value: structuredClone(state.events.filter(event => event.sequence > input.after).slice(0, input.limit)) };
+            // A control poll can replay only the stable prefix while a result may still be replaced.
+            const end = state.replaceableEvents.values().next().value ?? state.events.length + 1;
+            return { ok: true, value: structuredClone(state.events.slice(input.after, Math.min(input.after + input.limit, end - 1))) };
         },
         async dispose() {
             disposed = true;

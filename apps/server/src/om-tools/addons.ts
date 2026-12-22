@@ -33,9 +33,11 @@ export async function appendAddonDefinitions(required: { context: CallContext; a
         policy: 'read',
         unavailableReason: unavailableSources.has(source.kind + ':' + source.addonId) ? guidanceUnavailable
             : undefined, parse: input => parseBoundary({ schema: addonGuidanceInput, input: input.input }),
-        invoke: async input => redactAddonOutcome({
-            outcome: await invokeAddonTool({ ...input, sourceId: source.id, revision: source.revision, dependencies: required.addons }, { signal: input.signal }),
-        }, { message: guidanceUnavailable }) }));
+        invoke: async input => {
+            const outcome = await invokeAddonTool({ ...input, sourceId: source.id, revision: source.revision, dependencies: required.addons }, { signal: input.signal });
+            // Only OM's own request checks answer invalid_input; package failures arrive as unavailable.
+            return !outcome.ok && outcome.error.code === 'invalid_input' ? outcome : redactAddonOutcome({ outcome }, { message: guidanceUnavailable });
+        } }));
     definitions.push(...guides);
     return { ok: true, value: definitions };
 }

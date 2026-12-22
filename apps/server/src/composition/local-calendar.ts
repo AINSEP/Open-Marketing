@@ -1,3 +1,5 @@
+import { toIsoDateTime, type Clock } from '@jini-ai/core/primitives';
+import type { AssistantContext } from '@open-marketing/contracts';
 import { isValidTimezone, localDayStart, partsInTimezone, tzWallToUtcCandidates, tzWallToUtcGapTransition } from '@jini-ai/daemon';
 import type { SafetyCalendarPort } from '@open-marketing/safety';
 import { z } from 'zod';
@@ -13,6 +15,17 @@ export function calendarParts(required: { timezone: string; now: number }): Loca
 /** Preserve the day key used by alert evidence and accounting. */
 export function dayKey({ year, month, day }: LocalDate): string {
     return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+export type WorkspaceClock = { clock: Clock; timeZone: string };
+
+const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+export function readWorkspaceTime({ clock, timeZone }: WorkspaceClock): NonNullable<AssistantContext['workspaceTime']> {
+    const nowEpochMs = clock.nowMs();
+    const localDate = dayKey(calendarParts({ timezone: timeZone, now: nowEpochMs }));
+    const localWeekday = weekdays[new Date(localDate).getUTCDay()]!;
+    return { nowIso: toIsoDateTime({ epochMs: nowEpochMs }), nowEpochMs, timeZone, localDate, localWeekday };
 }
 
 /** Start of the requested local date, or the transition into the following date when it was skipped. */

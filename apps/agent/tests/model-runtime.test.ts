@@ -173,6 +173,29 @@ it.each([{ locale: 'es', instruction: '\n\nReply in español unless the operator
   }
  });
 
+it('sends the frozen workspace date and instant to the model for relative reminders', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const load = f.client.load;
+    f.client.load = async input => {
+        const context = await load(input);
+        if (!context.ok) return context;
+        const workspaceTime = { localDate: '2026-12-20', localWeekday: 'Sunday', timeZone: 'America/Los_Angeles',
+            nowIso: '2026-12-21T06:30:00.000Z', nowEpochMs: 1797834600000 } as const;
+        return { ok: true, value: { ...context.value, workspaceTime } };
+    };
+    try {
+        const prompt = 'Remind me tomorrow at 8am to check the results';
+        value({ result: await f.runtime.startRun({ ...run({}), prompt }) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        const request = JSON.parse(f.upstreamRequests[0].body);
+        expect(request.system).toContain('Current date: Sunday, 2026-12-20 (time zone: America/Los_Angeles).');
+        const current = request.messages.at(-1);
+        expect(JSON.stringify(current.content)).toContain('Sunday, 2026-12-20 (America/Los_Angeles)');
+        expect(JSON.stringify(current.content)).toContain('2026-12-21T06:30:00.000Z');
+        expect(JSON.stringify(current.content)).toContain('1797834600000');
+    } finally { await f.dispose(); }
+});
+
 it('includes clearly fenced document text in the current API turn within the broker limit', async () => {
     const f = await fixture({ transport: 'http' });
     const load = f.client.load;
@@ -248,7 +271,7 @@ it('refuses model context without a protocol before any model egress', async () 
 
 it('a refused OM tool retains one terminal result and the model turn continues', async () => {
     const f = await fixture({ transport: 'memory' });
-    const refusal = { code: 'forbidden', message: 'Workspace denies fixture writes', retryable: false } as const;
+    const refusal = { code: 'forbidden', message: 'Invalid components[secret-fixture-token].props. Put fields directly beside id and component.', retryable: false } as const;
     f.client.executeTool = async () => ({ ok: false, error: refusal });
     try {
         value({ result: await f.runtime.startRun(run({})) });
@@ -257,12 +280,71 @@ it('a refused OM tool retains one terminal result and the model turn continues',
         const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
         expect(events.filter(event => event.kind === 'tool_result').map(event => event.payload)).toEqual([
             { type: 'tool_result', operationId: request.call.operationId,
-                result: { status: 'failed', error: { code: 'forbidden', message: 'OM tool call failed.' } } },
+                result: { status: 'failed', error: { code: 'forbidden', message: 'This tool call was denied.' } } },
         ]);
         expect(f.published).toEqual(events);
         expect(f.upstreamRequests).toHaveLength(2);
         expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
-            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify(refusal), is_error: true },
+            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code: 'forbidden', message: 'This tool call was denied.' }), is_error: true },
+        ]);
+    } finally { await f.dispose(); }
+});
+
+it.each([
+    { code: 'invalid_input' as const, message: 'Invalid query.tab. Use navigation.open with a tab.' },
+    { code: 'invalid_input' as const, message: 'Invalid components[0].props. Put fields directly beside id and component.' },
+    { code: 'unavailable' as const, message: 'The chart could not be rendered. Studio displays its data as a table fallback.' },
+    { code: 'invalid_input' as const, message: 'Missing: image, link' },
+    { code: 'invalid_input' as const, message: '"decks" is not a Studio page. Read navigation.list for the page IDs.' },
+    { code: 'invalid_input' as const, message: 'externalAccountId: must not be empty' },
+    { code: 'forbidden' as const, message: 'Image source blocked by outbound policy' },
+    { code: 'forbidden' as const, message: 'The ad account is halted.' },
+    { code: 'unavailable' as const, message: 'The requested record was not found.' },
+    { code: 'unavailable' as const, message: 'This tool needs a connected account.' },
+    { code: 'conflict' as const, message: 'browser.stale_ref' },
+    { code: 'conflict' as const, message: 'browser.stale_ref: the tab moved to another site; take a new snapshot' },
+    { code: 'forbidden' as const, message: 'browser.needs_user: payments are completed by the user' },
+    { code: 'forbidden' as const, message: 'Get approval for this exact post before clicking.' },
+    { code: 'forbidden' as const, message: 'Switch to Alice (alice) in Chrome, then tell me.' },
+    { code: 'forbidden' as const, message: 'Open the account menu on social.example so I can see which account is signed in, then tell me.' },
+])('retains the public failure reason in the model reply and transcript / $message', async ({ code, message }) => {
+    const f = await fixture({ transport: 'memory' });
+    f.client.executeTool = async () => ({ ok: false, error: { code, message, retryable: false } });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        expect(f.published.find(event => event.kind === 'tool_result')?.payload).toMatchObject({
+            result: { status: 'failed', error: { code, message } },
+        });
+        expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
+            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code, message }), is_error: true },
+        ]);
+    } finally { await f.dispose(); }
+});
+
+it('replaces one rejected tool result and continues without a sequence gap', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const publish = f.client.publish;
+    f.client.publish = async input => {
+        const payload = toolResultPayloadSchema.safeParse(input.event.payload);
+        if (payload.data?.result.status === 'completed') {
+            return { ok: false, error: { code: 'limit_exceeded', message: 'Fixture rejection', retryable: false } };
+        }
+        return publish(input);
+    };
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        const events = await f.events();
+        const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
+        expect(events.filter(event => event.kind === 'tool_result').map(event => event.payload)).toEqual([
+            { type: 'tool_result', operationId: request.call.operationId,
+                result: { status: 'failed', error: { code: 'limit_exceeded', message: 'Open Marketing could not record the tool result.' } } },
+        ]);
+        expect(f.published).toEqual(events);
+        expect(f.upstreamRequests).toHaveLength(2);
+        expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
+            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code: 'limit_exceeded', message: 'Open Marketing could not record the tool result.' }), is_error: true },
         ]);
     } finally { await f.dispose(); }
 });
@@ -312,7 +394,7 @@ it.each(['failed', 'unknown'] as const)('approval polling keeps %s distinct in r
     f.client.operation = async input => ({ ok: true, value: { status, operationId: input.operationId, error: refusal } });
     try {
         value({ result: await f.runtime.startRun(run({})) });
-        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('error'));
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe(status === 'unknown' ? 'error' : 'ended'));
         const events = await f.events();
         const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
         const results = events.filter(event => (event.payload as { type?: string }).type === 'tool_result').map(event => toolResultPayloadSchema.parse(event.payload));
@@ -322,11 +404,17 @@ it.each(['failed', 'unknown'] as const)('approval polling keeps %s distinct in r
                 message: 'OM could not verify the outcome. Reconcile before retrying.' } });
             expect(events).toContainEqual(expect.objectContaining({ payload: { type: 'confirmation_resolved', cardId: 'exact-card',
                 operationId: request.call.operationId, status: 'unknown' } }));
+            expect(f.upstreamRequests).toHaveLength(1);
         }
         expect(results.every(payload => payload.operationId === request.call.operationId)).toBe(true);
         expect(JSON.stringify(events)).not.toContain(refusal.message);
         expect(f.published).toEqual(events);
-        expect(f.upstreamRequests).toHaveLength(1);
+        if (status === 'failed') {
+            expect(f.upstreamRequests).toHaveLength(2);
+            expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
+                { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code: 'forbidden', message: 'This tool call was denied.' }), is_error: true },
+            ]);
+        }
     } finally { await f.dispose(); }
 });
 
@@ -406,7 +494,8 @@ it('reserves a terminal error at the event cap and rejects duplicate run IDs', a
         expect(await runtime.startRun(run({}))).toMatchObject({ ok: false, error: { code: 'conflict' } });
         await vi.waitFor(async () => {
             const tail = value({ result: await runtime.events({ runId: 'run', after: 8000, limit: 1000 }) });
-            expect(tail.at(-1)).toMatchObject({ sequence: 8192, kind: 'error' });
+            expect(tail.at(-1)).toMatchObject({ sequence: 8192, kind: 'error',
+                payload: { code: 'unavailable', detail: 'This answer reached the limit of 8,192 saved steps for one answer.' } });
             expect(tail.some(event => event.kind === 'ended')).toBe(false);
         });
         expect(f.upstreamRequests).toEqual([]);
@@ -424,11 +513,46 @@ it('bounds retained bytes and keeps a terminal error when a provider floods larg
         value({ result: await runtime.startRun(run({})) });
         await vi.waitFor(async () => {
             const events = value({ result: await runtime.events({ runId: 'run', after: 0, limit: 1000 }) });
-            expect(events.at(-1)?.kind).toBe('error');
+            expect(events.at(-1)).toMatchObject({ kind: 'error',
+                payload: { code: 'unavailable', detail: 'This answer reached the limit of 2,097,152 bytes of saved history for one answer.' } });
             expect(events.reduce((total, event) => total + new TextEncoder().encode(JSON.stringify(event)).length, 0)).toBeLessThanOrEqual(2097152);
         });
     } finally { await runtime.dispose({}); await f.dispose(); }
 });
+
+it('shows the model a tool picture as an image and saves only its text', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const data = Buffer.from('drawn slide').toString('base64');
+    f.client.executeTool = async () => ({ ok: true, value: { status: 'completed', output: { image: { mimeType: 'image/jpeg', data }, text: 'Slide 1 of 4.' } } });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(async () => expect((await f.events()).at(-1)?.kind).toBe('ended'));
+        expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([{ type: 'tool_result', tool_use_id: 'provider-call', content: [
+            { type: 'text', text: 'Slide 1 of 4.' }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }] }]);
+        const saved = f.published.filter(event => event.kind === 'tool_result').map(event => toolResultPayloadSchema.parse(event.payload).result);
+        expect(saved).toEqual([{ status: 'completed', output: { text: 'Slide 1 of 4.' } }]);
+    } finally { await f.dispose(); }
+});
+
+it('finishes an answer that reads more than 2 MB and shortens only its saved history', async () => {
+    const reads = 16;
+    const f = await fixture({ transport: 'memory',
+        calls: Array.from({ length: reads }, () => ({ name: 'om_campaigns_get', input: { campaignId: 'campaign' } })) });
+    const content = 'x'.repeat(174_000);
+    f.client.executeTool = async () => ({ ok: true, value: { status: 'completed', output: { name: 'orders.csv', size: content.length, content } } });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(async () => expect((await f.events()).at(-1)?.kind).toBe('ended'), { timeout: 10_000 });
+        const saved = f.published.filter(event => event.kind === 'tool_result').map(event => toolResultPayloadSchema.parse(event.payload).result);
+        expect(saved).toHaveLength(reads);
+        expect(saved[0]).toEqual({ status: 'completed', output: { name: 'orders.csv', size: 174_000, content } });
+        expect(saved.at(-1)).toEqual({ status: 'completed', output: { name: 'orders.csv', size: 174_000,
+            content: 'x'.repeat(1024) + '\n[Shortened in saved history: kept 1,024 of 174,000 characters]' } });
+        expect(f.published.reduce((total, event) => total + Buffer.byteLength(JSON.stringify(event)), 0)).toBeLessThanOrEqual(2_097_152);
+        const last = JSON.parse(f.upstreamRequests.at(-1)!.body).messages.at(-1).content[0];
+        expect(JSON.parse(last.content).content).toHaveLength(174_000);
+    } finally { await f.dispose(); }
+}, 15_000);
 
 it('admits more than 32 completed turns, evicting oldest settled runs while retaining active work', async () => {
     const f = await fixture({ transport: 'memory' });
@@ -591,10 +715,14 @@ it('reports an empty snapshot and deduplicates only guidance delivered to the re
 it('publishes tool plugin usage without reading guidance and deduplicates repeat calls', async () => {
     const f = await fixture({ transport: 'memory', calls: [pluginToolCall, pluginToolCall] });
     f.client.loadTools = async () => ({ ok: true, value: [pluginToolDescriptor] });
+    Object.assign(f.client, { toolDisplayName: async () => toolPlugin.name });
     f.client.executeTool = pluginToolClient().executeTool;
     try {
         value({ result: await f.runtime.startRun(run({})) });
         await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        expect(f.published.filter(event => event.kind === 'tool_requested').map(event => event.payload)).toEqual([
+            expect.objectContaining({ displayName: toolPlugin.name }), expect.objectContaining({ displayName: toolPlugin.name }),
+        ]);
         expect(f.published.filter(event => event.kind === 'tool_result')).toHaveLength(2);
         expect(f.published.filter(event => event.kind === 'agent_plugins').map(event => event.payload))
             .toMatchObject([{ plugins: [] }, { plugins: [toolPlugin] }]);

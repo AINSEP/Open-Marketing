@@ -49,17 +49,18 @@ const refusals: Readonly<Record<string, { code: AppError['code']; message: strin
     CALENDAR_UNAVAILABLE: { code: 'unavailable', message: 'Calendar storage is unavailable for this workspace (CALENDAR_UNAVAILABLE).' },
 };
 
-/** One calendar store per authenticated owner/workspace, keyed like add-on state roots. */
-function scopeKey(required: { context: CallContext }): string {
+/** One plugin store per authenticated owner/workspace, keyed like add-on state roots. */
+export function scopeKey(required: { context: CallContext }): string {
     return createHash('sha256').update(JSON.stringify([required.context.scope.ownerId, required.context.scope.workspaceId])).digest('hex');
 }
 
 /** Map a plugin result to an Outcome. Plugin refusals carry only reviewed codes; any other code is shown as received.
  * @complexity O(result bytes) validation. */
-function toOutcome(required: { result: unknown }): Outcome<unknown> {
+function toOutcome(required: { result: unknown; missingIsEmpty?: boolean }): Outcome<unknown> {
     const parsed = resultSchema.safeParse(required.result);
     if (!parsed.success) return localFailure({ message: 'The calendar plugin returned an unexpected result (CALENDAR_RESULT_INVALID).' });
     if (typeof parsed.data.error !== 'string') return { ok: true, value: parsed.data };
+    if (parsed.data.error === 'NOT_FOUND' && required.missingIsEmpty) return { ok: true, value: { found: false } };
     const code = /^[A-Z_]{1,40}$/.test(parsed.data.error) ? parsed.data.error : 'CALENDAR_UNAVAILABLE';
     return localFailure(refusals[code] ?? { code: 'invalid_input', message: 'The calendar refused this input (' + code + '). See the calendar skill for time, range and recurrence rules.' });
 }
@@ -91,16 +92,16 @@ export function bindCalendarTools(required: { plugin: CalendarPlugin; db: Calend
         if (stores.size > storesMax && oldest !== undefined) stores.delete(oldest);
         return store;
     };
-    const call = (input: { entry: ToolEntry; context: CallContext; value: unknown; signal?: AbortSignal }) => required.unit.transaction({ work: async () => {
+    const call = (input: { entry: ToolEntry; context: CallContext; value: unknown; signal?: AbortSignal; missingIsEmpty?: boolean }) => required.unit.transaction({ work: async () => {
         const bound = required.plugin.modules[input.entry.module]!.withWorkspace({ store: storeFor(input), timeZone: required.timeZone });
-        return toOutcome({ result: await bound.invoke({ input: input.value, signal: input.signal }) });
+        return toOutcome({ result: await bound.invoke({ input: input.value, signal: input.signal }), missingIsEmpty: input.missingIsEmpty });
     } });
     const getEntry = manifest.data.tools.find(entry => entry.name === 'calendar_get_event');
     return { ok: true, value: manifest.data.tools.map(entry => definition({ entry, getEntry, call })) };
 }
 
 function definition(required: { entry: ToolEntry; getEntry?: ToolEntry;
-    call(input: { entry: ToolEntry; context: CallContext; value: unknown; signal?: AbortSignal }): Promise<Outcome<unknown>> }): OmToolDefinition {
+    call(input: { entry: ToolEntry; context: CallContext; value: unknown; signal?: AbortSignal; missingIsEmpty?: boolean }): Promise<Outcome<unknown>> }): OmToolDefinition {
     const { entry, getEntry, call } = required;
     const review = entry.effect === 'destructive' && getEntry ? {
         async prepareReview(input: { context: CallContext; value: Record<string, unknown>; signal?: AbortSignal }) {
@@ -112,7 +113,7 @@ function definition(required: { entry: ToolEntry; getEntry?: ToolEntry;
         },
     } : {};
     const base = serviceDefinition({ name: 'om_' + entry.name, capability: entry.description.replace(/\.$/, ''), schema: inputSchema, policy: entry.effect,
-        ...review, invoke: input => call({ entry, ...input }) });
+        ...review, invoke: input => call({ entry, ...input, missingIsEmpty: entry.name === 'calendar_get_event' }) });
     // Expose the plugin's own input schema; the plugin re-validates every field at invoke time.
     return { ...base, inputSchema: entry.inputSchema, ...searchFields({ entry }) };
 }

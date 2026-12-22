@@ -219,4 +219,38 @@ export const higgsfieldQuote = {
   },
 };
 
-export const recentRegressions = [higgsfieldQuote, haltAds, campaignEdit, chartEdit, leadsImport];
+const tagAdd = 'om_leads_tag_add';
+const leads = 'om_leads_list';
+const maya = { page: { limit: 50 } };
+
+/** "Tags saved" must be true in the database: tags live on the lead, and contact tools never save them. */
+export const contactTags = {
+  id: '86-tags', surfaces: ['web'], live: 'web', cli: true,
+  why: 'Both tags asked for on an existing person are on the lead before the assistant says they are saved.',
+  guards: 'Synthetic lead only. No sending and no approval cards.',
+  seed: [{ do: 'tool', name: 'om_leads_add', operationId: 'tags-maya',
+    input: { name: 'Maya Chen', email: 'maya.chen@example.test', source: 'Fixture waitlist', consent: 'unknown' } }],
+  steps: [{ do: 'prompt', text: 'Add the tags VIP and lip-gloss-launch to the existing Maya Chen, then check that both are saved.' }],
+  modelTurns: [
+    tool({ name: leads, readOnly: true, input: { query: maya } }),
+    tool({ name: tagAdd, input: { leadIds: ['{{result.om_leads_list.items.0.leadId}}'], tag: 'VIP', changeId: 'tags-vip' }, after: leads }),
+    tool({ name: tagAdd, input: { leadIds: ['{{result.om_leads_list.items.0.leadId}}'], tag: 'lip-gloss-launch', changeId: 'tags-launch' }, after: tagAdd }),
+    tool({ name: leads, readOnly: true, input: { query: maya }, after: tagAdd }),
+    { after: leads, resultIncludes: ['VIP', 'lip-gloss-launch'], text: ['Maya Chen has both tags: VIP and lip-gloss-launch.'] },
+  ],
+  expect: {
+    noPost: true,
+    calls: [
+      { name: tagAdd, input: { tag: 'VIP' }, result: { status: 'completed', output: { changed: 1 } } },
+      { name: tagAdd, input: { tag: 'lip-gloss-launch' }, result: { status: 'completed', output: { changed: 1 } } },
+    ],
+    db: [
+      { sql: `SELECT json_extract(lead.manual_profile,'$.name') AS name, tag FROM lead_tag_membership
+          JOIN lead USING (lead_id) WHERE present=1 ORDER BY tag`,
+        rows: [{ name: 'Maya Chen', tag: 'VIP' }, { name: 'Maya Chen', tag: 'lip-gloss-launch' }] },
+      { sql: 'SELECT COUNT(*) AS leads FROM lead', rows: [{ leads: 1 }] },
+    ],
+  },
+};
+
+export const recentRegressions = [higgsfieldQuote, haltAds, campaignEdit, chartEdit, leadsImport, contactTags];

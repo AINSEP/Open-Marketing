@@ -24,6 +24,7 @@ import type { AddonSummary, CallContext, ClockPort, IdPort, ObserverPort, Outcom
 import type { CredentialSqlPort } from '@open-marketing/credentials';
 import { addonSummarySchema, addonToolEffectsSchema, boundedJsonSchema, capabilityEnvelopeSchema, digestSchema, idSchema } from '@open-marketing/contracts';
 import { createSqlAddonRepository } from '../addons.js';
+import { guidanceFile } from '../addon-tools.js';
 import { withConversionSettings } from '../integrations.js';
 import { createPluginService, addonBoundary, addonFailure } from '@open-marketing/plugins';
 import type { AddonDependencies, PluginAuditPort } from '@open-marketing/plugins';
@@ -73,11 +74,8 @@ type PackageIdentity = Pick<InstalledAgentPlugin, 'archiveDigest' | 'pluginId' |
 type PackageFiles = PackageIdentity & Pick<InstalledAgentPlugin, 'files'>;
 type DeclarationPackage = PackageFiles & { raw: string };
 
-// Keep same-version replacement scoped to the exact previously shipped package bytes.
-const supersededChartRevisions = new Set([
-    'feb8cf431938e9a8c93aace4926ed7865877a217beb2e49b9d5347da523294ee',
-    'a78f800cb005654798aa389a418f03e72f9c53884dee59839441fdfa7784b91c',
-]);
+// An upload cannot replace an installed package under this version, so different bytes are an older shipped build.
+const bundledChartVersion = '0.1.0';
 
 /** One binding per authenticated owner/workspace. The hash binds both identity fields into paths.
  * No filesystem/network work at construction. start seeds bundled packages with declared activation
@@ -302,7 +300,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             withConversionSettings({ ...input, db: required.db, metadata: metadata.hostedMcp === true
                 ? { ...metadata, displayName: plugin.displayName ?? plugin.pluginId } : metadata }),
         ]);
-        return { enabled: true, bundled: input.bundled, revision: plugin.archiveDigest, metadata: configured,
+        return { enabled: true, bundled: input.bundled, revision: plugin.archiveDigest, displayName: input.catalog.name, metadata: configured,
             entryUrl: entry && pathToFileURL(entry).href, capabilities, effects: addonToolEffectsSchema.parse([...new Set(effects)]) };
     }
 
@@ -339,15 +337,15 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             builtInCharts.add(id);
             const previous = installed.get(id);
             const preserveDisabled = previous?.enabled === false && (!ownerDisabled || ownerDisabled.has(id));
-            if (previous && !supersededChartRevisions.has(previous.revision) && (previous.enabled || preserveDisabled)) continue;
+            if (previous && previous.version !== bundledChartVersion) continue;
             await seedChartPlugin({ id, previous, enabled: !preserveDisabled });
         }
     }
 
-    /** Publish the enabled default for Jini boot restore. Only the bundled revision can be upgraded. */
+    /** Publish the enabled default for Jini boot restore. A changed bundle or missing files replace the installed copy. */
     async function seedChartPlugin(input: { id: string; previous?: AddonSummary; enabled: boolean }): Promise<void> {
         const { context, effects } = required;
-        const sourceDir = join(required.projectRoot, 'content', 'plugins', input.id, '0.1.0');
+        const sourceDir = join(required.projectRoot, 'content', 'plugins', input.id, bundledChartVersion);
         const entries = await bundledSourceEntries({ effects, path: sourceDir });
         if (!entries.length) return;
         const scan: BundledScan = { files: new Map(), bytes: 0, entries: 0 };
@@ -362,9 +360,11 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             return;
         }
         const decoded = checked({ result: await decodeAddonUpload({ archiveReader: effects.archiveReader, upload }) });
-        if (decoded.revision === previous.revision) {
-            await repo.save({ context, addon: { ...previous, enabled: input.enabled } });
-        } else if (supersededChartRevisions.has(previous.revision)) {
+        const installedDir = sitePluginRoot({ installDir: join(root, 'plugins'), id: previous.id, version: previous.version });
+        const installed = (await bundledSourceEntries({ effects, path: installedDir })).length > 0;
+        if (installed && decoded.revision === previous.revision) {
+            if (previous.enabled !== input.enabled) await repo.save({ context, addon: { ...previous, enabled: input.enabled } });
+        } else {
             const addon = await packages.plugin.replaceBundled({ ...decoded, context, previous });
             await repo.save({ context, addon: { ...addon, enabled: input.enabled } });
         }
@@ -717,7 +717,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         plugin: InstalledAgentPlugin; skillPath: string; file: string; effects: unknown[];
     }): Promise<AddonDescription> {
         const reference = await lifecycle.readInstalledSkillFile({ packageRoot: plugin.packageRoot, skillPath }, { file });
-        if (!reference.text || !reference.files.includes(file)) throw addonFailure({ code: 'unavailable', message: 'Skill reference unavailable' }).error;
+        const readable = reference.files.filter(path => guidanceFile.test(path));
+        if (!readable.includes(file) && readable.length) return { effects, missingFile: { readable } };
+        if (!reference.text || !readable.includes(file)) throw addonFailure({ code: 'unavailable', message: 'Skill reference unavailable' }).error;
         return { effects, instructions: reference.text };
     }
 

@@ -1,19 +1,31 @@
 import Papa from 'papaparse';
+import { detectUnicodeEncoding } from '@jini-ai/core/text';
 import { createFileReader, type FileContent, type FileReadLimits } from '@jini-ai/file-processor';
+import { detectCsvDelimiter } from '@jini-ai/file-processor/csv-dialect';
 import { xlsxExtractor } from '@jini-ai/file-processor/read/xlsx';
-import { idSchema, type CallContext, type CallOptions, type ManualLeadAdd, type Outcome } from '@open-marketing/contracts';
+import { idSchema, type CallContext, type CallOptions, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
 import type { ChatMedia } from './catalog.js';
 import type { bindManualLeads } from './manual-leads.js';
 import { bindBrowserLeadImport, importRow } from './browser-lead-import.js';
+import { localImportPath, type ReadLocalImport } from './local-import.js';
 import { localFailure } from './local-auth.js';
 
+const leadImportRow = z.strictObject({
+    name: z.string().max(160).describe('Person’s name.'), source: z.string().max(160).describe('Where the lead came from.'),
+    email: z.string().max(320).optional().describe('Contact email.'), phone: z.string().max(128).optional().describe('Contact phone.'),
+    consent: z.string().max(32).optional().describe('Declared consent. Defaults to unknown.'),
+});
 export const leadImportSchema = z.strictObject({ attachmentId: idSchema.optional().describe('Attachment or Library asset ID for the lead file.'),
     attachmentName: z.string().min(1).max(255).optional().describe('Exact filename to search for when the ID is unavailable.'),
+    path: localImportPath.optional(),
+    rows: leadImportRow.array().min(1).max(100).optional().describe('Lead rows in their original order.'),
     sheet: z.number().int().nonnegative().optional().describe('Zero-based Excel sheet index.'),
     cursor: z.string().regex(/^(0|[1-9][0-9]{0,8})$/).optional().describe('Cursor returned with the previous page.') })
-    .refine(value => value.attachmentId !== undefined || value.attachmentName !== undefined, { message: 'Pass attachmentId, or attachmentName for a file attached in chat' });
-type Request = Omit<z.infer<typeof leadImportSchema>, 'attachmentId'> & { context: CallContext; attachmentId: string };
+    .refine(value => value.rows ? !(value.path || value.attachmentId || value.attachmentName || value.sheet !== undefined || value.cursor)
+        : value.path ? !(value.attachmentId || value.attachmentName) : Boolean(value.attachmentId || value.attachmentName),
+    { message: 'Pass rows, a path, or an attachment reference.' });
+type Request = Omit<z.infer<typeof leadImportSchema>, 'attachmentId' | 'rows' | 'path'> & { context: CallContext; attachmentId: string };
 type Table = { header: readonly string[]; rows: readonly (readonly string[])[]; nextCursor?: string };
 const limits: FileReadLimits = { maxInputBytes: 12 * 1024 * 1024, maxOutputBytes: 32 * 1024 * 1024, maxRows: 500, maxColumns: 512, maxSheets: 1000,
     maxExpandedBytes: 128 * 1024 * 1024, maxLines: 150_000, maxPages: 1 };
@@ -24,6 +36,7 @@ const csvReader = createFileReader({ roots: {} }, { limits });
 export function bindLeadImport(deps: {
     manual: ReturnType<typeof bindManualLeads>; read: ChatMedia['readAttachment'];
     canRead(input: Pick<Request, 'context' | 'attachmentId'>): Promise<boolean>;
+    readLocalImport?: ReadLocalImport;
     resolveName?(input: { context: CallContext; name: string }): Promise<string | undefined>;
 }) {
     async function importFile(named: Omit<Request, 'attachmentId'> & { attachmentId?: string }, options?: CallOptions) {
@@ -38,13 +51,37 @@ export function bindLeadImport(deps: {
         const name = asset.record.originalFilename;
         if (!name || !sheetExtension.test(name) || asset.record.kind !== 'document') return invalidFile();
         if (bytes.byteLength > limits.maxInputBytes) return localFailure<never>({ code: 'limit_exceeded', message: 'Lead files must be 12 MiB or smaller.' });
-        const file = { ...input, name, bytes };
-        const parsed = /\.xlsx$/i.test(name) ? await readWorkbook(file, options) : await readCsv(file, options);
+        const parsed = await readLeadTable({ ...input, name, bytes }, options);
         if (!parsed.ok) return parsed;
         if (!await deps.canRead(input)) return localFailure<never>({ code: 'forbidden', message: 'Lead attachment access expired.' });
-        return addRows({ ...input, ...parsed.value, add: deps.manual.add }, options);
+        return addRows({ context, source: ['lead-import', attachmentId, input.sheet ?? 0], offset: Number(input.cursor ?? 0), firstRow: 2,
+            rows: parsed.value.table.rows.map(row => rowInput({ row, header: parsed.value.header })), next: parsed.value.next, add: deps.manual.add }, options);
     }
-    return { importFile, ...bindBrowserLeadImport({ manual: deps.manual }) };
+    async function importPath(input: Omit<Request, 'attachmentId'> & { path: string; operationId: string }, options?: CallOptions) {
+        if (!sheetExtension.test(input.path)) return invalidFile();
+        if (!deps.readLocalImport) return localFailure<never>({ code: 'unavailable', message: 'Local file reader is unavailable.' });
+        const loaded = await deps.readLocalImport({ ...input, maxBytes: limits.maxInputBytes }, options);
+        if (!loaded.ok) return loaded;
+        const file = { ...input, ...loaded.value, attachmentId: input.operationId };
+        const parsed = await readLeadTable(file, options);
+        if (!parsed.ok) return parsed;
+        return addRows({ context: input.context, source: ['lead-import-path', input.operationId, input.sheet ?? 0], offset: Number(input.cursor ?? 0),
+            firstRow: 2, rows: parsed.value.table.rows.map(row => rowInput({ row, header: parsed.value.header })), next: parsed.value.next, add: deps.manual.add }, options);
+    }
+    function importRows(input: { context: CallContext; rows: readonly z.infer<typeof leadImportRow>[]; operationId: string }, options?: CallOptions) {
+        return addRows({ context: input.context, source: ['lead-import-rows', input.operationId], offset: 0, firstRow: 1,
+            rows: input.rows.map(row => importRow({ row })), async add(row, callOptions) {
+                const result = await deps.manual.importRow(row, callOptions);
+                if (!result.ok) return result;
+                const { lead } = result.value;
+                return lead ? { ok: true, value: lead } : localFailure({ code: 'conflict', message: 'The lead already exists.' });
+            } }, options);
+    }
+    return { importFile, importPath, importRows, ...bindBrowserLeadImport({ manual: deps.manual }) };
+}
+
+function readLeadTable(input: Request & { name: string; bytes: Uint8Array }, options?: CallOptions) {
+    return /\.xlsx$/i.test(input.name) ? readWorkbook(input, options) : readCsv(input, options);
 }
 
 async function readWorkbook(input: Request & { name: string; bytes: Uint8Array }, options?: CallOptions) {
@@ -62,17 +99,29 @@ async function readWorkbook(input: Request & { name: string; bytes: Uint8Array }
  * same bytes for contact fields only. Replace this bridge when Jini exposes its raw CSV port.
  */
 async function readCsv(input: Request & { name: string; bytes: Uint8Array }, options?: CallOptions) {
-    const checked = await csvReader.read({ attachmentId: input.attachmentId, ...(input.cursor ? { cursor: input.cursor } : {}) }, { signal: options?.signal,
+    const text = decodeText({ bytes: input.bytes });
+    if (text === undefined) return invalidFile();
+    const delimiter = detectCsvDelimiter(text);
+    const checked = await csvReader.read({ attachmentId: input.attachmentId, delimiter, ...(input.cursor ? { cursor: input.cursor } : {}) }, { signal: options?.signal,
         attachments: { resolveAttachment: () => ({ name: input.name, bytes: input.bytes }) } });
     if (!checked.ok) return localFailure<never>({ code: checked.code === 'too_large' ? 'limit_exceeded' : 'invalid_input', message: checked.message });
     if (checked.content.kind !== 'csv') return invalidFile();
     const parsed = parseTable({ content: checked.content });
     if (!parsed.ok) return parsed;
-    const csv = Papa.parse<string[]>(new TextDecoder('utf-8', { fatal: true }).decode(input.bytes), { delimiter: /\.tsv$/i.test(input.name) ? '\t' : ',', skipEmptyLines: true });
+    const csv = Papa.parse<string[]>(text, { delimiter, skipEmptyLines: true });
     const offset = Number(input.cursor ?? 0);
     if (csv.errors.length || csv.data.length < offset + parsed.value.table.rows.length + 1) return invalidFile();
     const rows = parsed.value.table.rows.map((row, index) => restoreContactCells({ row, raw: csv.data[offset + index + 1], header: parsed.value.header }));
     return { ok: true as const, value: { ...parsed.value, table: { ...parsed.value.table, rows } } };
+}
+
+/** Ad platforms and spreadsheet apps often export UTF-16. */
+function decodeText({ bytes }: { bytes: Uint8Array }) {
+    try {
+        return new TextDecoder(detectUnicodeEncoding({ bytes }), { fatal: true }).decode(bytes);
+    } catch {
+        return undefined;
+    }
 }
 
 function restoreContactCells(input: { row: readonly string[]; raw: readonly string[]; header: readonly string[] }) {
@@ -104,23 +153,18 @@ function rowInput(input: { header: readonly string[]; row: readonly string[] }) 
     return importRow({ row: Object.fromEntries(input.header.map((key, index) => [key, input.row[index]?.trim() || undefined])) });
 }
 
-async function addRows(input: Request & { table: Table; header: string[]; next?: { sheet: number; cursor: string }; add: ReturnType<typeof bindManualLeads>['add'] }, options?: CallOptions) {
+async function addRows(input: { context: CallContext; source: readonly (string | number)[]; offset: number; firstRow: number;
+    rows: readonly ReturnType<typeof importRow>[]; next?: { sheet: number; cursor: string }; add: ReturnType<typeof bindManualLeads>['add'] }, options?: CallOptions) {
     let added = 0;
     const rejected: { row: number; reason: string }[] = [];
-    const offset = Number(input.cursor ?? 0);
-    for (const [pageIndex, row] of input.table.rows.entries()) {
-        const index = offset + pageIndex;
+    for (const [pageIndex, parsed] of input.rows.entries()) {
         if (options?.signal?.aborted) break;
-        const parsed = rowInput({ header: input.header, row });
-        if (!parsed.success) { rejected.push({ row: index + 2, reason: 'invalid_input' }); continue; }
-        const result = await addRow({ ...input, row: parsed.data, index }, options);
+        const index = input.offset + pageIndex;
+        const row = index + input.firstRow;
+        if (!parsed.success) { rejected.push({ row, reason: 'invalid_input' }); continue; }
+        const result = await input.add({ context: input.context, row: parsed.data, sourceId: JSON.stringify([...input.source, index]) }, options);
         if (result.ok) added++;
-        else rejected.push({ row: index + 2, reason: result.error.code });
+        else rejected.push({ row, reason: result.error.code });
     }
     return { ok: true as const, value: { added, rejected, cancelled: options?.signal?.aborted === true, ...(input.next ? { next: input.next } : {}) } };
-}
-
-function addRow(input: Request & { add: ReturnType<typeof bindManualLeads>['add']; row: ManualLeadAdd; index: number }, options?: CallOptions) {
-    return input.add({ context: input.context, row: input.row,
-        sourceId: JSON.stringify(['lead-import', input.attachmentId, input.sheet ?? 0, input.index]) }, options);
 }

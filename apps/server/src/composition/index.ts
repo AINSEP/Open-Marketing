@@ -1,7 +1,7 @@
 import { bindAssistantEventReads } from '../assistant-event-reads.js';
 import { createKernelSqliteEventLog } from './assistant-event-log.js';
 import { safetyCalendar } from './local-calendar.js';
-import { localAccessPath, localAccessStatusSchema } from '@open-marketing/contracts';
+import { appErrorSchema, localAccessPath, localAccessStatusSchema } from '@open-marketing/contracts';
 import { projectToolCatalog } from './tool-catalog-evidence.js';
 import { readSqlAddonChoices } from './bundled-addon-choices.js';
 import { matchesRoute } from '../inbound/route-match.js';
@@ -74,6 +74,9 @@ import { resolveAlertSender } from '../alerts/index.js';
 import type { AlertMailPort, ProviderReaders } from '../alerts/index.js';
 import { bindManualLeads } from './manual-leads.js';
 import { bindOrganicSchedules } from './organic-schedules.js';
+import { createNoteStore, type NoteStoreFilesystemPort } from '@jini-ai/memory';
+import { bindLocalImport } from './local-import.js';
+import type { GuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { bindLeadImport } from './lead-import.js';
 import { bindForms, seedSandboxForm } from './forms.js';
 import { bindReporting } from './reporting.js';
@@ -86,6 +89,7 @@ import { createSqlContactRepo } from '@open-marketing/contacts';
 import { createSubjectLane } from './subject-lane.js';
 import { bindPrivacy } from './privacy.js';
 import { bindAgentPluginHaltJobs, createFormWorkers } from './workers.js';
+import { bindAccountLabel } from './reporting-account.js';
 import { buildHaltTargets, verifyHaltTarget, type HaltTargetPorts } from './halt-targets.js';
 import { pauseSentCampaign } from './campaign-pause.js';
 import { listProcessUsage, sampleProcessPrivateMemory } from '@jini-ai/platform/process';
@@ -99,6 +103,15 @@ import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import type Database from 'better-sqlite3';
 import { bindCalendarTools, calendarPluginId, type CalendarPlugin } from './calendar.js';
 import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader } from '../inbound/calendar-page.js';
+import { bindOffice } from './office.js';
+import { bindOfficeDocuments } from './office-docs.js';
+import { officeDocumentTools, readOfficeDocument, readOfficeLibrary } from './office-doc-tools.js';
+import { bindOfficePdfReads, officePdfTools } from './office-pdf.js';
+import { bindOfficeSheets, officeSheetTools, readOfficeSheet } from './office-sheets.js';
+import { bindOfficeDocumentFiles, bindOfficeFiles, bindOfficeLibrary, listOfficeLibrary, openChromeCapture } from './office-files.js';
+import { officePluginId } from './office-package.js';
+import { handleOfficePageRequest, officeAssetPrefix, officeEntryPath } from '../inbound/office-page.js';
+import { createPluginPage, type PluginPageReader } from '../inbound/plugin-page.js';
 import type { CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, ServiceContext, UnitOfWork } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { createSqlCampaignRepo, type CampaignSqlPort } from '@open-marketing/campaigns';
@@ -131,6 +144,8 @@ export function createServerApp(required: { listener: HttpListenerPort; grants: 
  */
 export interface ServerBootIo extends HttpEffects {
     readonly fs: LocalFilesystem;
+    readonly importFiles?: GuardedReaderFilesystem;
+    readonly memoryFiles?: NoteStoreFilesystemPort;
     readonly projectRoot: string;
     readonly studioRoot: string;
     readonly openSqlite: (required: { path: string }) => Database.Database;
@@ -155,6 +170,8 @@ export interface ServerBootIo extends HttpEffects {
      * serve.ts supplies it when the installed @jini-ai/agent-plugins ships the calendar. Trust is not
      * supplied here: tools and page both follow the add-on catalog's verdict for the bundled package. */
     readonly calendar?: { plugin: CalendarPlugin; page?: Omit<CalendarPageReader, 'findVerdict'> };
+    /** Page readers for the bundled Jini Office plugin; `openCapture` replaces Google Chrome for slide export in tests. */
+    readonly office?: BundledOffice;
     readonly oauth?: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     readonly loadCredentialMaster?: (required: { configuration: KeyringConfiguration; masterHex?: string }) => Promise<Outcome<Uint8Array>>;
     /** Development only (desktop:dev): serve Studio from Vite instead of studioRoot, behind the same owner auth. */
@@ -265,7 +282,8 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
         return handlePublicRequest({ ...required.publicServices, request: required.request,
             context: { ...trace, principal: { kind: 'service', serviceId: 'public-ingress' } } });
     }
-    if (required.request.path === '/bootstrap') return required.auth.bootstrap({ request: required.request, origin });
+    const session = required.auth.sessionResponse({ request: required.request, origin });
+    if (session) return session;
     if (required.request.path.startsWith('/api/agent/v1/model/')) return handleModelRequest({ request: required.request, grants: required.agent.grants, clock: required.clock, observer: required.observer, trace: required.agent.modelTrace, ...required.model });
     if (required.request.path.startsWith('/api/agent/')) return tracedHttp({ tracker: required.tracker, name: 'server.http.agent',
         userId: required.context.scope.ownerId, method: required.request.method,
@@ -379,7 +397,7 @@ export async function bootServer(required: {
 }, optional: { tracker?: Tracker; desktop?: DesktopChannel } = {}): Promise<Outcome<BootedServer>> {
     const config = parseBootEnvironment({ env: required.env });
     if (!config.ok) return config;
-    const { appDb, trace } = config.value;
+    const { appDb, toolFaults, trace } = config.value;
     const resources: BootResources = {};
     let context: CallContext | undefined;
     let phase = 'local credentials';
@@ -480,6 +498,8 @@ export async function bootServer(required: {
         const audit = bindCatalogAudit({ unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         const media = bindCatalogMedia({ db: campaignDb, context, clock: required.clock, ids: required.ids, observer: required.observer, audit,
             effects: createCatalogMediaEffects({ stateRoot: config.value.stateRoot, clock: required.clock }, { httpPorts: required.io.mediaHttpPorts }) });
+        const office = bootOffice({ office: required.io.office, addons: resources.addons, native: resources.native, database, ids: required.ids, media, observer: required.observer });
+        services.handleOfficeRequest = office?.handleRequest;
         const sharing = bindMediaSharing({ ...required, plugins: sharePlugins, db: campaignDb, unit: database.unit, media, integrations, addons: resources.addons });
         federationGeneration = createFederationGenerationHost({ safetyRepo: services.safety, confirmations: resources.confirmations, clock: required.clock, ids: required.ids,
             audit: catalogAuditPort({ audit }), media: sharing.media, observer: required.observer });
@@ -498,25 +518,28 @@ export async function bootServer(required: {
         // The assistant migrations supply these table types on the existing kernel; this assertion opens no second kernel.
         const chatKernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
         const eventReads = bindAssistantEventReads({ kernel: chatKernel });
-        const conversations = createConversations({ eventReads, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ agent: resources.agent, refresh: input.refresh, providerEnv: input.providerEnv }),
+        const conversations = createConversations({ eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ agent: resources.agent, refresh: input.refresh, providerEnv: input.providerEnv }),
+            closeLiveChat: input => resources.agent?.closeLiveChat(input) ?? Promise.resolve({ ok: true, value: undefined }),
             stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope, clock: { nowMs: () => required.clock.now({}) } }) });
         const exactSecrets = serverFailureSecrets({ env: required.env, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken] });
         const eventLog = await createKernelSqliteEventLog({ kernel: chatKernel, clock: { nowMs: () => required.clock.now({}) } },
             { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
-        const persistence = createAssistantRuns({ eventReads, eventLog, kernel: chatKernel, conversations, media, exactSecrets, clock: required.clock, ids: required.ids, observer: required.observer,
+        const workspaceClock = { clock: { nowMs: () => required.clock.now({}) }, timeZone: config.value.timezone };
+        const persistence = createAssistantRuns({ workspaceClock, eventReads, eventLog, kernel: chatKernel, conversations, media, exactSecrets, clock: required.clock, ids: required.ids, observer: required.observer,
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         readWorkspaceDocument = persistence.readWorkspaceDocument;
-        const manualLeads = bindManualLeads({ ...required, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
-        services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
+        bindWorkspaceFileServices({ ...required, services, stateRoot: config.value.stateRoot, runScope: persistence.localImportScope });
+        services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
+        const manualLeads = bindManualLeads({ ...required, language: services.ownerLanguage, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
+        services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, readLocalImport: services.readLocalImport, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
-        services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
         const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch }) };
         const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: required.io.schedule },
             clock: { nowMs: () => required.clock.now({}) }, idGenerator: { newId: () => required.ids.next({}) }, defaultChannel: 'mcp-ui' }, { idleTtlMs: ownerQuestionMs, maxLifetimeMs: ownerQuestionMs });
-        resources.frontend = createFrontendSessions({ surfaceExchanges, observer: required.observer, clock: required.clock, ids: required.ids, schedule: required.io.schedule, randomToken: required.io.randomToken,
+        resources.frontend = createFrontendSessions({ surfaceExchanges, storedCharts: eventReads, observer: required.observer, clock: required.clock, ids: required.ids, schedule: required.io.schedule, randomToken: required.io.randomToken,
             authorize: input => input.context.principal.kind === 'owner' ? scopedOwnerAuthority({ context: input.context, expected: context! })
                 : resources.agent?.authorize(input) ?? localFailure({ message: 'Agent authority unavailable' }),
             disconnected: async input => { await resources.tools?.cancel(input); } });
@@ -559,7 +582,8 @@ export async function bootServer(required: {
             prepare: (input, optional) => pluginBackends?.prepareCampaign(input, optional) ?? campaignUnavailable(),
             definitions: input => pluginBackends?.definitions(input) ?? campaignUnavailable(),
             execute: input => pluginBackends?.executeCampaign(input) ?? campaignUnavailable(), read: input => pluginBackends?.readCampaign(input) ?? campaignUnavailable() });
-        Object.assign(services, { safety: { ...services.safety, halt: halt.halt }, campaignPause: halt.pause });
+        Object.assign(services, { safety: { ...services.safety, halt: halt.halt, resume: halt.safety.resumeAccount },
+            accountLabel: bindAccountLabel({ bindings: catalogScope.accountBindings, host: pluginBackends, ids: required.ids }), campaignPause: halt.pause });
         const ownerSettings = bootOwnerSettings({ addons: resources.addons, unit: database.unit, timezone: config.value.timezone, ownerEmail: config.value.ownerEmail, pluginBackends });
         const alerts = bindAlerts({ unit: database.unit, clock: required.clock, ids: required.ids, confirmations: resources.confirmations, approver: services.approver!,
             accountBindings: catalogScope.accountBindings, db: campaignDb, reporting, host: pluginBackends, schedule: required.io.schedule, observer: required.observer,
@@ -586,7 +610,7 @@ export async function bootServer(required: {
                 if (input.name === runCancelToolName) return { ok: true, value: [runCancelDefinition({ ...input, services })] };
                 if (services.browser && isBrowserControl(input))
                     return { ok: true, value: await browserToolDefinitions({ ...input, browser: services.browser }) };
-                const base = await buildOmToolDefinitions({ ...input, services: { ...services, localAccess }, siteGuide, readRunAttachmentFile: persistence.readAttachmentFile,
+                const base = await buildOmToolDefinitions({ ...input, workspaceClock, services: { ...services, localAccess }, siteGuide, readRunAttachmentFile: persistence.readAttachmentFile,
                     providerSettings: ownerSettings.providerSettings,
                     chartProviders: resources.addons?.listChartProviders,
                     addons: services.addons ? { addons: services.addons, integrations, observer: required.observer, verifyOAuth: resources.addons?.federation?.verifyOAuth,
@@ -599,6 +623,7 @@ export async function bootServer(required: {
                     { operation: 'tool.catalog.backends', source: pluginBackends },
                     { operation: 'tool.catalog.federation', source: resources.addons?.federation },
                     { operation: 'tool.catalog.calendar', source: calendar },
+                    { operation: 'tool.catalog.office', source: office },
                 ], input, observer: required.observer });
                 if (extra.some(tool => tool.name === savedResultsToolName))
                     return localFailure({ code: 'conflict', message: 'Tool catalog contains the reserved saved-results name' });
@@ -607,7 +632,7 @@ export async function bootServer(required: {
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
         resources.tools = createOmTools({ store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }), clock: required.clock, observer: required.observer,
-            confirmations: resources.confirmations, testSelfApproval, authorize, definitions, trace: traceWork, watch: resources.frontend.watch });
+            confirmations: resources.confirmations, testSelfApproval, authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
         await restoreTools({ tools: resources.tools, context });
         services.tools = resources.tools;
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
@@ -626,8 +651,8 @@ export async function bootServer(required: {
         if (!workersStarted.ok) { await stopResources({ resources }); return workersStarted; }
         phase = 'readiness';
         await writeLocalEndpoint({ fs: required.io.fs, stateRoot: config.value.stateRoot, serverUrl: origin });
-        const studioUrl = auth.studioUrl({ origin });
         if (required.io.catalogEvidence) await required.io.catalogEvidence(await projectToolCatalog({ context, definitions }));
+        const studioUrl = auth.studioUrl({ origin });
         required.io.ready({ studioUrl });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
         return { ok: true, value: { studioUrl, stop: () => stopResources({ resources }) } };
@@ -637,6 +662,14 @@ export async function bootServer(required: {
 }
 
 /** An automatically selected port can be reused when the same workspace restarts. */
+function bindWorkspaceFileServices(required: { io: Pick<ServerBootIo, 'memoryFiles' | 'importFiles'>; stateRoot: string;
+    clock: ClockPort; ids: IdPort; services: OmFeatureServices; runScope: Parameters<typeof bindLocalImport>[0]['runScope'] }): void {
+    const { io, stateRoot, services, runScope } = required;
+    if (io.memoryFiles) services.workspaceMemory = { stateRoot, notes: createNoteStore({ validTypes: ['fact'], defaultType: 'fact' },
+        { filesystem: io.memoryFiles, now: () => required.clock.now({}), ids: () => required.ids.next({}) }) };
+    if (io.importFiles) services.readLocalImport = bindLocalImport({ stateRoot, filesystem: io.importFiles, runScope });
+}
+
 async function previousHttpPort(required: { port: number; stateRoot: string; fs: LocalFilesystem }): Promise<number | undefined> {
     if (required.port !== 0) return undefined;
     const endpoint = await readLocalEndpoint(required);
@@ -657,6 +690,18 @@ async function startBootRuntime(required: { app: LifecyclePort; listener: NodeHt
     return addons.ok ? { ok: true, value: origin } : addons;
 }
 
+const toolFaultSchema = z.string().max(16_384)
+    .transform(value => value.split(',').map(entry => entry.trim().split(':')))
+    .pipe(z.array(z.tuple([z.string().min(1).max(256).regex(/^[a-zA-Z0-9_.-]+$/), appErrorSchema.shape.code])).max(64));
+
+function parseToolFaults({ env }: { env: Readonly<Record<string, string | undefined>> }) {
+    const value = env.NODE_ENV === 'development' || env.NODE_ENV === 'test' ? env.OM_FAULT : undefined;
+    if (!value) return { ok: true as const, value: undefined };
+    const parsed = toolFaultSchema.safeParse(value);
+    return parsed.success ? { ok: true as const, value: new Map(parsed.data) }
+        : localFailure<never>({ code: 'invalid_input', message: 'OM_FAULT must use toolName:code pairs separated by commas.' });
+}
+
 /** Local environment, optional recipient and HTTPS public origin, validated before resources; never echoed. */
 export function parseBootEnvironment(required: { env: Readonly<Record<string, string | undefined>> }) {
     const config = parseLocalEnvironment(required);
@@ -669,10 +714,12 @@ export function parseBootEnvironment(required: { env: Readonly<Record<string, st
     }).transform(value => new URL(value).origin).optional().safeParse(required.env.OM_PUBLIC_ORIGIN);
     if (!publicOrigin.success) return localFailure<never>({ code: 'invalid_input', message: 'Invalid OM_PUBLIC_ORIGIN' });
     if (!ownerEmail.success) return localFailure<never>({ code: 'invalid_input', message: 'Invalid OM_OWNER_EMAIL' });
+    const faults = parseToolFaults(required);
+    if (!faults.ok) return faults;
     const appDb = join(config.value.stateRoot, 'om.sqlite');
     const trace = traceConfiguration({ env: required.env, appDb });
     return trace.ok
-        ? { ok: true as const, value: { ...config.value, ownerEmail: ownerEmail.data, publicOrigin: publicOrigin.data, appDb, trace: trace.value } }
+        ? { ok: true as const, value: { ...config.value, ownerEmail: ownerEmail.data, publicOrigin: publicOrigin.data, appDb, trace: trace.value, ...(faults.value ? { toolFaults: faults.value } : {}) } }
         : trace;
 }
 
@@ -1039,6 +1086,32 @@ export function desktopPid({ env }: { env: Readonly<Record<string, string | unde
     return Number.isInteger(pid) && pid > 0 ? pid : null;
 }
 
+interface BundledOffice { readonly page: Omit<PluginPageReader, 'findVerdict'>; readonly openCapture?: ReturnType<typeof openChromeCapture> }
+/** Bind Jini Office when serve.ts supplies it. Like the Calendar, its tools, page and commands appear
+ * only while the add-on is on and the add-on catalog trusts the bundled package.
+ * @complexity O(slide tools) once at boot; one trusted-package lookup per catalog or page request. */
+function bootOffice(required: { office?: BundledOffice; addons: BootResources['addons']; native: Database.Database; database: ReturnType<typeof bindServerDatabase>; ids: IdPort; media: ReturnType<typeof bindCatalogMedia>; observer: ObserverPort }) {
+    const { addons, office: bundled } = required;
+    if (!bundled || !addons) return undefined;
+    const openCapture = bundled.openCapture ?? openChromeCapture({ env: process.env, platform: process.platform });
+    const office = bindOffice({ db: required.native, unit: required.database.unit, ids: required.ids, files: bindOfficeFiles({ media: required.media, openCapture }) });
+    const documents = bindOfficeDocuments({ ...required.database, ids: required.ids });
+    const documentTools = officeDocumentTools({ documents, files: bindOfficeDocumentFiles({ media: required.media, env: process.env, platform: process.platform }) });
+    const library = bindOfficeLibrary(required);
+    const sheets = bindOfficeSheets(required.database);
+    const sheetTools = officeSheetTools({ sheets, library, ids: required.ids });
+    const listLibrary = listOfficeLibrary(required);
+    const pdfLibrary = { ...library, listPdfs: (input: { context: CallContext; cursor?: string }) => listLibrary({ ...input, pattern: /\.pdf$/iu }) };
+    const pdfTools = officePdfTools({ library: pdfLibrary });
+    const pdfReads = bindOfficePdfReads({ library: pdfLibrary });
+    const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId: officePluginId });
+    const page = createPluginPage({ reader: { ...bundled.page, findVerdict }, entryPath: officeEntryPath, assetPrefix: officeAssetPrefix });
+    return {
+        definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await findVerdict(input) ? [...office.definitions, ...documentTools, ...sheetTools, ...pdfTools] : [] }),
+        handleRequest: (input: { request: HttpRequest; context: CallContext }) => handleOfficePageRequest({ ...input, page, findVerdict, run: command => runOfficeCommand({ command, office, documents, sheets, pdfReads, listLibrary }), observer: required.observer }),
+    };
+}
+
 /** Bind the Jini Calendar when serve.ts supplies it: its tools join the catalog as an extra definition
  * source with its own failure status.
  * Tools and page appear only while the add-on catalog trusts the bundled Calendar package (switched on,
@@ -1057,4 +1130,13 @@ function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: Bo
         definitions: async (input: { context: CallContext }) => await findVerdict(input) ? tools : { ok: true as const, value: [] },
         handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleCalendarPageRequest({ ...input, calendar: page, observer: required.observer }) : undefined,
     };
+}
+
+function runOfficeCommand({ command, office, documents, sheets, pdfReads, listLibrary }: { command: Parameters<ReturnType<typeof bindOffice>['run']>[0];
+    office: ReturnType<typeof bindOffice>; documents: ReturnType<typeof bindOfficeDocuments>; sheets: ReturnType<typeof bindOfficeSheets>; pdfReads: ReturnType<typeof bindOfficePdfReads>; listLibrary: ReturnType<typeof listOfficeLibrary> }) {
+    if (command.id.startsWith('doc.')) return readOfficeDocument({ documents, command });
+    if (command.id.startsWith('sheet.')) return readOfficeSheet({ sheets, command });
+    if (command.id.startsWith('pdf.')) return pdfReads(command);
+    if (command.id === 'office.library') return readOfficeLibrary({ context: command.context, value: command.value, listLibrary });
+    return office.run(command);
 }

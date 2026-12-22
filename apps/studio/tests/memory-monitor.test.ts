@@ -4,6 +4,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import type { MemorySnapshot } from '@open-marketing/contracts';
 import { afterEach, expect, it } from 'vitest';
+import { MemoryMonitor } from '../src/widgets/memory-monitor/index.js';
 import { Shell } from '../src/app/shell/Shell.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { stubStudioDialogs, testStudio } from './support/studio.js';
@@ -32,9 +33,8 @@ it('shows a memory chip and opens a breakdown by App, Server and Agent with warn
   const restore = stubStudioDialogs();
   const { host, calls, props } = hostWith(snapshot);
   try {
-    render(createElement(Shell, props));
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Workspace menu' }));
-    const chip = await screen.findByRole('menuitem', { name: /Memory/ });
+    render(createElement(MemoryMonitor, { api: props.api }));
+    const chip = await screen.findByRole('menuitem', { name: /Memory: ~0.7 GB/ });
     expect(chip.textContent).toContain('~0.7 GB');
     await userEvent.setup().click(chip);
     const dialog = await screen.findByRole('dialog');
@@ -48,15 +48,14 @@ it('shows a memory chip and opens a breakdown by App, Server and Agent with warn
   } finally { host.dispose(); restore(); }
 });
 
-it('says unavailable, never zero, when the server cannot read memory', async () => {
+it('omits memory diagnostics from the settings menu when sampling is unavailable', async () => {
   const { host, props } = hostWith({ status: 'unavailable', sampledAt: 1, pollIntervalMs: 60_000, groups: [],
     total: { rssBytes: null, memoryMetric: 'rss', cpuPercent: null, memoryWarning: false, cpuWarning: false } });
   try {
     render(createElement(Shell, props));
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Workspace menu' }));
-    const chip = await screen.findByRole('menuitem', { name: /Memory/ });
-    expect(chip.textContent).toContain('unavailable');
-    expect(chip.textContent).not.toContain('0 MB');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('menuitem', { name: 'Go to settings' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /Memory/ })).toBeNull();
   } finally { host.dispose(); }
 });
 

@@ -48,8 +48,15 @@ export function useFormEditor(host: SettingsHost & { slug: string }) {
   const [notice, setNotice] = useState('');
   useEffect(() => {
     const active = host.runtime.abort();
-    void read({ ...host, name: 'om_forms_get', schema: formPublication, signal: active.signal }).then(
-      value => { if (!active.signal.aborted) { setPublication(value); setFields(value.fields); } },
+    setPublication(null);
+    setError('');
+    const schema = z.union([formPublication, z.strictObject({ found: z.literal(false) })]);
+    void read({ ...host, name: 'om_forms_get', schema, signal: active.signal }).then(
+      value => {
+        if (active.signal.aborted) return;
+        if ('found' in value) { setError('This form is no longer available.'); return; }
+        setPublication(value); setFields(value.fields);
+      },
       () => { if (!active.signal.aborted) setError('Could not open this form. Open it again to retry.'); },
     );
     return () => active.abort();

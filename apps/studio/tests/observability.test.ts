@@ -88,9 +88,9 @@ it('Events displays capture on manual Refresh and reports absent capability', as
   expect(eventTime({ event: { ...viewed, at: 9e15 } })).toEqual({ text: '9000000000000000' });
   const { runtime } = testRuntime(); const api = createSampleStudioApi({ runtime });
   render(createElement(Events, { api, runtime })); await act(async () => {}); expect(screen.getByText('No local events yet')).toBeDefined();
-  await api.captureEvent!({ event: viewed }); expect(screen.queryByText('product · screen.viewed')).toBeNull();
+  await api.captureEvent!({ event: viewed }); expect(screen.queryByText('screen.viewed')).toBeNull();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
-  expect(screen.getByText('product · screen.viewed')).toBeDefined(); expect(screen.getByText('screen: settings')).toBeDefined();
+  expect(screen.getByText('screen.viewed')).toBeDefined(); expect(screen.getByText('product')).toBeDefined(); expect(screen.getByText('screen: settings')).toBeDefined();
   const time = screen.getByRole('list', { name: 'Recent events' }).querySelector('time');
   expect(time?.getAttribute('datetime')).toBe('1970-01-01T00:00:01.000Z');
   expect(time?.textContent).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
@@ -114,9 +114,8 @@ it('production composition injects navigation capture into the sample Settings d
   try {
     await act(async () => { app.start(); });
     await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Developer' })); });
-    await act(async () => { fireEvent.click(screen.getByText('Developer', { selector: 'summary' })); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
-    expect(screen.getByText('Local events').closest('details')!.textContent).toContain('product · screen.viewed');
+    expect(screen.getByText('Local events').closest('section')!.textContent).toMatch(/screen\.viewed.*product/);
     expect(screen.getByText('screen: settings')).toBeDefined();
   } finally { await act(async () => { app.stop(); }); host.remove(); }
 });

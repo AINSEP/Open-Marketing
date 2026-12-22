@@ -1,12 +1,12 @@
-import type { AppError, ObserverPort } from '@open-marketing/contracts';
+import { toolFailureDetailSchema, type AppError, type ObserverPort } from '@open-marketing/contracts';
 import type { StoredToolOperation } from '../om-tool-types.js';
 
 /** Diagnostics keep trace identity and error classification while redacting the entire source message. */
 export function observeOperationFailure({ observer, operation, name, failure }: {
     observer: ObserverPort;
-    operation: StoredToolOperation;
-    name: 'om.tools.invoke' | 'om.tools.operation.save';
-    failure: { code: AppError['code'] } | { thrown: unknown };
+    operation: Pick<StoredToolOperation, 'context' | 'call'>;
+    name: 'om.tools.invoke' | 'om.tools.operation.save' | 'om.tools.refused';
+    failure: { code: AppError['code']; message?: string } | { thrown: unknown };
 }): void {
     try {
         const { correlationId, traceId, runId } = operation.context;
@@ -14,7 +14,8 @@ export function observeOperationFailure({ observer, operation, name, failure }: 
             ? { outcome: failure.code, errorClass: 'AppError' }
             : { outcome: 'unavailable', errorClass: thrownErrorClass({ error: failure.thrown }) };
         const event = { operation: name, correlationId, traceId, runId, operationId: operation.call.operationId,
-            ...details, message: '[redacted]' };
+            toolName: operation.call.name, ...details,
+            message: toolFailureDetailSchema.safeParse('message' in failure ? failure.message : undefined).data ?? '[redacted]' };
         observer.observe(event);
     } catch { /* Observation cannot alter operation settlement or persistence. */ }
 }

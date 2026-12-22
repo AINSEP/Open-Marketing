@@ -11,7 +11,9 @@ import { useOMChatPane } from "../src/widgets/om-chat/OMChatPane.hooks.js";
 import { useConversationDraft, useDockDraft } from '../src/widgets/om-chat/dock-draft.hooks.js';
 import { testStudio, TestChatProviders } from "./support/studio.js";
 import { createHttpStudioApi } from '../src/shared/api/index.js';
+import { rememberChatHistory, restoreChatHistory } from '../src/app/shell/chat-history.js';
 import { testRuntime } from './support/runtime.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 afterEach(() => { cleanup(); localStorage.clear(); });
 it('mounts the connected Studio shell with the assistant closed', async () => {
@@ -320,18 +322,29 @@ it('explains an empty turn and resends it on another runtime', async () => {
     yield { ok: true, value: { protocolVersion: 1, eventId: 'delta-2', runId: 'run-2', sequence: 1, correlationId: 'c', traceId: 't', kind: 'delta', payload: { type: 'text_delta', text: 'Recovered reply.' } } };
     yield { ok: true, value: { protocolVersion: 1, eventId: 'end-2', runId: 'run-2', sequence: 2, correlationId: 'c', traceId: 't', kind: 'ended', payload: { type: 'status', text: 'done' } } };
   };
-  const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+  const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
   try {
     await act(async () => { await host.props.session.refresh(); });
     await act(async () => { await host.props.session.send({ text: 'Please retry this' }); });
-    expect(view.result.current.runtime.recovery?.message).toBe('First CLI finished without a reply.');
-    expect(view.result.current.runtime.recovery?.retry).toBeDefined();
-    await act(async () => { view.result.current.runtime.recovery!.retry!(); });
+    const notice = screen.getByText('First CLI finished without a reply.').closest('[role="alert"]')!;
+    expect(within(notice as HTMLElement).getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+    fireEvent.click(within(notice as HTMLElement).getByRole('button', { name: 'Try again with another AI' }));
     await waitFor(() => expect(starts).toEqual(['Please retry this', 'Please retry this']));
     expect(writes).toEqual([{ mode: 'model', provider: 'second', model: 'remote', connectionId: null }]);
-    await waitFor(() => expect(view.result.current.runtime.recovery).toBeUndefined());
+    await waitFor(() => expect(screen.queryByText('First CLI finished without a reply.')).toBeNull());
   } finally { view.unmount(); host.dispose(); }
 });
+it('makes the retained chat surface inert when the dock is closed', () => {
+  const host = testStudio();
+  const props = { ...host.props, sample: true, available: true, open: true, toggle() {} };
+  const view = render(createElement(OMChatPane, props), { wrapper: TestChatProviders });
+  try {
+    view.rerender(createElement(OMChatPane, { ...props, open: false }));
+    expect(view.container.querySelector('#om-chat[hidden]')).not.toBeNull();
+    expect(view.container.querySelector('#om-chat')?.hasAttribute('inert')).toBe(true);
+  } finally { view.unmount(); host.dispose(); }
+});
+
 it('owns renderer registrations per dock and unregisters them independently', () => {
   const first = testStudio(), second = testStudio();
   const one = renderHook(() => useOMChatPane({ ...first.props, sample: true, available: false, open: false, toggle() {} }), { wrapper: TestChatProviders });
@@ -353,7 +366,7 @@ it.each(['Keep my unsent draft', 'fixture' + 'A'.repeat(60)])('retains only safe
   const textarea = document.createElement('textarea'); textarea.className = 'jini-composer-input'; panel.append(textarea);
   const panelRef = { current: panel }, toggle = vi.fn();
   const state = host.props.session.getSnapshot();
-  const hook = renderHook(({ open }) => useDockDraft({ state, open, toggle, panelRef }), { initialProps: { open: true } });
+  const hook = renderHook(({ open }) => useDockDraft({ state, open, toggle, panelRef, available: true }), { initialProps: { open: true } });
   const insertText = vi.fn(); hook.result.current.handle.current = { insertText, addFolders() {} };
   try {
     textarea.value = draft;
@@ -378,6 +391,33 @@ function draftTab() {
   };
   return { storage, values };
 }
+
+it('keeps last-active conversations and unsent drafts independent across workspace restarts', async () => {
+  const { storage } = draftTab();
+  const a = testStudio(), b = testStudio();
+  const workspaceA = { session: a.props.session, storage, workspace: 'workspace-a' };
+  const workspaceB = { session: b.props.session, storage, workspace: 'workspace-b' };
+  const select = ({ id }: { id: string }) => ({ ok: true as const, value: { conversation: { conversationId: id, title: id, createdAt: 1, updatedAt: 1 }, messages: [], cursor: null } });
+  a.props.api.conversation = async ({ conversationId }) => select({ id: conversationId });
+  b.props.api.conversation = a.props.api.conversation;
+  const rememberA = rememberChatHistory(workspaceA), rememberB = rememberChatHistory(workspaceB);
+  try {
+    await a.props.session.selectConversation({ conversationId: 'first' });
+    await b.props.session.selectConversation({ conversationId: 'second' });
+    await restoreChatHistory(workspaceA);
+    expect(a.props.session.getSnapshot().conversationId).toBe('first');
+    await restoreChatHistory(workspaceB);
+    expect(b.props.session.getSnapshot().conversationId).toBe('second');
+    const setDraft = vi.fn();
+    for (const [workspace, draft] of [['workspace-a', 'Draft A'], ['workspace-b', 'Draft B']]) {
+      const input = { workspace, storage, conversationId: null, draft, setDraft };
+      renderHook(() => useConversationDraft(input)).unmount();
+    }
+    const input = { workspace: 'workspace-a', storage, conversationId: null, draft: '', setDraft };
+    renderHook(() => useConversationDraft(input)).unmount();
+    expect(setDraft).toHaveBeenLastCalledWith('Draft A');
+  } finally { rememberA(); rememberB(); a.dispose(); b.dispose(); }
+});
 
 it('keeps an unsent draft across a reload that reattaches before the chat ID is known', () => {
   const { storage, values } = draftTab(), setDraft = vi.fn();
@@ -421,12 +461,12 @@ it('offers Connect an account in the + menu, not the composer row, regardless of
   await user.click(await screen.findByRole('button', { name: 'Add context' }));
   expect(screen.queryByRole('button', { name: 'Connect an account' })).toBeNull();
   await user.click(screen.getByRole('menuitem', { name: 'Connect an account' }));
-  expect(window.location.hash).toBe('#/addons/agent-plugins');
+  expect(currentRoute()).toBe('#/addons/agent-plugins');
   window.location.hash = '';
   const input = screen.getByRole('textbox');
   await user.type(input, '/connect');
   await user.click(await screen.findByRole('option', { name: /Connect an account/ }));
-  expect(window.location.hash).toBe('#/addons/agent-plugins');
+  expect(currentRoute()).toBe('#/addons/agent-plugins');
   await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(''));
  } finally { host.dispose(); }
 });

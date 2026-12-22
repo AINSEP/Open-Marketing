@@ -58,6 +58,23 @@ describe('saved reports', () => {
         expect(await reports.get({ context, value: { reportId: 'report-1' } })).toMatchObject({ ok: false });
     });
 
+    it('lists the newest report first, and pages past one deleted in between', async () => {
+        let at = now;
+        const reports = bindSavedReports({ unit: unit(), clock: { now: () => at } });
+        for (const [index, reportId] of ['b', 'c', 'a', 'd'].entries()) {
+            // The last two share a save time, so their order falls back to the ID.
+            at = now + Math.min(index, 2);
+            ok(await reports.save({ context, operationId: reportId, value: { name: 'Report ' + reportId, spec } }));
+        }
+        const first = ok(await reports.list({ context, limit: 2 }));
+        expect(first.items.map(item => item.reportId)).toEqual(['a', 'd']);
+        ok(await reports.remove({ context, value: { reportId: 'd', revision: 1 } }));
+        const next = ok(await reports.list({ context, limit: 2, cursor: first.cursor! }));
+        expect(next.items.map(item => item.reportId)).toEqual(['c', 'b']);
+        expect(next.cursor).toBeNull();
+        expect(await reports.list({ context, cursor: 'made-up' })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    });
+
     it('rejects a spec Jini cannot draw and a refreshable report with non-refreshable series', async () => {
         const reports = bindSavedReports({ unit: unit(), clock });
         expect(await reports.save({ context, operationId: 'r', value: { name: 'Bad', spec: { ...spec, series: [{ key: 'ctr' }] }, source } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });

@@ -11,17 +11,14 @@ import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observabi
 import Database from 'better-sqlite3';
 import * as fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { bundledFixtureAddons } from './addon-roster.js';
-import { removeStateRoot } from './state-root.js';
-import { fileURLToPath } from 'node:url';
+import { createFixture } from './boot-fixture.js';
 import { join } from 'node:path';
 import { confirmationCardSchema, localAccessGetTool, localAccessSetTool } from '@open-marketing/contracts';
-import type { CallContext, CampaignDeploymentRequired, ClockPort, ObserverEvent } from '@open-marketing/contracts';
+import type { CallContext, CampaignDeploymentRequired } from '@open-marketing/contracts';
 import { createSqlConfirmationExchange, digestArguments } from '@open-marketing/safety';
-import { bootServer, type BootedServer, type ServerBootIo } from '../src/composition/index.js';
+import type { ServerBootIo } from '../src/composition/index.js';
 import { createNodeAgentEffects } from '../src/composition/agent.js';
-import { createNodeBootIo } from '../src/composition/serve.js';
 import { loadCliEnvironment } from '../src/composition/cli.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { localApprover, readLocalOwner, writeLocalEndpoint } from '../src/composition/local-auth.js';
@@ -30,41 +27,6 @@ import { createNodeHttpListener, serveStudioAsset } from '../src/inbound/http.js
 import { migrationManifest } from '../src/composition/migrations.js';
 import { createOAuthUrlGuard, type OAuthHttpPorts } from '@jini-ai/oauth';
 import { oauthCallbackPath, oauthMetadataSchema } from '../src/integration-oauth-contracts.js';
-
-/** Real native SQLite/HTTP/filesystem, owned temporary assets/state, deterministic injected time. */
-async function createFixture(_required: Record<string, never>) {
-    const directory = await fs.mkdtemp(join(tmpdir(), 'om-i1-'));
-    const stateRoot = join(directory, 'state');
-    const studioRoot = join(directory, 'studio');
-    await fs.mkdir(studioRoot);
-    await fs.mkdir(join(studioRoot, 'assets'));
-    await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>OM fixture studio</title>');
-    await fs.writeFile(join(studioRoot, 'assets', 'app.js'), 'console.log("fixture")');
-    let now = 1000;
-    const clock: ClockPort = { now: () => now };
-    const handles: Database.Database[] = [];
-    const servers: BootedServer[] = [];
-    const ready: string[] = [];
-    const events: ObserverEvent[] = [];
-    const observer = { observe: (event: ObserverEvent) => { events.push(event); } };
-    const ids = { next: () => randomUUID() };
-    const nativeIo = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)), studioRoot,
-        ready: value => { ready.push('OM_READY ' + JSON.stringify(value)); } });
-    const io: ServerBootIo = { ...nativeIo, openSqlite(input) { const native = nativeIo.openSqlite(input); handles.push(native); return native; } };
-    return { directory, stateRoot, studioRoot, handles, ready, events, ids, clock, observer, io,
-        advance({ milliseconds }: { milliseconds: number }) { now += milliseconds; },
-        async start(input: { env?: Record<string, string | undefined>; io?: Partial<ServerBootIo>; tracker?: Tracker }) {
-            const result = await bootServer({ env: { OM_STATE_ROOT: stateRoot, ...input.env }, io: { ...io, ...input.io }, clock, ids, observer }, { tracker: input.tracker });
-            if (result.ok) servers.push(result.value);
-            return result;
-        },
-        async close() {
-            for (const server of servers) await server.stop({});
-            for (const handle of handles) if (handle.open) handle.close();
-            await removeStateRoot({ path: directory });
-        },
-    };
-}
 
 it('commits owner identity and audit together through boot HTTP, rejecting agent tokens and rolling back audit/update faults', async () => {
     const f = await createFixture({});
@@ -317,6 +279,22 @@ it('rejects bad configuration, unavailable assets and failed migrations without 
     } finally { await fixture.close(); }
 });
 
+it('starts the three-minute sign-in window at readiness after slow boot', async () => {
+    const fixture = await createFixture({});
+    try {
+        const result = await fixture.start({ io: { catalogEvidence: async () => { fixture.advance({ milliseconds: 80000 }); } } });
+        if (!result.ok) throw new Error(result.error.message);
+        fixture.advance({ milliseconds: 179999 });
+        expect((await fetch(result.value.studioUrl, { redirect: 'manual' })).status).toBe(303);
+        expect((await fetch(result.value.studioUrl, { redirect: 'manual' })).status).toBe(401);
+        await result.value.stop({});
+        const unused = await fixture.start({});
+        if (!unused.ok) throw new Error(unused.error.message);
+        fixture.advance({ milliseconds: 180000 });
+        expect((await fetch(unused.value.studioUrl, { redirect: 'manual' })).status).toBe(401);
+    } finally { await fixture.close(); }
+});
+
 it('shows sign-in recovery in a second browser without issuing an owner cookie', async () => {
     const fixture = await createFixture({});
     try {
@@ -330,7 +308,11 @@ it('shows sign-in recovery in a second browser without issuing an owner cookie',
         expect(first.status).toBe(303);
         const cookie = first.headers.get('set-cookie')!.split(';')[0];
 
-        for (const url of [studioUrl, origin + '/']) {
+        const sessionUrl = origin + '/api/safety/approval-session';
+        expect(await (await fetch(sessionUrl)).json()).toEqual({ ok: true, value: { signedIn: false } });
+        expect(await (await fetch(sessionUrl, { headers: { cookie } })).json()).toEqual({ ok: true, value: { signedIn: true } });
+        expect((await fetch(origin + '/signin', { headers: { ...navigation, cookie }, redirect: 'manual' })).status).toBe(303);
+        for (const url of [studioUrl, origin + '/', origin + '/signin']) {
             const recovery = await fetch(url, { headers: navigation, redirect: 'manual' });
             expect(recovery.status).toBe(401);
             expect(recovery.headers.get('content-type')).toContain('text/html');
@@ -338,7 +320,8 @@ it('shows sign-in recovery in a second browser without issuing an owner cookie',
             expect(recovery.headers.get('set-cookie')).toBeNull();
             const body = await recovery.text();
             expect(body).toContain('Get a new sign-in link');
-            expect(body).toContain('npm run dev -- --no-open');
+            expect(body).toContain('npm run desktop:dev -- --browser --no-open');
+            expect(body).toContain('var(--jini-text)');
             expect(body).not.toContain(new URL(studioUrl).searchParams.get('token'));
         }
 
@@ -608,7 +591,10 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
             .toMatchObject({ ok: true, value: expected });
         expect(vendor.mock.calls.map(([url]) => new URL(String(url)).pathname))
             .toEqual(choice === 'allow' ? ['/readiness', '/media', '/campaign', '/ad-set', '/ad'] : []);
-        expect(native.prepare('SELECT card_id FROM safety_confirmations').all()).toEqual(choice === 'allow' ? [{ card_id: cardId }] : []);
+        expect(native.prepare('SELECT card_id FROM safety_confirmations').all()).toEqual([{ card_id: cardId }]);
+        expect(await (await fetch(cardUrl, { headers })).json()).toMatchObject({
+            ok: true, value: { cardId, decision: choice === 'allow' ? 'approved' : 'denied' },
+        });
         if (choice === 'cancel')
             expect(native.prepare("SELECT json_extract(record_json,'$.cancelledDeployment') AS operationId FROM campaign WHERE campaign_id=?").get(saved.value.campaignId))
                 .toEqual({ operationId });
@@ -996,6 +982,8 @@ it('publishes lead-form edits as a new version and refuses edits to a stale publ
         })).json();
         const listed = await call({ name: 'om_forms_list', input: {} });
         expect(listed).toMatchObject({ ok: true, value: { status: 'completed', output: [{ slug: 'lead' }] } });
+        const missing = await call({ name: 'om_forms_get', input: { slug: 'absent-form' } });
+        expect(missing).toMatchObject({ ok: true, value: { status: 'completed', output: { found: false } } });
         const read = await call({ name: 'om_forms_get', input: { slug: 'lead' } });
         expect(read).toMatchObject({ ok: true, value: { status: 'completed', output: { slug: 'lead', version: 1 } } });
         const prior = read.value.output;

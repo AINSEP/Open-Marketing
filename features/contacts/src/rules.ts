@@ -23,7 +23,7 @@ export const findSchema = z.strictObject({ context: callContextSchema, kind: kin
 export const projectionSchema = z.strictObject({ context: contextSchema, subjectId: idSchema, destination: idSchema, purpose: idSchema });
 
 /** Redacted typed errors shared by service and repository boundaries. */
-export function failure(required: { code: AppError["code"]; message: string }): Outcome<never> {
+export function failure(required: Pick<AppError, "code" | "message" | "reason">): Outcome<never> {
   return { ok: false, error: { ...required, retryable: false } };
 }
 /** Caller-owned scopes are encoded without separator collisions. */

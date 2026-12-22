@@ -1,3 +1,4 @@
+import type { ResolveAddonName } from '../../shared/api/addon-display-name.js';
 import { interpolate } from '@jini-ai/core/text';
 import type { I18nContextValue } from '@jini-ai/ui';
 /** Server DTO -> published Jini inventory adapter. No vendor effects or credentials live here. */
@@ -66,20 +67,24 @@ export interface ChatRecovery { readonly message: string; readonly retry?: () =>
  */
 export function chatRecovery(required: {
   outcome?: { readonly kind: 'empty' | 'failed' }; runtimes: readonly Runtime[]; selection: ChatPaneAgentSelection; settings?: AssistantSettings;
-  lastPrompt?: string; busy: boolean; sample?: boolean; retry?: (input: { choice: NonNullable<ReturnType<typeof runtimeChoice>>; text: string }) => void; t?: RuntimeText;
+  lastPrompt?: string; resolveName?: ResolveAddonName; busy: boolean; sample?: boolean; retry?: (input: { choice: NonNullable<ReturnType<typeof runtimeChoice>>; text: string }) => void; t?: RuntimeText;
 }): ChatRecovery | undefined {
   const { outcome } = required;
   // Preview turns run no real AI, and preview picks never write server settings, so there is nothing to recover.
   if (!outcome || required.sample) return undefined;
   const t = required.t ?? english;
   const current = required.runtimes.find(item => pickerId({ runtime: item }) === required.selection.agentId);
-  const name = current?.name ?? t('Assistant');
+  const name = current ? runtimeDisplayName({ runtime: current, resolveName: required.resolveName }) : t('Assistant');
   const message = outcome.kind === 'empty' ? t('{name} finished without a reply.', { name }) : t('{name} stopped before finishing.', { name });
   const target = recoveryRuntime({ runtimes: required.runtimes, current, settings: required.settings });
   const choice = target && runtimeChoice({ selection: pickerSelection({ settings: null, runtimes: [target] }), runtimes: [target] });
   const text = required.lastPrompt;
   const retry = !required.busy && choice && text && required.retry ? () => required.retry!({ choice, text }) : undefined;
   return { message, ...(retry ? { retry } : {}) };
+}
+
+function runtimeDisplayName({ runtime, resolveName }: { runtime: Runtime; resolveName?: ResolveAddonName }): string {
+  return resolveName?.({ id: runtime.provider ?? runtime.id, name: runtime.name }) ?? runtime.name;
 }
 
 /** Prefer a different kind of AI so a runtime that just failed is not retried on itself. */

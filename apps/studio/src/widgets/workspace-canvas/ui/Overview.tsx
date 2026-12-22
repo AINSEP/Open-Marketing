@@ -66,7 +66,7 @@ function SetupStep({ href, label, hint, name }: View['checklist']['steps'][numbe
 }
 
 function renderCampaign(row: View['campaigns'][number]) {
-  return <li key={row.id}><a href={row.href} className="overview-campaign"><strong>{row.title}</strong>{' '}<span>{row.channel}</span>{' '}<Badge>{row.status}</Badge></a></li>;
+  return <li key={row.id}><a href={row.href} className="overview-campaign"><strong>{row.title}</strong>{row.channel && <> <span className="overview-campaign-channel">{row.channel}</span></>}{' '}<Badge>{row.status}</Badge></a></li>;
 }
 
 function RecentMedia({ view }: { view: View }) {

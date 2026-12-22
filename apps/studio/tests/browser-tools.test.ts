@@ -56,6 +56,17 @@ it.each(['installed', 'missing', 'unavailable'] as const)('shows the companion a
     body: { backendPluginId: 'fixture-driver', values: { companionPath: '/saved' } } } }));
 });
 
+it.each([false, true])('only claims assistant control when browser actions are running (stopped=%s)', async stopped => {
+  const { runtime } = testRuntime();
+  const api: StudioApiPort = { ...createSampleStudioApi({ runtime }),
+    browserState: async () => ({ ok: true, value: { settings: { backendPluginId: null, sites: {}, stopped },
+      tabs: [{ tabId: 'fixture-tab', origin: 'https://example.test', controller: 'agent' }] } }),
+  };
+  render(createElement(BrowserPage, { api, runtime }));
+  await screen.findByText('https://example.test');
+  expect(Boolean(screen.queryByText('Assistant in control'))).toBe(!stopped);
+});
+
 it('removes a saved posting account from its channel in Browser settings', async () => {
   const { runtime } = testRuntime();
   const origin = 'https://social.example';
@@ -69,7 +80,7 @@ it('removes a saved posting account from its channel in Browser settings', async
   };
   render(createElement(BrowserPage, { api, runtime }));
   expect(await screen.findByText(/@saved/)).toBeDefined();
-  fireEvent.click(screen.getByRole('button', { name: 'Remove posting account for https://social.example' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Remove posting account for social.example' }));
   await waitFor(() => expect(screen.queryByText(/@saved/)).toBeNull());
   expect(tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({
     name: 'om_browser_posting_account_set', input: { origin, account: null },
@@ -425,7 +436,12 @@ it('passes the current bind token and shows surface spend approvals in the exist
     expect(f.starts).toEqual([expect.objectContaining({ frontendSessionId: 'frontend', frontendBindToken: 'fixture-current-token' })]);
     expect(f.session.getSnapshot().cards).toHaveLength(1); expect(screen.getByRole('heading', { name: 'Exact spend approval' })).toBeTruthy();
     expect(screen.queryByText('Always allow')).toBeNull(); expect(screen.queryByText('Allow for this chat')).toBeNull();
-    await act(async () => { await f.stop(); }); expect(f.session.getSnapshot().cards).toEqual([]); expect(screen.queryByText('Exact spend approval')).toBeNull(); view.unmount();
+    f.api.approvalCard = async () => ({ ok: true, value: { ...card, allowedChoices: [...card.allowedChoices], decision: 'denied' } });
+    await act(async () => { await f.stop(); });
+    expect(f.session.getSnapshot().cards).toEqual([]);
+    expect(await screen.findByText('Denied · Exact spend approval')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+    view.unmount();
 });
 it('does not insert a different card or dispatch actions from a cancelled surface', async () => {
     const f = browserFixture(); const inserted = vi.fn(); const tool = vi.fn<NonNullable<StudioApiPort['tool']>>(async () => ({ ok: true, value: { status: 'pending', operationId: 'op', cardId: 'card' } }));

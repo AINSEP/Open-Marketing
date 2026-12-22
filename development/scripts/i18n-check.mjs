@@ -35,6 +35,7 @@ const commonSpellings = {
   "Assistant": ["fr"],
   "Audience": ["fr"],
   "Audit: {id}": ["de", "id", "it"],
+  "CLI": ["ar", "bn", "de", "es", "fa", "fr", "hi", "hu", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "th", "tr", "uk", "ur", "zh-CN", "zh-TW"],
   "CAC": ["de", "es", "fr", "id", "it", "pl", "pt-BR", "ru"],
   "Conversions": ["de", "fr"],
   "Dashboard": ["de", "it"],

@@ -12,6 +12,7 @@ import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 import { stubStudioDialogs, testStudio } from './support/studio.js';
 import { renderWithStudioUi as render } from './support/render.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 type Addons = NonNullable<StudioApiPort['addons']>;
 type List = Addons['list'];
@@ -67,7 +68,7 @@ it('P2 moves from the empty Skills panel into Add and stages and clears the sele
   expect((await screen.findByRole('heading', { name: 'No skills installed' })).textContent).toBe('No skills installed');
   await user.click(screen.getByRole('button', { name: 'Add a skill' }));
   const panel = within(await screen.findByRole('tabpanel', { name: 'Add' }));
-  expect(window.location.hash).toBe('#/addons/skills?tab=add');
+  expect(currentRoute()).toBe('#/addons/skills?tab=add');
   const install = panel.getByRole('button', { name: 'Install' });
   expect(install.matches(':disabled')).toBe(true);
   const zip = new File(['sample'], 'owner-skill.zip', { type: 'application/zip' });
@@ -257,6 +258,20 @@ it('P8 announces an empty file listing and offers no phantom file to select', as
   expect((await modal.findByText(message)).getAttribute('role')).toBe('status');
   expect(within(modal.getByRole('navigation', { name: 'Package files' })).queryByRole('button')).toBeNull();
   expect(modal.queryByRole('note')).toBeNull();
+});
+
+it('reloads the open package files dialog when Studio reconnects', async () => {
+  type ReadFiles = NonNullable<Addons['packageFiles']>;
+  const packageFiles = vi.fn<ReadFiles>()
+    .mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Restarting.', retryable: true } })
+    .mockResolvedValue({ ok: true, value: { files: [...files.files], truncated: false } });
+  const props = fixture({ list: pluginList({ items: [addOn] }), packageFiles });
+  const view = render(createElement(PluginsPage, { ...props, reconnectVersion: 0 }));
+  const modal = await inspect(userEvent.setup());
+  await modal.findByText('Package files could not be loaded. Close and try again.');
+  view.rerender(createElement(PluginsPage, { ...props, reconnectVersion: 1 }));
+  expect(await modal.findByText('# Greetings')).toBeTruthy();
+  expect(packageFiles).toHaveBeenCalledTimes(2);
 });
 
 it('P9 cancels file inspection on close and keeps the new listing after the closed response finishes', async () => {

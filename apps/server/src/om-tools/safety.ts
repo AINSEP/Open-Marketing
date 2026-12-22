@@ -3,11 +3,13 @@ import { resourceId } from '../om-tool-schema.js';
 import { z } from 'zod';
 import { paidSendingAllowanceSchema } from '@open-marketing/safety';
 import { readCard } from '../cli/approval.js';
-import { readApprovals, type OwnerServices } from '../inbound/owner.js';
+import { readApprovals, resumeInput, type OwnerServices } from '../inbound/owner.js';
 import { routes } from '../cli/http.js';
 import { localFailure } from '../composition/local-auth.js';
 import type { OmFeatureServices } from './feature-services.js';
-import { serviceDefinition } from './service-definition.js';
+import { scopedReadContext, serviceDefinition } from './service-definition.js';
+
+const accountNameWaitMs = 5000;
 
 export function safetyReadDefinitions({ services }: { services: OwnerServices }) {
     const empty = z.strictObject({});
@@ -87,8 +89,41 @@ Arguments: Use the exact external ad account ID. An assistant needs the owner's 
 Returns: A halt receipt with haltId and remoteStatus. Verify remoteStatus before relying on the platform stop.
 Side effects: Commits the local halt first and attempts supported remote stops. A pending or uncertain remote status does not establish that the platform stopped.
 Fails when: The requested halt or remote stop target lacks account authority (forbidden), or the stop target list is invalid (invalid_input)`, schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
+            prepareReview: exactApproval && (async ({ context, value, signal }) => {
+                // An emergency stop never waits on the ad platform for a name; the account ID identifies it too.
+                const lookup = AbortSignal.timeout(accountNameWaitMs);
+                const label = await services.accountLabel?.({ context: scopedReadContext({ context }), accountId: value.accountId },
+                    { signal: signal ? AbortSignal.any([signal, lookup]) : lookup });
+                const name = label?.ok ? label.value : value.accountId;
+                return accountReview({ accountId: value.accountId, title: `Pause all ads on ${name.slice(0, 250)}. Nothing new starts on this account until you resume it.` });
+            }),
             invoke: ({ context, value, signal }) => services.safety.halt({ context, adAccountId: value.accountId }, { signal }) }), exactApproval },
+        resumeDefinition({ services, exactApproval }),
     ];
+}
+
+function accountReview({ accountId, title }: { accountId: string; title: string }) {
+    return { ok: true as const, value: { reviewTitle: title, reviewFacts: [{ label: 'Account ID', value: accountId }] } };
+}
+
+function resumeDefinition({ services, exactApproval }: { services: OwnerServices; exactApproval?: true }) {
+    return { ...serviceDefinition({ name: 'om_resume_account', schema: resumeInput, ownerRoute: 'resume',
+        outputSchema: routes.resume.schema, policy: 'write', sideEffects: 'local', ownerOnly: true,
+        capability: `End the current local halt for an ad account.
+Use when: The owner wants to resume account dispatch after a halt.
+Don't use when: A paused campaign needs activation; that requires separate approval.
+Arguments: Read the ad account's current halt epoch with om_safety_status. An assistant needs the owner's exact approval.
+Returns: The account ID and resumed status.
+Side effects: Ends only the reviewed local halt. Paused campaigns stay paused.
+Fails when: The reviewed halt epoch is no longer current (conflict).`,
+        prepareReview: exactApproval && (async ({ context, value, signal }) => {
+            const label = await services.accountLabel?.({ context: scopedReadContext({ context }), accountId: value.accountId }, { signal });
+            if (label && !label.ok) return label;
+            const name = (label?.value ?? value.accountId).slice(0, 250);
+            return accountReview({ accountId: value.accountId, title: `Resume ads on ${name}. Paused campaigns stay paused until you turn them on.` });
+        }),
+        invoke: ({ context, value, signal }) => services.safety.resume({ context, adAccountId: value.accountId, haltEpoch: value.haltEpoch }, { signal }),
+    }), exactApproval };
 }
 
 export function paidSendingDefinitions({ services }: { services: Pick<OmFeatureServices, 'paidSending'> }) {

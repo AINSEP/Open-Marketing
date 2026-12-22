@@ -1,5 +1,5 @@
 import type { ApproverContext, ApproverRef, Outcome, CallContext, CallOptions, ConfirmationCard, ApprovalResponse, EffectEnvelope, GenerationAllowanceSettings, GenerationCostQuote, GenerationApprovalRequirement, HaltStopRequest, ServiceContext, Page, PageQuery, Money } from "@open-marketing/contracts";
-import type { EffectRequest, FrozenDispatchRequest, DispatchPermit, HaltReceipt, FrozenGenerationRequest, PlatformLimitEvidence, ActivationLimitEvidence, SafetySnapshot, DispatchAdmission, GenerationReservation, GenerationSettlement, AdSpendCap, AdSpendCapSettings, AdSpendCapView, CutMandate } from "./types.js";
+import type { EffectRequest, FrozenDispatchRequest, DispatchPermit, HaltReceipt, ResumeAccount, ResumeReceipt, FrozenGenerationRequest, PlatformLimitEvidence, ActivationLimitEvidence, SafetySnapshot, DispatchAdmission, GenerationReservation, GenerationSettlement, AdSpendCap, AdSpendCapSettings, AdSpendCapView, CutMandate } from "./types.js";
 /** The host binds timezone validation and owner-local reservation boundaries. */
 export interface SafetyCalendarPort {
  isValidTimezone(required: { timezone: string }): boolean;
@@ -13,6 +13,7 @@ export interface SafetyRepoPort {
  snapshot(required: { context: CallContext; accountId: string }, optional?: CallOptions): Promise<Outcome<SafetySnapshot>>;
  reserve(required: { context: CallContext; request: FrozenDispatchRequest; admission?: DispatchAdmission }, optional?: CallOptions): Promise<Outcome<DispatchPermit>>;
  halt(required: { context: CallContext; adAccountId: string }, optional?: CallOptions): Promise<Outcome<HaltReceipt>>;
+ resume(required: ResumeAccount, optional?: CallOptions): Promise<Outcome<ResumeReceipt>>;
  getHalt(required: { context: CallContext; accountId: string }, optional?: CallOptions): Promise<Outcome<HaltReceipt>>;
  setCutMandate(required: { context: CallContext; connectionId: string; accountId: string; granted: boolean }, optional?: CallOptions): Promise<Outcome<void>>;
  listCutMandates(required: { context: CallContext }, optional?: CallOptions): Promise<Outcome<readonly CutMandate[]>>;
@@ -33,10 +34,10 @@ export interface SpendPolicyPort {
 /** Confirmation is explicit and owner-only; presentation alone never creates authority. */
 export interface ConfirmationExchangePort {
  /** Revoke only within the authenticated scope; durable adapters await deletion. */
- revoke(required: { context: CallContext; cardId: string }, optional?: CallOptions): Promise<Outcome<void>>;
+ revoke(required: { context: CallContext; cardId: string; retainDecision?: boolean }, optional?: CallOptions): Promise<Outcome<void>>;
  /** Scoped card reads expose pending, unexpired cards only; get retains exact answered cards. */
  list(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<ConfirmationCard>>>;
- get(required: { context: CallContext; cardId: string }, optional?: CallOptions): Promise<Outcome<ConfirmationCard | null>>;
+ get(required: { context: CallContext; cardId: string; includeDecision?: boolean }, optional?: CallOptions): Promise<Outcome<ConfirmationCard | null>>;
  present(required: { context: CallContext; request: EffectRequest; policyRevision?: number; classification?: ConfirmationCard["classification"] }, optional?: CallOptions): Promise<Outcome<ConfirmationCard>>;
  /** Trusted callers resolve team membership and settings for each answer. Success includes answer audit. */
  confirm(required: { context: CallContext; response: ApprovalResponse; approver: ApproverRef; team?: ApproverContext }, optional?: CallOptions): Promise<Outcome<void>>;

@@ -1,3 +1,4 @@
+/** @vitest-environment jsdom */
 import { it, expect, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -8,6 +9,7 @@ import { parseStudioSnapshot } from "../src/shared/api/index.js";
 import { sampleSnapshot } from "../src/shared/api/sample-data.js";
 import { navigationGroups } from "../src/shared/navigation/index.js";
 import { testRuntime } from "./support/runtime.js";
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 it("structured navigation completes after render and replay does not write twice", async () => {
   const timer = testRuntime(); const paths: string[] = [];
@@ -70,10 +72,10 @@ it("lists only the contributed admin links and keeps host navigation intact", ()
 
 it("keeps Dashboard, Chat and AI Agents above grouped destinations with distinct icons", async () => {
   const { NAV_TOP, NAV_GROUPS, ROUTES, NAV_ICONS } = await import("../src/shared/navigation/index.js");
-  expect(NAV_GROUPS.map(group => group.label)).toEqual(["CREATE", "AUDIENCE", "INSIGHTS", "AUTOMATE", "MARKETPLACE", "ADD-ONS", "SYSTEM"]);
+  expect(NAV_GROUPS.map(group => group.label)).toEqual(["CREATE", "AUDIENCE", "OFFICE", "INSIGHTS", "AUTOMATE", "MARKETPLACE", "ADD-ONS", "SYSTEM"]);
   const targets = [...NAV_TOP, ...navigationGroups({ contributions: addonEntries }).flatMap(group => group.targets)];
   expect(targets).toEqual(["workspaces", "/ai-agents", "/chat", "playground", "creative", "media-library", "campaigns", "/calendar",
-    "/audience", "/inbox", "measure", "/reports", "activity", "/automations", "browser",
+    "/audience", "/inbox", "/docs", "/slides", "/spreadsheets", "/pdf", "measure", "/reports", "activity", "/automations", "browser",
     "/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins",
     "/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/connect", "settings", "appearance", "/settings/forms", "/settings/brand", "/settings/messaging"]);
   expect(new Set(targets).size).toBe(targets.length);
@@ -109,4 +111,25 @@ it('captures initial and committed screen views, ignoring stale/duplicate acknow
   track.mockImplementation(() => { throw new Error('capture'); }); route.select({ target: 'creative' });
   expect(() => route.rendered({ target: 'creative' })).not.toThrow(); expect(route.getSnapshot()).toBe('creative'); route.dispose();
   route.rendered({ target: 'settings' }); expect(track).toHaveBeenCalledTimes(3);
+});
+
+it('writes the browser pathname so an assistant navigation survives reload', async () => {
+  const { browserRoutes } = await import('../src/composition/adapters/browser.js');
+  const host = window;
+  host.history.replaceState(null, '', '/browser#browser');
+  const { runtime } = testRuntime();
+  const route = createNavigationController({ browser: browserRoutes({ host }), timers: runtime.timers, timeoutMs: 5000 });
+  try {
+    const action = route.apply({ input: { kind: 'navigate', actionId: 'open-audience', target: '/audience' } });
+    route.rendered({ target: '/audience' });
+    expect(await action).toMatchObject({ status: 'completed', target: '/audience' });
+    expect(host.location.pathname).toBe('/audience');
+    expect(currentRoute({ host })).toBe('#/audience');
+    const back = Promise.withResolvers<void>();
+    host.addEventListener('hashchange', () => back.resolve(), { once: true });
+    host.history.back();
+    await back.promise;
+    expect(host.location.pathname).toBe('/browser');
+    expect(route.getSnapshot()).toBe('browser');
+  } finally { route.dispose(); host.history.replaceState(null, '', '/'); }
 });

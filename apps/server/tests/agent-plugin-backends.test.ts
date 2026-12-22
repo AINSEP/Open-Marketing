@@ -1594,10 +1594,11 @@ it.each([
 
 it('discovers a sixth uploaded plugin and invokes it with the catalog read floor without a new vendor branch', async () => {
     const f = await capabilityFixture();
+    f.states.get('fixture-sixth')!.displayName = 'Fixture Sixth';
     f.states.get('fixture-sixth')!.metadata = { admitted: false, installOption: 'kept', mailAdapters: [{ id: 'fixture', module: 'mail.mjs', credentialKeys: ['token'], feedback: false }] };
     try {
         const definitions = value({ result: await f.binding.definitions({ context }) });
-        expect(definitions.find(tool => tool.name === 'vendor_fixture_sixth_campaign_status_v1')).toMatchObject({ effects: ['read'], policy: 'read' });
+        expect(definitions.find(tool => tool.name === 'vendor_fixture_sixth_campaign_status_v1')).toMatchObject({ effects: ['read'], policy: 'read', sourcePackage: { id: 'fixture-sixth', name: 'Fixture Sixth' } });
         expect(f.factories()).toBe(0); expect(f.accesses).toEqual([]);
         expect(await f.binding.invokeCapability(f.request)).toEqual({ ok: true, value: f.output });
         expect(Object.keys(f.dependencies()).sort()).toEqual(['clock', 'configuration', 'credentials', 'fetch', 'observer', 'pace', 'wait']);
@@ -2223,6 +2224,26 @@ it('opens Meta discovery, status and paused deployment with mixed legacy admissi
         expect(definitions.some(tool => tool.name === 'om_campaign_activate')).toBe(false);
         expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
     } finally { f.close(); }
+});
+
+it('discovers a specific Meta ad account from the bound accountId', async () => {
+    const f = await fixture({ only: 'meta-ads', fetch: async () => Response.json({
+        account_id: '123', name: 'Sandbox', currency: 'USD', timezone_name: 'America/Los_Angeles',
+    }) });
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
+    f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
+    const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
+    const tools = createOmTools({ definitions: binding.definitions, confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
+    try {
+        const operationId = 'discover-account';
+        const call = { name: 'vendor_meta_ads_accounts_discover', operationId,
+            input: { operationId, connectionId: 'connection', accountId: '123', arguments: {} } };
+        expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true,
+            value: { status: 'completed', output: { accounts: [{ accountId: '123' }] } } });
+        expect(f.calls).toHaveLength(1);
+        expect(JSON.stringify(f.calls[0])).toContain('/act_123?');
+    } finally { await tools.dispose({}); f.close(); }
 });
 
 it('requires an exact owner card for native Instagram publishing with bundled admission', async () => {

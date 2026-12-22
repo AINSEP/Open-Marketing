@@ -48,7 +48,7 @@ export function CampaignSafetyActions(props: { readonly halt?: ReactNode; readon
   const t = useT();
   if (!props.halt && !props.allowance) return null;
   return <section className="domain-section" aria-label={t("Account controls")}><div className="section-heading"><h2>{t("Account controls")}</h2></div>
-    <div className="integration-actions">{props.halt}{props.allowance}</div>
+    <div className="integration-actions account-controls">{props.halt}{props.allowance}</div>
   </section>;
 }
 function renderAllowance({ item, action }: { item: AllowanceView; action: ReactNode }): ReactElement {
@@ -145,9 +145,14 @@ export function CampaignLaunchAction(props: CampaignActivationProps) {
   </div>;
 }
 
+const statusTones: Readonly<Record<string, string>> = { active: "accent", partial: "warning", unknown: "warning", pending: "warning", denied: "danger", disapproved: "danger" };
+
 export function CampaignStatus({ status, deployed }: { status: string; deployed: boolean }) {
   const t = useT();
   const paused = deployed ? "Paused · at ad platform" : "Paused · saved here only";
-  const labels: Readonly<Record<string, string>> = { paused, active: "Active", draft: "Draft" };
-  return <span className="row-status">{t(labels[status] ?? status)}</span>;
+  const labels: Readonly<Record<string, string>> = {
+    paused, active: "Active", draft: "Draft", partial: "Not finished", unknown: "Needs a check", pending: "Sending",
+    denied: "Not sent", ended: "Ended", disapproved: "Rejected by the platform",
+  };
+  return <span className="row-status" data-tone={statusTones[status] ?? "neutral"}>{t(labels[status] ?? status)}</span>;
 }

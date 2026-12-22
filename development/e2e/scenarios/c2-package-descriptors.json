@@ -10,7 +10,7 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Read the active descriptors for Chart.js, ECharts, Recharts, Anthropic, Dropbox, Google and OpenAI. Do not connect or use an external account.",
+      "text": "Read the active descriptors for Chart.js, ECharts, Recharts, Anthropic, Dropbox, Google, OpenAI and Office. Do not connect or use an external account.",
       "reply": "I checked the active package descriptors. These packages expose no embedded skill or callable contribution here."
     }
   ],
@@ -99,7 +99,19 @@
       "after": "addon_agent_plugin_bbdefa2950f49882f295b1285d4fa9de"
     },
     {
-      "after": "addon_agent_plugin_7d3194f79e645c42e4396dda38be0476",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "addon_agent_plugin_5cc3f82838ba7260203e4590ce03d00e",
+            "input": {}
+          }
+        }
+      ],
+      "after": "addon_agent_plugin_7d3194f79e645c42e4396dda38be0476"
+    },
+    {
+      "after": "addon_agent_plugin_5cc3f82838ba7260203e4590ce03d00e",
       "text": [
         "I checked the active package descriptors. These packages expose no embedded skill or callable contribution here."
       ]
@@ -167,6 +179,15 @@
         "result": {
           "status": "completed",
           "output": {"source": {"id": "openai", "kind": "agent-plugin"}, "effects": ["write"], "skills": []}
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "addon_agent_plugin_5cc3f82838ba7260203e4590ce03d00e",
+        "input": {},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"id": "office", "kind": "agent-plugin"}, "skills": []}
         },
         "receipt": {"status": "completed"}
       }

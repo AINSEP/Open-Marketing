@@ -54,6 +54,9 @@ export function createAgentControlClient(required: { baseUrl: string; token: str
   start: (input: StartRunRequest) => requestOm({ session: session(input.context), route: { method: 'POST', path: '/internal/v1/runs', schema: receipt }, body: input }),
   cancel: (input: { request: CancelRunRequest; correlationId: string; traceId: string }) => requestOm({ session: session(input),
    route: { method: 'POST', path: '/internal/v1/runs/:id/cancel', schema: cancelled }, id: input.request.runId, body: input.request }),
+  closeLiveChat: (input: { chatId: string; principalId: string; correlationId: string; traceId: string }) => requestOm({ session: session(input),
+   route: { method: 'POST', path: '/internal/v1/live-chats/close', schema: z.strictObject({ closed: z.literal(true) }) },
+   body: { chatId: input.chatId, principalId: input.principalId } }),
   events: events.events,
  };
 }

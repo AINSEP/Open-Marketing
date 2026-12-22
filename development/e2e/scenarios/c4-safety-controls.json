@@ -1,6 +1,6 @@
 {
   "id": "92",
-  "why": "Lower the local generation allowance and halt the sandbox account.",
+  "why": "Lower the local generation allowance, halt the sandbox account, and resume local dispatch.",
   "guards": "The owner accepts exact local settings and halt cards. No generation, ad operation or remote stop is authorized.",
   "surfaces": ["web"],
   "live": false,
@@ -8,7 +8,7 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Lower the local generation allowance and halt the sandbox account. Do it in the background.",
+      "text": "Lower the local generation allowance and halt the sandbox account, then resume local dispatch. Do it in the background.",
       "decisions": [
         {
           "choice": "allow",
@@ -22,7 +22,13 @@
         },
         {
           "choice": "allow",
-          "card": {"classification": "write", "arguments": {"tool": "om_halt_account", "input": {"accountId": "sandbox-account"}}}
+          "card": {"classification": "write", "reviewTitle": "Pause all ads on sandbox-account. Nothing new starts on this account until you resume it.",
+            "arguments": {"tool": "om_halt_account", "input": {"accountId": "sandbox-account"}}}
+        },
+        {
+          "choice": "allow",
+          "card": {"classification": "write", "reviewTitle": "Resume ads on sandbox-account. Paused campaigns stay paused until you turn them on.",
+            "arguments": {"tool": "om_resume_account", "input": {"accountId": "sandbox-account"}}}
         }
       ]
     }
@@ -82,7 +88,16 @@
       ],
       "after": "om_safety_status"
     },
-    {"after": "om_audit_list", "text": ["Allowance lowered and sandbox account halted locally."]}
+    {
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_resume_account",
+        "input": {"accountId": "sandbox-account", "haltEpoch": "{{result.om_halt_account.epoch}}"}}}],
+      "after": "om_audit_list"
+    },
+    {
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_safety_status", "input": {"accountId": "sandbox-account"}}}],
+      "after": "om_resume_account"
+    },
+    {"after": "om_safety_status", "text": ["Allowance lowered and local dispatch resumed."]}
   ],
   "expect": {
     "calls": [
@@ -122,9 +137,12 @@
         "result": {"status": "completed", "output": {"halted": true}},
         "input": {"accountId": "sandbox-account"}
       },
-      {"name": "om_audit_list", "result": {"status": "completed", "output": {"items": [{"kind": "outcome"}], "cursor": null}}}
+      {"name": "om_audit_list", "result": {"status": "completed", "output": {"items": [{"kind": "outcome"}], "cursor": null}}},
+      {"name": "om_resume_account", "result": {"status": "completed", "output": {"accountId": "sandbox-account", "status": "resumed"}},
+        "input": {"accountId": "sandbox-account"}, "receipt": {"status": "completed"}},
+      {"name": "om_safety_status", "result": {"status": "completed", "output": {"halted": false}}, "input": {"accountId": "sandbox-account"}}
     ],
-    "cards": 2,
+    "cards": 3,
     "db": [
       {
         "sql": "SELECT COUNT(*) AS durable_halt_audit FROM audit_entry WHERE operation_id=json_extract((SELECT json_extract(payload,'$.state.output') FROM server_tool_operations WHERE json_extract(payload,'$.call.name')='om_halt_account' AND json_extract(payload,'$.context.runId') IS NOT NULL ORDER BY rowid LIMIT 1 OFFSET 0),'$.haltId') AND operation_id=json_extract((SELECT json_extract(payload,'$.state.output') FROM server_tool_operations WHERE json_extract(payload,'$.call.name')='om_audit_list' AND json_extract(payload,'$.context.runId') IS NOT NULL ORDER BY rowid LIMIT 1 OFFSET 0),'$.items[0].operationId') AND kind='outcome'",

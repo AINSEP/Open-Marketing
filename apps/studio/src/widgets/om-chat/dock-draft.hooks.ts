@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { useChatPane } from '@jini-ai/chat/react';
 import { useComposerVoiceInput } from '@jini-ai/voice/react';
@@ -14,7 +14,7 @@ export const queuedMessageSelector = '[data-testid="chat-pane-queued"]';
 /** Retain safe unsent text while the dock is closed.
  * History resets get a separate slot; token-shaped text is discarded before retention.
  */
-export function useDockDraft(required: { state: ChatState; open: boolean; toggle(): void; panelRef: RefObject<HTMLElement | null>; prefill?: { text: string }; focusRequest?: number }) {
+export function useDockDraft(required: { state: ChatState; open: boolean; toggle(): void; panelRef: RefObject<HTMLElement | null>; prefill?: { text: string }; focusRequest?: number; available: boolean }) {
   const saved = useRef<{ key: string; text: string } | null>(null);
   const voice = useComposerVoiceInput<NonNullable<NonNullable<ChatPaneProps['composerHandle']>['current']>>();
   const handle = voice.composerHandle;
@@ -44,30 +44,33 @@ export function useDockDraft(required: { state: ChatState; open: boolean; toggle
   return { text, handle, voice, toggle, hasInput };
 }
 
-/** A route focus request waits for the shared dock's composer to mount. */
-function useComposerFocus({ focusRequest, open, panelRef }: { focusRequest?: number; open: boolean; panelRef: RefObject<HTMLElement | null> }) {
+/** A route focus request waits for the workspace to load: before that the composer is disabled and boot
+ * history still replaces it. */
+function useComposerFocus({ focusRequest, open, panelRef, available }: { focusRequest?: number; open: boolean; panelRef: RefObject<HTMLElement | null>; available: boolean }) {
   const used = useRef(0);
   useEffect(() => {
-    if (!open || !focusRequest || used.current === focusRequest) return;
+    if (!open || !available || !focusRequest || used.current === focusRequest) return;
     const composer = panelRef.current?.querySelector<HTMLTextAreaElement>('textarea.jini-composer-input');
     if (!composer) return;
     composer.focus();
     used.current = focusRequest;
-  }, [focusRequest, open, panelRef]);
+  }, [focusRequest, open, available, panelRef]);
 }
 
-/** Jini publishes its composer handle after mount. Each shortcut appends once to the editable draft. */
-function useDraftPrefill({ prefill, open, handle, panelRef, key }: {
-  prefill?: { text: string }; open: boolean; handle: NonNullable<ChatPaneProps['composerHandle']>;
+/** Jini publishes its composer handle after mount. Each shortcut appends once to the editable draft.
+ * The pane is keyed by the transcript, which boot hydration and history restore replace, so a shortcut
+ * pressed before the workspace loads is held until then instead of being written into a doomed composer. */
+function useDraftPrefill({ prefill, open, handle, panelRef, key, available }: {
+  prefill?: { text: string }; open: boolean; available: boolean; handle: NonNullable<ChatPaneProps['composerHandle']>;
   panelRef: RefObject<HTMLElement | null>; key: string;
 }) {
   const used = useRef<typeof prefill>(undefined);
   useEffect(() => {
-    if (!open || !prefill || used.current === prefill || !handle.current) return;
+    if (!open || !available || !prefill || used.current === prefill || !handle.current) return;
     used.current = prefill;
     if (prefill.text) handle.current.insertText(prefill.text);
     panelRef.current?.querySelector<HTMLTextAreaElement>('textarea.jini-composer-input')?.focus();
-  }, [prefill, open, handle, panelRef, key]);
+  }, [prefill, open, available, handle, panelRef, key]);
 }
 function safeDraft(required: { value: string }): boolean {
   return !mayHoldToken({ text: required.value }) && isSafeUiValue({ value: required.value, maxCharacters: 65536 });
@@ -133,7 +136,7 @@ function saveDraft({ storage, drafts, slot, text }: { storage: DraftStorage; dra
   writeDrafts({ storage, drafts });
 }
 
-type DraftVisit = { slot: string; text: string };
+type DraftVisit = { slot: string; text: string; storage: DraftStorage };
 
 function reattachingText({ slot, text, previous, pending }: {
   slot: string; text: string; previous: DraftVisit | null; pending?: string;
@@ -166,18 +169,27 @@ function syncDraft({ storage, slot, text, previous, setDraft }: {
   writeDrafts({ storage, drafts });
 }
 
-/** Keep safe drafts per chat in the tab. The unbound slot survives a reload that reattaches a run
+/** Keep safe drafts per chat and workspace. The unbound slot survives a reload that reattaches a run
  * before its chat ID is known, and moves into that chat once the ID arrives. */
-export function useConversationDraft({ storage, conversationId, draft, setDraft }: {
-  storage?: DraftStorage; conversationId: string | null; draft: string; setDraft: SetDraft;
+export function useConversationDraft({ storage: host, workspace, conversationId, draft, setDraft }: {
+  storage?: DraftStorage; workspace?: string; conversationId: string | null; draft: string; setDraft: SetDraft;
 }) {
+  const storage = useMemo(() => {
+    if (!host || !workspace) return host;
+    const suffix = ':' + encodeURIComponent(workspace);
+    return {
+      getItem: (key: string) => host.getItem(key + suffix),
+      setItem: (key: string, value: string) => host.setItem(key + suffix, value),
+      removeItem: (key: string) => host.removeItem(key + suffix),
+    };
+  }, [host, workspace]);
   const last = useRef<DraftVisit | null>(null);
   const slot = draftSlot({ conversationId });
   useLayoutEffect(() => {
     if (!storage || slot === undefined) return;
-    const previous = last.current;
+    const previous = last.current?.storage === storage ? last.current : null;
     if (previous?.slot === slot && previous.text === draft) return;
-    last.current = { slot, text: draft };
+    last.current = { slot, text: draft, storage };
     try { syncDraft({ storage, slot, text: draft, previous, setDraft }); }
     catch { /* The mounted composer retains its draft when storage is blocked. */ }
   }, [storage, slot, draft, setDraft]);

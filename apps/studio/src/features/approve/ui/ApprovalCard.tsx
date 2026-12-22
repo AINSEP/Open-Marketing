@@ -1,3 +1,4 @@
+import { useT } from '@jini-ai/ui';
 import { useApprovalText } from '../model/approval-text.js';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { useActivationSummary, useLaunchSummary } from "../model/rules.js";
@@ -11,11 +12,18 @@ type CardProps = ApprovalCardProps & { preview?: Preview; titleId?: string };
 
 /** Server-owned exact review card, rendered with native accessible controls. */
 export function ApprovalCard(props: CardProps) {
+  const t = useApprovalText();
   const card = useApprovalCard(props);
+  if (props.card.decision) return <details className="approval-card om-chat-approval">
+    <summary>{t(props.card.decision === 'approved' ? 'Approved' : 'Denied')} · {card.reviewTitle ?? props.preview?.title ?? card.title}</summary>
+    {props.preview?.description && <p>{props.preview.description}</p>}
+    {card.reviewFacts && <dl className="approval-review-facts">{card.reviewFacts.map(renderReviewFact)}</dl>}
+    <ReviewDetails card={card} compact expanded={false} />
+  </details>;
   if (card.plain) return <article className="approval-card" aria-label={card.title}>
     <h3 id={props.titleId}>{card.title}</h3>
     <Choices card={card} />
-    <p role="status" className="card-status">{card.statusText}</p>
+    <DecisionStatus card={card} />
   </article>;
   if (card.reviewTitle || card.reviewFacts?.length) return <ReadableReview card={card} titleId={props.titleId} />;
   return <ExactReview card={card} props={props} />;
@@ -48,7 +56,7 @@ function ReadableReview({ card, titleId }: { card: Card; titleId?: string }) {
     {card.draft && <PreviewDraft preview={{ content: card.draft.content, media: card.draft.media }} />}
     <ReviewDetails card={card} compact expanded={false} />
     <Choices card={card} />
-    {card.disabled && <p role="status" className="card-status">{card.statusText}</p>}
+    {card.disabled && <DecisionStatus card={card} />}
   </article>;
 }
 
@@ -63,7 +71,7 @@ function ReviewBody({ card, preview, launch, activation }: { card: Card; preview
     {activation && <ActivationReview activation={activation} capEdit={card.capEdit} />}
     <ReviewDetails card={card} compact={compact || Boolean(launch)} expanded={!summarized} />
     <Choices card={card} compact={compact} />
-    {(!compact || card.disabled) && <p role="status" className="card-status">{card.statusText}</p>}
+    {(!compact || card.disabled) && <DecisionStatus card={card} />}
   </>;
 }
 
@@ -118,6 +126,13 @@ function ReviewDetails({ card, compact, expanded }: { card: Card; compact: boole
   return <><p className="muted">{t('Review the exact arguments before deciding.')}</p>
     <pre data-agent-private aria-label={t('Exact arguments')}>{card.argumentsText}</pre>
     {card.valid && <details data-agent-private><summary>{t('Operation and argument digest')}</summary><code>{card.operationId}</code><code>{card.digest}</code></details>}</>;
+}
+
+function DecisionStatus({ card }: { card: Card }) {
+  const t = useT();
+  return <p role="status" className="card-status">{card.needsSignIn
+    ? <><span>{t("This browser isn't signed in to approve")}</span> <a href="/signin">{t('Sign in')}</a></>
+    : card.statusText}</p>;
 }
 
 function Choices({ card, compact }: { card: Card; compact?: boolean }) {

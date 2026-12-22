@@ -7,7 +7,6 @@ export type ShareTarget = { item: Item; element: HTMLElement };
 const panelHandle = ({ id }: { id: 'library' | 'trash' }) =>
     '[data-agent-element="' + pageTabHandle({ page: 'media-library', kind: 'panel', id }) + '"]:not([hidden])';
 const library = panelHandle({ id: 'library' });
-const trash = panelHandle({ id: 'trash' });
 const card = '[data-jini-part="media.card"][data-media-id]';
 const lightbox = '[data-jini-part="media.lightbox"]';
 const mediaContent = '[src^="/api/media/"], a[href^="/api/media/"]';
@@ -24,10 +23,9 @@ function lightboxTarget({ element, active }: { element: HTMLElement; active: boo
     if (match) return { item: { id: decodeURIComponent(match[1]), active, title: element.querySelector('h2')?.textContent ?? '' }, element };
 }
 function targets({ node }: { node: HTMLElement }): ShareTarget[] {
-    const activePanel = node.querySelector(library);
-    const panel = activePanel ?? node.querySelector(trash);
+    const panel = node.querySelector(library);
     if (!panel) return [];
-    const active = activePanel !== null;
+    const active = true;
     const cards = Array.from(panel.querySelectorAll<HTMLElement>(card + ' .jini-media-card-meta'));
     const result = cards.flatMap(element => cardTarget({ element, active }) ?? []);
     const preview = panel.querySelector<HTMLElement>(lightbox + '[open]');

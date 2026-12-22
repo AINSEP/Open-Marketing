@@ -8,7 +8,7 @@ import type { BrowserBackendList, BrowserCompanionInstallation } from '@open-mar
 import { createMailAdapterContext, createMailProviderRegistry } from '@jini-ai/platform/mail';
 import type { MailProviderModule, MailerSendResult } from '@jini-ai/platform/mail';
 import { fetchTextWithTimeout } from '@jini-ai/platform/fetch-with-timeout';
-import { appErrorSchema, campaignDeploymentReceiptSchema, pluginToolSchema, capabilityCatalog, pluginConfigurationSchema, pluginConnectionConfigurationSchema, capabilityIdSchema, capabilityEnvelopeSchema, effectiveCapabilityEffects, callContextSchema, addonToolEffectsSchema, boundedJsonSchema, generationCostQuoteSchema, moneySchema, dailyLimitRequirementSchema, haltStopRequestSchema, idSchema, mailManifestExtensionSchema, browserManifestExtensionSchema, moneyExposureSchema, parseBoundary, scopeSchema, toolDescriptorSchema } from '@open-marketing/contracts';
+import { appErrorSchema, campaignDeploymentReceiptSchema, pluginToolSchema, capabilityCatalog, pluginConfigurationSchema, pluginConnectionConfigurationSchema, capabilityIdSchema, capabilityEnvelopeSchema, effectiveCapabilityEffects, callContextSchema, addonToolEffectsSchema, boundedJsonSchema, generationCostQuoteSchema, moneySchema, dailyLimitRequirementSchema, haltStopRequestSchema, idSchema, mailManifestExtensionSchema, browserManifestExtensionSchema, moneyExposureSchema, parseBoundary, scopeSchema, toolDescriptorSchema, toolDisplayNameSchema } from '@open-marketing/contracts';
 import type { BrowserDriverDescriptor, AddonKind, Page, PageQuery, CampaignDeploymentReceipt, CampaignDeploymentRequired, CallableCapabilityId, CapabilityInput, CapabilityOutput, CapabilityEnvelope, PluginCapabilitiesFactory, PluginToolsFactory, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilityDependencies, PluginCapability, CallContext, CallOptions, ClockPort, HaltStopPermit, IdPort, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { digestArguments, effectRequestSchema } from '@open-marketing/safety';
 import type { AccountDispatchLockPort, SafetyRepoPort, SafetyService } from '@open-marketing/safety';
@@ -216,12 +216,13 @@ function messageSendDefinition(required: { dependencies: Dependencies }): OmTool
     return { name: 'om_message_send', bindOperationId: true, capability: 'Send one message', description: `Send one exact message to a known contact after owner approval.
 Use when: The user has reviewed the recipient, channel and content and wants the message sent.
 Don't use when: You only want to see how many SMS segments the text uses — use om_message_preview instead.
+To reach everyone with a tag or in a segment: One call reaches one contact. List the people first with om_audience_segment_members or om_leads_list, then send to each of them.
 Arguments: Use the connection and account IDs from om_message_connections, and the recipient's international phone number. maxCost is the approved ceiling in USD cents.
 Returns: A delivery result with status and deliveryId when available. Read reason on failed results and reconcile unknown delivery before retrying.
 Side effects: May send the reviewed message and incur charges within the approved ceiling after consent checks. It does not add contacts or consent.
 Fails when: The message input is invalid (invalid_input) or sending is unavailable in local mode (not_implemented). Policy refusals are returned as failed with a reason.`,
         search: { keywords: ['deliver text', 'send SMS', 'send message', 'text a contact'],
-            queries: ['Send this reminder to the recipient we reviewed.', 'Deliver the approved SMS to this customer.'] },
+            queries: ['Send this reminder to the recipient we reviewed.', 'Deliver the approved SMS to this customer.', 'Text everyone tagged VIP.', 'Send this message to a tag.'] },
         effects: ['send'], policy: 'write', ownerOnly: true, revision: '1', unavailableReason,
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(messageSendSchema, { io: 'input' })),
         parse: input => parseBoundary({ schema: messageSendSchema, input: input.input }),
@@ -1471,7 +1472,8 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
     }
     const name = 'vendor_' + pluginId.replaceAll('-', '_') + '_' + contribution.name.replaceAll('.', '_');
     const unavailableReason = contribution.unavailableReason ?? unavailable({ dependencies, policy });
-    return { name, description: contribution.description, sourcePackage: { id: pluginId, name: pluginId }, capability: pluginId + ': ' + contribution.name,
+    return { name, description: contribution.description, sourcePackage: { id: pluginId, name: toolDisplayNameSchema.safeParse(state.displayName).data ?? pluginId },
+        capability: pluginId + ': ' + contribution.name,
         effects, policy, revision: state.revision, bindOperationId: true, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), unavailableReason,
         modelInputSchema: toolDescriptorSchema.shape.inputSchema.safeParse(modelSelectionInput({ inputSchema, metadata: state.metadata, name: contribution.name })).data,
         ...(contribution.name === deploymentName ? { exactApproval: true as const } : {}),
