@@ -469,8 +469,8 @@ it('authenticates image uploads before body reads and enforces the raw 25 MiB ca
 
 it.each([
     { code: 'invalid_input', message: 'Unsupported image format', status: 400, expected: 'Unsupported image format' },
-    { code: 'unavailable', message: 'private upstream failure', status: 503, expected: 'Image upload unavailable' },
-])('returns the safe image upload refusal for $code', async ({ code, message, status, expected }) => {
+    { code: 'unavailable', message: 'database is locked', status: 503, expected: 'database is locked' },
+])('returns the real image upload refusal for $code', async ({ code, message, status, expected }) => {
     const f = await ownerFixture({});
     f.services.media = { uploadImage: vi.fn().mockResolvedValue({ ok: false, error: { code, message } }) };
     try {

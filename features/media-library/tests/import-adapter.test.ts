@@ -44,9 +44,9 @@ it('MIME comes from actual bytes, ignoring a hostile header and filename', async
 it('reports confirmed 404, size and format refusals before any canonical publication', async () => {
   const responses = [
     { response: { ...imageResponse, status: 404, bodyText: 'opaque-remote-body' }, code: 'invalid_input', message: 'Image source returned HTTP 404. Request a fresh URL.' },
-    { response: { ...imageResponse, bodyBytes: undefined }, code: 'invalid_input', message: 'Image source did not return a supported image' },
+    { response: { ...imageResponse, bodyBytes: undefined }, code: 'invalid_input', message: expect.stringContaining('no raw bytes') },
     { response: { ...imageResponse, bodyBytesTruncated: true }, code: 'limit_exceeded', message: 'Image exceeds the import size limit' },
-    { response: { ...imageResponse, bodyBytes: Uint8Array.from(Buffer.from('<html>not an image</html>')) }, code: 'invalid_input', message: 'Image source did not return a supported image' },
+    { response: { ...imageResponse, bodyBytes: Uint8Array.from(Buffer.from('<html>not an image</html>')) }, code: 'invalid_input', message: expect.stringContaining('is not an importable file') },
   ];
   for (const { response, code, message } of responses) {
     const fixture = importFixture(); fixture.reply({ response });

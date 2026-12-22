@@ -8,7 +8,7 @@ import { chatAttachmentSchema, chatDocumentExtension, chatDocumentMaxBytes, chat
 import type { CallContext, CallOptions, Outcome, Scope, ObserverPort } from '@open-marketing/contracts';
 import type { GuardedAssetImportPort, ImageInspectionPort, JiniMediaDependencies } from './ports.js';
 import type { AssetImportRequest, ImageInspectionLimits, ImportedAsset } from './types.js';
-import { boundary, MediaBoundaryFailure } from './boundary.js';
+import { boundary, causeMessage, MediaBoundaryFailure } from './boundary.js';
 import { createJiniBlobStore } from './blob-adapter.js';
 import { createJiniMediaAdapter } from './jini-media.js';
 import { DEFAULT_IMAGE_LIMITS, IMAGE_CONTENT_TYPES, imageLimitsSchema, inspectBounded } from './image-inspection.js';
@@ -83,7 +83,7 @@ async function importCanonical(required: ImportCall, optional?: ImportOptions): 
   if (existing.value) return inspectExisting({ ...required, asset: existing.value });
   const fetched = await Promise.resolve().then(() => fetchCanonicalImage(required)).catch(error => {
     if (!(error instanceof MediaImportValidationError)) throw error;
-    throw new MediaBoundaryFailure({ error: { code: 'invalid_input', message: 'Image source did not return a supported image', retryable: false } });
+    throw new MediaBoundaryFailure({ error: { code: 'invalid_input', message: causeMessage({ error }), retryable: false } });
   });
   const bytes = fetched.bytes.slice();
   if (required.request.expectedDigest && createHash('sha256').update(bytes).digest('hex') !== required.request.expectedDigest) return fail({ code: 'conflict', message: 'Import digest mismatch' });
@@ -104,7 +104,7 @@ async function admitImage(required: Pick<ImportCall, 'scope' | 'dependencies' | 
   const contentType = sniffContentType({ bytes: required.bytes });
   if (!required.contentTypes.includes(contentType)) return fail({ code: 'invalid_input', message: 'Unsupported image format' });
   const inspected = await inspectBounded({ ...required, contentType, limits: required.imageLimits });
-  if (!inspected.ok) return origin && inspected.error.code === 'limit_exceeded' ? fail({ code: 'limit_exceeded', message: 'Image exceeds the import size limit' }) : inspected;
+  if (!inspected.ok) return inspected;
   const media = createJiniMediaAdapter({ scope: required.scope, dependencies: required.dependencies });
   const existing = kind ? success({ value: null }) : await media.findByDigest({ context, contentDigest: createHash('sha256').update(bytes).digest('hex') }, options);
   if (!existing.ok) return existing;
@@ -167,7 +167,7 @@ function guardedTransport(required: ImportCall): FetchImageRequired['outboundGua
       throw new MediaBoundaryFailure({ error: { code: 'forbidden', message: 'Image source blocked by outbound policy', retryable: false } });
     }
     if (reply.status === 404) throw new MediaBoundaryFailure({ error: { code: 'invalid_input', message: 'Image source returned HTTP 404. Request a fresh URL.', retryable: false } });
-    if (reply.status < 200 || reply.status >= 300) throw new MediaBoundaryFailure({ error: { code: 'invalid_input', message: 'Image source request refused', retryable: false } });
+    if (reply.status < 200 || reply.status >= 300) throw new MediaBoundaryFailure({ error: { code: 'invalid_input', message: `Image source request refused with HTTP ${reply.status}`, retryable: false } });
     const clipped = reply.bodyBytesTruncated ?? reply.bodyTruncated === true;
     if (clipped || (reply.bodyBytes?.byteLength ?? 0) > required.maxBytes) {
       throw new MediaBoundaryFailure({ error: { code: 'limit_exceeded', message: 'Image exceeds the import size limit', retryable: false } });
