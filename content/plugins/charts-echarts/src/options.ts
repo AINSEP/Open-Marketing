@@ -87,7 +87,10 @@ export function chartOption(input: OptionsInput): EChartsOption {
   if (spec.kind === 'pie') return pie({ input, base, theme, categories, top, formatValue });
   if (spec.kind === 'funnel') return { ...base, series: [{
     type: 'funnel', sort: 'none', top, bottom: 12, name: spec.series[0]!.label ?? spec.series[0]!.key,
-    data: slices({ spec, categories }), label: { color: theme.text },
+    left: 12, right: 132, minSize: '20%', gap: 2,
+    data: slices({ spec, categories }),
+    label: { show: true, position: 'right', color: theme.text,
+      formatter: ({ name, value }) => name + ': ' + formatValue({ value }) },
   }] };
   const showLegend = spec.series.length > 1 && spec.kind !== 'combo';
   const axes = cartesian({ input, theme, categories, top, bottom: showLegend || spec.kind === 'heatmap' ? 37 : 7 });

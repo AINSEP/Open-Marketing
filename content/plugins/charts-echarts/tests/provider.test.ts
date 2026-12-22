@@ -48,6 +48,21 @@ it('keeps funnel stage order and zeros', () => {
   expect(vendor.setOption.mock.lastCall![0].series).toEqual([expect.objectContaining({ type: 'funnel', sort: 'none', data: [{ name: '2026-10-25', value: 0 }, { name: '2026-10-01', value: 3 }] })]);
   instance.destroy({});
 });
+it('makes small funnel stages visible and labels them with their actual values', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'funnel', categoryKey: 'stage', format: { locale: 'en-US' }, series: [{ key: 'count' }],
+    data: [{ stage: 'Impressions', count: 316000 }, { stage: 'Clicks', count: 9900 }, { stage: 'Orders', count: 424 }],
+  } }) });
+  const [funnel] = vendor.setOption.mock.lastCall![0].series;
+  expect(funnel.minSize).toBe('20%');
+  expect(funnel.data).toEqual([
+    { name: 'Impressions', value: 316000 }, { name: 'Clicks', value: 9900 }, { name: 'Orders', value: 424 },
+  ]);
+  expect(funnel.label.formatter(funnel.data[0])).toBe('Impressions: 316,000');
+  expect(funnel.label.formatter(funnel.data[1])).toBe('Clicks: 9,900');
+  expect(funnel.label.formatter(funnel.data[2])).toBe('Orders: 424');
+  instance.destroy({});
+});
 it('draws one nonnegative series as a donut with category labels and a total', () => {
   const instance = mount({ element: element(), theme, spec: spec({ overrides: { kind: 'pie', series: [{ key: 'a' }] } }) });
   expect(vendor.setOption.mock.lastCall![0]).toMatchObject({
