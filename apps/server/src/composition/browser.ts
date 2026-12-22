@@ -28,6 +28,11 @@ import { backendSelectionInput, backendValues, browserSelectionKey, createOwnerB
 export { backendValues, createOwnerBrowserSettings } from './browser-settings.js';
 
 type Db = Pick<SqlSession, 'query'>;
+function eitherCapabilities({ preferred, other }: { preferred: BrowserCapabilities; other: BrowserCapabilities }): BrowserCapabilities {
+    const optional = { ...preferred.optional };
+    for (const name of Object.keys(optional) as (keyof typeof optional)[]) optional[name] ||= other.optional[name];
+    return { ...preferred, optional, missing: preferred.missing.filter(item => other.missing.includes(item)) };
+}
 type Loader = (required: { context: CallContext; pluginId: string }) => Promise<Outcome<BrowserDriverModule>>;
 type ChannelOpener = (required: { command: string; args: readonly string[] }) => Promise<McpStdioChannel>;
 type Lister = (required: { context: CallContext }) => Promise<Outcome<BrowserBackendList>>;
@@ -192,13 +197,19 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         openChannel: createStdioChannelOpener({ env: required.env }), openCdpRelay: desktop.open });
     const automaticByRun = new Map<string, Promise<boolean>>();
 
-    async function companionReachable({ context }: { context: CallContext }): Promise<boolean> {
+    /** Reads the companion's registration only; nothing is started. */
+    async function companionInstalled({ context }: { context: CallContext }): Promise<boolean> {
         if (!plugins) return false;
         try {
             const loaded = await load({ context, pluginId: companionBackendId });
             if (!loaded.ok) return false;
-            const installation = browserCompanionInstallationSchema.safeParse(await loaded.value.probe?.({}));
-            if (installation.data !== 'installed') return false;
+            return browserCompanionInstallationSchema.safeParse(await loaded.value.probe?.({})).data === 'installed';
+        } catch { return false; }
+    }
+
+    async function companionReachable({ context }: { context: CallContext }): Promise<boolean> {
+        try {
+            if (!await companionInstalled({ context })) return false;
             const driver = await backends.port.resolve({ context, backendId: companionBackendId });
             return driver.ok && (await checkReadiness({ driver: driver.value })).ok;
         } catch { return false; }
@@ -216,16 +227,20 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         return detected;
     }
 
+    /** Anything but an untouched default is the owner's own choice. */
+    async function ownerChose({ context, backendPluginId }: { context: CallContext; backendPluginId: string }): Promise<boolean> {
+        if (backendPluginId !== fallbackBackendId) return true;
+        const explicit = await readSetting({ db: required.db, context, key: browserSelectionKey });
+        if (explicit.ok && explicit.value === true) return true;
+        // Older Studio saves persisted a backend values row even when every option used its default.
+        const legacy = await readSetting({ db: required.db, context, key: valuesKey({ pluginId: backendPluginId }) });
+        return legacy.ok && legacy.value !== undefined;
+    }
+
     async function effectiveBackend({ context, settings: saved }: { context: CallContext; settings: BrowserSettings }) {
         const backendPluginId = saved.backendPluginId;
         if (backendPluginId === null) return { backendPluginId, reason: 'The owner cleared the browser selection in Settings.' };
-        const ownerChoice = { backendPluginId, reason: 'The owner chose this browser in Settings.' };
-        if (backendPluginId !== fallbackBackendId) return ownerChoice;
-        const explicit = await readSetting({ db: required.db, context, key: browserSelectionKey });
-        if (explicit.ok && explicit.value === true) return ownerChoice;
-        // Older Studio saves persisted a backend values row even when every option used its default.
-        const legacy = await readSetting({ db: required.db, context, key: valuesKey({ pluginId: backendPluginId }) });
-        if (legacy.ok && legacy.value !== undefined) return ownerChoice;
+        if (await ownerChose({ context, backendPluginId })) return { backendPluginId, reason: 'The owner chose this browser in Settings.' };
         if (await detectCompanion({ context })) return { backendPluginId: companionBackendId, reason: 'AINSEP is connected in your everyday Chrome.' };
         return { backendPluginId, reason: 'Playwright is the fallback because the AINSEP companion is unavailable.' };
     }
@@ -238,15 +253,25 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         effectiveBackend: async input => (await effectiveBackend(input)).backendPluginId,
         agentTask: required.agentTask ?? (() => localFailure({ code: 'forbidden', message: 'Browser task unavailable' })) });
 
-    async function capabilities(input: { context: CallContext }): Promise<Outcome<BrowserCapabilities>> {
-        const current = await settings.get(input);
-        if (!current.ok) return current;
-        const { backendPluginId } = await effectiveBackend({ ...input, settings: current.value });
-        if (!backendPluginId) return localFailure({ code: 'unavailable', message: pickBrowser });
-        const driver = await backends.port.resolve({ context: input.context, backendId: backendPluginId });
+    async function declaredCapabilities(input: { context: CallContext; backendId: string }): Promise<Outcome<BrowserCapabilities>> {
+        const driver = await backends.port.resolve(input);
         if (!driver.ok) return localFailure({ code: 'unavailable', message: driver.error.message.replace(/^browser\.no_backend: /, '') });
         const declared = browserCapabilitiesSchema.safeParse(driver.value.capabilities({}));
         return declared.success ? ok({ value: declared.data }) : localFailure({ code: 'unavailable', message: 'The selected browser declares unsupported capabilities' });
+    }
+
+    /** Listing tools must not start a companion, so an automatic choice declares what either browser can do; the browser
+     * that then runs an action still refuses what it does not support. */
+    async function capabilities({ context }: { context: CallContext }): Promise<Outcome<BrowserCapabilities>> {
+        const current = await settings.get({ context });
+        if (!current.ok) return current;
+        const { backendPluginId } = current.value;
+        if (!backendPluginId) return localFailure({ code: 'unavailable', message: pickBrowser });
+        const saved = await declaredCapabilities({ context, backendId: backendPluginId });
+        if (await ownerChose({ context, backendPluginId }) || !await companionInstalled({ context })) return saved;
+        const companion = await declaredCapabilities({ context, backendId: companionBackendId });
+        if (!companion.ok) return saved;
+        return saved.ok ? ok({ value: eitherCapabilities({ preferred: saved.value, other: companion.value }) }) : companion;
     }
     async function chooseBackend(input: { context: CallContext; request: z.infer<typeof backendBodySchema> }, options?: CallOptions): Promise<Outcome<BrowserSettings>> {
         const { context, request: { backendPluginId: pluginId, values } } = input;
@@ -290,7 +315,9 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         const state = await service.state(input, input.options);
         if (!state.ok) return state;
         const accounts = await postingAccounts.list(input);
-        return accounts.ok ? ok({ value: { ...state.value, postingAccounts: accounts.value } }) : accounts;
+        if (!accounts.ok) return accounts;
+        const chosen = await effectiveBackend({ context: input.context, settings: state.value.settings });
+        return ok({ value: { ...state.value, effectiveBackend: chosen, postingAccounts: accounts.value } });
     }
     type Handler = (input: RouteInput) => Promise<Outcome<unknown>>;
     const routes: Readonly<Record<string, Handler>> = {
