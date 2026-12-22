@@ -1,4 +1,5 @@
 import { formatter, metricFormat } from './metrics.js';
+import { dateLabels } from './category-labels.js';
 import { axisNames } from './axis-names.js';
 import type { EChartsOption, TooltipComponentOption } from 'echarts';
 import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts';
@@ -163,6 +164,9 @@ function cartesian({ input, theme, categories, top, bottom }: {
   const height = element.clientHeight || 280;
   const names = axisNames({ spec });
   const slot = Math.floor((width - (combo ? 110 : 60)) / Math.max(1, categories.length));
+  const formatDate = dateLabels({ categories, locale: spec.axes?.x?.format?.locale ?? spec.format?.locale });
+  const ticks = formatDate ? { interval: 'auto' as const, formatter: (value: string) => formatDate({ value }) }
+    : { interval: slot < 24 ? 'auto' as const : 0, width: Math.max(36, Math.floor(slot * 0.82)), overflow: 'truncate' as const };
   const rotate = slot < 44 && categories.length > 1 ? 35 : 0;
   const yLimit = height - 110;
   const primary = { ...valueAxis({ spec, theme, index: 0 }), ...axisTitle({ name: names.y, theme, limit: yLimit }) };
@@ -173,8 +177,7 @@ function cartesian({ input, theme, categories, top, bottom }: {
     xAxis: { type: 'category', data: categories, ...axisTitle({ name: names.x, theme, limit: width - 60 }),
       axisTick: { show: false }, axisLine: { lineStyle: { color: theme.grid } },
       axisLabel: { color: theme.axis, fontSize: 10, fontWeight: 500, margin: 12,
-        interval: slot < 24 ? 'auto' : 0, hideOverlap: true, rotate,
-        width: Math.max(36, Math.floor(slot * 0.82)), overflow: 'truncate', lineHeight: 13 } },
+        ...ticks, hideOverlap: true, rotate, lineHeight: 13 } },
     yAxis: secondary ? [primary, secondary] : primary,
   };
 }

@@ -34,7 +34,7 @@ it.each(['line', 'bar'])('maps %s series, zero and date order without coercion',
   const input = spec({ overrides: { kind } }); const original = JSON.stringify(input);
   const instance = mount({ element: element(), spec: input, theme });
   expect(vendor.setOption).toHaveBeenLastCalledWith(expect.objectContaining({
-    animationDuration: 260, xAxis: expect.objectContaining({ type: 'category', data: ['2026-10-25', '2026-10-01'], axisLabel: expect.objectContaining({ interval: 0 }) }),
+    animationDuration: 260, xAxis: expect.objectContaining({ type: 'category', data: ['2026-10-25', '2026-10-01'], axisLabel: expect.objectContaining({ interval: 'auto' }) }),
     series: [expect.objectContaining({ type: kind, name: 'Visits' }), expect.objectContaining({ type: kind, name: 'b' })],
     tooltip: expect.objectContaining({ renderMode: 'html' }),
   }), { notMerge: true });
@@ -288,4 +288,18 @@ it.each(['$1,234', '12%'])('names the row and column that contain formatted text
   const data = [weeklySpend.data![0], { week: '2026-12-08', spend: text }];
   expect(() => mount({ element: element(), theme, spec: spec({ overrides: { ...weeklySpend, data } }) }))
     .toThrow(/Row 2, column "spend"/);
+});
+
+it.each([
+  { weeks: ['2026-12-01', '2026-12-08'], first: 'Dec 1' },
+  { weeks: ['2026-12-01', '2027-01-01'], first: 'Dec 1, 2026' },
+])('thins ISO date ticks and shows the year only across years', ({ weeks, first }) => {
+  const data = weeks.map(week => ({ week, spend: 98.15 }));
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: { ...weeklySpend, data } }) });
+  const { xAxis } = vendor.setOption.mock.lastCall![0];
+  expect(xAxis.data).toEqual(weeks);
+  expect(xAxis.axisLabel).toMatchObject({ interval: 'auto', hideOverlap: true });
+  expect(xAxis.axisLabel.overflow).toBeUndefined();
+  expect(xAxis.axisLabel.formatter(weeks[0], 0)).toBe(first);
+  instance.destroy({});
 });
