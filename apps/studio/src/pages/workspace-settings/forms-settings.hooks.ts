@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
 import { idSchema } from '@open-marketing/contracts';
+import { useFormCounts } from './form-counts.hooks.js';
 import { useAddonOperation } from '../../shared/api/addon-operation.hooks.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 
@@ -21,6 +22,12 @@ async function read<T>(input: Read & ({ name: 'om_forms_list'; slug?: never } | 
   return input.schema.parse(result.value.output);
 }
 
+/** Publications carry no title, so the public address name is shown as words. */
+export function formTitle({ slug }: { slug: string }) {
+  const words = slug.replace(/[-_]+/g, ' ').trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function useFormsSettings(host: SettingsHost) {
   const [items, setItems] = useState<FormItem[]>([]);
   const [slug, setSlug] = useState('');
@@ -36,7 +43,10 @@ export function useFormsSettings(host: SettingsHost) {
     );
     return () => active.abort();
   }, [host.api, host.runtime]);
-  function row(item: FormItem) { return { ...item, edit: () => setSlug(item.slug) }; }
+  const counts = useFormCounts({ api: host.api, runtime: host.runtime, forms: items });
+  function row(item: FormItem) {
+    return { ...item, ...counts[item.publicationId], title: formTitle({ slug: item.slug }), edit: () => setSlug(item.slug) };
+  }
   return { rows: items.map(row), slug, loading, error, close: () => setSlug('') };
 }
 

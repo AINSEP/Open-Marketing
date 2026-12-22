@@ -8,9 +8,10 @@ export type FormResponse = { id: string; data: Record<string, unknown>; submitte
 // Typed as the forms service's own page, so a renamed field fails the type check.
 const submissions: z.ZodType<Page<FormResponse>> = z.object({ items: z.array(z.object({ id: idSchema, data: z.record(z.string(), z.unknown()), submittedAt: z.string() })).max(100), cursor: idSchema.nullable() });
 type Call = { name: 'om_forms_preview'; input: { slug: string } }
+  | { name: 'om_forms_get'; input: { slug: string } }
   | { name: 'om_forms_submissions'; input: { publicationId: string; allVersions: true; page: { limit: number; cursor?: string } } };
 
-async function read<T>({ host, call, schema }: { host: SettingsHost; call: Call; schema: z.ZodType<T> }): Promise<T | null> {
+export async function read<T>({ host, call, schema }: { host: SettingsHost; call: Call; schema: z.ZodType<T> }): Promise<T | null> {
   const result = await host.api.tool?.({ call: { ...call, operationId: host.runtime.ids.next({}) } }).catch(() => null);
   if (!result?.ok || result.value.status !== 'completed') return null;
   const parsed = schema.safeParse(result.value.output);
