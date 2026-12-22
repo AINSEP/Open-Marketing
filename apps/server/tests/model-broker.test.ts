@@ -321,6 +321,19 @@ for (const transport of ['memory', 'http'] as const) describe('model broker / ' 
         } finally { await f.dispose(); }
     });
 
+    it('records why a request failed before it reached the provider', async () => {
+        const f = await fixture({ transport });
+        try {
+            f.credentials.mockRejectedValue(new Error('credential store is locked for ' + token));
+            const response = await f.request({});
+            expect(response.status).toBe(503);
+            expect(await response.text()).not.toContain('credential store');
+            expect(f.failures).toEqual([{ error: { vendorMessage: expect.stringContaining('credential store is locked') } }]);
+            expect(JSON.stringify([f.failures, f.observed])).not.toContain(token);
+            expect(f.send).not.toHaveBeenCalled();
+        } finally { await f.dispose(); }
+    });
+
     it('rejects clean EOF before message_stop and cancels the upstream reader', async () => {
         const f = await fixture({ transport });
         try {
