@@ -407,6 +407,9 @@ importers:
       '@jini-ai/agentic':
         specifier: 0.7.46
         version: 0.7.46(@jini-ai/core@0.7.46)(react@19.2.0)
+      '@jini-ai/canvas':
+        specifier: 0.7.46
+        version: 0.7.46(@jini-ai/ui@0.7.46(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(zod@4.6.7))(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/extension-image@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1)))(@tiptap/extension-list@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1))(@tiptap/extension-table@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1))(@tiptap/markdown@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@tiptap/react@3.35.1(@floating-ui/dom@1.8.0)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@tiptap/starter-kit@3.35.1)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@jini-ai/chat':
         specifier: 0.7.46
         version: 0.7.46(737b2945cea2792915f5a2e1e1d864c5)
@@ -489,6 +492,9 @@ importers:
         specifier: 3.35.1
         version: 3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)
       '@tiptap/extension-table':
+        specifier: 3.35.1
+        version: 3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)
+      '@tiptap/markdown':
         specifier: 3.35.1
         version: 3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)
       '@tiptap/pm':
@@ -1674,6 +1680,59 @@ packages:
       react: ^18.3.0 || ^19.0.0
     peerDependenciesMeta:
       react:
+        optional: true
+
+  '@jini-ai/canvas@0.7.46':
+    resolution: {integrity: sha512-ecwfvedf/4ZuXGlNIqw3EDNU3SpBaodx8fcFR6gNC8UmHl5sAnBCjx4gyr7TIKycJ2wP8vpjtC7SiAGgdW223g==}
+    peerDependencies:
+      '@excalidraw/excalidraw': 0.18.1
+      '@grida/cmath': 0.2.4
+      '@jini-ai/ui': ^0.7.46
+      '@tiptap/core': 3.35.1
+      '@tiptap/extension-image': 3.35.1
+      '@tiptap/extension-list': 3.35.1
+      '@tiptap/extension-table': 3.35.1
+      '@tiptap/markdown': 3.35.1
+      '@tiptap/pm': 3.35.1
+      '@tiptap/react': 3.35.1
+      '@tiptap/starter-kit': 3.35.1
+      grapesjs: 0.23.4
+      html2canvas-pro: ^1.6.1 || ^2.0.0
+      kysely: ^0.29.6
+      react: ^18.3.0 || ^19.0.0
+      react-dom: ^18.3.0 || ^19.0.0
+    peerDependenciesMeta:
+      '@excalidraw/excalidraw':
+        optional: true
+      '@grida/cmath':
+        optional: true
+      '@jini-ai/ui':
+        optional: true
+      '@tiptap/core':
+        optional: true
+      '@tiptap/extension-image':
+        optional: true
+      '@tiptap/extension-list':
+        optional: true
+      '@tiptap/extension-table':
+        optional: true
+      '@tiptap/markdown':
+        optional: true
+      '@tiptap/pm':
+        optional: true
+      '@tiptap/react':
+        optional: true
+      '@tiptap/starter-kit':
+        optional: true
+      grapesjs:
+        optional: true
+      html2canvas-pro:
+        optional: true
+      kysely:
+        optional: true
+      react:
+        optional: true
+      react-dom:
         optional: true
 
   '@jini-ai/chat@0.7.46':
@@ -2905,6 +2964,12 @@ packages:
     engines: {node: '>=12', npm: '>=6'}
     peerDependencies:
       '@testing-library/dom': '>=7.21.4'
+
+  '@tiptap/markdown@3.35.1':
+    resolution: {integrity: sha512-y7izVsNdoBzjEQIJJAEc2VcZ+0ReILXmB5EVBPITS0Pme5Fa9jQzMcCAp0XYpw0zZVFUkuj9TGbKjAKw3RCbhg==}
+    peerDependencies:
+      '@tiptap/core': 3.35.1
+      '@tiptap/pm': 3.35.1
 
   '@tokenizer/inflate@0.6.1':
     resolution: {integrity: sha512-EuqSyHdOXN61cc5/rsW6uUn1TJZJGZr56jlkUbsLwVJ6uHgvwQyFkYfOCf+zzPFAYjftPk1WeJnEhpLVvzbm1A==}
@@ -7388,6 +7453,26 @@ snapshots:
     optionalDependencies:
       react: 19.2.0
 
+  '@jini-ai/canvas@0.7.46(@jini-ai/ui@0.7.46(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(zod@4.6.7))(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/extension-image@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1)))(@tiptap/extension-list@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1))(@tiptap/extension-table@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1))(@tiptap/markdown@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@tiptap/react@3.35.1(@floating-ui/dom@1.8.0)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@tiptap/starter-kit@3.35.1)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)':
+    dependencies:
+      '@jini-ai/core': 0.7.46
+      '@jini-ai/protocol': 0.7.46
+      parse5: 8.0.1
+      zod: 4.6.7
+      zod-to-json-schema: 3.25.2(zod@4.6.7)
+    optionalDependencies:
+      '@jini-ai/ui': 0.7.46(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(zod@4.6.7)
+      '@tiptap/core': 3.35.1(@tiptap/pm@3.35.1)
+      '@tiptap/extension-image': 3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))
+      '@tiptap/extension-list': 3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)
+      '@tiptap/extension-table': 3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)
+      '@tiptap/markdown': 3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)
+      '@tiptap/pm': 3.35.1
+      '@tiptap/react': 3.35.1(@floating-ui/dom@1.8.0)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+      '@tiptap/starter-kit': 3.35.1
+      react: 19.2.0
+      react-dom: 19.2.0(react@19.2.0)
+
   '@jini-ai/chat@0.7.46(737b2945cea2792915f5a2e1e1d864c5)':
     dependencies:
       '@ag-ui/core': 1.0.4(zod@4.6.7)
@@ -8339,6 +8424,12 @@ snapshots:
   '@testing-library/user-event@14.6.1(@testing-library/dom@10.4.2)':
     dependencies:
       '@testing-library/dom': 10.4.2
+
+  '@tiptap/markdown@3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)':
+    dependencies:
+      '@tiptap/core': 3.35.1(@tiptap/pm@3.35.1)
+      '@tiptap/pm': 3.35.1
+      marked: 17.0.6
 
   '@tokenizer/inflate@0.6.1':
     dependencies:
