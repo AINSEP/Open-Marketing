@@ -16,6 +16,8 @@ They are kept for 14 days, up to 50 MB. Set `OM_TRACE=off` to stop recording. Th
 
 Records are written in batches off the request path. If a write fails, the batch is dropped and counted in the file's
 `trace_counters` table; the request is not affected. Reading and sending timings is not itself recorded.
+If the file cannot be read, the screen and the tool say that nothing is being recorded, one warning is logged and
+the file is left as it is.
 
 A database query gets its own record when it takes 50 ms or longer (at most 20 per request); faster ones are counted on their request.
 

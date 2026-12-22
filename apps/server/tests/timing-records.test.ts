@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
 import { createNoopTracker } from '@jini-ai/diagnostics/observability';
@@ -88,6 +91,25 @@ describe('reader', () => {
         expect(summary.groups[0]).toMatchObject({ name: 'job.run', p99Ms: 7_200_000 });
         expect(traceDetailSchema.parse(reader.trace({ traceId })).spans).toContainEqual(expect.objectContaining({ durationMs: 7_200_000 }));
         reader.close();
+    });
+});
+
+describe('unreadable trace file', () => {
+    it('answers as not recording, warns once, leaves the file and recovers', async () => {
+        const folder = await mkdtemp(join(tmpdir(), 'om-trace-'));
+        const path = join(folder, 'observability.sqlite');
+        const garbage = 'not a database '.repeat(100);
+        await writeFile(path, garbage);
+        const warn = vi.fn();
+        const reader = createTraceReader({ open: () => new Database(path), now: () => 2000 }, { warn });
+        expect(await reader.summary({ window: '1h' })).toMatchObject({ recording: false, groups: [] });
+        expect(reader.trace({ traceId })).toEqual({ traceId, truncated: false, spans: [] });
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(await readFile(path, 'utf8')).toBe(garbage);
+        await rm(path);
+        expect((await reader.summary({ window: '1h' })).recording).toBe(true);
+        reader.close();
+        await rm(folder, { recursive: true, force: true });
     });
 });
 

@@ -1,5 +1,6 @@
 /** One assembly of where timing goes: the local store (on by default), an optional export, or neither. */
 import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { createConsoleLogger } from '@jini-ai/core/primitives';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import { createTracker } from '@jini-ai/diagnostics/observability/node';
 import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
@@ -23,7 +24,9 @@ export async function bindObservability(required: Input, optional: { tracker?: T
     const timing = createTiming({ tracker, port, local: trace?.local });
     required.outbound?.bind({ port });
     const reader = trace ? createTraceReader({ now: () => required.clock.now({}),
-        open: () => required.openSqlite({ path: trace.local.path }) }) : undefined;
+        open: () => required.openSqlite({ path: trace.local.path }) }, {
+        warn: ({ error }) => createConsoleLogger({ prefix: '[sqlite trace]' }).warn({ message: 'The local trace log could not be read' }, { error }),
+    }) : undefined;
     const service = createObservabilityService({ timing, now: () => required.clock.now({}) }, { reader });
     return { tracker, timing, service, assistant: trace?.assistant, port,
         async dispose(): Promise<void> {

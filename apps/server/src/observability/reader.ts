@@ -1,5 +1,6 @@
 /** Percentiles and one trace's spans, read from the local store's `spans` table over its own connection.
- * Exact from stored spans. Reads are paged with a yield between pages, so requests keep being served. */
+ * Exact from stored spans. Reads are paged with a yield between pages, so requests keep being served.
+ * A file that cannot be read answers as not recording; the file is left as it is. */
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import type Database from 'better-sqlite3';
 import type { ObservabilityGroup, ObservabilitySummary, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
@@ -64,13 +65,29 @@ function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): vo
     }
 }
 
-export function createTraceReader(required: { open: () => Database.Database; now: () => number }) {
+export function createTraceReader(required: { open: () => Database.Database; now: () => number },
+    optional: { warn?: (input: { error: unknown }) => void } = {}) {
     let connection: Database.Database | undefined;
+    /** One warning per outage; a good read arms it again. */
+    let warned = false;
+    function close(): void {
+        const held = connection;
+        connection = undefined;
+        try { held?.close(); } catch { /* A broken handle is dropped either way. */ }
+    }
+    /** Drops the handle so the next read opens the file again. */
+    function unreadable(error: unknown): void {
+        close();
+        if (!warned) optional.warn?.({ error });
+        warned = true;
+    }
     /** Undefined until the store has created its schema. */
     function database(): Database.Database | undefined {
         connection ??= required.open();
         const table = connection.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='spans'").get();
-        if (table) connection.exec('CREATE INDEX IF NOT EXISTS om_spans_by_time ON spans (started_at)');
+        // The index only speeds reads up, so a file that refuses writes is still read.
+        try { if (table) connection.exec('CREATE INDEX IF NOT EXISTS om_spans_by_time ON spans (started_at)'); }
+        catch { /* Read without it. */ }
         return table ? connection : undefined;
     }
 
@@ -90,22 +107,44 @@ export function createTraceReader(required: { open: () => Database.Database; now
         return { groups, truncated: true };
     }
 
-    async function summary({ window }: { window: ObservabilityWindow }): Promise<ObservabilitySummary> {
-        const to = required.now();
-        const from = Math.max(0, to - windows[window]);
+    async function readSummary({ window }: { window: ObservabilityWindow }, range: { from: number; to: number }): Promise<ObservabilitySummary> {
         const db = database();
-        const read = db ? await readGroups({ db, from }) : { groups: new Map() as Groups, truncated: false };
+        const read = db ? await readGroups({ db, from: range.from }) : { groups: new Map() as Groups, truncated: false };
         const groups = [...read.groups.values()].map(group).sort((left, right) => right.p95Ms - left.p95Ms);
-        return { window, from, to, recording: true, truncated: read.truncated || groups.length > maxGroups, groups: groups.slice(0, maxGroups) };
+        return { window, ...range, recording: true, truncated: read.truncated || groups.length > maxGroups, groups: groups.slice(0, maxGroups) };
     }
 
-    function trace({ traceId }: { traceId: string }): TraceDetail {
+    async function summary({ window }: { window: ObservabilityWindow }): Promise<ObservabilitySummary> {
+        const to = required.now();
+        const range = { from: Math.max(0, to - windows[window]), to };
+        try {
+            const result = await readSummary({ window }, range);
+            warned = false;
+            return result;
+        } catch (error) {
+            unreadable(error);
+            return { window, ...range, recording: false, truncated: false, groups: [] };
+        }
+    }
+
+    function readTrace({ traceId }: { traceId: string }): TraceDetail {
         const rows = database()?.prepare<[string, number], DetailRow>(`SELECT span_id, parent_span_id, trace_id, kind, name, started_at, ended_at, outcome, failed, attributes
             FROM spans WHERE trace_id = ? ORDER BY started_at, rowid LIMIT ?`).all(traceId, maxTraceSpans + 1) ?? [];
         return { traceId, truncated: rows.length > maxTraceSpans, spans: rows.slice(0, maxTraceSpans).map(traceSpan) };
     }
 
-    return { summary, trace, close(): void { if (connection?.open) connection.close(); connection = undefined; } };
+    function trace({ traceId }: { traceId: string }): TraceDetail {
+        try {
+            const result = readTrace({ traceId });
+            warned = false;
+            return result;
+        } catch (error) {
+            unreadable(error);
+            return { traceId, truncated: false, spans: [] };
+        }
+    }
+
+    return { summary, trace, close };
 }
 export type TraceReader = ReturnType<typeof createTraceReader>;
 
