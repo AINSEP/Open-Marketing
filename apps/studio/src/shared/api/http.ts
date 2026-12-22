@@ -77,12 +77,16 @@ async function readJson(required: { response: Response; maxBytes: number }): Pro
     }
 }
 
+/** Reads a successful non-JSON body, such as saved file bytes. Failures still arrive as envelopes. */
+type ReadBody<T> = (required: { response: Response }) => Promise<Outcome<T>>;
+
 /** Status and envelope must agree before a successful value is parsed by its owning validator. */
-async function receive<T>(required: { response: Response; maxBytes: number; parse: (required: { input: unknown }) => Outcome<T> }): Promise<Outcome<T>> {
+async function receive<T>(required: { response: Response; maxBytes: number; parse: (required: { input: unknown }) => Outcome<T>; read?: ReadBody<T> }): Promise<Outcome<T>> {
     if (required.response.status >= 300 && required.response.status < 400) {
         await required.response.body?.cancel();
         return failure({ code: 'protocol_mismatch', message: 'Server redirects are not permitted' });
     }
+    if (required.read && required.response.ok) return required.read({ response: required.response });
     const body = await readJson(required);
     if (!body.ok) return body;
     const parsed = parseBoundary({ schema: envelope, input: body.value });
@@ -160,7 +164,7 @@ function beginRequest({ runtime, timeoutMs, signal, trace }: { runtime: StudioRu
  */
 async function request<T>(required: {
     dependencies: Dependencies; origin: Outcome<string>; path: string; method: RequestMethod; body?: unknown; rawBody?: Blob;
-    signal?: AbortSignal; trace?: StudioTrace; limits?: RequestLimits; parse: (required: { input: unknown }) => Outcome<T>;
+    signal?: AbortSignal; trace?: StudioTrace; limits?: RequestLimits; parse: (required: { input: unknown }) => Outcome<T>; read?: ReadBody<T>;
 }): Promise<StudioStartResult<T>> {
     if (!required.origin.ok) return required.origin;
     if (required.signal?.aborted) return failure({ code: 'cancelled', message: 'Request cancelled' });
@@ -181,7 +185,7 @@ async function request<T>(required: {
                 'x-trace-id': traceId, 'idempotency-key': correlationId },
             body,
         });
-        const received = await receive({ response, maxBytes, parse: required.parse });
+        const received = await receive({ response, maxBytes, parse: required.parse, read: required.read });
         const result = transportResult({ ...interruption(), result: received, status: response.status, runStart });
         outcome = result.ok ? 'succeeded' : result.error.code;
         return withIncident({ result, response });
@@ -317,6 +321,9 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             list: input => request({ dependencies: required, origin, method: 'GET', signal: input.signal, parse: value => parseBoundary({ schema: mediaPageSchema, input: value.input }),
                 path: '/api/media?limit=100&status=' + input.status + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : '') }),
             contentUrl: input => '/api/media/' + encodeURIComponent(input.id) + '/content',
+            content: ({ id, signal }) => request({ dependencies: required, origin, method: 'GET', signal, path: '/api/media/' + encodeURIComponent(id) + '/content',
+                parse: () => failure({ code: 'protocol_mismatch', message: 'Expected file bytes' }),
+                read: async ({ response }) => ({ ok: true, value: await response.arrayBuffer() }) }),
             saveDetails: input => action({ ...input, name: 'om_media_update_details', input: { assetId: input.id, details: input.details }, schema: mediaItemSchema.refine(item => item.id === input.id) }),
             restore: input => action({ ...input, name: 'om_media_restore', input: { assetId: input.id }, schema: mediaItemSchema.refine(item => item.id === input.id && item.status === 'active') }),
             purge: input => action({ ...input, name: 'om_media_purge', input: { assetId: input.id }, schema: mediaPurgedSchema }),

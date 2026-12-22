@@ -286,19 +286,21 @@ async function acceptAttachments(required: { deps: Dependencies; context: CallCo
  const refs: ChatAttachmentRef[] = [];
  for (const ref of parsed.data) {
   const canonical = await acceptedAttachment({ ...required, ref });
-  if (!canonical) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
-  refs.push(canonical);
+  if (!canonical.ok) return canonical;
+  refs.push(canonical.value);
  }
  return checkTurnAttachments({ refs, mode: required.mode });
 }
-async function acceptedAttachment(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef }): Promise<ChatAttachmentRef | undefined> {
+async function acceptedAttachment(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef }): Promise<Outcome<ChatAttachmentRef>> {
  const { deps, context, ref } = required;
- if (ref.kind === 'file') {
-  const stored = await deps.media.packageAttachment?.({ context, id: ref.path });
-  if (stored) return stored.name === ref.name && stored.size === ref.size ? ref : undefined;
+ const stored = ref.kind === 'file' ? await deps.media.packageAttachment?.({ context, id: ref.path }) : undefined;
+ if (stored) {
+  return stored.name === ref.name && stored.size === ref.size ? { ok: true, value: ref }
+   : localFailure({ code: 'invalid_input', message: 'Invalid attachment. Its name or size does not match the stored package.' });
  }
  const loaded = await readRunAttachment(required);
- if (loaded.ok) return loaded.value.ref;
+ if (loaded.ok) return { ok: true, value: loaded.value.ref };
+ return localFailure({ code: 'invalid_input', message: `Invalid attachment. ${loaded.error.message}`.slice(0, 1024) });
 }
 function checkTurnAttachments(required: { refs: ChatAttachmentRef[]; mode: 'sandbox' | 'model' | 'cli' }): Outcome<ChatAttachmentRef[]> {
  const { refs } = required;

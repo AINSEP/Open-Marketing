@@ -135,6 +135,7 @@ export interface StudioApiPort {
     upload?(required: { filename: string; dataBase64: string; alt?: string; signal?: AbortSignal }): Promise<Outcome<MediaItem>>;
     list(required: { status: MediaItem['status']; cursor?: string; signal?: AbortSignal }): Promise<Outcome<MediaPage>>;
     contentUrl(required: { id: string }): string;
+    content?(required: { id: string; signal?: AbortSignal }): Promise<Outcome<ArrayBuffer>>;
     saveDetails(required: { id: string; details: MediaDetails }): Promise<Outcome<MediaItem>>;
     restore(required: { id: string }): Promise<Outcome<MediaItem>>;
     purge(required: { id: string }): Promise<Outcome<{ purged: true }>>;

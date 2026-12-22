@@ -178,7 +178,10 @@ async function storePackage(required: MediaSql & { ids: IdPort; blobStore: JiniM
         await required.db.query({ text: "INSERT INTO server_media_record (owner_id,workspace_id,kind,record_key,payload) VALUES ($1,$2,'media',$3,$4)",
             values: [ownerId, workspaceId, id, JSON.stringify(record)] });
         return { ok: true as const, value: { path: id, name: record.name, size: record.size } };
-    } catch { return localFailure<never>({ message: 'Package attachment unavailable' }); }
+    } catch (error) {
+        const cause = error instanceof Error ? error.message : String(error);
+        return localFailure<never>({ message: `Package attachment unavailable: ${cause}`.slice(0, 1024) });
+    }
 }
 
 function validPackageBytes(input: { kind: 'zip' | 'files'; bytes: Uint8Array }): boolean {

@@ -975,7 +975,7 @@ it('rolls back only the failed selection even when its first upload acknowledgem
     const [kept, partial, rejected, lost, skipped] = ['kept.txt', 'partial.csv', 'rejected.pdf', 'lost.txt', 'skipped.md']
       .map(name => new File(['fixture'], name));
     await expect(upload([kept])).resolves.toEqual([attachmentReference({ file: kept })]);
-    await expect(upload([partial, rejected])).rejects.toThrow('This PDF could not be read. Choose a readable PDF and try again.');
+    await expect(upload([partial, rejected])).rejects.toThrow('This PDF could not be read. Choose a readable PDF and try again. Fixture rejected the document.');
     await expect(upload([lost, skipped])).rejects.toThrow('outcome unknown');
     expect(uploads).toHaveLength(4);
     expect(uploads.map(upload => upload.kind)).toEqual(Array(4).fill('document'));
@@ -1029,6 +1029,32 @@ it('opens a document from reloaded chat history through the scoped media downloa
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     await user.click(await screen.findByRole('button', { name: 'Open saved-plan.pdf' }));
     expect(open).toHaveBeenCalledWith('/api/media/saved-document/content', '_blank', 'noopener');
+  } finally { open.mockRestore(); host.dispose(); }
+});
+
+it('previews a CSV from reloaded chat history instead of downloading it', async () => {
+  const host = testStudio(), user = userEvent.setup();
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ ok: false, error: { code: 'unavailable', message: 'Saved file is gone', retryable: false } }, { status: 404 }))
+    .mockResolvedValue(new Response('keyword,clicks\nlipstick,12\n'));
+  const api = createHttpStudioApi({ baseUrl: 'http://localhost', runtime: host.props.runtime, fetch, observer: { observe() {} } });
+  host.props.api.media = api.media;
+  host.props.api.conversation = async () => ({ ok: true, value: {
+    conversation: { conversationId: 'restored-csv', title: 'Saved CSV chat', createdAt: 100, updatedAt: 100 },
+    messages: [{ id: 'saved-message', role: 'user', text: 'Review the attachment.',
+      attachments: [{ path: 'saved-csv', kind: 'file', name: 'keywords.csv', size: 27 }] }], cursor: null,
+  } });
+  try {
+    await host.props.session.selectConversation({ conversationId: 'restored-csv' });
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    const chip = await screen.findByRole('button', { name: 'Open keywords.csv' });
+    await user.click(chip);
+    expect(await screen.findByText('keywords.csv: Saved file is gone')).toBeTruthy();
+    await user.click(chip);
+    expect(await screen.findByRole('cell', { name: 'lipstick', hidden: true })).toBeTruthy();
+    expect(String(fetch.mock.calls[0]![0])).toBe('http://localhost/api/media/saved-csv/content');
+    expect(open).not.toHaveBeenCalled();
   } finally { open.mockRestore(); host.dispose(); }
 });
 
