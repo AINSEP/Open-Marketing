@@ -33,6 +33,7 @@ import { savedResultsDefinition, reportingDefinitions, savedResultsToolName } fr
 import { dataDescribeDefinitions } from './data-describe.js';
 import { savedReportDefinitions } from './reports.js';
 import { audienceDefinitions, contactListDefinitions } from './audience.js';
+import { webDefinitions } from './web.js';
 import { collectionsDefinitions } from './collections.js';
 
 /** Current enabled instruction sources are reloaded on discovery and again at dispatch.
@@ -100,6 +101,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...measurementGrantDefinitions({ grants: services.measurementGrants }),
         ...dataDescribeDefinitions({ reader: services.dataSchema }),
         ...collectionsDefinitions({ collections: services.collections }),
+        ...webDefinitions({ web: services.web }),
         ...buildUiToolDefinitions({ runtime: services.ui?.runtime ?? null, frontend: services.ui?.frontend }),
     ];
     if (required.services.browser) definitions.push(...await browserToolDefinitions({ context: required.context, browser: required.services.browser }));

@@ -23,6 +23,8 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "media_share_status": {"mediaId": "example-media"},
     "om_account_bind": {"pluginId": "example-plugin","connectionId": "connection_123","accountId": "123"},
     "om_account_binding_get": {"pluginId": "example-plugin","externalAccountId": "123"},
+    "om_web_fetch_page": {"url": "https://example.com/about"},
+    "om_web_search": {"query": "email marketing benchmarks"},
     "om_alerts_acknowledge": {"noticeId": "example-notice"},
     "om_budget_alerts_set": {"pauseOnAlert": false},
     "om_ad_spend_cap_set": {"daily": {"currency": "USD","minorUnits": 5000},"weekly": {"currency": "USD","minorUnits": 20000},"monthly": {"currency": "USD","minorUnits": 60000},"revision": 0},

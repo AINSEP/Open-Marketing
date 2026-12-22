@@ -7,6 +7,7 @@ import type { ContactService } from '@open-marketing/contacts';
 import type { FormSettings } from './form-settings.js';
 import type { FormsService } from '@open-marketing/forms';
 import type { bindOrganicSchedules } from '../composition/organic-schedules.js';
+import type { WebReader } from '../composition/web-reader.js';
 import type { WorkspaceMemory } from './workspace-memory.js';
 import type { ReadLocalImport } from '../composition/local-import.js';
 import type { LeadEntry } from './lead-entry.js';
@@ -37,6 +38,7 @@ export interface OmFeatureServices {
     media?: MediaLibrary;
     readLocalImport?: ReadLocalImport;
     workspaceMemory?: WorkspaceMemory;
+    web?: WebReader;
     mediaSharing?: ReturnType<typeof createMediaSharing>;
     creative?: CreativeToolBinding;
     contacts?: ContactService;
