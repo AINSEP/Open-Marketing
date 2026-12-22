@@ -1,0 +1,19 @@
+{
+  "id": "pdf",
+  "title": "PDF",
+  "summary": "Read, combine, split and fill PDF files.",
+  "explanation": "Open PDF for PDF files. List them with om_pdf_list, see pages and form fields with om_pdf_inspect, and read text with om_pdf_extract or om_pdf_find_text. Combine with om_pdf_merge, divide with om_pdf_split, change pages with om_pdf_rotate_pages, om_pdf_reorder_pages or om_pdf_remove_pages, and complete forms with om_pdf_fill.",
+  "tools": [
+    "om_pdf_list",
+    "om_pdf_inspect",
+    "om_pdf_extract",
+    "om_pdf_find_text",
+    "om_pdf_merge",
+    "om_pdf_split",
+    "om_pdf_rotate_pages",
+    "om_pdf_reorder_pages",
+    "om_pdf_remove_pages",
+    "om_pdf_fill"
+  ],
+  "approval": "Reading and making new copies need no approval."
+}

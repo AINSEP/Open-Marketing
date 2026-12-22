@@ -19,23 +19,35 @@ export const siteGuideRoutes = {
     "marketplace": "marketplace",
     "activity": "activity",
     "conversations": "conversations",
+    "calendar": "calendar",
+    "reports": "reports",
+    "audience": "audience",
+    "playground": "playground",
+    "chat": "chat",
+    "ai-agents": "ai-agents",
+    "docs": "docs",
+    "slides": "slides",
+    "spreadsheets": "spreadsheets",
+    "pdf": "pdf",
 } as const;
 export const siteGuideReferenceRoot = 'content/agent-plugins/om-playbook/skills/om-playbook/references';
 export type SiteGuideTopic = keyof typeof siteGuideRoutes;
 const reference = z.object({ id: z.string(), title: z.string(), summary: z.string(), explanation: z.string(), tools: z.array(z.string()) });
 
-/** Read nothing until the built-in guide is requested. Explanations need exactly one file. */
-export async function readSiteGuideReferences({ read, topic }: {
-    read(input: { path: string }): Promise<string>; topic?: SiteGuideTopic;
-}): Promise<unknown> {
+type Read = (input: { path: string }) => Promise<string>;
+
+async function readReference({ read, id }: { read: Read; id: SiteGuideTopic }) {
+    const path = siteGuideReferenceRoot + '/' + siteGuideRoutes[id] + '.json';
+    const value = reference.parse(JSON.parse(await read({ path })));
+    if (value.id !== id) throw new Error('Mismatched site guide reference');
+    return value;
+}
+
+/** Read nothing until the built-in guide is requested. Explanations need exactly one file.
+ * A broken file drops its own topic, never the whole guide. */
+export async function readSiteGuideReferences({ read, topic }: { read: Read; topic?: SiteGuideTopic }): Promise<unknown> {
     const topics = topic ? [topic] : Object.keys(siteGuideRoutes) as SiteGuideTopic[];
-    try {
-        const values = await Promise.all(topics.map(async id => {
-            const path = siteGuideReferenceRoot + '/' + siteGuideRoutes[id] + '.json';
-            const value = reference.parse(JSON.parse(await read({ path })));
-            if (value.id !== id) throw new Error('Mismatched site guide reference');
-            return value;
-        }));
-        return { version: '1.0.0', topics: values };
-    } catch { return undefined; }
+    const results = await Promise.allSettled(topics.map(id => readReference({ read, id })));
+    const values = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+    return values.length ? { version: '1.0.0', topics: values } : undefined;
 }
