@@ -426,6 +426,8 @@ async function keepServerLog({ isolated, config, destination }) {
 
 function matchesLane({ scenario, surface, options }) {
   if (!scenario.surfaces.includes(surface)) return false;
+  // A long case spends a real account for many turns, so no lane picks it up unless it is named.
+  if (scenario.long && options.scenario !== scenario.id) return false;
   if (options.live) return !scenario.hardFixture && !scenario.cli && scenario.live === surface;
   if (options.liveCli) return surface === 'web' && !!(scenario.hardFixture || scenario.cli) && scenario.live === surface;
   return true;
@@ -596,7 +598,7 @@ async function runPair({ pair, options, plugins, config, evidence, report }) {
   const timed = laneClocks({ options }).scenario;
   let results;
   try {
-    if (timed) startClock({ name: 'scenario', minutes: caps.scenarioMinutes });
+    if (timed) startClock({ name: 'scenario', minutes: pair.scenario.long?.minutes ?? caps.scenarioMinutes });
     results = await repetitions({ pair, options, plugins, config, evidence }).catch(error => [
       { hard: true, pass: false, detail: 'Runner setup, cleanup or evidence collection failed: ' + String(error?.stack ?? error).split('\n').slice(0, 4).join(' | ') },
     ]);

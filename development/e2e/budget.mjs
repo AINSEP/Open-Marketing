@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 export const caps = Object.freeze({ turns: 25, scenarioMinutes: 15, jobMinutes: 60 });
 
 const clocks = { job: 0, scenario: 0 };
+const clockMinutes = { job: 0, scenario: 0 };
 
 function clockName({ name }) {
   assert(name === 'job' || name === 'scenario', 'Unknown E2E clock: ' + name);
@@ -20,6 +21,7 @@ export function laneClocks({ options }) {
 export function startClock({ name, minutes, now = Date.now() }) {
   assert(Number.isFinite(minutes) && minutes > 0, 'A clock needs positive minutes');
   clocks[clockName({ name })] = now + minutes * 60_000;
+  clockMinutes[name] = minutes;
   return clocks[name];
 }
 
@@ -31,7 +33,7 @@ export function stopClock({ name }) {
 export function assertWithinClocks({ now = Date.now() } = {}) {
   for (const [name, deadline] of Object.entries(clocks)) {
     if (!deadline || now < deadline) continue;
-    const minutes = name === 'job' ? caps.jobMinutes : caps.scenarioMinutes;
+    const minutes = clockMinutes[name];
     throw Object.assign(new Error('Exceeded the ' + minutes + ' minute ' + name + ' cap'), { cap: name });
   }
 }
