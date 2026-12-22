@@ -102,7 +102,7 @@ it('records why a tool call failed in the errors store', () => {
   } });
  const run = trace.start({ runId: 'run', context, conversationId: 'chat', prompt: 'fixture', bearer: 'fixture-bearer' });
  run.observe({ protocolVersion: 1, eventId: 'result', sequence: 1, kind: 'tool_result', runId: 'run', correlationId: context.correlationId,
-  traceId: context.traceId, payload: { operationId: 'operation', result: { status: 'failed', operationId: 'operation',
+  traceId: context.traceId, payload: { type: 'tool_result', operationId: 'operation', result: { status: 'failed',
    error: { code: 'unavailable', message: 'OM tool call failed.' } } } });
  expect(errors).toEqual([new Error('unavailable: OM tool call failed.')]);
 });

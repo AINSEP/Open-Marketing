@@ -31,13 +31,13 @@ it('keeps the full catalog listing for Studio', async () => {
     expect(await tool?.invoke({ context, input: {} })).toEqual({ ok: true, value: page });
 });
 
-it('keeps the issuer-bound registration refusal on cross-origin metadata', async () => {
+it('accepts another-origin HTTPS sign-in endpoints and still refuses plain HTTP or a wrong issuer', async () => {
     const { createIssuerBoundDiscoveryPolicy } = await import('@jini-ai/oauth');
     const issuer = 'https://mcp.example.org';
     const policy = createIssuerBoundDiscoveryPolicy({});
-    expect(() => policy.assertMetadata({ issuer, document: { issuer,
-        registration_endpoint: 'https://login.example.org/oauth2/register' } })).toThrow(expect.objectContaining({
-        code: 'OAUTH_UNSAFE_ENDPOINT',
-        message: "OAuth metadata registration_endpoint does not share the issuer's HTTPS origin",
-    }));
+    const check = (document: Record<string, string>) => () => policy.assertMetadata({ issuer, document: { issuer, ...document } });
+    const unsafe = expect.objectContaining({ code: 'OAUTH_UNSAFE_ENDPOINT' });
+    expect(check({ registration_endpoint: 'https://login.example.org/oauth2/register' })).not.toThrow();
+    expect(check({ registration_endpoint: 'http://login.example.org/oauth2/register' })).toThrow(unsafe);
+    expect(check({ issuer: 'https://login.example.org' })).toThrow('issuer does not equal the requested issuer');
 });
