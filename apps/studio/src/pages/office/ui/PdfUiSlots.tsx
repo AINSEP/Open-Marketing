@@ -1,5 +1,6 @@
 import { type ComponentProps, type ReactNode } from 'react';
-import { RemixIcon } from '@jini-ai/ui';
+import { RemixIcon, useT } from '@jini-ai/ui';
+import { NativeDialog } from '@jini-ai/ui-kit/react/native';
 import { pdfUiBindings } from '../model/pdf-ui.hooks.js';
 import type { PieceScope } from '../model/office-piece.js';
 
@@ -29,7 +30,8 @@ function EmptyState({ title, hint, action }: { title: string; hint?: string; act
 }
 
 function PageDialog({ title, close, children }: { title: string; close(): void; children: ReactNode }) {
-    return <dialog open aria-label={title}><h2>{title}</h2><IconButton label="Close" icon="close-line" onClick={close} />{children}</dialog>;
+    const t = useT();
+    return <NativeDialog open title={title} closeLabel={t('Close')} onClose={close} className="om-office__dialog">{children}</NativeDialog>;
 }
 
 function ViewerSheet({ children, open, onOpen, onClose, content, summary }: {
