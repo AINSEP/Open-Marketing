@@ -173,6 +173,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         if (completed.ok) required.changed?.({ context, pluginId: completed.value.id });
         return completed;
     }
+    let pageCheck: Promise<Awaited<ReturnType<typeof lifecycle.findTrustedPluginPackages>>> | undefined;
     return { addons, packageDirectory, externalMcp, registry, charts, discoverAgentPlugins, readCredentialCards,
         markCatalogFailed({ pluginId }: { pluginId: string }) { failedCatalogs.add(pluginId); },
         /** Optional installed OAuth metadata, including disabled packages; bounded to 16 KiB. */
@@ -485,8 +486,12 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return overlay ? JSON.stringify(projectHostManifest({ manifest: JSON.parse(raw), overlay })) : raw;
     }
 
+    /** Page files are asked for together and each check hashes the installed packages, so reads that arrive while
+     * one is running share it (pageCheck). Nothing is kept afterwards: the next read verifies the files again. */
     async function trustedPage(input: { pluginId: string }) {
-        const verdicts = await lifecycle.findTrustedPluginPackages({ workspaceId: scopeId, filename: 'plugin.json', contribution: 'Plugin pages', requireActive: true });
+        pageCheck ??= lifecycle.findTrustedPluginPackages({ workspaceId: scopeId, filename: 'plugin.json', contribution: 'Plugin pages', requireActive: true })
+            .finally(() => { pageCheck = undefined; });
+        const verdicts = await pageCheck;
         return verdicts.flatMap(verdict => 'trusted' in verdict && verdict.trusted.pluginId === input.pluginId ? [verdict.trusted] : [])[0];
     }
 

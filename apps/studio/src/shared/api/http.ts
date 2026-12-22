@@ -99,12 +99,14 @@ async function receive<T>(required: { response: Response; maxBytes: number; pars
 type WireMethod = 'GET' | 'POST' | 'DELETE';
 type RequestMethod = WireMethod | 'READ_POST';
 const unknownWrite = 'Write response unavailable; outcome unknown.';
+const noResponse = 'Server response unavailable';
+const brokenResponse = 'Server response interrupted';
 
 function interruptedRequest(required: { method: RequestMethod; aborted: boolean; ownerAborted: boolean; received: boolean }) {
     if (required.method === 'READ_POST' && required.aborted && !required.ownerAborted) {
         return failure({ code: 'expired', message: 'Loading saved results timed out. Select Load to try again.' });
     }
-    const readMessage = required.received ? 'Server response interrupted' : 'Server response unavailable';
+    const readMessage = required.received ? brokenResponse : noResponse;
     const write = required.method === 'POST' || required.method === 'DELETE';
     return failure({ code: required.ownerAborted ? 'cancelled' : 'unavailable', message: write ? withRefreshHint({ message: unknownWrite }) : readMessage });
 }
@@ -202,6 +204,14 @@ async function request<T>(required: {
 
 /** Slide pictures and exported files travel in the reply, and Chrome draws an export slide by slide. */
 const officeLimits: RequestLimits = { timeoutMs: 300_000, maxBytes: 64 * 1024 * 1024 };
+/** Opening Office checks the installed plugins first, which a busy computer can take far longer than 15 s to do. */
+const officeOpenLimits: RequestLimits = { timeoutMs: 60_000, maxBytes: defaultLimits.maxBytes };
+/** A read with no answer is not a refusal: its own code keeps it apart from the server's `unavailable`, which for a
+ * plugin page means not installed, and marks that the next try may well succeed. */
+function worthRetrying<T>(result: Outcome<T>): Outcome<T> {
+    const unanswered = !result.ok && (result.error.message === noResponse || result.error.message === brokenResponse);
+    return unanswered ? { ok: false, error: { ...result.error, code: 'expired', retryable: true } } : result;
+}
 /** Inert owner transport; poll cursors for incremental text, activity and terminal evidence.
  * No sample fallback and no automatic write retries.
  * @example createHttpStudioApi({ baseUrl: location.origin, fetch, runtime, observer });
@@ -232,8 +242,8 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             parse: value => parseBoundary({ schema: browserOwnerStateSchema, input: value.input }) }),
         calendarPage: input => request({ dependencies: required, origin, path: '/api/addons/v1/calendar-page', method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: calendarPageSchema, input: value.input }) }),
-        officePage: input => request({ dependencies: required, origin, path: '/api/addons/v1/office-page', method: 'GET', signal: input.signal,
-            parse: value => parseBoundary({ schema: officePageSchema, input: value.input }) }),
+        officePage: async input => worthRetrying(await request({ dependencies: required, origin, path: '/api/addons/v1/office-page', method: 'GET',
+            signal: input.signal, limits: officeOpenLimits, parse: value => parseBoundary({ schema: officePageSchema, input: value.input }) })),
         // A read sent as POST because a draft slide to preview is too long for a URL.
         async officeCommand({ name, input, signal }) {
             const result = await request({ dependencies: required, origin, path: '/api/addons/v1/office-command', method: 'READ_POST',

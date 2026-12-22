@@ -302,7 +302,7 @@ it('says a slow server is slow instead of calling the plugin off, and opens on T
   const office = fakeOffice();
   const { runtime, api } = officeApi();
   const officePage = vi.fn<() => Promise<Outcome<OfficePageData>>>()
-    .mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Server response unavailable', retryable: true } })
+    .mockResolvedValueOnce({ ok: false, error: { code: 'expired', message: 'Server response unavailable', retryable: true } })
     .mockResolvedValue({ ok: true, value: page });
   render(createElement(OfficePage, { runtime, api: { ...api, officePage }, session: fakeChat().chat, host: office.host }));
   const note = await screen.findByRole('note');

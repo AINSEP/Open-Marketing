@@ -349,5 +349,5 @@ it('gives the Office page a minute and marks a server that never answers as wort
     await Promise.resolve();
     expect(settled).toBe(false);
     host.advance({ ms: 45_000 });
-    expect(await reading).toMatchObject({ ok: false, error: { code: 'unavailable', retryable: true } });
+    expect(await reading).toMatchObject({ ok: false, error: { code: 'expired', retryable: true } });
 });

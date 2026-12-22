@@ -31,6 +31,7 @@ export function useOfficePage(props: OfficePageProps) {
     const container = useRef<HTMLDivElement>(null);
     const [view, setView] = useState<OfficeView>({ kind: 'loading' });
     const { api, runtime, session, host, revision, locale, piece, onSaveFailed } = props;
+    const [attempt, setAttempt] = useState(0);
     const address = useSyncExternalStore(piece ? watchOfficeAddress : ignoreOfficeAddress, piece ? currentRoute : emptyOfficeAddress);
     useEffect(() => {
         const element = container.current;
@@ -48,8 +49,8 @@ export function useOfficePage(props: OfficePageProps) {
                 setView({ kind: 'ready' });
             });
         return () => { controller.abort(); mounted?.destroy(); for (const remove of release) remove(); element.replaceChildren(); };
-    }, [api, runtime, session, host, revision, locale, piece, address, onSaveFailed]);
-    return { container, view };
+    }, [api, runtime, session, host, revision, locale, piece, address, onSaveFailed, attempt]);
+    return { container, view, retry: () => setAttempt(count => count + 1) };
 }
 
 /** The app shows this notice, because the Office page is gone by the time a save made on leaving can fail. */
