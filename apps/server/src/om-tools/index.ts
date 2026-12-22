@@ -110,5 +110,5 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
     ];
     if (required.services.browser) definitions.push(...await browserToolDefinitions({ context: required.context, browser: required.services.browser }));
     if (!required.addons) return { ok: true, value: definitions };
-    return appendAddonDefinitions({ context: required.context, addons: required.addons, definitions });
+    return appendAddonDefinitions({ context: required.context, addons: required.addons, definitions }, { name: required.name });
 }

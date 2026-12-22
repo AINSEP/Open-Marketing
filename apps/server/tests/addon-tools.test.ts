@@ -515,3 +515,12 @@ it('lists the installed package and pages escaped multibyte text without exposin
         expect(first.files[0].content + next.files[0].content).toBe(content.slice(0, next.nextOffset));
     } finally { await f.dispose(); }
 });
+
+it('builds no plugin descriptions for a call to a tool that is not a plugin guide', async () => {
+    const list = vi.fn(); const describe = vi.fn();
+    const addons = tools({ addons: { list, describe, install: vi.fn(), setEnabled: vi.fn(), uninstall: vi.fn() } });
+    const definitions = value({ result: await appendAddonDefinitions({ context, addons, definitions: [] }, { name: 'om_leads_list' }) });
+    expect(definitions.map(definition => definition.name)).toContain('addons_list');
+    expect(list).not.toHaveBeenCalled();
+    expect(describe).not.toHaveBeenCalled();
+});
