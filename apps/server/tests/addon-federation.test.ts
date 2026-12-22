@@ -218,8 +218,9 @@ it.each(['agent', 'owner'] as const)('Higgsfield %s-first discovery recovers aft
     f.controls.saved = 'oauth-completed';
     cooldown.abort();
     const list = { query: 'job_status', limit: 5 };
+    // The retry runs behind the request that starts it, so its commands arrive on a later lookup.
+    await vi.waitFor(async () => expect(value({ result: await f.tools.list({ ...list, context }) }).items).toHaveLength(1));
     const firstResult = value({ result: await f.tools.list({ ...list, context }) }).items;
-    expect(firstResult).toHaveLength(1);
     expect(value({ result: await f.tools.list({ ...list, context: first === 'agent' ? f.context : f.agent }) }).items).toEqual(firstResult);
     const name = firstResult[0].name;
     const call = { name, operationId: 'job-status', input: { operationId: 'job-status', arguments: { jobId: 'fixture-job' } } };
@@ -643,7 +644,8 @@ it('isolates unreachable MCP discovery and retries on demand past the former att
       cooldown.abort();
       cooldown = new AbortController();
       expect(await sessions.definitions({ context: f.context })).toMatchObject({ ok: true });
-      await vi.waitFor(() => expect(observe).toHaveBeenCalledTimes(attempts));
+      // Other work also reports to the observer, so wait on the discovery failures alone.
+      await vi.waitFor(() => expect(observe.mock.calls.filter(([event]) => event.operation === 'tool.catalog.mcp-discovery')).toHaveLength(attempts));
       expect(failures).toBe(attempts);
     }
   } finally {
