@@ -377,6 +377,18 @@ it('does not read static traversal, sensitive files or symlinks outside built st
     } finally { await fixture.close(); }
 });
 
+// Root: the single-page fallback decided by file extension only (bug 8036).
+it('opens a page address containing a dot and never serves the page for bare /api', async () => {
+    const fixture = await createFixture({});
+    try {
+        const studioRoot = await fs.realpath(fixture.studioRoot);
+        const get = (path: string) => serveStudioAsset({ request: { method: 'GET', path, headers: { accept: 'text/html,*/*' } }, fs, studioRoot });
+        expect((await get('/campaigns/spring.sale')).status).toBe(200);
+        expect((await get('/api')).status).toBe(404);
+        expect((await get('/assets/missing.js')).status).toBe(404);
+    } finally { await fixture.close(); }
+});
+
 it('workspace transaction adapter joins supplied sessions, rolls back denials and reports overlapping work as busy', async () => {
     const fixture = await createFixture({});
     const native = new Database(':memory:');
