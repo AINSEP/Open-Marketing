@@ -44,6 +44,22 @@ export async function describe(required: { tab: TabState; ref: string }): Promis
   } catch { return browserRefusal({ reason: "stale_ref" }); }
 }
 
+/** Reads names again first: `describe` alone repeats the name from the last snapshot.
+ * Playwright keeps the ref of an unchanged element; a renamed or replaced one becomes stale_ref. */
+async function describeLive(required: { tab: TabState; ref: string }): Promise<Outcome<BrowserElement>> {
+  const { tab } = required;
+  const generation = tab.generation;
+  const raw = await tab.page.ariaSnapshot({ mode: "ai", timeout: 10_000 });
+  if (tab.generation !== generation) return browserRefusal({ reason: "stale_ref" });
+  readOutline({ tab, raw });
+  return describe(required);
+}
+
+/** `live` reads the name from the page now instead of repeating the one from the last snapshot. */
+export async function readElement(required: { tab: TabState; ref: string; live?: true }): Promise<Outcome<BrowserElement>> {
+  return required.live ? describeLive(required) : describe(required);
+}
+
 function unescape(required: { name: string }): string { return required.name.replace(/\\(.)/g, "$1"); }
 
 /** Rewrites Playwright refs to generation refs and records role/name per ref. */

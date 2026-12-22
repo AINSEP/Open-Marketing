@@ -46,7 +46,9 @@ export function renderHeading({ heading, spec }: { heading: HTMLElement; spec: C
   const unit = spec.axes?.y?.label;
   const caption = heading.ownerDocument.createElement('div');
   caption.className = 'om-plot-caption';
-  const context = [unit, spec.axes?.x?.label].map(label => captionDetail({ label, title }));
+  // Axes draw their own names, so only pie and funnel (no axes) keep them in the caption.
+  const axisLess = spec.kind === 'pie' || spec.kind === 'funnel';
+  const context = axisLess ? [unit, spec.axes?.x?.label].map(label => captionDetail({ label, title })) : [];
   caption.textContent = [title, ...context].filter(Boolean).join(' · ');
   if (caption.textContent) heading.append(caption);
   if (spec.kind !== 'combo' && (spec.series.length > 1 || !['bar', 'line'].includes(spec.kind))) return;

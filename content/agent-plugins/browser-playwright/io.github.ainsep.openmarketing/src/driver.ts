@@ -6,7 +6,7 @@ import { createConnection } from "./connection.js";
 import type { Live, TabState } from "./connection.js";
 import type { launchChrome } from "./chrome.js";
 import type { OpenCdpRelay } from "./relay.js";
-import { describe, find, holds, locate, snapshot } from "./snapshot.js";
+import { find, holds, locate, readElement, snapshot } from "./snapshot.js";
 import { captureCredential } from "./credential-capture.js";
 
 const navigationTimeoutMs = 30_000;
@@ -144,14 +144,14 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
     return ok({ value: { op: "scroll" } });
   }
 
-  async function lookAt(input: { tab: TabState; request: BrowserLookRequest }): Promise<Outcome<BrowserLookResult>> {
+  async function lookAt(input: { tab: TabState; request: BrowserLookRequest & { live?: true } }): Promise<Outcome<BrowserLookResult>> {
     const { tab, request } = input;
     if (tab.protected) return browserRefusal({ reason: "sensitive_field", detail: "use secure capture or handoff on this tab" });
     const snapshotId = "s" + ++snapshots;
     switch (request.op) {
       case "snapshot": { const taken = await snapshot({ tab, includeText: request.includeText, snapshotId }); return taken.ok ? ok({ value: { op: "snapshot", snapshot: taken.value } }) : taken; }
       case "find": { const found = await find({ tab, query: request.query, role: request.role, snapshotId }); return found.ok ? ok({ value: { op: "find", matches: found.value } }) : found; }
-      case "element": { const element = await describe({ tab, ref: request.ref }); return element.ok ? ok({ value: { op: "element", element: element.value } }) : element; }
+      case "element": { const element = await readElement({ tab, ref: request.ref, live: request.live }); return element.ok ? ok({ value: { op: "element", element: element.value } }) : element; }
       case "screenshot": return screenshot({ tab, request });
       case "wait": return wait({ tab, request });
       case "verify": { const result = await holds({ tab, condition: request.condition }); return result.ok ? ok({ value: { op: "verify", passed: result.value } }) : result; }

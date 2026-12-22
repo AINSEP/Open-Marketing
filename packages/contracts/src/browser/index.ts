@@ -144,7 +144,9 @@ export type BrowserCredentialElement = { selector: string; label?: never } | { l
 export interface BrowserDriver {
   capabilities(required: Record<string, never>): BrowserCapabilities;
   tabs(required: BrowserTabsRequest, optional?: CallOptions): Promise<Outcome<BrowserTabsResult>>;
-  look(required: BrowserLookRequest, optional?: CallOptions): Promise<Outcome<BrowserLookResult>>;
+  /** `list` and `element` keep existing refs usable; `snapshot` may replace them all.
+   * live: read the element as the page shows it now, never a name remembered from the last snapshot. */
+  look(required: BrowserLookRequest & { live?: true }, optional?: CallOptions): Promise<Outcome<BrowserLookResult>>;
   /** localFiles: resolved by the core for host_files backends (one path per upload file, same order). */
   act(required: { tabId: string; action: BrowserAction; localFiles?: readonly string[]; protectResult?: true }, optional?: CallOptions): Promise<Outcome<BrowserActReceipt>>;
   /** Optional host-only read. The sink runs only after all elements resolve on the expected main document. */

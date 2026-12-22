@@ -24,8 +24,8 @@ describe("browser service: reads", () => {
     if (look.op !== "snapshot") throw new Error("expected snapshot");
     expect(look.outline.text).not.toContain("hunter2-secret");
     expect(look.outline.text).not.toContain("4242");
-    expect(look.outline.text).toContain('textbox "Number" [ref=1.card]: [REDACTED:field]');
-    expect(look.outline.text).toMatch(/textbox "Password" \[ref=1\.password\]: \[REDACTED:field\]/);
+    expect(look.outline.text).toContain('textbox "Number" [ref=2.card]: [REDACTED:field]');
+    expect(look.outline.text).toMatch(/textbox "Password" \[ref=2\.password\]: \[REDACTED:field\]/);
     expect(look.outline.text).toContain(": draft");
     const password = await ref({ tabId, name: "Password" });
     const probe = { op: "verify" as const, tabId, condition: { kind: "value" as const, ref: password, value: "hunter2-secret" } };
