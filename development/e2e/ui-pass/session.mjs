@@ -18,13 +18,13 @@ function ownerApi({ web, token }) {
         'content-type': raw ? 'application/octet-stream' : 'application/json' },
       body: raw ? body : JSON.stringify(body), signal: AbortSignal.timeout(ownerSetupTimeoutMs) });
     const outcome = await response.json();
-    if (!response.ok || !outcome.ok) throw new Error('Seed call ' + url.pathname + ' failed (' + response.status + ')');
+    if (!response.ok || !outcome.ok) throw new Error('Seed call ' + url.pathname + ' failed (' + response.status + ') ' + JSON.stringify(outcome.error ?? '').slice(0, 200));
     return outcome.value;
   };
 }
 
 async function loadSeed() {
-  try { return (await import('./seed.mjs')).seed; }
+  try { return (await import('../seed/index.mjs')).seed; }
   catch (error) { if (error.code === 'ERR_MODULE_NOT_FOUND') return undefined; throw error; }
 }
 
