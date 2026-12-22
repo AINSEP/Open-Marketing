@@ -170,3 +170,9 @@ it('teaches reproducible CSV analysis through the bundled Playbook', () => {
   expect(skill).toMatch(/show the recipe or SQL in the answer/);
   expect(skill).toMatch(/If a script is needed, say so in the answer and explain the method/);
 });
+
+it('offers the locally saved campaigns when there is no ad data, before asking for a report', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const vague = skill.slice(skill.indexOf('## When a request is vague'), skill.indexOf('## Anything that posts, sends or spends'));
+  expect(vague).toContain('do not start by asking for an exported report. Call `om_campaigns_list` once and offer the campaigns');
+});
