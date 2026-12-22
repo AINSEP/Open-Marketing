@@ -1,6 +1,7 @@
 {
   "id": "charts-echarts",
   "name": "Apache ECharts",
+  "description": "Draws charts with Apache ECharts.",
   "extensions": {
     "io.github.ainsep.openmarketing": {
       "id": "openmarketing/charts-echarts"

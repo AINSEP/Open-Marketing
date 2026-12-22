@@ -1,6 +1,7 @@
 {
   "id": "charts-chartjs",
   "name": "Chart.js",
+  "description": "Draws charts with Chart.js.",
   "extensions": {
     "io.github.ainsep.openmarketing": {
       "id": "openmarketing/charts-chartjs"

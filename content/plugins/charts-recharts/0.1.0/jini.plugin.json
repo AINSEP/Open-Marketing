@@ -1,6 +1,7 @@
 {
   "id": "charts-recharts",
   "name": "Recharts",
+  "description": "Draws charts with Recharts.",
   "extensions": {
     "io.github.ainsep.openmarketing": {
       "id": "openmarketing/charts-recharts"
