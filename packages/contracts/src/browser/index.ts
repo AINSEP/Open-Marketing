@@ -192,7 +192,6 @@ export const browserDriverDescriptorSchema = z.object({ id: idSchema, label: set
 export type BrowserDriverDescriptor = z.infer<typeof browserDriverDescriptorSchema>;
 /** Parse browser declarations alongside other extension fields; sibling keys are accepted and stripped. */
 export const browserManifestExtensionSchema = z.object({ browserDrivers: z.array(browserDriverDescriptorSchema).max(4).optional() });
-export type BrowserManifestExtension = z.infer<typeof browserManifestExtensionSchema>;
 
 /** Owner wire shapes for Studio's Browser page (GET /api/browser/state, /backends, /backend). Studio never imports the feature package. */
 export const browserSiteModeWireSchema = z.enum(["read", "block"]);

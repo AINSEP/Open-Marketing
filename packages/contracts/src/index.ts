@@ -6,9 +6,9 @@ export type { MemoryMetrics, MemoryProcess, MemoryGroup, MemorySnapshot } from '
 export { captureEventSchema, recentEventsSchema } from './telemetry/index.js';
 export type { CaptureEvent, RecentEvents } from './telemetry/index.js';
 export { runGrantMetadataSchema, startRunSchema, cancelRunSchema, eventCursorSchema, runEventSchema, eventSubscriptionSchema, watchCapability, watchMessageSchema } from "./agent/index.js";
-export type { RunGrantMetadata, ServiceControlCredential, StartRunRequest, CancelRunRequest, RunEvent, EventSubscription, RunReceipt, CancellationReceipt, AgentHealth, WatchMessage } from "./agent/index.js";
+export type { RunGrantMetadata, ServiceControlCredential, StartRunRequest, CancelRunRequest, RunEvent, EventSubscription, RunReceipt, CancellationReceipt, WatchMessage } from "./agent/index.js";
 export { navigationTargetSchema, studioPageToolIds, navigationActionSchema, navigationResultSchema, approvalChoiceSchema, approvalReviewCopySchema, confirmationCardSchema, approvalResponseSchema, mcpRequestSchema, chatMessageSchema } from "./api/index.js";
-export type { NavigationTarget, NavigationAction, NavigationResult, ConfirmationCard, ApprovalResponse, OmMcpRequest, ChatMessage } from "./api/index.js";
+export type { NavigationTarget, NavigationAction, NavigationResult, ConfirmationCard, ApprovalResponse, ChatMessage } from "./api/index.js";
 export { effectCategorySchema, moneyExposureSchema, dailyLimitRequirementSchema, effectEnvelopeSchema, capabilityEnvelopeSchema, generationCostQuoteSchema, generationAllowanceSettingsSchema, paidSendingAllowanceSchema, DEFAULT_GENERATION_ALLOWANCE, generationApprovalRequirementSchema, haltStopRequestSchema, measurementGrantSchema } from "./capabilities/index.js";
 export type { EffectCategory, MoneyExposure, DailyLimitRequirement, EffectEnvelope, CapabilityEnvelope, GenerationCostQuote, GenerationAllowanceSettings, PaidSendingAllowance, GenerationApprovalRequirement, HaltStopRequest, HaltStopPermit, MeasurementGrant } from "./capabilities/index.js";
 export { idSchema, epochSchema, digestSchema, moneySchema, timeWindowSchema, validTimezone, scopeSchema, principalSchema, appErrorSchema, callContextSchema, pageQuerySchema, notImplemented, parseBoundary } from "./values/index.js";
@@ -16,23 +16,23 @@ export type { AppError, Outcome, Scope, Principal, Money, TimeWindow, OperationI
 export { assistantRunFieldMessage, assistantRunRequestError } from './api/run-request-error.js';
 export { localeSchema, OM_LOCALES, supportedLocales, workspaceLanguagePath, workspaceLanguageSchema, type Locale } from "./values/index.js";
 export { addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, calendarPageSchema, officePageSchema, officeCommandSchema, officeReplySchema, chatAttachmentSchema, studioNavigationTargetSchema, studioScreenSchema, boundedJsonSchema, assistantSettingsSchema, assistantSettingsStatusSchema, assistantRunRequestSchema, excludedAgentPluginIdsSchema, excludedAgentPluginLimit, conversationSummarySchema, conversationCursorSchema, conversationListSchema, conversationSchema, conversationReadSchema, assistantContextSchema, toolDescriptorSchema, toolSchemaDocumentSchema, toolSearchSchema, toolPageSchema, toolCallSchema, toolResultSchema, toolOperationSchema, toolResultOutputSchema, fileToolOutputMaxBytes } from "./api/index.js";
-export type { AddonNavigationTarget, MarketplaceNavigationTarget, PlannedNavigationTarget, CalendarPage, OfficePage, OfficeCommand, OfficeReply, ChatAttachmentRef, StudioNavigationTarget, StudioScreen, AssistantSettings, AssistantSettingsStatus, AssistantRunRequest, ConversationSummary, ConversationList, Conversation, ConversationRead, AssistantContext, ToolDescriptor, ToolSearch, ToolPage, ToolCall, ToolResult, ToolOperation } from "./api/index.js";
+export type { AddonNavigationTarget, MarketplaceNavigationTarget, PlannedNavigationTarget, CalendarPage, OfficePage, OfficeCommand, OfficeReply, ChatAttachmentRef, StudioNavigationTarget, StudioScreen, AssistantSettings, AssistantSettingsStatus, AssistantRunRequest, ConversationSummary, ConversationList, Conversation, AssistantContext, ToolDescriptor, ToolSearch, ToolPage, ToolCall, ToolResult, ToolOperation } from "./api/index.js";
 export { toolImageOutputSchema, type ToolImageOutput } from "./api/index.js";
 export { conversationNavigationSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, watchPreferenceSchema } from "./api/index.js";
 export { agentPluginsPayloadSchema, agentPluginUsageItemSchema, agentPluginUsageLimit, toolDisplayNameSchema, toolRequestedPayloadSchema, toolFailureReasons, phoneValidationReason, studioToolFailureText, toolFailureDetails, browserDownloadMessage, toolFailureDetailSchema, toolResultPayloadSchema, approvalPayloadSchema, operationPollSchema, frontendInvocationSchema, frontendResultSchema, a2uiSurfacePayloadSchema, surfaceAcknowledgementSchema } from "./agent/index.js";
-export type { AgentPluginsPayload, AgentPluginUsageItem, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, OperationPoll, FrontendInvocation, FrontendResult, A2uiSurfacePayload, SurfaceAcknowledgement } from "./agent/index.js";
+export type { AgentPluginsPayload, AgentPluginUsageItem, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, A2uiSurfacePayload, SurfaceAcknowledgement } from "./agent/index.js";
 export { addonKindSchema, addonSummarySchema, addonListRequestSchema, addonListSchema, setAddonEnabledSchema, uninstallAddonSchema, addonUninstallReceiptSchema, addonUploadSchema, installAddonSchema, installAddonToolSchema, addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonToolEffectsSchema, addonToolSourceSchema, integrationSummarySchema, integrationListSchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, chartProviderDescriptorSchema, chartProviderListSchema } from "./addons/index.js";
 export { chartProviderCursorSchema, chartProviderPageSchema } from './addons/index.js';
 export type { AddonKind, AddonSummary, AddonListRequest, AddonList, SetAddonEnabled, UninstallAddon, AddonUninstallReceipt, AddonUpload, InstallAddon, AddonToolSource, IntegrationSummary, IntegrationList, ConnectIntegrationToken, DisconnectIntegration, ChartProviderDescriptor, ChartProviderList } from "./addons/index.js";
 export { oauthClientStatusSchema, oauthStatusSchema, oauthChallengeSchema } from "./addons/index.js";
 export { pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretSaveSchema, pluginSecretStatusSchema, cardSchema, credentialCardSchema, credentialPluginStatusSchema, credentialSetupUrlSchema, credentialSaveKindSchema } from "./addons/index.js";
-export type { PluginSecretQuery, PluginSecretSet, PluginSecretSave, PluginSecretStatus, CredentialCard, CredentialSaveKind } from "./addons/index.js";
+export type { PluginSecretSet, PluginSecretSave, PluginSecretStatus, CredentialCard, CredentialSaveKind } from "./addons/index.js";
 export { pluginToolSchema, definePluginTools } from "./addons/index.js";
 export type { PluginTool, PluginToolInvocation, PluginToolsFactory } from "./addons/index.js";
 export { mailAdapterDescriptorSchema, mailManifestExtensionSchema, mailProviderSelectionSchema, mailProviderSettingsSchema } from "./addons/index.js";
-export type { MailAdapterDescriptor, MailManifestExtension, MailProviderSelection, MailProviderSettings } from "./addons/index.js";
+export type { MailProviderSelection, MailProviderSettings } from "./addons/index.js";
 export { conversionSettingsDeclarationSchema, conversionSettingsValuesSchema, setConversionSettingsSchema, conversionSettingsStatusSchema } from "./addons/index.js";
-export type { ConversionSettingsDeclaration, ConversionSettingsValues, SetConversionSettings, ConversionSettingsStatus } from "./addons/index.js";
+export type { ConversionSettingsDeclaration, ConversionSettingsValues, ConversionSettingsStatus } from "./addons/index.js";
 
 /** One explicit transaction owner. Root work rolls back on a throw or returned {ok:false}.
  * Pass its session to every participating repository; session transactions join the root.
@@ -61,13 +61,13 @@ export type { ModelProvider } from './addons/index.js';
 export { metricGrainSchema, metricValuesSchema, metricMappingSchema, metricBatchSchema, ratioResultSchema, deriveMetricRatios, decimalToMicros } from './metrics/index.js';
 export type { MetricGrain, MetricValues, MetricMapping, MetricBatch, RatioResult, MetricRatios } from './metrics/index.js';
 export { campaignValidateInputSchema, campaignValidateOutputSchema, campaignValidationEvidenceSchema, capabilityIdSchema, capabilityCatalog, reportMetricsInputSchema, campaignStatusInputSchema, campaignStatusOutputSchema, trackingDestinationUrlSchema, trackingTagInputSchema, trackingTagOutputSchema, effectiveCapabilityEffects, pluginConfigurationSchema, pluginConnectionConfigurationSchema } from './capabilities/index.js';
-export type { CampaignValidateInput, CampaignValidateOutput, CampaignValidationEvidence, CapabilityId, CallableCapabilityId, CapabilityInput, CapabilityOutput, PluginCapability, PluginCapabilityDependencies, PluginCapabilities, PluginCapabilitiesFactory, PluginConfiguration, PluginConnectionConfiguration, ReportMetricsInput, CampaignStatusInput, CampaignStatusOutput, TrackingTagInput, TrackingTagOutput } from './capabilities/index.js';
+export type { CampaignValidateOutput, CampaignValidationEvidence, CapabilityId, CallableCapabilityId, CapabilityInput, CapabilityOutput, PluginCapability, PluginCapabilityDependencies, PluginCapabilities, PluginCapabilitiesFactory, PluginConfiguration, PluginConnectionConfiguration, ReportMetricsInput, CampaignStatusOutput, TrackingTagInput, TrackingTagOutput } from './capabilities/index.js';
 export { campaignKeySchema, encodeCampaignKey, parseCampaignKey, approverRefSchema, dispatchDecisionSchema, serviceContextSchema, parseExactIntegerJson, canonicalizeArguments } from './values/index.js';
 export type { CampaignKey, ApproverRef, DispatchDecision } from './values/index.js';
 export { holdsOpaqueToken, mayHoldToken, oneWordLineRuns, redactKeepingSafeIds, wrappedWordRuns } from './values/chat-secret-shape.js';
 export type { ChatTextRedaction, ChatTextRedactor } from './values/chat-secret-shape.js';
 export { adCallToActionSchema, adCopySchema, neutralCampaignLaunchSchema, neutralCampaignRecordSchema, saveNeutralCampaignSchema } from './launch/index.js';
-export type { AdCallToAction, AdCopy, NeutralCampaignLaunch, NeutralCampaignRecord } from './launch/index.js';
+export type { AdCallToAction, NeutralCampaignLaunch, NeutralCampaignRecord } from './launch/index.js';
 export { campaignDeploymentReceiptSchema, campaignActivationInputSchema, campaignActivationReviewSchema, campaignActivationName } from './launch/index.js';
 export type { CampaignDeploymentReceipt, CampaignDeploymentRequired } from './launch/index.js';
 
@@ -94,7 +94,7 @@ export { browserRefSchema, browserTabIdSchema, browserMandatorySchema, browserCa
 export type { BrowserCredentialElement } from "./browser/index.js";
 export { postGuardName, postGuardSchema, postingAccountSchema } from "./browser/index.js";
 export type { PostGuardRequest, PostingAccount } from "./browser/index.js";
-export type { BrowserCapabilities, BrowserTab, BrowserTabsRequest, BrowserTabsResult, BrowserCondition, BrowserLookRequest, BrowserElement, BrowserSnapshot, BrowserLookResult, BrowserAction, BrowserCommit, BrowserActReceipt, BrowserHandoffRequest, BrowserHandoffState, BrowserDriver, BrowserRefusal, BrowserDriverSettingField, BrowserDriverDescriptor, BrowserManifestExtension, BrowserOwnerState, BrowserBackendList, BrowserBackendForm, BrowserCompanionInstallation } from "./browser/index.js";
+export type { BrowserCapabilities, BrowserTab, BrowserTabsRequest, BrowserTabsResult, BrowserCondition, BrowserLookRequest, BrowserElement, BrowserSnapshot, BrowserLookResult, BrowserAction, BrowserCommit, BrowserActReceipt, BrowserHandoffRequest, BrowserHandoffState, BrowserDriver, BrowserRefusal, BrowserDriverSettingField, BrowserDriverDescriptor, BrowserOwnerState, BrowserBackendList, BrowserBackendForm, BrowserCompanionInstallation } from "./browser/index.js";
 export { mediaShareExpirySchema, mediaShareInputSchema, mediaShareUrlSchema, mediaShareLinkSchema,
   mediaShareRecordSchema, mediaShareStatusSchema, mediaShareRevokeSchema } from './api/media-share.js';
 export { declaredLeadConsentSchema, manualLeadAddSchema, manualLeadProfileSchema, type ManualLeadAdd } from "./api/manual-lead.js";

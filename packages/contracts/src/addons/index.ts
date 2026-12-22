@@ -164,12 +164,10 @@ export const mailAdapterDescriptorSchema = z.object({
  id: idSchema, label: text, module: relativePathSchema.regex(/\.mjs$/),
  credentialKeys: z.array(name).min(1).max(8), feedback: z.boolean(),
 });
-export type MailAdapterDescriptor = z.infer<typeof mailAdapterDescriptorSchema>;
 /** Parse mail declarations alongside other extension fields; sibling keys are accepted and stripped.
  * @example mailManifestExtensionSchema.safeParse({ enabled: false, mailAdapters: [] })
  */
 export const mailManifestExtensionSchema = z.object({ mailAdapters: z.array(mailAdapterDescriptorSchema).max(16).optional() });
-export type MailManifestExtension = z.infer<typeof mailManifestExtensionSchema>;
 
 /** Owner mail selection and readiness; null explicitly clears a selection. */
 export const mailProviderSelectionSchema = z.strictObject({
@@ -225,7 +223,6 @@ export const credentialPluginStatusSchema = z.strictObject({
 
 /** Owner ingress only: the host binds secret access to the executing plugin, never tool input. */
 export const pluginSecretQuerySchema = z.strictObject({ pluginId: idSchema.describe("Installed plugin ID to check for saved secret settings.") });
-export type PluginSecretQuery = z.infer<typeof pluginSecretQuerySchema>;
 /** Named declared fields; null removes the plugin's sealed record. */
 export const pluginSecretSetSchema = pluginSecretQuerySchema.extend({ values: z.record(name, z.string().min(1).max(8192)).nullable() });
 export const pluginSecretSaveSchema = pluginSecretSetSchema.extend({ values: pluginSecretSetSchema.shape.values.unwrap() });
@@ -242,7 +239,6 @@ export type ConversionSettingsDeclaration = z.infer<typeof conversionSettingsDec
 export const conversionSettingsValuesSchema = z.record(name, z.union([z.string().min(1).max(128), z.record(idSchema, z.string().min(1).max(128))]));
 export type ConversionSettingsValues = z.infer<typeof conversionSettingsValuesSchema>;
 export const setConversionSettingsSchema = z.strictObject({ pluginId: idSchema.describe("Installed plugin ID owning the conversion settings."), values: conversionSettingsValuesSchema.describe("Non-secret values matching the plugin’s declared conversion fields.") });
-export type SetConversionSettings = z.infer<typeof setConversionSettingsSchema>;
 export const conversionSettingsStatusSchema = z.strictObject({ pluginId: idSchema, declaration: conversionSettingsDeclarationSchema.nullable(), values: conversionSettingsValuesSchema.nullable() });
 export type ConversionSettingsStatus = z.infer<typeof conversionSettingsStatusSchema>;
 
