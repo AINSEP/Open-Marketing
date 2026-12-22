@@ -162,7 +162,7 @@ describe('OM site guide', () => {
             expect(JSON.stringify(agentOverview)).not.toContain('Workspaces and account scope');
             expect(JSON.stringify(agentOverview)).toContain('Approval policy and halt');
             const hidden = await f.call({ operation: 'explain', topic: 'workspaces' });
-            expect(hidden).toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('media') } });
+            expect(hidden).toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('Topics: creative') } });
             expect(JSON.stringify(hidden)).not.toContain('workspaces');
             const resource = await f.rpc({ method: 'resources/read', params: { uri: 'jini://site-guide' } });
             expect(resource.body).toMatchObject({ result: { contents: [{ mimeType: 'application/json' }] } });
