@@ -15,6 +15,12 @@ export function bindOfficeDocuments({ kernel, unit, reads, ids }: Pick<ReturnTyp
         storage ??= initialize().catch((error: unknown) => { storage = undefined; throw error; });
         const store = (await storage).store('doc:' + scopeKey({ context }));
         const newRef = () => ids.next({}) as DocRef;
+        const setTrash = ({ ref, expectedRevision, trashed }: RevisionTarget & { trashed: boolean }) => store.transact(async tx => {
+            const current = await tx.read(ref);
+            if (!current) throw new OfficeError('not-found', 'Document not found in this workspace.');
+            const saved = await tx.setTrash(ref, expectedRevision, trashed);
+            return { id: String(ref), revision: saved.revision, trashed: saved.trashed };
+        });
         return {
             list: (query: RowQuery<DocRef>) => reads.transaction({ work: () => store.list(query) }),
             open: (input: EditorTarget) => reads.transaction({ work: async () => snapshot({ saved: present({ saved: await store.read(input.ref) }) }) }),
@@ -39,6 +45,8 @@ export function bindOfficeDocuments({ kernel, unit, reads, ids }: Pick<ReturnTyp
                 const { row } = present({ saved: await tx.read(input.ref) });
                 return snapshot({ saved: await tx.create(newRef(), { title: input.title, html: row.html, undo: null }) });
             }),
+            trash: (input: RevisionTarget) => setTrash({ ...input, trashed: true }),
+            restore: (input: RevisionTarget) => setTrash({ ...input, trashed: false }),
             undo: (input: RevisionTarget) => store.transact(async tx => {
                 const { ref, expectedRevision } = input;
                 const saved = present({ saved: await tx.read(ref) });

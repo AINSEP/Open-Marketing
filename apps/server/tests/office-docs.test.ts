@@ -32,6 +32,15 @@ describe('Office Docs SQLite storage', () => {
             expect(await own.undo({ ...target, expectedRevision: 2 })).toMatchObject({
                 html: expect.stringContaining('12%'), revision: 3,
             });
+            const deletion = { ...target, expectedRevision: 3 };
+            await expect(other.trash(deletion)).rejects.toThrow();
+            await expect(own.trash(target)).rejects.toThrow();
+            expect(await own.trash(deletion)).toEqual({ id: created.target.ref, revision: 4, trashed: true });
+            expect(await own.list({})).toEqual({ items: [] });
+            await expect(own.open(created.target)).rejects.toThrow();
+            await expect(other.restore({ ...target, expectedRevision: 4 })).rejects.toThrow();
+            expect(await own.restore({ ...target, expectedRevision: 4 })).toEqual({ id: created.target.ref, revision: 5, trashed: false });
+            expect(await own.open(created.target)).toMatchObject({ revision: 5 });
         } finally {
             native.close();
         }

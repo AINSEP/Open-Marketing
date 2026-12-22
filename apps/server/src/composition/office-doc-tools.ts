@@ -1,7 +1,7 @@
 import { fromMarkdown, OfficeError, readDocument, type DocRef, type DocSnapshot } from '@jini-ai/office/docs';
 import { idSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
-import { serviceDefinition } from '../om-tools/service-definition.js';
+import { serviceDefinition, workspaceItemReview } from '../om-tools/service-definition.js';
 import { localFailure } from './local-auth.js';
 import type { bindOfficeDocuments } from './office-docs.js';
 import type { OfficeDocumentFiles, listOfficeLibrary } from './office-files.js';
@@ -34,10 +34,10 @@ export function officeDocumentTools({ documents, files }: {
 
     return [
         define({ name: 'list', capability: 'List saved documents in the current workspace', policy: 'read',
-            schema: z.strictObject({ after: idSchema.optional().describe('Pass the previous next cursor to continue.') }),
+            schema: z.strictObject({ after: idSchema.optional().describe('Pass the previous next cursor to continue.'), includeTrashed: z.boolean().optional() }),
             work: async ({ docs, value }) => {
-                const { items, next } = await docs.list({ after: value.after as DocRef | undefined, limit: 50 });
-                return { items: items.map(({ ref, row, revision }) => ({ id: ref, title: row.title, revision })), next };
+                const { items, next } = await docs.list({ after: value.after as DocRef | undefined, limit: 50, includeTrashed: value.includeTrashed });
+                return { items: items.map(({ ref, row, revision, trashed }) => ({ id: ref, title: row.title, revision, trashed })), next };
             } }),
         define({ name: 'read', capability: 'Read document text, with an offset for the next part of a long document', policy: 'read',
             schema: target.extend({ revision: revision.shape.revision.optional(), offset: textOffset }),
@@ -60,6 +60,15 @@ export function officeDocumentTools({ documents, files }: {
             work: async ({ docs, value }) => summary({ doc: await docs.rename({ ...revisionTarget(value), title: value.title }) }) }),
         define({ name: 'duplicate', capability: 'Duplicate a document under a new title', policy: 'write', schema: target.extend({ title }),
             work: async ({ docs, value }) => summary({ doc: await docs.duplicate({ ref: value.id as DocRef, title: value.title }) }) }),
+        serviceDefinition({ name: 'om_doc_trash', capability: 'Move a saved document to Trash after owner approval',
+            policy: 'destructive', schema: revision,
+            prepareReview: async ({ context, value }) => {
+                const result = await officeToolAttempt({ work: async () => (await documents({ context })).open(revisionTarget(value)) });
+                return result.ok ? workspaceItemReview({ title: 'Move this document to Trash?', name: result.value.title, kind: 'Document' }) : result;
+            },
+            invoke: ({ context, value }) => officeToolAttempt({ work: async () => (await documents({ context })).trash(revisionTarget(value)) }) }),
+        define({ name: 'restore', capability: 'Restore a document from Trash', policy: 'write', schema: revision,
+            work: ({ docs, value }) => docs.restore(revisionTarget(value)) }),
         define({ name: 'undo', capability: 'Undo the most recent document content edit', policy: 'write', schema: revision,
             work: async ({ docs, value }) => summary({ doc: await docs.undo(revisionTarget(value)) }) }),
         define({ name: 'import_files', capability: 'Import a Word document from a Library file into a new document', policy: 'write',
@@ -83,7 +92,7 @@ function summary({ doc }: { doc: DocSnapshot }) {
     return { id: doc.target.ref, title: doc.title, revision: doc.revision, canUndo: doc.canUndo };
 }
 
-export async function officeToolAttempt({ work }: { work(): Promise<unknown> }): Promise<Outcome<unknown>> {
+export async function officeToolAttempt<T>({ work }: { work(): Promise<T> }): Promise<Outcome<T>> {
     try {
         return { ok: true, value: await work() };
     } catch (error) {

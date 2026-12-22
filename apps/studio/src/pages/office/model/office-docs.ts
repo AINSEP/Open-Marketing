@@ -81,7 +81,12 @@ async function documentControls({ scope, tools, connection, changed }: {
             } catch (error) { status.textContent = error instanceof Error ? error.message : String(error); }
         };
         toolbar.append(title.wrapper, officeAction({ root, label: t('Rename'), run: () => { void rename(); } }),
-            officeAction({ root, label: t('Duplicate'), run: submit('duplicate', () => ({ id: ref, title: title.input.value }), open) }));
+            officeAction({ root, label: t('Duplicate'), run: submit('duplicate', () => ({ id: ref, title: title.input.value }), open) }),
+            officeAction({ root, label: t('Move to Trash'), run: () => {
+                void current().then(({ revision }) => tools.run({ name: 'trash', input: { id: ref, revision } }))
+                    .then(() => { if (!signal.aborted) openOfficeRecord({ piece: 'docs' }); })
+                    .catch((error: unknown) => { if (!signal.aborted) status.textContent = error instanceof Error ? error.message : String(error); });
+            } }));
     } else {
         const source = await officeLibraryPicker({ root, label: t('Word file from Library'), connection, kind: 'word' });
         const importWord = officeAction({ root, label: t('Import Word file'), run: submit('import_files', () => ({ reference: source.select.value }), open) });
