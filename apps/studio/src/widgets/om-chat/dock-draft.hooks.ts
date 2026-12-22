@@ -14,7 +14,7 @@ export const queuedMessageSelector = '[data-testid="chat-pane-queued"]';
 /** Retain safe unsent text while the dock is closed.
  * History resets get a separate slot; token-shaped text is discarded before retention.
  */
-export function useDockDraft(required: { state: ChatState; open: boolean; toggle(): void; panelRef: RefObject<HTMLElement | null>; prefill?: { text: string }; focusRequest?: number }) {
+export function useDockDraft(required: { state: ChatState; open: boolean; toggle(): void; panelRef: RefObject<HTMLElement | null>; prefill?: { text: string }; focusRequest?: number; available: boolean }) {
   const saved = useRef<{ key: string; text: string } | null>(null);
   const voice = useComposerVoiceInput<NonNullable<NonNullable<ChatPaneProps['composerHandle']>['current']>>();
   const handle = voice.composerHandle;
@@ -44,30 +44,33 @@ export function useDockDraft(required: { state: ChatState; open: boolean; toggle
   return { text, handle, voice, toggle, hasInput };
 }
 
-/** A route focus request waits for the shared dock's composer to mount. */
-function useComposerFocus({ focusRequest, open, panelRef }: { focusRequest?: number; open: boolean; panelRef: RefObject<HTMLElement | null> }) {
+/** A route focus request waits for the workspace to load: before that the composer is disabled and boot
+ * history still replaces it. */
+function useComposerFocus({ focusRequest, open, panelRef, available }: { focusRequest?: number; open: boolean; panelRef: RefObject<HTMLElement | null>; available: boolean }) {
   const used = useRef(0);
   useEffect(() => {
-    if (!open || !focusRequest || used.current === focusRequest) return;
+    if (!open || !available || !focusRequest || used.current === focusRequest) return;
     const composer = panelRef.current?.querySelector<HTMLTextAreaElement>('textarea.jini-composer-input');
     if (!composer) return;
     composer.focus();
     used.current = focusRequest;
-  }, [focusRequest, open, panelRef]);
+  }, [focusRequest, open, available, panelRef]);
 }
 
-/** Jini publishes its composer handle after mount. Each shortcut appends once to the editable draft. */
-function useDraftPrefill({ prefill, open, handle, panelRef, key }: {
-  prefill?: { text: string }; open: boolean; handle: NonNullable<ChatPaneProps['composerHandle']>;
+/** Jini publishes its composer handle after mount. Each shortcut appends once to the editable draft.
+ * The pane is keyed by the transcript, which boot hydration and history restore replace, so a shortcut
+ * pressed before the workspace loads is held until then instead of being written into a doomed composer. */
+function useDraftPrefill({ prefill, open, handle, panelRef, key, available }: {
+  prefill?: { text: string }; open: boolean; available: boolean; handle: NonNullable<ChatPaneProps['composerHandle']>;
   panelRef: RefObject<HTMLElement | null>; key: string;
 }) {
   const used = useRef<typeof prefill>(undefined);
   useEffect(() => {
-    if (!open || !prefill || used.current === prefill || !handle.current) return;
+    if (!open || !available || !prefill || used.current === prefill || !handle.current) return;
     used.current = prefill;
     if (prefill.text) handle.current.insertText(prefill.text);
     panelRef.current?.querySelector<HTMLTextAreaElement>('textarea.jini-composer-input')?.focus();
-  }, [prefill, open, handle, panelRef, key]);
+  }, [prefill, open, available, handle, panelRef, key]);
 }
 function safeDraft(required: { value: string }): boolean {
   return !mayHoldToken({ text: required.value }) && isSafeUiValue({ value: required.value, maxCharacters: 65536 });
