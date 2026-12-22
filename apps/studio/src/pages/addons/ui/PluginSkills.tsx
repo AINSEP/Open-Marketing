@@ -3,13 +3,17 @@ import { useInstalledAddons, type InstalledAddons } from '../../../shared/api/in
 import { addonName } from '../model/presentation.rules.js';
 import type { PackagePageProps } from '../model/packages.hooks.js';
 
-/** Skills that arrive inside agent plugins. Read-only: they are switched with their plugin. */
-export function PluginSkills({ api, runtime, revision }: Pick<PackagePageProps, 'api' | 'runtime'> & { revision?: number }) {
-  const t = useT();
+/** Skills that arrive inside agent plugins. */
+export function usePluginSkills({ api, runtime, revision }: Pick<PackagePageProps, 'api' | 'runtime'> & { revision?: number }) {
   const catalog = useInstalledAddons({ api, runtime, addonRevision: revision, enabled: Boolean(api.addons) });
-  const plugins = catalog.items.filter(addon => addon.kind === 'agent-plugin' && addon.enabled && addon.skills?.length);
+  return { error: catalog.error, plugins: catalog.items.filter(addon => addon.kind === 'agent-plugin' && addon.enabled && addon.skills?.length) };
+}
+
+/** Read-only: plugin skills are switched with their plugin. */
+export function PluginSkills({ error, plugins }: ReturnType<typeof usePluginSkills>) {
+  const t = useT();
   return <>
-    {catalog.error && <p role="alert" className="error-notice">{t(catalog.error)}</p>}
+    {error && <p role="alert" className="error-notice">{t(error)}</p>}
     <SkillGroup title={t('Built in')} plugins={plugins.filter(addon => addon.builtIn)} />
     <SkillGroup title={t('From agent plugins')} plugins={plugins.filter(addon => !addon.builtIn)} />
   </>;

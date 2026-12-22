@@ -326,4 +326,5 @@ it('lists the skills that come with agent plugins, built in and added', async ()
   render(createElement(SkillsPage, { ...fixture({ list }) }));
   expect(within(await screen.findByRole('region', { name: 'Built in' })).getByText('om-playbook')).toBeTruthy();
   expect(within(screen.getByRole('region', { name: 'From agent plugins' })).getByText('added-skill')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'No skills installed' })).toBeNull();
 });

@@ -118,13 +118,13 @@ Fails when: The requested form cannot be found (unavailable) or its loaded publi
             invoke: ({ context, value, signal }) => service.renderHostedForm({ context, ...value }, { signal }) }),
             search: { keywords: ['check signup form', 'preview', 'what it looks like'],
                 queries: ['What does the published signup form look like?', 'Can I preview that form?'] } },
-        { ...serviceDefinition({ name: 'om_forms_submissions', capability: `Read the recorded responses for one form publication.
+        { ...serviceDefinition({ name: 'om_forms_submissions', capability: `Read the recorded responses for one form.
 Use when: You want to see which answers were submitted to an existing hosted form.
 Don't use when: You only want to inspect the form layout — use om_forms_preview instead.
-Arguments: Pass publicationId returned by the form lookup and the previous cursor for later pages.
+Arguments: Pass publicationId returned by the form lookup and the previous cursor for later pages. Each edit of a form gets a new publicationId; set allVersions to also read the answers sent before the latest edit.
 Returns: A response page with items containing submission IDs, answers and submission time. Continue with cursor even if an intermediate page is empty.
 Side effects: None; read-only.
-Fails when: The publication is missing or the response page exceeds its bound (unavailable), or the stored publication ID differs (conflict)`, policy: 'read', schema: z.strictObject({ publicationId: idSchema.describe('Exact form publication whose responses you want.'), page: pageQuerySchema.describe('Pagination for the form responses.') }),
+Fails when: The publication is missing or the response page exceeds its bound (unavailable), or the stored publication ID differs (conflict)`, policy: 'read', schema: z.strictObject({ publicationId: idSchema.describe('Exact form publication whose responses you want.'), allVersions: z.boolean().optional().describe('Include answers sent to earlier versions of the same form.'), page: pageQuerySchema.describe('Pagination for the form responses.') }),
             invoke: ({ context, value, signal }) => service.listSubmissions({ context, ...value }, { signal }) }),
             search: { keywords: ['form entries', 'answers', 'submissions'],
                 queries: ['Who filled in my form?', 'Show me the responses to the signup form.'] } },

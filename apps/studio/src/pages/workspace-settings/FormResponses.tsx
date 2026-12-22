@@ -24,7 +24,9 @@ function renderResponse(response: FormResponse) {
 function ResponseItem({ response }: { response: FormResponse }) {
   const { locale } = useI18n();
   const received = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(response.submittedAt));
-  return <li><time dateTime={response.submittedAt}>{received}</time> {Object.entries(response.data).map(answer).join(', ')}</li>;
+  return <li><time dateTime={response.submittedAt}>{received}</time> {Object.entries(response.data).filter(isAnswer).map(answer).join(', ')}</li>;
 }
 
+/** The om_ fields are bookkeeping the form sends with the answers. */
+function isAnswer([field]: [string, unknown]) { return !field.startsWith('om_'); }
 function answer([field, value]: [string, unknown]) { return field + ': ' + String(value); }

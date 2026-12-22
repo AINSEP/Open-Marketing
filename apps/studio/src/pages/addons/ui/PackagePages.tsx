@@ -11,7 +11,7 @@ import { usePackages, usePackageRow, usePackageModal, usePackageInspection } fro
 import type { InstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
 import { addonDescription, addonName } from '../model/presentation.rules.js';
 import type { PackagePageProps, PackageRowProps } from '../model/packages.hooks.js';
-import { PluginSkills } from './PluginSkills.js';
+import { PluginSkills, usePluginSkills } from './PluginSkills.js';
 
 /** Plugins, agent plugins and skills use the same install flow. */
 export function PackagePage(props: PackagePageProps) {
@@ -22,7 +22,7 @@ export function PackagePage(props: PackagePageProps) {
     <PackageErrors packageError={page.error} integrationError={props.integrations?.error} />
     {page.notice && <p role="status">{page.notice}</p>}
     <PageTabs key={props.kind} page={packageRoutes[props.kind]} tabs={[
-      { id: 'installed', label: t('Installed'), icon: <PageTabIcon path="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5" />, content: <InstalledPackages page={page} kind={props.kind} integrations={props.integrations} onOpenChat={props.onOpenChat} /> },
+      { id: 'installed', label: t('Installed'), icon: <PageTabIcon path="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5" />, content: <InstalledPackages page={page} kind={props.kind} integrations={props.integrations} onOpenChat={props.onOpenChat} hasOtherSkills={props.hasOtherSkills} /> },
       ...(props.integrations && props.mail ? [{ id: 'advanced', label: t('Advanced'), icon: <RemixIcon name="settings-3-line" />, content: <AdvancedIntegrations {...props} page={props.integrations} mail={props.mail} /> }] : []),
       { id: 'add', label: t('Add'), icon: <PageTabIcon path="M12 3v12 M7 8l5-5 5 5 M4 15v6h16v-6" />, content: <AddPackage page={page} kind={props.kind} /> },
     ]} />
@@ -39,17 +39,17 @@ function PackageErrors({ packageError, integrationError }: { packageError: strin
 }
 
 const packageRoutes = { plugin: '/addons/plugins', 'agent-plugin': '/addons/agent-plugins', skill: '/addons/skills' };
-type PackagePanelProps = { page: ReturnType<typeof usePackages>; kind: PackagePageProps['kind']; integrations?: PackagePageProps['integrations']; onOpenChat?: () => void };
+type PackagePanelProps = { page: ReturnType<typeof usePackages>; kind: PackagePageProps['kind']; integrations?: PackagePageProps['integrations']; onOpenChat?: () => void; hasOtherSkills?: boolean };
 
 /** Search and refresh stay beside the installed list when there are packages to browse. */
-function InstalledPackages({ page, kind, integrations, onOpenChat }: PackagePanelProps) {
+function InstalledPackages({ page, kind, integrations, onOpenChat, hasOtherSkills }: PackagePanelProps) {
   const t = useT();
   return <section className="package-panel" aria-label={t('Installed add-ons list')}>
     {page.accountSetup && <div className="section-heading"><h2>{t(page.accountSetup.label)}</h2><a href="#/addons/agent-plugins?tab=installed">{t('Show all add-ons')}</a></div>}
     {(kind !== 'skill' || page.items.length > 0) && <div className="package-toolbar"><label>{t('Search add-ons')}<input type="search" value={page.search} onChange={page.changeSearch} placeholder={t('Search by name, description, or package ID')} data-agent-element="addons-search" /></label><button type="button" onClick={page.refresh} disabled={page.busy} data-action="addons_list">{t('Refresh')}</button>{kind === 'agent-plugin' && <button type="button" onClick={onOpenChat} disabled={!onOpenChat} data-agent-element="integrations-ask-connect">{t('Ask the assistant to connect')}</button>}</div>}
     {kind === 'plugin' && <p className="muted">{t('Charts are available only while their provider plugin is enabled.')}</p>}
     {page.accountSetup && !page.accountItems.length && !page.loading && !page.cursor && <p>{t('No accounts of this type are available.')}</p>}
-    {!page.accountSetup && !page.items.length && !page.loading && !page.error && <div className="package-empty">{kind === 'skill' ? <><h2>{t('No skills installed')}</h2><p>{t('Add a skill to give the assistant reusable instructions. Enable it, then select it from the chat composer when you need it.')}</p><button type="button" onClick={page.addSkill} data-agent-element="skills-empty-add">{t('Add a skill')}</button></> : <p>{t('Installed add-ons will appear here. Upload a ZIP or folder to add one.')}</p>}</div>}
+    {!page.accountSetup && !hasOtherSkills && !page.items.length && !page.loading && !page.error && <div className="package-empty">{kind === 'skill' ? <><h2>{t('No skills installed')}</h2><p>{t('Add a skill to give the assistant reusable instructions. Enable it, then select it from the chat composer when you need it.')}</p><button type="button" onClick={page.addSkill} data-agent-element="skills-empty-add">{t('Add a skill')}</button></> : <p>{t('Installed add-ons will appear here. Upload a ZIP or folder to add one.')}</p>}</div>}
     {page.accountItems.length > 0 && !page.rows.length && <p>{t('No matching add-ons. Try another search.')}</p>}
     <ul className="package-list">{page.rows.map(renderPackageRow)}</ul>
     {integrations?.cursor && <button type="button" onClick={integrations.next} disabled={integrations.busy} data-agent-element="addons-next-connections" data-action="integrations_list">{t('Next connections page')}</button>}
@@ -135,7 +135,8 @@ export function AgentPluginsPage(props: Omit<PackagePageProps, 'kind'>) {
   return <><PackagePage {...props} kind="agent-plugin" integrations={integrations} mail={mail} />{integrations.notice && <p role="status">{integrations.notice}</p>}</>;
 }
 export function SkillsPage(props: Omit<PackagePageProps, 'kind'>) {
-  return <><PackagePage {...props} kind="skill" /><PluginSkills api={props.api} runtime={props.runtime} revision={props.reconnectVersion} /></>;
+  const plugin = usePluginSkills({ api: props.api, runtime: props.runtime, revision: props.reconnectVersion });
+  return <><PackagePage {...props} kind="skill" hasOtherSkills={plugin.plugins.length > 0} /><PluginSkills {...plugin} /></>;
 }
 
 /** The AI Agents page reuses package rows and inspection with management links. */

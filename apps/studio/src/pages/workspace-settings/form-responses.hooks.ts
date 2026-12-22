@@ -7,7 +7,7 @@ const preview = z.object({ html: z.string(), publicationId: idSchema });
 const submissions = z.object({ items: z.array(z.object({ id: idSchema, data: z.record(z.string(), z.unknown()), submittedAt: z.string() })).max(100), nextCursor: idSchema.nullable() });
 export type FormResponse = z.infer<typeof submissions>['items'][number];
 type Call = { name: 'om_forms_preview'; input: { slug: string } }
-  | { name: 'om_forms_submissions'; input: { publicationId: string; page: { limit: number; cursor?: string } } };
+  | { name: 'om_forms_submissions'; input: { publicationId: string; allVersions: true; page: { limit: number; cursor?: string } } };
 
 async function read<T>({ host, call, schema }: { host: SettingsHost; call: Call; schema: z.ZodType<T> }): Promise<T | null> {
   const result = await host.api.tool?.({ call: { ...call, operationId: host.runtime.ids.next({}) } }).catch(() => null);
@@ -32,7 +32,7 @@ export function useFormResponses(host: SettingsHost & { slug: string }) {
     setError('');
     const current = await readPreview();
     const page = current && await read({ host, schema: submissions, call: { name: 'om_forms_submissions',
-      input: { publicationId: current.publicationId, page: { limit: 25, ...(after ? { cursor: after } : {}) } } } });
+      input: { publicationId: current.publicationId, allVersions: true, page: { limit: 25, ...(after ? { cursor: after } : {}) } } } });
     if (!page) { setError('Could not load responses.'); return; }
     setResponses(shown => after ? [...shown ?? [], ...page.items] : page.items);
     setCursor(page.nextCursor);

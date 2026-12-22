@@ -55,5 +55,5 @@ it('shows the published form and its answers when asked', async () => {
   expect((await screen.findByTitle('Preview form')).getAttribute('sandbox')).toBe('');
   fireEvent.click(screen.getByRole('button', { name: 'Show responses' }));
   expect(await screen.findByText(/email: ada@example\.test/)).toBeTruthy();
-  expect(calls).toContainEqual({ name: 'om_forms_submissions', input: { publicationId: 'original', page: { limit: 25 } } });
+  expect(calls).toContainEqual({ name: 'om_forms_submissions', input: { publicationId: 'original', allVersions: true, page: { limit: 25 } } });
 });
