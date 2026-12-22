@@ -13,6 +13,8 @@ import { leadAlertJob, leadAlertPayloadSchema, publishLeadAlert } from '../alert
 import { metricSyncRequestSchema } from '@open-marketing/measure';
 import type { AccountDispatchLockPort, HaltReceipt, SafetyService } from '@open-marketing/safety';
 import { formJobDigest, formRetryPolicy, type bindForms } from './forms.js';
+import { advanceErasureClaim, privacyHandler, privacyJob, privacyPayloadSchema, resumeErasures } from './privacy-jobs.js';
+import { createSqlPrivacyRepo, type PrivacyService } from '@open-marketing/privacy';
 import type { CreativeToolBinding } from '../om-tool-types.js';
 import { localFailure } from './local-auth.js';
 import { reportingJob, type bindReporting } from './reporting.js';
@@ -49,7 +51,8 @@ const weeklyJobSchema = z.strictObject({ handler: z.literal('alerts.weekly_repor
 const leadAlertJobSchema = formJobSchema.extend({ handler: z.literal('alerts.new_lead'), payload: leadAlertPayloadSchema });
 const budgetPauseJobSchema = formJobSchema.extend({ handler: z.literal('alerts.pause'), payload: budgetPausePayloadSchema });
 const organicJobSchema = formJobSchema.extend({ handler: z.literal(organicReviewHandler), payload: scheduleKey });
-const jobSchema = z.discriminatedUnion('handler', [formJobSchema, creativeJobSchema, stopJobSchema, alertJobSchema, emailJobSchema, reportingJobSchema, conversionJobSchema, weeklyJobSchema, organicJobSchema, leadAlertJobSchema, budgetPauseJobSchema]);
+const privacyJobSchema = formJobSchema.extend({ handler: z.literal(privacyHandler), payload: privacyPayloadSchema });
+const jobSchema = z.discriminatedUnion('handler', [privacyJobSchema, formJobSchema, creativeJobSchema, stopJobSchema, alertJobSchema, emailJobSchema, reportingJobSchema, conversionJobSchema, weeklyJobSchema, organicJobSchema, leadAlertJobSchema, budgetPauseJobSchema]);
 type ConversionDispatch = ReturnType<ReturnType<typeof bindAgentPluginBackends>['conversions']>['dispatch'];
 /** Jobs validates the durable envelope; this binding owns handler payloads, IDs and local scope. */
 function decode(required: { job: JobRequest; context: CallContext; expectedContext: CallContext }) {
@@ -64,6 +67,7 @@ function checkJobIdentity(required: { job: z.infer<typeof jobSchema>; context: C
     switch (job.handler) {
         // A3 conversionJob checks identity against the leased row before any effect.
         case 'measure.conversion': return;
+        case privacyHandler: return checkJobIdentityMatch({ job, expected: privacyJob({ context: required.context, ...job.payload }) });
         case organicReviewHandler: return checkJobIdentityMatch({ job, expected: reviewJob({ key: job.payload }) });
         case 'measure.sync_metrics': return checkJobIdentityMatch({ job, expected: reportingJob({ context: required.context, request: job.payload }) });
         case 'alerts.new_lead': return checkJobIdentityMatch({ job, expected: leadAlertJob({ context: required.context, ...job.payload }) });
@@ -154,12 +158,19 @@ function reportingCompletion(required: { result: Outcome<unknown> | null; egress
         ? { ...completion, availableAt: Math.max(completion.availableAt, until) } : completion;
 }
 
-/** Register at most ten inert handlers in order; throw before polling if registration fails.
+/** Register at most twelve inert handlers in order; throw before polling if registration fails.
  * Unbound email fails permanently without quota reservation; each handler retains its retry policy.
- * @complexity O(1) time and space: at most ten entries, no I/O until dispatch. */
+ * @complexity O(1) time and space: at most twelve entries, no I/O until dispatch. */
 function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { registry: JobHandlerRegistry; outbox: JobRepoPort['outbox'] }): void {
     const { alerts, halt, creative, reporting, organicSchedules } = required;
+    const { privacy } = required;
     const entries: (Pick<JobHandler, 'handle' | 'handleClaim'> & { name: string })[] = [
+        ...(privacy ? [{ name: privacyHandler,
+            async handle(): Promise<TransportResult> { return { kind: 'failure', classification: 'unknown' }; },
+            handleClaim: (claim: ClaimedJob, options?: Parameters<JobHandler['handle']>[1]) =>
+                advanceErasureClaim({ claim, privacy, repo: createSqlPrivacyRepo({ unitOfWork: required.unit }), outbox: required.outbox,
+                    clock: required.clock, observer: required.observer }, options),
+        }] : []),
         ...(organicSchedules ? [{ name: organicReviewHandler, async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
             const result = await organicSchedules.offerReview({ context: input.context, key: scheduleKey.parse(input.job.payload) });
             return result.ok ? { kind: 'success' } : { kind: 'failure', classification: 'unknown' };
@@ -273,15 +284,16 @@ export function createFormWorkers(required: {
             optional?: Parameters<ConversionDispatch>[1]): Promise<Outcome<Omit<Parameters<ConversionDispatch>[0], 'context' | 'claim' | 'deliveryId'>>>;
     };
     organicSchedules?: Pick<ReturnType<typeof bindOrganicSchedules>, 'offerReview'>;
+    privacy?: Pick<PrivacyService, 'advance'>;
     forms: Pick<ReturnType<typeof bindForms>, 'accept'>; schedule: SchedulerPort['schedule'];
 }) {
-    const registry = createJobHandlerRegistry({ maxHandlers: 10, maxActive: 1 });
+    const registry = createJobHandlerRegistry({ maxHandlers: 12, maxActive: 1 });
     const repo = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
     registerWorkers({ ...required, registry, outbox: repo.outbox });
     const service = createJobService({ repo, dispatcher: registry, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy,
         authorization: { async authorize(input) {
             try { const job = decode({ ...input, expectedContext: required.context });
-                return { ok: true, value: { allowed: workerEnabled({ handler: job.handler, creative: !!required.creative, halt: !!required.halt, alerts: !!required.alerts, reporting: !!required.reporting, conversions: !!required.conversions, organic: !!required.organicSchedules, budgetPause: !!required.budgetPause }) } };
+                return { ok: true, value: { allowed: workerEnabled({ handler: job.handler, privacy: !!required.privacy, creative: !!required.creative, halt: !!required.halt, alerts: !!required.alerts, reporting: !!required.reporting, conversions: !!required.conversions, organic: !!required.organicSchedules, budgetPause: !!required.budgetPause }) } };
             } catch { return { ok: true, value: { allowed: false } }; }
         } },
     }, { observer: required.observer });
@@ -295,6 +307,7 @@ export function createFormWorkers(required: {
     let creativeCursor: string | undefined;
     let creativeIdleUntil = 0;
     let outboxRestTicks = 0;
+    let resuming: Promise<void> = Promise.resolve();
     /** Looking for work writes (recovery and claim), so the pump rests about a second after finding none.
      * Counted in ticks: a frozen or stepped-back clock must not stop the pump. */
     async function pollOutbox(): Promise<void> {
@@ -326,9 +339,13 @@ export function createFormWorkers(required: {
             if (running) return localFailure({ code: 'conflict', message: 'Worker already started' });
             running = true;
             pump.start({});
+            // In the background so a long backlog never delays readiness; stop awaits it.
+            if (required.privacy) resuming = resumeErasures({ ...required, running: () => running });
             return { ok: true, value: undefined };
         },
         async stop(_input: Record<string, never>): Promise<Outcome<void>> {
+            running = false;
+            await resuming;
             await pump.stop({});
             const disposed = await registry.dispose({});
             return disposed.ok ? { ok: true, value: undefined } : disposed;
@@ -341,9 +358,10 @@ async function alertSender(required: { context: CallContext; unit: UnitOfWork; a
     const sender = await resolveAlertSender({ context: required.context, unit: required.unit, agentPluginState: required.alertEmail.agentPluginState });
     return sender.ok && sender.value ? { senderConnectionId: sender.value.connectionId } : undefined;
 }
-function workerEnabled(required: { handler: z.infer<typeof jobSchema>['handler']; creative: boolean; halt: boolean; alerts: boolean; reporting: boolean; conversions: boolean; organic: boolean; budgetPause: boolean }): boolean {
+function workerEnabled(required: { handler: z.infer<typeof jobSchema>['handler']; creative: boolean; halt: boolean; alerts: boolean; reporting: boolean; conversions: boolean; organic: boolean; budgetPause: boolean; privacy: boolean }): boolean {
     switch (required.handler) {
         case 'forms.accept': return true;
+        case privacyHandler: return required.privacy;
         case 'alerts.new_lead':
         case 'alerts.email': return true;
         case 'creative.generate': return required.creative;

@@ -630,7 +630,7 @@ export async function bootServer(required: {
             dispatch: input => resources.tools!.dispatch(input), operation: input => resources.tools!.operation(input) });
         services.organicSchedules = organicSchedules;
         services.postDrafts = bindPostDrafts({ unit: database.unit, clock: required.clock });
-        resources.workers = createFormWorkers({ organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule });
+        resources.workers = createFormWorkers({ privacy: resources.privacy.privacy, organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule });
         phase = 'alert seeding';
         await alerts.seed({ context });
         const authorize: Parameters<typeof createOmTools>[0]['authorize'] = input => input.context.principal.kind === 'owner'

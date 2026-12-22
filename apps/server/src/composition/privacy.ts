@@ -9,6 +9,7 @@ import type { bindIdentity } from './identity.js';
 import { localFailure } from './local-auth.js';
 import { formRetryPolicy } from './forms.js';
 import { bindErasurePhasePlan } from './privacy-plan.js';
+import { queueErasure } from './privacy-jobs.js';
 import type { createSubjectLane } from './subject-lane.js';
 import { eraseScheduledMentions, type ScheduleErasurePort } from './privacy-schedules.js';
 
@@ -107,7 +108,13 @@ export function bindPrivacy(required: {
     }
     const root = service(required);
     const privacy: PrivacyService = { ...root, requestErasure: (input, options) => required.subjectLane.run({ ...input, subjectIds: [input.subjectId], work: () =>
-        required.unit.transaction({ work: ({ session }) => service({ unit: session }).requestErasure(input, options) }) }, options),
+        required.unit.transaction({ work: async ({ session }) => {
+            const recorded = await service({ unit: session }).requestErasure(input, options);
+            if (!recorded.ok) return recorded;
+            // Same transaction, so a crash keeps both or neither, and a refused enqueue records nothing.
+            const queued = await queueErasure({ unit: session, clock: required.clock, ids: required.ids, context: input.context, requestId: recorded.value.requestId }, options);
+            return queued.ok ? recorded : queued;
+        } }) }, options),
         async advance(input, options) {
             const request = await root.status(input, options);
             return request.ok ? required.subjectLane.run({ context: input.context, subjectIds: [request.value.subjectId], work: () => root.advance(input, options) }, options) : request;

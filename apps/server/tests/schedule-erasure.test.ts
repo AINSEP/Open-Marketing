@@ -101,9 +101,11 @@ it('stays unfinished while a fired reminder and its notice still name the person
     await routines.stop({});
 });
 
-it('reports a scheduler failure as a failure', async () => {
-    await expect(eraseScheduledMentions({ ...sources, context, subjectId: 'subject', subjectIds: ['subject'], unit: unit() },
-        { schedules: async () => { throw new Error('store unavailable'); } })).rejects.toThrow('store unavailable');
+// A failed participant would hold back the contact, form and lead purges that run after it.
+it('reports a scheduler failure as unfinished, not failed', async () => {
+    expect(await eraseScheduledMentions({ ...sources, context, subjectId: 'subject', subjectIds: ['subject'], unit: unit() },
+        { schedules: async () => { throw new Error('store unavailable'); } }))
+        .toEqual({ ok: true, value: { complete: false, removedCount: 0 } });
 });
 
 it('matches only whole details', () => {

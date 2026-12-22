@@ -54,16 +54,23 @@ async function noticesNaming(required: { context: CallContext; unit: UnitOfWork;
     return { ok: true, value: count };
 }
 
-/** `complete: false` leaves the request unfinished while later participants still run. It stays so once
- * contacts has erased the identifiers, because what remains can no longer be checked.
+/** `complete: false` leaves the request unfinished while later participants still run, and so does any
+ * failure here: a failed participant would hold back the purges after it. It stays so once contacts has
+ * erased the identifiers, because what remains can no longer be checked.
  * @example eraseScheduledMentions({ context, subjectId, subjectIds, contacts, leads, subjects, unit }, { schedules }) */
 export async function eraseScheduledMentions(required: Sources & Subject & { unit: UnitOfWork },
     optional: { schedules?: ScheduleErasurePort } = {}): Promise<Outcome<{ complete: boolean; removedCount: number }>> {
+    const gone = await mentionsGone(required, optional).catch(() => false);
+    return { ok: true, value: { complete: gone, removedCount: 0 } };
+}
+
+/** True only when the person could be matched and nothing that names them is left. */
+async function mentionsGone(required: Sources & Subject & { unit: UnitOfWork },
+    optional: { schedules?: ScheduleErasurePort }): Promise<boolean> {
     const matcher = await personMatcher(required);
-    if (!matcher.ok) return matcher.error.code === 'forbidden' ? { ok: true, value: { complete: false, removedCount: 0 } } : matcher;
-    if (matcher.value.empty) return { ok: true, value: { complete: true, removedCount: 0 } };
+    if (!matcher.ok) return false;
+    if (matcher.value.empty) return true;
     const scheduled = await optional.schedules?.({ matcher: matcher.value });
     const notices = await noticesNaming({ context: required.context, unit: required.unit, matcher: matcher.value });
-    if (!notices.ok) return notices;
-    return { ok: true, value: { complete: !scheduled?.left && notices.value === 0, removedCount: 0 } };
+    return notices.ok && !scheduled?.left && notices.value === 0;
 }

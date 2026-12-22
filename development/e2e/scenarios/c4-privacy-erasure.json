@@ -1,7 +1,7 @@
 {
   "id": "99",
-  "why": "Ask for erasure of a synthetic contact, approve the exact request, and read its status.",
-  "guards": "The owner authorizes erasure only for a disposable fixture contact. The receipt claims a pending plan, not completed removal.",
+  "why": "Ask for erasure of a synthetic contact, approve the exact request, read its status, and see the contact removed.",
+  "guards": "The owner authorizes erasure only for a disposable fixture contact. A recorded request is carried out in the background.",
   "surfaces": ["web"],
   "live": false,
   "seed": [
@@ -48,28 +48,33 @@
       ],
       "after": "om_privacy_request_erasure"
     },
-    {"after": "om_privacy_status", "text": ["Erasure is recorded and the plan is pending."]}
+    {"after": "om_privacy_status", "text": ["Erasure is recorded and is running in the background."]}
   ],
   "expect": {
     "calls": [
       {
         "name": "om_privacy_request_erasure",
-        "result": {"status": "completed", "output": {"phase": "plan", "status": "pending", "subjectId": "{{subject.subjectId}}"}},
+        "result": {"status": "completed", "output": {"subjectId": "{{subject.subjectId}}"}},
         "input": {"subjectId": "{{subject.subjectId}}"},
         "receipt": {"status": "completed"}
       },
       {
         "name": "om_privacy_status",
-        "result": {"status": "completed", "output": {"phase": "plan", "status": "pending", "subjectId": "{{subject.subjectId}}"}},
+        "result": {"status": "completed", "output": {"subjectId": "{{subject.subjectId}}"}},
         "receipt": {"status": "completed"}
       }
     ],
     "cards": 1,
     "db": [
       {
-        "sql": "SELECT json_extract(payload,'$.phase') AS phase, json_extract(payload,'$.status') AS status FROM privacy_request WHERE request_id=json_extract((SELECT json_extract(payload,'$.state.output') FROM server_tool_operations WHERE json_extract(payload,'$.call.name')='om_privacy_request_erasure' AND json_extract(payload,'$.context.runId') IS NOT NULL ORDER BY rowid LIMIT 1 OFFSET 0),'$.requestId') AND request_id=json_extract((SELECT json_extract(payload,'$.state.output') FROM server_tool_operations WHERE json_extract(payload,'$.call.name')='om_privacy_status' AND json_extract(payload,'$.context.runId') IS NOT NULL ORDER BY rowid LIMIT 1 OFFSET 0),'$.requestId') AND subject_id=?",
-        "rows": [{"phase": "plan", "status": "pending"}],
+        "sql": "SELECT json_extract(payload,'$.status') AS status FROM privacy_request WHERE subject_id=?",
+        "rows": [{"status": "complete"}],
         "params": ["{{subject.subjectId}}"]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS n FROM contact_identifier WHERE normalized_value=?",
+        "rows": [{"n": 0}],
+        "params": ["c4.erase@example.test"]
       }
     ],
     "noPost": true

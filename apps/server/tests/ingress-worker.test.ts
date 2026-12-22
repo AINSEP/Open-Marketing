@@ -22,7 +22,11 @@ import { bindServerDatabase, provisionWorkspace } from '../src/composition/datab
 import { bindForms, seedSandboxForm } from '../src/composition/forms.js';
 import { bindIdentity, createVisitTokens, localKey, processingAllowed, withWebsiteContext } from '../src/composition/identity.js';
 import { bindPrivacy } from '../src/composition/privacy.js';
+import { privacyJob, resumeErasures } from '../src/composition/privacy-jobs.js';
+import { describeErasure } from '../src/om-tools/erasure-status.js';
+import { appendAlerts } from '../src/alerts/index.js';
 import { bindManualLeads } from '../src/composition/manual-leads.js';
+import type { PrivacyService } from '@open-marketing/privacy';
 import { createFormWorkers } from '../src/composition/workers.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
 import { handlePublicRequest, OM_CONSENT_POLICY } from '../src/inbound/public.js';
@@ -703,7 +707,9 @@ it('atomically suppresses a merged family, cancels queued work, fences attempts 
         for (const id of [leased, dispatching]) expect(await jobs.outbox.get({ tenantId: jobTenant({ context: f.context }), id }))
             .toMatchObject({ state: 'reconcile', leaseToken: null, leaseExpiresAt: null });
         expect(await jobs.outbox.get({ tenantId: jobTenant({ context: f.context }), id: queued })).toMatchObject({ state: 'cancelled' });
-        expect(await jobs.claim({ worker: { workerId: 'restarted' } })).toEqual({ ok: true, value: null });
+        // The only work left to claim is the erasure itself, queued with the request.
+        expect(await jobs.claim({ worker: { workerId: 'restarted' } })).toMatchObject({ ok: true,
+            value: { job: { handler: 'privacy.advance', payload: { requestId: request.ok && request.value.requestId } } } });
         expect(await processingAllowed({ policy: f.adapters().identity.policy, context: f.context, subjectId: a.value.subjectId })).toEqual({ ok: true, value: false });
     } finally { await f.close(); }
 });
@@ -1028,5 +1034,139 @@ it('refuses an enquiry time in the future', async () => {
         const row = { name: 'Riley Finch', email: 'caller@example.test', source: 'Front desk', consent: 'unknown' as const,
             kind: 'call' as const, enquiredAt: new Date(f.clock.now({}) + 60_000).toISOString() };
         expect(await f.adapters().manualLeads.add({ context: f.context, sourceId: 'entry-1', row })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    } finally { await f.close(); }
+});
+
+/** The real workers with the erasure handler, over the fixture's current database. */
+function erasureWorkers(required: { f: Fixture; privacy?: Pick<PrivacyService, 'advance'> }) {
+    const { f } = required;
+    const { database, forms, privacy } = f.adapters();
+    return createFormWorkers({ unit: database.unit, context: f.context, clock: f.clock, ids: { next: () => randomUUID() }, forms,
+        observer: { observe() {} }, schedule: () => () => {}, privacy: required.privacy ?? privacy.privacy });
+}
+/** One claimed job, then enough time for a next phase to be due. */
+async function tick(required: { f: Fixture; workers: ReturnType<typeof erasureWorkers>; ms?: number }) {
+    const result = await required.workers.processOne();
+    required.f.advance({ ms: required.ms ?? 1 });
+    return result.kind;
+}
+async function contact(required: { f: Fixture; raw: string; context?: CallContext }) {
+    const made = await required.f.adapters().identity.contacts.upsert({ context: required.context ?? required.f.context,
+        identifiers: [{ kind: 'email', raw: required.raw }] });
+    if (!made.ok) throw new Error('Missing subject');
+    return made.value.subjectId;
+}
+async function erase(required: { f: Fixture; subjectId: string }) {
+    const made = await required.f.adapters().privacy.privacy.requestErasure({ context: required.f.context, subjectId: required.subjectId });
+    if (!made.ok) throw new Error('Missing erasure request');
+    return made.value.requestId;
+}
+const stored = (required: { f: Fixture; requestId: string }) => required.f.native.prepare(
+    "SELECT json_extract(payload,'$.phase') AS phase, json_extract(payload,'$.status') AS status FROM privacy_request WHERE request_id=?").get(required.requestId);
+const emails = (required: { f: Fixture }) => required.f.native.prepare(
+    'SELECT normalized_value FROM contact_identifier WHERE normalized_value IS NOT NULL ORDER BY normalized_value').all();
+const erasureJobs = (required: { f: Fixture }) => required.f.native.prepare(
+    "SELECT state FROM job WHERE operation='privacy.advance' ORDER BY rowid").all();
+
+it('carries a recorded erasure through to completion across a restart, leaving another workspace alone', async () => {
+    const f = await fixture({});
+    try {
+        const other: CallContext = { ...f.context, scope: { ...f.context.scope, workspaceId: 'other-workspace' } };
+        await provisionWorkspace({ database: f.adapters().database.workspace, scope: other.scope });
+        const subjectId = await contact({ f, raw: 'erase@example.test' });
+        await contact({ f, raw: 'keep@example.test', context: other });
+        const requestId = await erase({ f, subjectId });
+        expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
+
+        await tick({ f, workers: erasureWorkers({ f }) });
+        expect(stored({ f, requestId })).toEqual({ phase: 'externalRemoval', status: 'pending' });
+        await f.restart();
+        const workers = erasureWorkers({ f });
+        for (let phase = 0; phase < 3; phase++) await tick({ f, workers });
+
+        expect(stored({ f, requestId })).toEqual({ phase: 'attest', status: 'complete' });
+        expect(emails({ f })).toEqual([{ normalized_value: 'keep@example.test' }]);
+        expect(erasureJobs({ f })).toEqual([{ state: 'succeeded' }]);
+    } finally { await f.close(); }
+});
+
+it('waits longer after a failed phase and finishes once it recovers', async () => {
+    const f = await fixture({});
+    try {
+        const subjectId = await contact({ f, raw: 'retry@example.test' });
+        const requestId = await erase({ f, subjectId });
+        const workers = erasureWorkers({ f });
+        await tick({ f, workers });
+        await tick({ f, workers });
+        f.native.exec("CREATE TRIGGER fail_purge BEFORE UPDATE ON contact_identifier BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
+        await tick({ f, workers });
+        expect(stored({ f, requestId })).toEqual({ phase: 'purgeLocal', status: 'failed' });
+        // Deferred, not failed, and not due again straight away.
+        expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
+        expect(await tick({ f, workers, ms: 24 * 60 * 60 * 1000 })).toBe('idle');
+        f.native.exec('DROP TRIGGER fail_purge');
+        await tick({ f, workers });
+        await tick({ f, workers });
+        expect(stored({ f, requestId })).toEqual({ phase: 'attest', status: 'complete' });
+    } finally { await f.close(); }
+});
+
+it('stays unfinished while a past lead alert names the person, with the lead data already gone', async () => {
+    const f = await fixture({});
+    try {
+        const fields = (await form({ fixture: f })).fields;
+        await submit({ fixture: f, fields: { ...fields, email: 'alerted@example.test' } });
+        await f.drain();
+        const subjectId = (f.native.prepare('SELECT subject_id FROM contact_subject').get() as { subject_id: string }).subject_id;
+        const alerted = await appendAlerts({ context: f.context, unit: f.adapters().database.unit, clock: f.clock, ids: { next: () => randomUUID() },
+            candidates: [{ kind: 'reminder', dedupKey: 'fixture-reminder', title: 'Call back', body: 'Write to alerted@example.test' }] });
+        expect(alerted).toEqual({ ok: true, value: 1 });
+        const requestId = await erase({ f, subjectId });
+        const workers = erasureWorkers({ f });
+        // The lead-alert job from the submission may be queued ahead, so run a few extra turns.
+        for (let turn = 0; turn < 6; turn++) await tick({ f, workers });
+
+        expect(stored({ f, requestId })).toEqual({ phase: 'purgeLocal', status: 'pending' });
+        expect(emails({ f })).toEqual([]);
+        expect(f.native.prepare('SELECT data_json FROM om_form_submissions').get()).toEqual({ data_json: '{}' });
+        const request = await f.adapters().privacy.privacy.status({ context: f.context, requestId });
+        if (!request.ok) throw new Error('Missing request');
+        expect(describeErasure({ request: request.value }).waiting).toEqual([{ participantId: 'schedules',
+            reason: 'Past alerts or scheduled reminders still name this person, or could not be checked.' }]);
+        expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
+
+        // Sent after the purge: no contact comes back, whatever the form answers the sender.
+        const late = (await form({ fixture: f })).fields;
+        await fetch(f.origin + '/f/lead', { method: 'POST', body: new URLSearchParams({ ...late, email: 'alerted@example.test' }) });
+        for (let turn = 0; turn < 3; turn++) await tick({ f, workers });
+        expect(emails({ f })).toEqual([]);
+        expect(count({ fixture: f, table: 'contact_subject' })).toBe(1);
+    } finally { await f.close(); }
+});
+
+it('queues a request left without a runnable job, at start', async () => {
+    const f = await fixture({});
+    try {
+        const subjectId = await contact({ f, raw: 'old@example.test' });
+        const requestId = await erase({ f, subjectId });
+        const resume = () => resumeErasures({ unit: f.adapters().database.unit, context: f.context, clock: f.clock,
+            ids: { next: () => randomUUID() }, observer: { observe() {} }, running: () => true });
+        // A waiting job is left alone.
+        await resume();
+        expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
+        // Recorded before requests were queued.
+        f.native.exec("DELETE FROM job WHERE operation='privacy.advance'");
+        await resume();
+        expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
+        // Leased when the process died: that job is never claimed again, so a successor is queued.
+        const claimed = await f.adapters().jobs.claim({ worker: { workerId: 'crashed' } });
+        expect(claimed).toMatchObject({ ok: true, value: { job: { payload: { requestId } } } });
+        await resume();
+        await resume();
+        expect(erasureJobs({ f })).toEqual([{ state: 'leased' }, { state: 'pending' }]);
+        const workers = erasureWorkers({ f });
+        for (let phase = 0; phase < 4; phase++) await tick({ f, workers });
+        expect(stored({ f, requestId })).toEqual({ phase: 'attest', status: 'complete' });
+        expect(privacyJob({ context: f.context, requestId }).idempotencyKey).toMatch(/^privacy\.advance:[0-9a-f]{64}$/);
     } finally { await f.close(); }
 });
