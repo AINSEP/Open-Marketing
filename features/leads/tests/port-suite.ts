@@ -170,8 +170,13 @@ export function leadsRepoSuite(required: { name: string; create: () => { repo: L
       await capture({ id: "second-campaign", createdAt: 1500, campaign: { vendorCampaignId: "campaign-b" } });
       await capture({ id: "unattributed", createdAt: 1500, campaign: null });
       value(await fixture.repo.capture(cohortLead({ id: "other-workspace", createdAt: 1500, campaign: null, context: otherWorkspace })));
+      // Hand-entered leads are never verified; calls and bookings still are.
+      for (const kind of ["manual", "call", "booking"] as const) {
+        await fixture.repo.capture(record({ lead: { leadId: kind + "-lead", lastEventId: "event-" + kind, subjectId: "subject-" + kind,
+          source: { kind, ref: "ref-" + kind }, createdAt: 1500, attribution: { campaign: null, touchId: null, touchedAt: null, modelVersion: "last_paid_touch_30d.v1" } } }));
+      }
       const query = { context, pluginId: "google-ads", accountId: "account", createdAt: { start: 1000, end: 2000 } };
-      expect(value(await fixture.repo.readCohort(query))).toEqual({ counts: [{ vendorCampaignId: "campaign", count: 4 }, { vendorCampaignId: "campaign-b", count: 1 }], unattributed: 1 });
+      expect(value(await fixture.repo.readCohort(query))).toEqual({ counts: [{ vendorCampaignId: "campaign", count: 4 }, { vendorCampaignId: "campaign-b", count: 1 }], unattributed: 3 });
       expect(value(await fixture.repo.readCohort({ ...query, createdAt: { start: 5000, end: 6000 } }))).toEqual({ counts: [], unattributed: 0 });
       expect(await fixture.repo.readCohort({ ...query, createdAt: { start: 0, end: 32 * 86400000 + 1 } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
       expect(await fixture.repo.readCohort({ ...query, createdAt: { start: 2000, end: 2000 } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
