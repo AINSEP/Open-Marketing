@@ -339,6 +339,24 @@ it('stages large picker ZIPs and folder DTOs through the same binary ingress', a
     expect((bodies[1] as Blob).size).toBeGreaterThan(65536);
 });
 
+it('lets a large upload run past 15 s while a small call still stops there', async () => {
+    const host = testRuntime();
+    const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:4321', runtime: host.runtime, observer: { observe() {} },
+        fetch: (_url, init) => new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))) });
+    const owner = new AbortController();
+    const settled: string[] = [];
+    const file = new File([new Uint8Array(8 * 1024 * 1024)], 'fixture.zip');
+    const staged = api.attachments!.upload({ file, signal: owner.signal }).finally(() => { settled.push('attachment'); });
+    const media = api.media!.upload!({ filename: 'fixture.mp4', dataBase64: 'AAAA'.repeat(1024 * 1024), signal: owner.signal }).finally(() => { settled.push('media'); });
+    const small = api.approve({ response: { cardId: 'card', operationId: 'operation', argumentsDigest: 'a'.repeat(64), choice: 'allow' } });
+    host.advance({ ms: 15_000 });
+    expect(await small).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+    expect(settled).toEqual([]);
+    owner.abort();
+    await Promise.all([staged, media]);
+    expect(host.pending()).toBe(0);
+});
+
 it('gives the Office page a minute and marks a server that never answers as worth retrying', async () => {
     const host = testRuntime();
     const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:4321', runtime: host.runtime, observer: { observe() {} },

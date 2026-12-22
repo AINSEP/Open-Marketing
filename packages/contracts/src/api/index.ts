@@ -91,6 +91,8 @@ export const addonZipExtension = /\.zip$/i;
 export const addonAttachmentNameSchema = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/);
 export const chatImageMaxBytes = 25 * 1024 * 1024;
 export const chatDocumentMaxBytes = 100 * 1024 * 1024;
+/** Longest one upload may take. The server's receive limit and the Studio's deadline share it. */
+export const uploadRequestMaxMs = 15 * 60_000;
 export const chatMaxImages = 4;
 export const chatMaxAttachments = 10;
 export const chatMaxAttachmentBytes = chatMaxImages * chatImageMaxBytes + (chatMaxAttachments - chatMaxImages) * chatDocumentMaxBytes;

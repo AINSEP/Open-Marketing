@@ -7,7 +7,7 @@ import type { createNodeListener, NodeListener } from '@jini-ai/http-kit/node-li
 import { REQUEST_ID_HEADER, resolveTraceIds, type ResolvedTraceIds } from '@jini-ai/http-kit/request-id';
 import { z } from 'zod';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { appErrorSchema, addonFolderJsonMaxBytes, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, fileToolOutputMaxBytes, modelBrokerMaxBytes } from '@open-marketing/contracts';
+import { appErrorSchema, addonFolderJsonMaxBytes, uploadRequestMaxMs, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, fileToolOutputMaxBytes, modelBrokerMaxBytes } from '@open-marketing/contracts';
 import type { AppError, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpListenerPort, HttpRequest, HttpResponse, LocalRequestGuard } from '../ports.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from '../composition/local-auth.js';
@@ -227,7 +227,9 @@ export function createNodeHttpListener(required: {
             const dispatcher = bindRequestHandler({ ...required, guard, listener, handle });
             const ports = required.port === 0 && required.preferredPort ? [required.preferredPort, 0] : [required.port];
             for (const port of ports) {
-                owned = required.effects.createNodeListener({ host: required.host, port, dispatcher, limits: { maxInFlight: 128 } });
+                owned = required.effects.createNodeListener({ host: required.host, port, dispatcher,
+                    // Jini's 15 s default receive limit cuts off file uploads; headers keep their own short limit.
+                    limits: { maxInFlight: 128, requestTimeout: uploadRequestMaxMs } });
                 if (await startListener({ listener: owned })) return { ok: true, value: undefined };
             }
             owned = undefined;

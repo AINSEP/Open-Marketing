@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { readFetchResponseText, ResponseLimitExceededError } from '@jini-ai/platform/fetch-with-timeout';
 import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, pageQuerySchema } from '@open-marketing/contracts';
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary , mediaItemSchema, mediaPageSchema } from '@open-marketing/contracts';
-import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema, calendarPageSchema, officePageSchema, schedulerPageSchema, officeReplySchema } from '@open-marketing/contracts';
+import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, uploadRequestMaxMs, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema, calendarPageSchema, officePageSchema, schedulerPageSchema, officeReplySchema } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { BrowserCommand, RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
 import { withRefreshHint } from './write-error.js';
@@ -53,6 +53,10 @@ function baseOrigin(required: { baseUrl: string }): Outcome<string> {
 /** `unansweredExpires` marks a read that got no answer as `expired`, apart from the server's `unavailable` refusal. */
 interface RequestLimits { readonly timeoutMs: number; readonly maxBytes: number; readonly unansweredExpires?: boolean }
 const defaultLimits: RequestLimits = { timeoutMs: 15000, maxBytes: 262144 };
+/** A call that sends a file gets a minute plus the time its bytes need on a 1 Mbit/s uplink. */
+function uploadLimits({ bytes }: { bytes: number }): RequestLimits {
+    return { timeoutMs: Math.min(uploadRequestMaxMs, 60_000 + Math.ceil(bytes / (128 * 1024) * 1000)), maxBytes: defaultLimits.maxBytes };
+}
 
 /** Enforce the byte limit while streaming, including malformed UTF-8/JSON; always release the reader.
  * @complexity O(b) time/space, b <= maxBytes. Deadline stays active during consumption.
@@ -327,7 +331,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 method: 'POST', body: response.value, signal: input.signal, trace: input.trace, parse: value => parseBoundary({ schema: recordedSchema, input: value.input }) });
         },
         media: {
-            upload: ({ signal, ...body }) => request({ dependencies: required, origin, path: '/api/media/upload', method: 'POST', body, signal,
+            upload: ({ signal, ...body }) => request({ dependencies: required, origin, path: '/api/media/upload', method: 'POST', body, signal, limits: uploadLimits({ bytes: body.dataBase64.length }),
                 parse: value => parseBoundary({ schema: mediaItemSchema, input: value.input }) }),
             list: input => request({ dependencies: required, origin, method: 'GET', signal: input.signal, parse: value => parseBoundary({ schema: mediaPageSchema, input: value.input }),
                 path: '/api/media?limit=100&status=' + input.status + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : '') }),
@@ -348,7 +352,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 const batch = input.batchId === undefined ? '' : '&batch=' + encodeURIComponent(input.batchId);
                 const path = '/api/attachments?name=' + encodeURIComponent(file.data.name) + batch + (uploadKind === 'document' ? '&kind=document' : '');
                 return request({ dependencies: required, origin, path,
-                    method: 'POST', rawBody: input.file, signal: input.signal, trace: input.trace,
+                    method: 'POST', rawBody: input.file, signal: input.signal, trace: input.trace, limits: uploadLimits({ bytes: input.file.size }),
                     parse: value => parseBoundary({ schema: chatAttachmentSchema.refine(ref => ref.kind === kind), input: value.input }) });
             },
             async uploadFolder(input) {
@@ -358,7 +362,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 const rawBody = new Blob([JSON.stringify(parsed.data)]);
                 if (rawBody.size > addonFolderJsonMaxBytes) return failure({ code: 'limit_exceeded', message: 'Folder exceeds the upload limit.' });
                 return request({ dependencies: required, origin, path: '/api/attachments?name=' + encodeURIComponent(identity.data) + '&kind=files', method: 'POST',
-                    rawBody, signal: input.signal, parse: ({ input: value }) => {
+                    rawBody, signal: input.signal, limits: uploadLimits({ bytes: rawBody.size }), parse: ({ input: value }) => {
                         const ref = z.object({ path: idSchema, name: addonAttachmentRefSchema.shape.name, kind: z.enum(['file', 'files']) }).safeParse(value);
                         return ref.success ? { ok: true, value: { id: ref.data.path, name: ref.data.name } } : failure({ code: 'protocol_mismatch', message: 'Invalid package attachment.' });
                     } });
