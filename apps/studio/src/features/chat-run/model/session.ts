@@ -24,6 +24,8 @@ export interface ChatState {
   /** Changes only on history/reset/hydration, never on run acceptance or stream updates. */
   readonly transcriptVersion: number;
   readonly surfaces: readonly ChatSurface[];
+  /** Runs whose saved charts did not fit when this chat was reopened. */
+  readonly omittedChartRunIds?: readonly string[];
   readonly mcpSurfaces?: readonly McpUiSurfaceFrame[];
   readonly messages: readonly ChatMessage[];
   readonly cards: readonly ConfirmationCard[];
@@ -724,7 +726,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (options?.canCommit() === false) { update({ notice: blocked }); return; }
     if (!saved) { update({ notice: historyLoadFailedNotice }); return; }
     const cached = state.activeConversation?.conversationId === input.conversationId ? state.activeConversation : state.conversations.find(row => row.conversationId === input.conversationId);
-    update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: input.conversationId, activeConversation: newestConversation({ cached, incoming: saved.conversation }), mcpSurfaces: [], surfaces: saved.surfaces ?? [], messages: saved.messages, cards: [], tools: [], status: 'idle', mode: null, turnOutcome: undefined,
+    update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: input.conversationId, activeConversation: newestConversation({ cached, incoming: saved.conversation }), mcpSurfaces: [], surfaces: saved.surfaces ?? [], omittedChartRunIds: saved.omittedChartRunIds, messages: saved.messages, cards: [], tools: [], status: 'idle', mode: null, turnOutcome: undefined,
       notice: saved.cursor ? 'Saved conversation. Showing the first 100 messages.' : 'Saved conversation.' });
   }
   /** Validate the acknowledged receipt before admitting observation or scheduling expiry. */
@@ -784,7 +786,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (state.conversationId === conversationId) {
       historyController?.abort();
       update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null,
-        messages: [], cards: [], tools: [], mcpSurfaces: [], surfaces: [], status: 'idle', turnOutcome: undefined, notice: options.notice ?? '' });
+        messages: [], cards: [], tools: [], mcpSurfaces: [], surfaces: [], omittedChartRunIds: undefined, status: 'idle', turnOutcome: undefined, notice: options.notice ?? '' });
     }
     await refresh();
     return true;
@@ -903,7 +905,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (disposed || isActive({ status: state.status })) return;
       supersedeNavigation();
       historyController?.abort();
-      update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null, mcpSurfaces: [], surfaces: [], messages: [], cards: [], tools: [], status: 'idle', mode: null, turnOutcome: undefined, notice: 'New conversation.' });
+      update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null, mcpSurfaces: [], surfaces: [], omittedChartRunIds: undefined, messages: [], cards: [], tools: [], status: 'idle', mode: null, turnOutcome: undefined, notice: 'New conversation.' });
     },
     /** Save the picker choices in order so a slow runtime write cannot swallow the next model. */
     async selectRuntime(input, { ifUnset } = {}) {

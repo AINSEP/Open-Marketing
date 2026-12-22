@@ -64,9 +64,9 @@ function withoutNote({ components, id }: { components: WireComponent[]; id: stri
 }
 
 /** A bounded live projection per authenticated frontend, not a chart persistence store.
- * @complexity At most 20 surfaces, each already bounded by the render boundary.
+ * @complexity At most `limit` surfaces, each already bounded by the render boundary.
  */
-export function createLiveChartSurfaces() {
+export function createLiveChartSurfaces({ limit = 100 }: { limit?: number } = {}) {
     const byId = new Map<string, Chart>();
 
     function remember({ conversationId, result, messages }: { conversationId: string; result: SurfaceAcknowledgement; messages: readonly unknown[] }) {
@@ -77,7 +77,7 @@ export function createLiveChartSurfaces() {
         if (result.status !== 'rendered' || !result.placement || !result.charts?.length || !chartRender({ components })) return;
         const receipt = { surfaceId: result.surfaceId, revision: 1, placement: result.placement, charts: result.charts };
         byId.set(result.surfaceId, { conversationId, receipt, components, origin: result, editing: false });
-        if (byId.size > 20) byId.delete(byId.keys().next().value!);
+        if (byId.size > limit) byId.delete(byId.keys().next().value!);
     }
 
     function restore({ conversationId, operations }: { conversationId: string; operations: readonly unknown[] }) {
