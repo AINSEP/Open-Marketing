@@ -30,6 +30,10 @@ async function loadPiece(input: PieceConnection & { piece: OfficePiece }) {
         const { connectSpreadsheets } = await import('./office-spreadsheets.js');
         return connectSpreadsheets(input);
     }
+    if (input.piece === 'notes') {
+        const { connectNotes } = await import('./office-notes.js');
+        return connectNotes(input);
+    }
     const { connectDocs } = await import('./office-docs.js');
     return connectDocs(input);
 }

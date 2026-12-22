@@ -7,7 +7,7 @@ function Glyph({ name, size, className }: { name: string; size?: number; classNa
     return <RemixIcon name={name} size={size} className={className} />;
 }
 
-function IconButton({ label, icon, ...props }: Omit<ComponentProps<'button'>, 'type'> & { label: string; icon: string }) {
+export function IconButton({ label, icon, ...props }: Omit<ComponentProps<'button'>, 'type'> & { label: string; icon: string }) {
     return <button {...props} type="button" aria-label={label} title={label}><Glyph name={icon} size={16} /></button>;
 }
 
