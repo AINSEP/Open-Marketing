@@ -23,7 +23,7 @@ type MountDocs = (hooks: Record<string, unknown>) => PieceAdapter;
 export async function connectDocs(connection: PieceConnection) {
     const createDocsPage = await importOfficePage<MountDocs>({ ...connection, piece: 'docs', name: 'createDocsPage' });
     return {
-        invoke: pieceInvoke.implement(async (name, input) => {
+        invoke: pieceInvoke.implementAsync(async (name, input, _options) => {
             if (name !== 'doc_trash') return listOfficeFiles({ connection, name: 'doc.list', query: input });
             const { trashed, ...target } = trashChange.parse(input);
             return docsTools(connection).run({ name: trashed ? 'trash' : 'restore', input: target });

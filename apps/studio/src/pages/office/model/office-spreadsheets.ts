@@ -19,7 +19,7 @@ const gridTabs = z.object({ sheetOrder: z.array(z.string()), sheets: z.record(z.
 export async function connectSpreadsheets(connection: PieceConnection) {
     const createSpreadsheetPageAdapter = await importOfficePage<CreatePage>({ ...connection, piece: 'spreadsheet', name: 'createSpreadsheetPageAdapter' });
     return {
-        invoke: pieceInvoke.implement((_name, query) => listOfficeFiles({ connection, name: 'sheet.list', query })),
+        invoke: pieceInvoke.implementAsync(async (_name, query) => listOfficeFiles({ connection, name: 'sheet.list', query })),
         async mount(scope: PieceScope) {
             if (scope.route.view === 'editor') await import('@jini-ai/office/spreadsheets/styles.css');
             const port = spreadsheetBindings({ ...connection, signal: scope.signal, root: scope.root });

@@ -42,7 +42,7 @@ export async function listOfficeFiles({ connection, name, query }: { connection:
 }
 
 /** Jini's pages call invoke(name, input, options) positionally. */
-export const pieceInvoke = z.function({ input: [z.string(), z.unknown(), z.unknown().optional()], output: z.promise(z.unknown()) });
+export const pieceInvoke = z.function({ input: [z.string(), z.unknown(), z.unknown().optional()], output: z.unknown() });
 
 type OfficeToolName =
     | 'om_doc_accept' | 'om_doc_create' | 'om_doc_duplicate' | 'om_doc_edit' | 'om_doc_export' | 'om_doc_import_files'
