@@ -198,6 +198,7 @@ export type BrowserManifestExtension = z.infer<typeof browserManifestExtensionSc
 export const browserSiteModeWireSchema = z.enum(["read", "block"]);
 export const browserOwnerStateSchema = z.strictObject({
   settings: z.strictObject({ backendPluginId: z.string().min(1).max(256).nullable(), sites: z.record(z.string().min(1).max(512), browserSiteModeWireSchema), stopped: z.boolean() }),
+  effectiveBackend: z.strictObject({ backendPluginId: idSchema.nullable(), reason: z.string().min(1).max(256) }).optional(),
   postingAccounts: z.record(postGuardSchema.shape.origin, postingAccountSchema).optional(),
   tabs: z.array(z.strictObject({ tabId, origin: z.string().max(512).nullable(), controller: z.enum(["agent", "user"]) })).max(100),
 });

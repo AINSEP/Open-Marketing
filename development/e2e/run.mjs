@@ -194,7 +194,8 @@ async function setup({ pair, options, config, plugins, isolated, sites, dates },
 
 function allowsCompanion({ pair, options }) {
   const fixture = pair.scenario.hardFixture;
-  return !options.liveCli && fixture !== 'browser-trust' && !fixture?.startsWith('hard3-');
+  // A connected AINSEP is the default browser, so scenarios about OM's own Chrome run on a computer without it.
+  return pair.scenario.ainsep !== 'absent' && !options.liveCli && fixture !== 'browser-trust' && !fixture?.startsWith('hard3-');
 }
 
 async function stageCompanion({ ctx, discovery }) {

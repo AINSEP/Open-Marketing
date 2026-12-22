@@ -6,6 +6,7 @@ import { localFailure } from './local-auth.js';
 type Db = Pick<SqlSession, 'query'>;
 type BackendValues = Record<string, string>;
 const settingsKey = 'browser';
+export const browserSelectionKey = 'browser.selection';
 export const valuesKey = ({ pluginId }: { pluginId: string }) => 'browser.backend:' + pluginId;
 function ok<T>({ value }: { value: T }): Outcome<T> { return { ok: true, value }; }
 const invalid = (required: { message: string }) => localFailure<BackendValues>({ code: 'invalid_input', ...required });
@@ -108,6 +109,8 @@ export function saveBrowserSelection(required: { db: SqlSession; context: CallCo
         const value = { ...current.value, backendPluginId: pluginId };
         const configured = await saveBackendValues({ ...required, db: session });
         if (!configured.ok) return configured;
+        const selection = await writeSetting({ db: session, context, key: browserSelectionKey, value: true });
+        if (!selection.ok) throw selection.error;
         const saved = await settings.set({ context, value });
         if (!saved.ok) throw saved.error;
         return ok({ value });

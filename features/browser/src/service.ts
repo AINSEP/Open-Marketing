@@ -10,6 +10,7 @@ import { createPostingAccounts, type PostingAccountsPort } from "./posting-accou
 import { createTabRegistry, visibleTab, syncTabs } from "./tab-registry.js";
 
 export type BrowserServiceDeps = { postingAccounts: PostingAccountsPort; backends: BrowserBackendsPort; settings: BrowserSettingsPort; audit: BrowserAuditPort; files: BrowserFilesPort; digest: BrowserDigest;
+  effectiveBackend?(input: { context: CallContext; settings: BrowserSettings }): Promise<string | null>;
   agentTask(input: { context: CallContext }): Outcome<string>; allowSharedTabs(input: { backendId: string }): boolean };
 export type BrowserElementView = BrowserElement & { readonly secret: boolean };
 export type BrowserLookView =
@@ -54,7 +55,7 @@ export function createBrowserService(required: BrowserServiceDeps) {
     const settings = await required.settings.get({ context: input.context }, options);
     if (!settings.ok) return settings;
     if (settings.value.stopped) return browserRefusal({ reason: "stopped" });
-    const backendId = settings.value.backendPluginId;
+    const backendId = required.effectiveBackend ? await required.effectiveBackend({ context: input.context, settings: settings.value }) : settings.value.backendPluginId;
     if (!backendId) return noBackend;
     const task = taskFor(input);
     if (!task.ok) return task;
