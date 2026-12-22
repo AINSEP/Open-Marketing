@@ -59,7 +59,7 @@ function Row({ row }: { row: AudienceRowView }) {
   const added = row.added ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(row.added) : '';
   const name = row.kind === 'contact' ? t('Contact without a lead') : row.name ?? t('Unnamed lead');
   return <tr className="audience-person" onClick={row.onSelect} data-agent-selection="row" data-agent-selection-id={row.id}>
-    <th scope="row"><button type="button" className="link-button"
+    <th scope="row"><button type="button" className="link-button" title={name}
       {...agentHandle({ handle: 'audience-row-' + agentHandleSegment({ value: row.id }) }, { label: name, role: 'button' })}>{name}</button></th>
     <td>{row.source}</td><td>{row.stage ? t(row.stage) : ''}</td><td><div className="audience-tags">{row.tags.map(renderRowTag)}</div></td><td>{added}</td>
   </tr>;
