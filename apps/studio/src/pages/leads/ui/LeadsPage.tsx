@@ -56,12 +56,15 @@ function LeadRow(props: LeadRowProps) {
   const label = lead.manual?.name ?? t(sourceKinds[lead.source.kind]);
   const consent = lead.manual && lead.manual.consent !== 'unknown' ? t(leadConsentCopy[lead.manual.consent]) : '';
   const added = lead.createdAt ? new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric' }).format(lead.createdAt) : '';
+  const enquiry = lead.source.kind === 'call' || lead.source.kind === 'booking';
   return <li className="lead-row" data-agent-selection="row" data-agent-selection-id={lead.leadId} {...agentHandle({ handle: 'lead-row-' + agentHandleSegment({ value: lead.leadId }) }, { label, role: 'region' })}>
     <strong className="lead-name">{label}</strong>
     <span className="lead-chips">
+      {lead.manual && enquiry && <span className="lead-chip">{t(sourceKinds[lead.source.kind])}</span>}
       {lead.manual && !lead.tags?.includes(lead.manual.source) && <span className="lead-chip">{lead.manual.source}</span>}
       {props.tagLinks.map(renderTag)}
       {lead.attribution.campaign && <span className="lead-chip lead-chip-campaign">{t('Campaign-attributed')}</span>}
+      {enquiry && !lead.erased && !lead.attribution.campaign && <span className="lead-chip">{t('No ad click found for this contact')}</span>}
       {consent && <span className="lead-chip">{consent}</span>}
     </span>
     <span className="lead-stage">

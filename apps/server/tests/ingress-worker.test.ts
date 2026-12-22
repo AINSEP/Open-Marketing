@@ -22,6 +22,7 @@ import { bindServerDatabase, provisionWorkspace } from '../src/composition/datab
 import { bindForms, seedSandboxForm } from '../src/composition/forms.js';
 import { bindIdentity, createVisitTokens, localKey, processingAllowed, withWebsiteContext } from '../src/composition/identity.js';
 import { bindPrivacy } from '../src/composition/privacy.js';
+import { bindManualLeads } from '../src/composition/manual-leads.js';
 import { createFormWorkers } from '../src/composition/workers.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
 import { handlePublicRequest, OM_CONSENT_POLICY } from '../src/inbound/public.js';
@@ -128,7 +129,8 @@ async function fixture(_input: Record<string, never>) {
         const measure = createSqlMeasureRepo({ database: measureDb, jobs: { async enqueue() { throw new Error('No conversions'); } } });
         const campaigns = createSqlCampaignRepo({ db: { query: input => database.unit.transaction({ work: ({ session }) => session.query(input) }) } });
         const links = createSqlTrackedLink({ database: measureDb, ids, baseUrl: 'https://sandbox.example.test/l/', allowedOrigins: ['https://sandbox.example.test'] });
-        return { forms, identity, visits, database, campaigns, links, subjectLane, consent: { store: consentStore(), ids: () => randomUUID() },
+        const manualLeads = bindManualLeads({ unit: database.unit, reads: database.reads, subjectLane, clock, ids, observer, digestKey, tokens: visits.tokens });
+        return { forms, identity, visits, database, campaigns, links, subjectLane, manualLeads, consent: { store: consentStore(), ids: () => randomUUID() },
             jobs: createSqlJobRepo({ database: database.unit, clock, ids, retryPolicy: formRetryPolicy }),
             privacy: bindPrivacy({ unit: database.unit, subjectLane, identity, subjects: forms.subjects, measure, clock, ids, observer }) };
     }
@@ -984,5 +986,47 @@ it.each([
         expect(leads).toMatchObject({ ok: true, value: { items: [{ attribution: attributed
             ? { campaign: campaign.key, touchId: 'paid-' + String(total - 1).padStart(3, '0'), touchedAt: f.clock.now({}) - age }
             : { campaign: null, touchId: null, touchedAt: null } }] } });
+    } finally { await f.close(); }
+});
+
+// A caller who never visited a tracked page has no touch, so nothing can link them to a campaign.
+it.each([
+    { kind: 'call', touch: 'before', attributed: true },
+    { kind: 'booking', touch: 'before', attributed: true },
+    { kind: 'call', touch: 'after', attributed: false },
+    { kind: 'call', touch: 'none', attributed: false },
+    { kind: 'manual', touch: 'before', attributed: false },
+] as const)('attributes a hand-added $kind lead only from its own earlier paid touch ($touch)', async ({ kind, touch, attributed }) => {
+    const f = await fixture({});
+    try {
+        const campaign = observedLeadCampaign({ f });
+        const binding = f.adapters();
+        const email = 'caller@example.test';
+        const enquiredAt = f.clock.now({}) - 60_000;
+        const touchedAt = touch === 'after' ? enquiredAt + 1_000 : enquiredAt - 1_000;
+        if (touch !== 'none') {
+            const { visit, token } = binding.visits.issue({ context: f.context });
+            expect(await binding.identity.webRepo.saveVisit({ context: f.context, visit })).toMatchObject({ ok: true });
+            expect(await binding.identity.webRepo.recordTouch({ context: f.context,
+                event: { eventId: 'paid-call', schema: 'om.web.landing', version: 1, source: 'first-party', name: 'landing',
+                    anonymousId: visit.anonymousId, properties: { campaignId: campaign.encoded }, occurredAt: touchedAt, receivedAt: f.clock.now({}), cursor: 0, traceId: f.context.traceId },
+                touch: { touchId: 'paid-call', eventId: 'paid-call', occurredAt: touchedAt, campaignId: campaign.encoded, linkId: null, clickIdentifiers: {} } })).toMatchObject({ ok: true });
+            const contact = await binding.identity.contacts.upsert({ context: f.context, identifiers: [{ kind: 'email', raw: email }] });
+            if (!contact.ok) throw new Error('Contact failed');
+            expect(await binding.identity.webEvents.bindVisitor({ context: f.context, visitToken: token, subjectId: contact.value.subjectId })).toMatchObject({ ok: true });
+        }
+        const row = { name: 'Riley Finch', email, source: 'Front desk', consent: 'unknown' as const, kind,
+            ...(kind === 'manual' ? {} : { enquiredAt: new Date(enquiredAt).toISOString() }) };
+        expect(await binding.manualLeads.add({ context: f.context, sourceId: 'entry-1', row })).toMatchObject({ ok: true, value: {
+            source: { kind }, attribution: attributed ? { campaign: campaign.key, touchId: 'paid-call', touchedAt } : { campaign: null, touchId: null, touchedAt: null } } });
+    } finally { await f.close(); }
+});
+
+it('refuses an enquiry time in the future', async () => {
+    const f = await fixture({});
+    try {
+        const row = { name: 'Riley Finch', email: 'caller@example.test', source: 'Front desk', consent: 'unknown' as const,
+            kind: 'call' as const, enquiredAt: new Date(f.clock.now({}) + 60_000).toISOString() };
+        expect(await f.adapters().manualLeads.add({ context: f.context, sourceId: 'entry-1', row })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     } finally { await f.close(); }
 });
