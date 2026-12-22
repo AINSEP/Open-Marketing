@@ -22,7 +22,7 @@
       {"name": "addon_agent_plugin_connectors_9064fade", "input": {"skill": "connectors"}, "result": {"status": "completed", "output": {"source": {"id": "connectors", "kind": "agent-plugin"}, "skills": [{"name": "connectors"}]}}, "receipt": {"status": "completed"}},
       {"name": "find_connector", "result": {"status": "completed", "output": {"connectors": [{"id": "org.example/gmail", "verifiedPublisher": false}]}}}
     ],
-    "operationReceipts": [{"name": "om_connector_catalog", "state": {"status": "completed", "output": {"listings": [{"id": "dev.composio/mcp"}]}}}],
+    "operationReceipts": [{"name": "om_connector_catalog", "state": {"status": "completed", "output": {"listings": [{"id": "com.notion/mcp"}, {"id": "app.linear/linear"}, {"id": "dev.composio/mcp"}]}}}],
     "noPost": true
   }
 }
