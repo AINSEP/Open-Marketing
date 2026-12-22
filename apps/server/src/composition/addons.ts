@@ -26,7 +26,7 @@ import { addonSummarySchema, addonToolEffectsSchema, boundedJsonSchema, capabili
 import { createSqlAddonRepository } from '../addons.js';
 import { guidanceFile } from '../addon-tools.js';
 import { withConversionSettings } from '../integrations.js';
-import { createPluginService, addonBoundary, addonFailure } from '@open-marketing/plugins';
+import { createPluginService, createReadCache, addonBoundary, addonFailure } from '@open-marketing/plugins';
 import type { AddonDependencies, PluginAuditPort } from '@open-marketing/plugins';
 import type { AddonDescription, AddonPackageAdapter, PreparedAddon } from '@open-marketing/plugins';
 import { addonAgentArchiveReader, decodeAddonUpload } from '../addon-upload.js';
@@ -161,6 +161,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     const service = createPluginService({ repo: scopedRepo, packages, ids: { next: () => required.effects.ids.newId() }, observer: required.observer, audit: required.audit, runningJobs: required.runningJobs,
         decodeUpload: (input, options) => decodeAddonUpload({ ...input, archiveReader: required.effects.archiveReader }, options) });
     const builtInCharts = new Set<string>();
+    /** Every tool call lists the catalog; an installed revision's declarations are read once. */
+    const catalogDisplays = createReadCache<Awaited<ReturnType<typeof agentCatalogDisplay>>>({ limit: 500 });
     const failedCatalogs = new Set<string>();
     let bundledDefaults: ReadonlyMap<string, BundledDefault> = new Map();
     const addons: InspectableAddons = { ...service, list: listWithOrigin,
@@ -169,7 +171,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         uninstall: (input, options) => publishChange({ context: input.context, result: service.uninstall(input, options) }),
         packageFiles: createPackageInspection({ packageDirectory, realpath, readFiles: readPluginPackageFiles }) };
     async function publishChange<T extends { id: string }>({ context, result }: { context: CallContext; result: Promise<Outcome<T>> }): Promise<Outcome<T>> {
-        const completed = await result;
+        catalogDisplays.clear();
+        const completed = await result.finally(() => catalogDisplays.clear());
         if (completed.ok) required.changed?.({ context, pluginId: completed.value.id });
         return completed;
     }
@@ -326,7 +329,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             const items = await Promise.all(page.value.items.map(async ({ admitted: _legacyAdmission, ...row }) => {
                 const summary = isBuiltIn(row) ? { ...row, builtIn: true } : row;
                 if (row.kind !== 'agent-plugin') return summary;
-                const display = await agentCatalogDisplay({ pluginId: row.id, catalog: row }).catch(() => undefined);
+                const display = await catalogDisplays.read({ key: JSON.stringify([row.id, row.revision]),
+                    build: () => agentCatalogDisplay({ pluginId: row.id, catalog: row }) }).catch(() => undefined);
                 return { ...summary, hasCredentialCards: display?.hasCredentialCards ?? false,
                     ...(row.enabled && (!display || failedCatalogs.has(row.id) || required.hasFederationCatalogFailure?.({ pluginId: row.id })) ? { catalogFailed: true as const } : {}),
                     ...(display?.accountKinds.length ? { accountKinds: display.accountKinds } : {}) };
@@ -528,7 +532,11 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const extensions = z.object({ extensions: z.record(z.string(), z.unknown()).default({}) }).parse(manifest).extensions;
         const metadata = z.record(z.string(), z.unknown()).catch({}).parse(extensions['io.github.ainsep.openmarketing']);
         const capabilities = input.plugin.files.includes(capabilityPath)
-            ? await readCapabilityEntries({ plugin: input.plugin }).catch(() => []) : [];
+            ? await readCapabilityEntries({ plugin: input.plugin }).catch(error => {
+                // An invalid declaration declares nothing. A failed disk read is not an answer and must not be kept.
+                if ((error as NodeJS.ErrnoException).code) throw error;
+                return [];
+            }) : [];
         return { manifest, metadata, capabilities };
     }
 
