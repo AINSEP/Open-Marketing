@@ -314,6 +314,25 @@ describe('shared generation completion', () => {
             expect(f.native.prepare('SELECT COUNT(*) AS count FROM job').get()).toEqual({ count: 0 });
         } finally { await f.close(); }
     });
+    it('rests an empty outbox for three ticks, even when the clock does not move', async () => {
+        const f = await fixture();
+        try {
+            let claims = 0;
+            const transaction = f.database.unit.transaction.bind(f.database.unit);
+            Object.assign(f.database.unit, { transaction: (input: Parameters<typeof transaction>[0]) => { claims += 1; return transaction(input); } });
+            const creative = f.services.creative!;
+            creative.service = { ...creative.service, async pollDue() {
+                return { ok: true, value: { claimed: 0, completed: 0, failed: 0, pending: 0, unknown: 0, reconcileCursor: null } };
+            } };
+            value({ result: f.workers.start({}) });
+            await f.tick();
+            const first = claims;
+            await f.tick(); await f.tick(); await f.tick();
+            expect(claims).toBe(first);
+            await f.tick();
+            expect(claims).toBeGreaterThan(first);
+        } finally { await f.close(); }
+    });
     it('waits five seconds after a creative poll that found nothing due', async () => {
         const f = await fixture();
         try {

@@ -265,7 +265,8 @@ export function createServerSupervisor(required: ServerEffects & { nodeExecutabl
   const ready = await owned.watch.ready;
   if (!ready.ok) {
    const cleaned = await stop();
-   if (!cleaned.ok) return cleaned;
+   // The boot error is what the user can act on; a failed cleanup after it only goes to the log.
+   if (!cleaned.ok) required.log?.({ message: cleaned.error.message });
    return ready;
   }
   return { ok: true, value: { studioUrl: ready.value, onExit: owned.watch.onExit, channel: childChannel({ child: owned.child }) } };

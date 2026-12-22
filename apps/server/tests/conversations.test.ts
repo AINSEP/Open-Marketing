@@ -210,6 +210,18 @@ it.each(['sandbox', 'ready', 'reconnect_required', 'disconnected', 'unavailable'
  } finally { f.close(); }
 });
 
+it('still reads saved settings whose effort the provider no longer offers', async () => {
+ const f = await fixture({});
+ try {
+  const settings = { mode: 'model' as const, provider: 'anthropic', model: 'claude-opus-5-5', effort: 'retired-effort', connectionId: null };
+  await f.sql.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) DO UPDATE SET settings_json=excluded.settings_json',
+   values: [context.scope.ownerId, context.scope.workspaceId, JSON.stringify(settings)] });
+  const read = value({ result: await f.conversations.settings({ context }) });
+  expect(read).toMatchObject({ settings, ready: false, status: 'unavailable' });
+  expect(read.models?.map(model => model.id)).toContain('claude-opus-5-5');
+ } finally { f.close(); }
+});
+
 it('bounds strict model choices and accepts settings responses without choices', () => {
  const status = { settings: { mode: 'sandbox', model: 'fixture', connectionId: null }, ready: true, status: 'sandbox' };
  const choice = { id: 'fixture', label: 'Fixture' };

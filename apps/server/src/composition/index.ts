@@ -803,7 +803,7 @@ async function restoreTools(required: { tools: OmTools; context: CallContext }):
 
 /** Add-ons are optional when the boot IO supplies no add-on effects. */
 async function startBootAddons(required: { resources: BootResources }): Promise<Outcome<unknown>> {
-    return (await required.resources.addons?.start()) ?? { ok: true, value: undefined };
+    return (await required.resources.addons?.start({ deferSessions: true })) ?? { ok: true, value: undefined };
 }
 
 /** Failed startup releases acquired resources before reporting its phase; diagnostics are optional. */

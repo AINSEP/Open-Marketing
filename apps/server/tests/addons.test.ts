@@ -285,6 +285,30 @@ it('restores executable contributions and retains standalone activation across b
     } finally { await f.dispose(); }
 });
 
+it('reports ready before saved MCP sessions connect, and an owner disable still wins', async () => {
+    const f = await fixture({});
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    try {
+        const files = agentFiles({});
+        const manifest = JSON.parse(files['plugin.json']);
+        manifest.extensions['io.github.ainsep.openmarketing'].enabled = true;
+        const declaration = JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
+            mcpServers: { fixture: { type: 'streamable-http', url: 'https://fixture.invalid/mcp' } } });
+        await writeBundledFixture({ root: f.root, files: { ...files, 'plugin.json': JSON.stringify(manifest), 'mcp.json': declaration } });
+        const restarted = bindServerAddons({ ...f.dependencies, sessions: { ...f.dependencies.sessions, reload: () => gate } });
+        expect(await restarted.start({ deferSessions: true })).toMatchObject({ ok: true });
+        // Already on: the record matches, so boot never runs the write that re-reads every package.
+        const activations = (await fs.readdir(f.root, { recursive: true })).find(name => name.endsWith('/activations.json'))!;
+        expect(readFileSync(join(f.root, activations), 'utf8')).not.toContain('system:restore');
+        const disabling = restarted.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled: false } });
+        release();
+        expect(await disabling).toMatchObject({ ok: true, value: { enabled: false } });
+        expect((await restarted.externalMcp.list({ context }))).toMatchObject({ ok: true, value: [{ enabled: false }] });
+        value({ result: await restarted.dispose() });
+    } finally { release(); await f.dispose(); }
+});
+
 it('seeds a bundled default-on plugin and preserves an operator disable across restart', async () => {
     const f = await fixture({});
     try {
