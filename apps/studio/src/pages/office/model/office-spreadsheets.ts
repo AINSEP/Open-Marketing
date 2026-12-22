@@ -14,6 +14,7 @@ type MountGrid = typeof mountSheetGrid;
 type CreatePage = (options: Record<string, unknown>) => PieceAdapter;
 type NativeGrid = { document: SheetDocument; saved: SheetEdit[]; captured?: Promise<SheetEdit[]> };
 const record = z.object({ id: z.string() });
+const listRow = z.object({ id: z.string(), revision: z.number() });
 const gridTabs = z.object({ sheetOrder: z.array(z.string()), sheets: z.record(z.string(), z.object({ name: z.string() })) });
 
 export async function connectSpreadsheets(connection: PieceConnection) {
@@ -44,6 +45,7 @@ function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime'
     const write = (command: { name: keyof typeof commands; input: unknown }) => run({ ...command, signal: saving.signal });
     const reopen = ({ ref }: SheetTarget) => readOfficePiece({ ...saving, name: 'sheet.get', input: { id: ref } });
     return {
+        actions: listActions(connection),
         async loadGrid() {
             await import('@jini-ai/office/spreadsheets/univer.css');
             const { mountSheetGrid } = await import('@jini-ai/office/spreadsheets/univer');
@@ -74,6 +76,18 @@ function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime'
                 downloadOfficeFile({ file, root: connection.root });
             },
         },
+    };
+}
+
+/** The row controls of the spreadsheet list. Creating stays in the toolbar above it. */
+function listActions(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal'>) {
+    const run = ({ name, row, title }: { name: 'om_sheet_rename' | 'om_sheet_duplicate' | 'om_sheet_trash' | 'om_sheet_restore'; row: unknown; title?: string }) =>
+        runOfficeTool({ ...connection, name, input: { ...listRow.parse(row), title } });
+    return {
+        rename: (row: unknown, title: string) => run({ name: 'om_sheet_rename', row, title }),
+        duplicate: (row: unknown) => run({ name: 'om_sheet_duplicate', row }),
+        trash: (row: unknown) => run({ name: 'om_sheet_trash', row }),
+        restore: (row: unknown) => run({ name: 'om_sheet_restore', row }),
     };
 }
 
