@@ -469,7 +469,7 @@ importers:
         version: 2.1.1
       '@jini-ai/office':
         specifier: 0.7.46
-        version: 0.7.46(42b360c26127a8c816d1d877fb0a94f3)
+        version: 0.7.46(b148129c7fe56aa242834f3ad35613a2)
       '@tiptap/core':
         specifier: 3.35.1
         version: 3.35.1(@tiptap/pm@3.35.1)
@@ -503,9 +503,15 @@ importers:
       rxjs:
         specifier: 7.8.2
         version: 7.8.2
+      pdf-lib:
+        specifier: 1.17.1
+        version: 1.17.1
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438
+      pptxgenjs:
+        specifier: 4.0.1
+        version: 4.0.1
       micromark:
         specifier: 4.0.3
         version: 4.0.3
@@ -12904,7 +12910,7 @@ snapshots:
   '@napi-rs/canvas-win32-x64-msvc@1.2.1':
     optional: true
 
-  '@jini-ai/office@0.7.46(42b360c26127a8c816d1d877fb0a94f3)':
+  '@jini-ai/office@0.7.46(b148129c7fe56aa242834f3ad35613a2)':
     dependencies:
       '@jini-ai/core': 0.7.46
       linkedom: 0.18.15
@@ -12926,7 +12932,9 @@ snapshots:
       '@univerjs/preset-sheets-core': 1.6.2(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(rxjs@7.8.2)
       '@univerjs/presets': 1.6.2(react@19.2.0)(rxjs@7.8.2)
       '@univerjs/sheets': 1.6.2(react@19.2.0)(rxjs@7.8.2)
+      pdf-lib: 1.17.1
       pdfjs-dist: 6.5.438
+      pptxgenjs: 4.0.1
       react: 19.2.0
       react-dom: 19.2.0(react@19.2.0)
       rxjs: 7.8.2

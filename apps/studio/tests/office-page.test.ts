@@ -195,7 +195,7 @@ function fakeChat() {
 }
 
 interface MountOptions { initial: unknown; locale?: string; disabledPieces: string[]; loaders: { slides(): Promise<{ mount(context: Readonly<Record<string, unknown>>): Promise<unknown> }> } }
-interface SlidesContext { deleteDeck: unknown; onChanged(required: { listener: () => void }): () => void; host: string }
+interface SlidesContext { deleteDeck: unknown; ui: { renderStructured: unknown }; onChanged(required: { listener: () => void }): () => void; host: string }
 
 /** Stands in for the plugin's two modules and records what the page gives them. */
 function fakeOffice() {
@@ -233,6 +233,7 @@ it('mounts only Slides at the deck in the address, refreshes it on a chat write,
   const [context] = office.mountSlides.mock.calls[0];
   expect(context.host).toBe('kept');
   expect(context.deleteDeck).toBeTypeOf('function');
+  expect(context.ui.renderStructured).toBeTypeOf('function');
   const refresh = vi.fn();
   const stop = context.onChanged({ listener: refresh });
   act(() => add({ operationId: 'read', name: 'om_deck_get' }));
