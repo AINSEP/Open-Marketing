@@ -43,6 +43,10 @@ export async function mountOfficePiece(input: PieceConnection & { root: HTMLElem
 }
 
 async function loadPiece(input: PieceConnection & { piece: OfficePiece }) {
+    if (input.piece === 'spreadsheets') {
+        const { connectSpreadsheets } = await import('./office-spreadsheets.js');
+        return connectSpreadsheets(input);
+    }
     const { connectDocs } = await import('./office-docs.js');
     return connectDocs(input);
 }
@@ -58,7 +62,7 @@ export async function readOfficePiece({ api, signal, name, input = {} }: Pick<Pi
     return officeValue({ reply: requireValue({ result: await api.officeCommand({ name, input, signal }) }) });
 }
 
-export async function useOfficeTool({ api, runtime, signal, name, input }: Pick<PieceConnection, 'api' | 'runtime' | 'signal'> & { name: string; input: unknown }) {
+export async function runOfficeTool({ api, runtime, signal, name, input }: Pick<PieceConnection, 'api' | 'runtime' | 'signal'> & { name: string; input: unknown }) {
     const operations = api.toolOperations;
     if (!operations) throw failure({ code: 'missing-capability', message: 'This Studio has no connection for changing Office files.' });
     const json = boundedJsonSchema.safeParse(JSON.parse(JSON.stringify(input)));

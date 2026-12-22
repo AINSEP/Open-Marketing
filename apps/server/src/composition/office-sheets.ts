@@ -121,6 +121,10 @@ export function officeSheetTools({ sheets, library, ids }: {
         define({ name: 'write_cells', capability: 'Apply a spreadsheet patch to write cells, formulas or sheet layout', policy: 'write',
             schema: revision.extend({ patch: sheetPatchSchema }),
             work: async ({ sheets, value }) => summary({ snapshot: await sheets.port.edit({ ref: value.id as WorkbookRef, expectedRevision: value.revision, patch: value.patch }) }) }),
+        define({ name: 'undo', capability: 'Undo the most recent spreadsheet edit', policy: 'write', schema: revision,
+            work: async ({ sheets, value }) => summary({ snapshot: await sheets.port.undo({ ref: value.id as WorkbookRef, expectedRevision: value.revision }) }) }),
+        define({ name: 'accept', capability: 'Accept spreadsheet suggestions', policy: 'write', schema: revision,
+            work: async ({ sheets, value }) => summary({ snapshot: await sheets.port.accept({ ref: value.id as WorkbookRef, expectedRevision: value.revision }) }) }),
         define({ name: 'import', capability: 'Open a CSV or XLSX from the Library as a new workspace spreadsheet', policy: 'write',
             schema: z.strictObject({ reference: z.string().min(1).max(128) }),
             work: async ({ sheets, context, value }) => summary({ snapshot: await sheets.port.importFile({ ref: newRef(), file: sheetFile({ file: await library.read({ context, ...value }) }) }) }) }),
@@ -134,4 +138,17 @@ export function officeSheetTools({ sheets, library, ids }: {
 
 function summary({ snapshot }: { snapshot: WorkbookSnapshot }) {
     return { id: snapshot.ref, title: snapshot.title, revision: snapshot.revision, canUndo: snapshot.canUndo };
+}
+
+export function readOfficeSheet({ sheets, command }: { sheets: ReturnType<typeof bindOfficeSheets>;
+    command: { id: string; context: CallContext; value: unknown } }) {
+    return officeToolAttempt({ work: async () => {
+        const scoped = await sheets(command);
+        if (command.id === 'sheet.list') {
+            const { items } = await scoped.list({ limit: 500 });
+            return { items: items.map(({ ref, row, revision }) => ({ id: ref, title: row.title, revision })) };
+        }
+        const { id } = target.parse(command.value);
+        return scoped.port.open({ ref: id as WorkbookRef });
+    } });
 }

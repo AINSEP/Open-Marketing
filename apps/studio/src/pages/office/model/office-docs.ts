@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { failure, downloadOfficeFile, importOfficePage, officeAction, officeField, officeLibraryPicker, openOfficeRecord, readOfficePiece, useOfficeTool } from './office-piece.js';
+import { failure, downloadOfficeFile, importOfficePage, officeAction, officeField, officeLibraryPicker, openOfficeRecord, readOfficePiece, runOfficeTool } from './office-piece.js';
 import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.js';
 
 const id = z.object({ id: z.string() });
@@ -35,7 +35,7 @@ export async function connectDocs(connection: PieceConnection) {
 
 function docsTools(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal'>) {
     const open = ({ ref }: { ref: string }) => readOfficePiece({ ...connection, name: 'doc.get', input: { id: ref } });
-    const run = ({ name, input }: { name: string; input: unknown }) => useOfficeTool({ ...connection, name: 'om_doc_' + name, input });
+    const run = ({ name, input }: { name: string; input: unknown }) => runOfficeTool({ ...connection, name: 'om_doc_' + name, input });
     const update = async ({ name, target, fields }: { name: string; target: DocTarget; fields?: Record<string, unknown> }) => {
         await run({ name, input: { id: target.ref, revision: target.expectedRevision, ...fields } });
         return open(target);

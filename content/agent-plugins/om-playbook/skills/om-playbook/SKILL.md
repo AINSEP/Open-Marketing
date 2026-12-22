@@ -108,6 +108,10 @@ For counts, totals, rates or a chart from a CSV or Excel file, call `spreadsheet
 
 Use Docs for briefs, messaging drafts, reports and text that the owner will edit. Start with `om_doc_create` or use `om_doc_import_files` with a Word file from the Library. Read the latest revision with `om_doc_read` before editing or exporting. If the result includes `nextOffset`, pass it back with the same revision to continue reading. Give the owner the editable link at `/docs/<id>` or use `om_doc_export` and share the returned Library link. PDF export uses the installed Chrome or Chromium.
 
+## Work with a spreadsheet
+
+Use Spreadsheets for editable campaign tables and formulas. Open a Library CSV, TSV or XLSX with `om_sheet_import`, or start a blank workbook with `om_sheet_create`. For a saved workbook, use `om_sheet_read_range` with an A1 range and follow `nextOffset` using the same range and revision. Inspect how a file represents currency and percentages before treating those cells as numbers. Pass the current revision to `om_sheet_write_cells` and use `om_sheet_export` to save an XLSX or CSV to the Library.
+
 ## Share a file from Media
 
 For “share my latest video with Sam,” find the newest active video with `om_media_list`. Use the returned creation timestamps and continue through the pages if the first page does not establish which video is newest. Check `media_share_status` for connected providers and existing links. Reuse a current link when it matches the request. Otherwise call `media_share` with the media ID and let the server choose the connected provider unless the owner requested one. If no account is connected, use **Connect an account** or guide the owner to **Media → Share**. Only offer an expiry the provider supports.

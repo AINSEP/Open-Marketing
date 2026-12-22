@@ -8,7 +8,7 @@ function hostWindow(): EventHost { return window; }
 
 function routePath(required: { path: string }): string | null {
   const bare = required.path.replace(/^\//u, '');
-  if (/^docs\/[^/]+$/u.test(bare)) return '/' + bare;
+  if (/^(?:docs|spreadsheets)\/[^/]+$/u.test(bare)) return '/' + bare;
   if (studioNavigationTargetSchema.safeParse('/' + bare).success) return '/' + bare;
   return studioNavigationTargetSchema.safeParse(bare).success ? bare : null;
 }
