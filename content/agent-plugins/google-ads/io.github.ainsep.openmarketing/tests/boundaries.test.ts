@@ -36,7 +36,7 @@ test("tool catalogue excludes conversions, arbitrary HTTP/mutate, shell and back
     list_accounts: ["read"], read_campaign: ["read"], read_budget: ["read"], report: ["read"],
     create_paused: ["write"], activate: ["write", "ad_spend"], set_budget: ["write", "ad_spend"],
     pause: ["write"], reconcile: ["read"],
-    search_terms_report: ["read"], add_negative_keyword: ["write"],
+    search_terms_report: ["read"], add_negative_keyword: ["write"], accounts_discover: ["read"],
   };
   assert.deepEqual(tools.map(tool => tool.name).sort(), Object.keys(expectedEffects).sort());
   const unavailable = ["create_paused", "activate", "set_budget", "pause", "reconcile"];

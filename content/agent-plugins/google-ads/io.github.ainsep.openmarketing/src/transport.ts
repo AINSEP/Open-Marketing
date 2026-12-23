@@ -218,6 +218,8 @@ type HttpDependencies = { fetch: typeof fetch; pacedFetch?: NonNullable<AdsPacin
   observer: ObserverPort; signal?: AbortSignal; retainCallerSignal?: boolean };
 type HttpReply = { status: number; body: unknown; requestId?: string };
 
+export const accessibleCustomersUrl = "https://googleads.googleapis.com/v26/customers:listAccessibleCustomers";
+
 export function createHttpAdapter(required: HttpDependencies): HttpPort {
   return {
     post: input => httpRequest({ ...required, input }, { method: "POST" }),
@@ -227,6 +229,7 @@ export function createHttpAdapter(required: HttpDependencies): HttpPort {
 /** Method-specific allowlist; fixed diagnostics path with one bounded receipt ID. */
 function permittedDestination(required: { url: string; method: "POST" | "GET" }): boolean {
   if (required.method === "POST") return /^https:\/\/googleads\.googleapis\.com\/v26\/customers\/[0-9]{10}\/googleAds:(search|mutate)$/.test(required.url) || required.url === "https://datamanager.googleapis.com/v1/events:ingest";
+  if (required.url === accessibleCustomersUrl) return true;
   if (!required.url.startsWith("https://datamanager.googleapis.com/v1/requestStatus:retrieve?")) return false;
   const url = new URL(required.url);
   if (url.hash || url.searchParams.size !== 1 || !url.searchParams.has("requestId")) return false;

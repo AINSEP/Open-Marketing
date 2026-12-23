@@ -28,6 +28,8 @@ export { oauthClientStatusSchema, oauthStatusSchema, oauthChallengeSchema } from
 export { pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretSaveSchema, pluginSecretStatusSchema, cardSchema, credentialCardSchema, credentialPluginStatusSchema, credentialSetupUrlSchema, credentialSaveKindSchema } from "./addons/index.js";
 export type { PluginSecretSet, PluginSecretSave, PluginSecretStatus, CredentialCard, CredentialSaveKind } from "./addons/index.js";
 export { pluginToolSchema, definePluginTools } from "./addons/index.js";
+export { accountDiscoveryInputSchema, accountDiscoveryTool, discoveryConfiguration, accountDiscoveryResult, adChoicesResult } from "./addons/account-discovery.js";
+export type { AccountDiscoveryInput, AccountDiscovery, ListedRow } from "./addons/account-discovery.js";
 export type { PluginTool, PluginToolInvocation, PluginToolsFactory } from "./addons/index.js";
 export { mailAdapterDescriptorSchema, mailManifestExtensionSchema, mailProviderSelectionSchema, mailProviderSettingsSchema } from "./addons/index.js";
 export type { MailProviderSelection, MailProviderSettings } from "./addons/index.js";
