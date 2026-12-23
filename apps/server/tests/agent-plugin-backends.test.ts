@@ -14,7 +14,7 @@ import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { MailProviderModule } from '@jini-ai/platform/mail';
 import type { CallContext, CallOptions, Outcome, ToolCall, CampaignDeploymentRequired, PluginToolsFactory, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilitiesFactory, PluginCapability, HaltStopPermit } from '@open-marketing/contracts';
-import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema, toolFailureDetails, toolFailureDetailSchema } from '@open-marketing/contracts';
 import { createHubspotFake } from '../../../development/e2e/fake-services/hubspot.mjs';
 import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
@@ -31,6 +31,7 @@ import type { AgentPluginState } from '../src/composition/agent-plugin-backends.
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
+import { isUnsentRefusal } from '../src/om-tools/unsent-refusal.js';
 import { createOmTools, toolPolicy } from '../src/om-tools.js';
 import type { OmToolDefinition } from '../src/om-tools.js';
 import { createMemoryConversionDeliveryState, createMemoryConversionVerification, createMemoryMeasurementGrant } from '@open-marketing/measure';
@@ -1243,6 +1244,20 @@ it('deduplicates checkpoint aliases by vendor ID and ignores malformed later ref
     } finally { await f.closeAll(); }
 });
 
+/** Arrange one Google destination with its creation and validation capabilities, and return its campaign. */
+function googleDestination({ f, effects, validatorAdmitted }: { f: Awaited<ReturnType<typeof fixture>>; effects: readonly ('read' | 'write')[]; validatorAdmitted: boolean }) {
+    const state = f.states.get('google-ads')!; state.metadata.loginCustomerId = '9999999999';
+    state.capabilities = [capabilityRow({ pluginId: 'google-ads', capabilityId: 'campaign.create-paused.v1', effects: ['write'] }), { capabilityId: 'campaign.validate.v1', version: 1, pluginId: 'google-ads', schemaFingerprint: 'b'.repeat(64), effects: [...effects], admitted: validatorAdmitted }];
+    // Reuse the capability fixture's cancellable pending deadline rather than an immediate expiry.
+    f.ports.wait = (_input, options) => new Promise(resolve => { options?.signal?.addEventListener('abort', () => resolve({ ok: false, error: { code: 'cancelled', message: 'Fixture timer cleared', retryable: false } }), { once: true }); });
+    const campaign = { ...socialCampaign, audience: { countries: ['US'], searchTerms: ['marketing tools'] }, targets: [{ ...socialCampaign.targets[0], pluginId: 'google-ads', accountId: '1234567890' }] };
+    state.metadata.campaignFixture = { scope: context.scope, connectionId: 'connection', resolved: {
+        binding: { scope: context.scope, connectionId: 'connection', customerId: '1234567890', currency: 'USD', timezone: 'UTC', mode: 'sandbox', pluginDigest: 'a'.repeat(64), schemaFingerprint: 'b'.repeat(64) },
+        currencyExponent: 2, creativeId: 'creative', creativeDigest: campaign.creativeDigest, locations: [{ country: 'US', id: '2840' }], cpcBidMicros: '2370000',
+        headlines: ['Open Marketing', 'Plan Search Campaigns', 'See Clear Reports'], descriptions: ['Plan paused Search campaigns.', 'Review each exact spend call.'], finalUrl: 'https://example.test/landing', euPoliticalAdvertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING' } };
+    return campaign;
+}
+
 it.each([[null, true, ['read']], ['A'.repeat(22), true, ['read']], [null, false, ['read']], [null, true, ['read', 'write']]] as const)('Google validates before creation and refuses an unsafe validator (secret %s, validator admitted %s, effects %j)', async (token, validatorAdmitted, effects) => {
     const f = await fixture({ admitted: true, only: 'google-ads', fetch: async (url, init) => {
         const body = JSON.parse(String(init?.body));
@@ -1257,15 +1272,7 @@ it.each([[null, true, ['read']], ['A'.repeat(22), true, ['read']], [null, false,
         return Response.json({ results: /FROM customer(?: LIMIT 2)?$/.test(String(body.query)) ? [{ customer: { id: '1234567890', currencyCode: 'USD', timeZone: 'UTC', testAccount: true } }] : [] });
     } });
     const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
-    const state = f.states.get('google-ads')!; state.metadata.loginCustomerId = '9999999999';
-    state.capabilities = [capabilityRow({ pluginId: 'google-ads', capabilityId: 'campaign.create-paused.v1', effects: ['write'] }), { capabilityId: 'campaign.validate.v1', version: 1, pluginId: 'google-ads', schemaFingerprint: 'b'.repeat(64), effects: [...effects], admitted: validatorAdmitted }];
-    // Reuse the capability fixture's cancellable pending deadline rather than an immediate expiry.
-    f.ports.wait = (_input, options) => new Promise(resolve => { options?.signal?.addEventListener('abort', () => resolve({ ok: false, error: { code: 'cancelled', message: 'Fixture timer cleared', retryable: false } }), { once: true }); });
-    const campaign = { ...socialCampaign, audience: { countries: ['US'], searchTerms: ['marketing tools'] }, targets: [{ ...socialCampaign.targets[0], pluginId: 'google-ads', accountId: '1234567890' }] };
-    state.metadata.campaignFixture = { scope: context.scope, connectionId: 'connection', resolved: {
-        binding: { scope: context.scope, connectionId: 'connection', customerId: '1234567890', currency: 'USD', timezone: 'UTC', mode: 'sandbox', pluginDigest: 'a'.repeat(64), schemaFingerprint: 'b'.repeat(64) },
-        currencyExponent: 2, creativeId: 'creative', creativeDigest: campaign.creativeDigest, locations: [{ country: 'US', id: '2840' }], cpcBidMicros: '2370000',
-        headlines: ['Open Marketing', 'Plan Search Campaigns', 'See Clear Reports'], descriptions: ['Plan paused Search campaigns.', 'Review each exact spend call.'], finalUrl: 'https://example.test/landing', euPoliticalAdvertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING' } };
+    const campaign = googleDestination({ f, effects, validatorAdmitted });
     const binding = bindAgentPluginBackends({ ...f.ports, confirmations, integrations: { async access(input, optional) {
         const accessed = await f.ports.integrations.access(input, optional);
         return accessed.ok && token ? { ok: true, value: { ...accessed.value, secrets: { developerToken: token } } } : accessed;
@@ -1299,6 +1306,29 @@ it.each([[null, true, ['read']], ['A'.repeat(22), true, ['read']], [null, false,
         expect(mutates).toHaveLength(2); expect(mutates[0].validateOnly).toBe(true); expect(mutates[1].validateOnly).toBe(false);
         expect(mutates[0]).toEqual({ ...mutates[1], validateOnly: true });
         if (token) expect(JSON.stringify([result, f.native.prepare('SELECT * FROM job_attempt').all()])).not.toContain(token);
+    } finally { f.close(); }
+});
+it.each([
+    ['refuses the check', () => Response.json({ error: { message: 'synthetic-vendor-text' } }, { status: 400 }), true],
+    ['fails during the check', () => new Response('{}', { status: 503 }), false],
+    ['does not answer the check', (): Response => { throw new Error('timeout'); }, false],
+] as const)('reports a launch as refused, with nothing created, only when the platform %s definitely', async (_name, reply, refused) => {
+    const f = await fixture({ admitted: true, only: 'google-ads', fetch: async (url, init) => {
+        const body = JSON.parse(String(init?.body));
+        if (String(url).endsWith('googleAds:mutate')) return reply();
+        return Response.json({ results: /FROM customer(?: LIMIT 2)?$/.test(String(body.query)) ? [{ customer: { id: '1234567890', currencyCode: 'USD', timeZone: 'UTC', testAccount: true } }] : [] });
+    } });
+    const campaign = googleDestination({ f, effects: ['read'], validatorAdmitted: true });
+    try {
+        const prepared = await f.binding.prepareCampaign({ context, campaign, operationId: 'google-refused' });
+        if (prepared.ok) throw new Error('Expected the check to stop the launch');
+        // The dispatcher reports a marked failure as failed, and every other write failure as unknown.
+        expect(isUnsentRefusal({ result: prepared })).toBe(refused);
+        const message = `${toolFailureDetails.platform_refused} Google Ads rejected the request during validation.`;
+        expect(prepared.error.message === message).toBe(refused);
+        expect(toolFailureDetailSchema.safeParse(prepared.error.message).success).toBe(refused);
+        expect(JSON.stringify(prepared)).not.toContain('synthetic-vendor-text');
+        expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
     } finally { f.close(); }
 });
 it('disabled preparation/dispatch and unresolved or incompatible metadata perform no credential access', async () => {

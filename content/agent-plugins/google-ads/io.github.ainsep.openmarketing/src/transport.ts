@@ -69,17 +69,26 @@ async function restRequest(required: { binding: Pick<AccountBinding, "scope" | "
   const headers = credentialHeaders({ credential: credential.value, manager });
   const response = await sendRequest({ ...required, binding: binding.value, headers });
   if (!response.ok) return response;
-  return classifyReply({ response: response.value, method: required.input.method, manager, pacing: required.pacing });
+  return classifyReply({ response: response.value, request: required.input, manager, pacing: required.pacing });
 }
 
 type AdsPacing = Pick<PluginCapabilityDependencies, "clock" | "pace"> & { dailyOperationsLimit?: number };
 
-function classifyReply(required: { response: { status: number; body: unknown }; method: VendorRequest["method"]; manager: boolean; pacing?: AdsPacing }): Outcome<unknown> {
-  const { response, method, manager, pacing } = required;
+/** A 4xx answer to a validate-only mutate is Google refusing the plan, so nothing was created. A timeout or a quota
+ * reply says nothing about the plan. */
+function refusedCheck(required: { request: VendorRequest; status: number }): boolean {
+  const { request, status } = required;
+  return request.body.validateOnly === true && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+function classifyReply(required: { response: { status: number; body: unknown }; request: VendorRequest; manager: boolean; pacing?: AdsPacing }): Outcome<unknown> {
+  const { response, request, manager, pacing } = required;
+  const { method } = request;
   if (!manager && deferQuota({ response, pacing })) {
     return { ok: false, error: { code: "limit_exceeded", retryable: method === "search",
       message: method === "search" ? "Google Ads asked OM to wait before another read" : "Google Ads mutate failed; reconciliation may be required" } };
   }
+  if (refusedCheck({ request, status: response.status })) return { ok: false, error: { code: "invalid_input", reason: "platform_refused", retryable: false, message: "Google Ads rejected the request during validation." } };
   if (response.status < 200 || response.status >= 300) return failure({ code: "unavailable", message: "Google request failed; reconciliation may be required" });
   return success({ value: response.body });
 }

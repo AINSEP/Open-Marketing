@@ -473,11 +473,13 @@ it("checks the campaign with one validate-only POST and says which levels it did
 it("never calls a check validated when Meta returns an object id", async () => {
   const { result, posts } = await validated({ answer: () => Response.json({ id: "201" }) });
   expect(result).toMatchObject({ ok: false, error: { code: "conflict", message: expect.stringContaining("201") } });
+  // A campaign may exist: this must not be reported as a refusal that created nothing.
+  expect(result).not.toHaveProperty("error.reason");
   expect(posts).toHaveLength(1);
 });
 it("reports a plan Meta rejects", async () => {
   const { result } = await validated({ answer: () => Response.json({ error: { message: "Bad objective", code: 100 } }, { status: 400 }) });
-  expect(result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+  expect(result).toMatchObject({ ok: false, error: { code: "invalid_input", reason: "platform_refused", message: "Bad objective" } });
 });
 it.each([
   ["is down", () => new Response(null, { status: 503 })],

@@ -74,6 +74,7 @@ export const toolFailureDetails = {
  not_found: 'The requested record was not found.',
  already_deleted: 'The requested record was already deleted.',
  no_connection: 'This tool needs a connected account.',
+ platform_refused: 'The ad platform refused the campaign, so nothing was created.',
 } as const;
 
 export const browserDownloadMessage = 'This link starts a file download. Open the browser Downloads folder and attach the file to this chat. Download is starting.';
@@ -101,6 +102,7 @@ export const toolFailureDetailSchema = z.union([
  ]),
  studioToolFailureReasonSchema,
  browserFailureReasonSchema,
+ z.templateLiteral([`${toolFailureDetails.platform_refused} `, failureLine]),
  z.templateLiteral(['Missing: ', campaignMissingItemSchema, missingCampaignFields]),
  z.templateLiteral(['"', z.string().regex(/^[A-Za-z0-9/_-]{1,120}$/), studioToolFailureText.page]),
 ]);

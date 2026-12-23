@@ -9,8 +9,8 @@ import type { BrowserBackendList, BrowserCompanionInstallation } from '@open-mar
 import { createMailAdapterContext, createMailProviderRegistry } from '@jini-ai/platform/mail';
 import type { MailProviderModule, MailerSendResult } from '@jini-ai/platform/mail';
 import { fetchTextWithTimeout } from '@jini-ai/platform/fetch-with-timeout';
-import { appErrorSchema, campaignDeploymentReceiptSchema, pluginToolSchema, capabilityCatalog, pluginConfigurationSchema, pluginConnectionConfigurationSchema, capabilityIdSchema, capabilityEnvelopeSchema, effectiveCapabilityEffects, callContextSchema, addonToolEffectsSchema, boundedJsonSchema, generationCostQuoteSchema, moneySchema, dailyLimitRequirementSchema, haltStopRequestSchema, idSchema, mailManifestExtensionSchema, browserManifestExtensionSchema, moneyExposureSchema, parseBoundary, scopeSchema, toolDescriptorSchema, toolDisplayNameSchema } from '@open-marketing/contracts';
-import type { BrowserDriverDescriptor, AddonKind, Page, PageQuery, CampaignDeploymentReceipt, CampaignDeploymentRequired, CallableCapabilityId, CapabilityInput, CapabilityOutput, CapabilityEnvelope, PluginCapabilitiesFactory, PluginToolsFactory, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilityDependencies, PluginCapability, CallContext, CallOptions, ClockPort, HaltStopPermit, IdPort, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
+import { appErrorSchema, campaignDeploymentReceiptSchema, pluginToolSchema, capabilityCatalog, pluginConfigurationSchema, pluginConnectionConfigurationSchema, capabilityIdSchema, capabilityEnvelopeSchema, effectiveCapabilityEffects, callContextSchema, addonToolEffectsSchema, boundedJsonSchema, generationCostQuoteSchema, moneySchema, dailyLimitRequirementSchema, haltStopRequestSchema, idSchema, mailManifestExtensionSchema, browserManifestExtensionSchema, moneyExposureSchema, parseBoundary, scopeSchema, toolDescriptorSchema, toolDisplayNameSchema, toolFailureDetails } from '@open-marketing/contracts';
+import type { AppError, BrowserDriverDescriptor, AddonKind, Page, PageQuery, CampaignDeploymentReceipt, CampaignDeploymentRequired, CallableCapabilityId, CapabilityInput, CapabilityOutput, CapabilityEnvelope, PluginCapabilitiesFactory, PluginToolsFactory, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilityDependencies, PluginCapability, CallContext, CallOptions, ClockPort, HaltStopPermit, IdPort, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { digestArguments, effectRequestSchema } from '@open-marketing/safety';
 import type { AccountDispatchLockPort, SafetyRepoPort, SafetyService } from '@open-marketing/safety';
 import type { CampaignConstituent, ConfirmationExchangePort, DispatchPermit, EffectRequest, FrozenDispatchRequest } from '@open-marketing/safety';
@@ -31,6 +31,7 @@ import type { Integrations } from '../integrations.js';
 import type { AlertMailPort } from '../alerts/email.js';
 import { readBoundedPages } from '../addon-tools.js';
 import { discoverAgentPlugins, mapEnabledAgentPlugins, type AgentPluginDiscovery, type DiscoverAgentPlugins } from '../agent-plugin-discovery.js';
+import { unsentRefusal } from '../om-tools/unsent-refusal.js';
 import { toolPolicy } from '../om-tool-types.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { formRetryPolicy } from './forms.js';
@@ -1026,6 +1027,17 @@ function exposureMatches({ target, window }: { target: NeutralCampaignLaunch['ta
 /** Parse and dry-run the exact constituent arguments through the existing guarded read tool.
  * A declared unavailable/failing validator prevents the write; absent validators are explicit.
  * @complexity One bounded definition scan and at most one 30s capability invocation per target. */
+/** A platform's definite refusal of the check leaves nothing created and the draft unchanged, so the launch is
+ * reported as failed with the platform's reason. Any other failure stays unmarked, and so stays unknown.
+ * @example return validationFailure({ error: result.error });
+ */
+function validationFailure<T>(required: { error: AppError }): Outcome<T> {
+    const { error } = required;
+    if (error.reason !== 'platform_refused') return { ok: false, error };
+    const message = `${toolFailureDetails.platform_refused} ${error.message}`.replace(/\s+/g, ' ').trim().slice(0, 1024);
+    return unsentRefusal({ result: localFailure({ code: 'invalid_input', message }) });
+}
+
 async function validatedDestination(required: { context: CallContext; target: NeutralCampaignLaunch['targets'][number]; campaign: NeutralCampaignLaunch;
     definitions: readonly OmToolDefinition[]; definition: OmToolDefinition; review: unknown; requiresReview: boolean;
     args: { tool: string; input: { operationId: string; connectionId: string; accountId: string; arguments: { plan: unknown } } } }): Promise<Outcome<{ constituent: CampaignConstituent; evidence: CampaignValidationEvidence; review: DestinationReview | null }>> {
@@ -1044,7 +1056,7 @@ async function validatedDestination(required: { context: CallContext; target: Ne
         if (validator.unavailableReason || !validator.effects.every(effect => effect === 'read')) return localFailure({ code: 'forbidden', message: 'Campaign validation unavailable' });
         const result = await validator.invoke({ context, input: { operationId: hash({ value: ['validate', args.input.operationId] }),
             connectionId: args.input.connectionId, accountId: args.input.accountId, arguments: { operationId: args.input.operationId, plan: args.input.arguments.plan } } });
-        if (!result.ok) return result;
+        if (!result.ok) return validationFailure({ error: result.error });
         status = evidenceStatus({ output: result.value });
     }
     const evidence = { pluginDigest, schemaFingerprint, argumentsDigest, status,

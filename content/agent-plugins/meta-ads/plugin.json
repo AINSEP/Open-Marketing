@@ -137,7 +137,7 @@
           "capabilityId": "campaign.create-paused.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "caabea022f5a8db0c2c6499b0cf0fa6bd1b0b5ebf8be4953948207cffa9d05b6",
+          "schemaFingerprint": "9fae717bf543ce1735ee887547c1509e9d362d9d9ff457bf57a9d1dfacbca01d",
           "admitted": true,
           "effects": [
             "write"
