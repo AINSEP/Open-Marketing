@@ -290,7 +290,9 @@ export const watchPreferenceSchema = z.enum(['auto', 'watch', 'background']);
 /** Read the current Jini attachment token at send time; it is never stored in chat history. */
 export const assistantRunRequestSchema = z.strictObject({ prompt: z.string({ error: promptError }).max(maxPromptBytes, promptError)
  .pipe(z.string().refine(value => value.trim().length > 0 && new TextEncoder().encode(value).length <= maxPromptBytes, promptError)),
- attachments: chatAttachmentsSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), watch: z.boolean().optional(), screen: studioScreenSchema.optional(), replyLength: replyLengthSchema.optional() });
+ attachments: chatAttachmentsSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), watch: z.boolean().optional(), screen: studioScreenSchema.optional(), replyLength: replyLengthSchema.optional(),
+ /** What the person typed, when `prompt` also carries composer hints. This is what the chat saves and shows. */
+ typed: z.string().max(maxPromptBytes).optional() });
 export type AssistantRunRequest = z.infer<typeof assistantRunRequestSchema>;
 
 /** Owner-scoped history DTOs; scope is bound by the authenticated server, never supplied here. */

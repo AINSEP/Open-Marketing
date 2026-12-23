@@ -328,6 +328,22 @@ it('keeps the newest charts under the browser limit and names the run whose olde
   expect(Buffer.byteLength(JSON.stringify({ ok: true, value: history }))).toBeLessThanOrEqual(256 * 1024);
  } finally { f.close(); }
 });
+it('saves and names a chat from what the person typed, while this turn keeps the composer hints', async () => {
+ const f = await fixture();
+ const typed = 'Plan the spring launch';
+ const prompt = 'Use the skill “Launch plan”.\n\n' + typed;
+ try {
+  const receipt = value({ result: await f.runs.start({ context, prompt, typed, async launch(input) {
+   const scope = await f.runs.localImportScope({ context: { ...context, principal: { kind: 'agent', agentInstanceId: 'fixture-agent', runId: input.runId } } });
+   expect(scope?.prompt).toBe(prompt);
+   return { ok: true, value: { runId: input.runId, status: 'pending', expiresAt: input.expiresAt, conversationId: input.conversationId, mode: input.mode } };
+  } }) });
+  const store = f.conversations.store({ context });
+  const messages = await store.messages({ conversationId: receipt.conversationId! });
+  expect(messages[0]).toMatchObject({ role: 'user', content: typed });
+  await vi.waitFor(async () => expect((await store.get({ id: receipt.conversationId! }))?.title).toBe(typed));
+ } finally { f.close(); }
+});
 it('Jini commits acceptance before launch; exact duplicates persist once, changed duplicates and gaps fail', async () => {
  const f = await fixture();
  try {
