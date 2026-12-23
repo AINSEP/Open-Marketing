@@ -4,7 +4,7 @@ import { assistantFailureDetailMaxChars, type CliSession } from '@open-marketing
 import type { CliTurnRunner } from './model.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
 import { nativeAttemptEvidence, nativeUsage } from './cli-session.js';
-import { errorEventDetail, errorEventFailure, redactedErrorText, serviceFailure, type Failed, type Failure } from './cli-failure.js';
+import { errorEventDetail, errorEventFailure, errorEventRefusal, redactedErrorText, serviceFailure, type Failed, type Failure } from './cli-failure.js';
 
 type Input = Parameters<CliTurnRunner['run']>[0];
 type Evidence = ReturnType<typeof nativeAttemptEvidence>;
@@ -97,7 +97,7 @@ async function subscribeAttempt(required: Attempt, options: { evidence: Evidence
   if (event.kind === 'error') {
    if (streamError) return;
    streamError = true;
-   const category = errorEventFailure({ payload: event.payload }) ?? cliFailed.category;
+   const category = errorEventRefusal({ payload: event.payload }) ?? errorEventFailure({ payload: event.payload }) ?? cliFailed.category;
    const header = event.kind + ' (' + category + ')';
    const text = errorEventDetail({ payload: event.payload, exactSecrets: [...required.exactSecrets, options.bridgeToken] });
    const detail = (text ? header + ': ' + text : header)

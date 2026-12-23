@@ -34,6 +34,20 @@ export function errorEventFailure({ payload }: { payload: unknown }): ServiceFai
  return serviceFailure({ text: [event?.code, event?.error?.code, event?.message].filter(Boolean).join(' ') });
 }
 
+/** Launches Jini refuses before anything starts. It puts the code on the run's own stream and then throws it, so both readers use this. */
+const launchRefusals = { FILESYSTEM_POLICY_UNSUPPORTED: 'unsupported_policy', FILESYSTEM_POLICY_INVALID: 'unsupported_policy',
+ NATIVE_TOOL_POLICY_UNSUPPORTED: 'unsupported_policy', NATIVE_TOOL_APPROVAL_REQUIRED: 'unsupported_policy', AGENT_PERMISSION_MODE_INVALID: 'unsupported_policy',
+ AGENT_MODEL_UNRESOLVED: 'unsupported_model', AGENT_BINARY_NOT_RESOLVED: 'missing_executable' } as const;
+
+export function launchRefusal({ code }: { code?: string }): CliFailure['category'] | undefined {
+ return code && Object.hasOwn(launchRefusals, code) ? launchRefusals[code as keyof typeof launchRefusals] : undefined;
+}
+
+/** The refusal an error event carries, if it is one. */
+export function errorEventRefusal({ payload }: { payload: unknown }): CliFailure['category'] | undefined {
+ return launchRefusal({ code: errorEventSchema.safeParse(payload).data?.error?.code });
+}
+
 /** A closing `|<epoch seconds>` is a limit's reset time, but its ten digits alone read as a phone number. */
 const resetStamp = /\|[12]\d{9}$/u;
 

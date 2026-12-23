@@ -23,7 +23,7 @@ import { nativeBrowserGuidance, nativeBrowserOptions, supportsNativeBrowserExten
 import type { AttachmentFiles } from './cli-attachments.js';
 import { executeNativeAttempt } from './cli-attempt.js';
 import type { CliAttemptProgress } from './cli-attempt.js';
-import { nativeProcessFailure, redactedErrorText, type Failed } from './cli-failure.js';
+import { launchRefusal, nativeProcessFailure, redactedErrorText, type Failed } from './cli-failure.js';
 import { nativePrompt, nativeSessionKey } from './cli-session.js';
 import { cliStdioEnvironment, type CliStdioRegistration } from './cli-stdio-registration.js';
 import { bridgeTransport, stdioStrategies } from './cli-native-bridge.js';
@@ -158,15 +158,10 @@ export function safeCliArgv(required: { argv: readonly string[]; sessionRef?: st
   return arg.slice(0, 2048);
  }).slice(0, 256);
 }
-/** Only declared policy categories cross the OM boundary; opaque native exceptions stay private. */
+/** Only declared refusal categories cross the OM boundary; opaque native exceptions stay private. */
 function launchFailure(required: { error: unknown; exactSecrets: string[] }) {
- const code = z.object({ code: z.string() }).safeParse(required.error);
- const categories = { FILESYSTEM_POLICY_UNSUPPORTED: 'unsupported_policy', FILESYSTEM_POLICY_INVALID: 'unsupported_policy',
-  NATIVE_TOOL_POLICY_UNSUPPORTED: 'unsupported_policy', AGENT_PERMISSION_MODE_INVALID: 'unsupported_policy',
-  NATIVE_TOOL_APPROVAL_REQUIRED: 'unsupported_policy',
-  AGENT_MODEL_UNRESOLVED: 'unsupported_model', AGENT_BINARY_NOT_RESOLVED: 'missing_executable' } as const;
- return { code: 'unavailable', category: code.success ? categories[code.data.code as keyof typeof categories] ?? 'cli_failed' : 'cli_failed',
-  detail: redactedErrorText(required) };
+ const code = z.object({ code: z.string() }).safeParse(required.error).data?.code;
+ return { code: 'unavailable', category: launchRefusal({ code }) ?? 'cli_failed', detail: redactedErrorText(required) };
 }
 /** One instance owns detection and bounded, safe launch receipts. Construction performs no I/O.
  * @example const cli = createCliRuntime({ native, lifecycle, cwd, system, exitDeadline, attachmentFiles, executors, prepareBridge });

@@ -375,9 +375,8 @@ it('keeps the end of long stderr and reports the signal that stopped the CLI', a
 });
 
 it('reports a launch that only lacks tool consent as an unmet tool limit, not a CLI failure', async () => {
- const f = await cliFixture({ adapter: 'jini' });
+ const f = await cliFixture({ adapter: 'jini', launchPlan: { verdict: 'ASK', keys: ['enabled'] } });
  try {
-  vi.spyOn(f.executors, 'launch').mockRejectedValueOnce(Object.assign(new Error('Consent is missing'), { code: 'NATIVE_TOOL_APPROVAL_REQUIRED' }));
   await f.runtime.startRun(f.request);
   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' },
    { kind: 'error', payload: { category: 'unsupported_policy' } }] }));
