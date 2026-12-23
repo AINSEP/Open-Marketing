@@ -3,6 +3,7 @@ import { callContextSchema, digestSchema, epochSchema, idSchema } from "@open-ma
 import type { CallContext, Outcome } from "@open-marketing/contracts";
 import type { JobRequest, OutboxJob, TransportResult } from "./types.js";
 import { jobFailure } from "./errors.js";
+import { traceparentPattern } from "./trace-parent.js";
 export { enqueueTimingSchema } from "./timing.js";
 /** Transport classifications are a boundary value, never inferred from an arbitrary retryable flag. */
 export const transportResultSchema = z.discriminatedUnion("kind", [
@@ -46,6 +47,7 @@ export const outboxJobSchema = z.strictObject({
     state: z.enum(["pending", "leased", "dispatching", "retry", "succeeded", "denied", "failed", "reconcile", "cancelled"]),
     attempts: z.number().int().min(0).max(1000), availableAt: epochSchema, createdAt: epochSchema,
     leaseToken: idSchema.nullable(), leaseExpiresAt: epochSchema.nullable(), context: callContextSchema.optional(),
+    traceparent: z.string().regex(traceparentPattern).optional(),
 });
 /** Canonical JSON is bounded before schema traversal. No getters, class instances, cycles, or lossy JSON values.
  * @complexity O(n log k) time, O(n) space; n <=10000 nodes, k <=1024 keys, depth <=16.

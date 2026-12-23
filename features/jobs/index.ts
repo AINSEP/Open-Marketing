@@ -12,6 +12,7 @@ export { createJobRepository, jobTenant } from "./src/repository.js";
 export { createSqlOutboxStore, enqueueInlineJob, appendJobEvidence } from "./src/sql.js";
 export { createSqlInlineClaims } from "./src/sql-inline-claim.js";
 export { createSqlJobRepo } from "./src/sql-repository.js";
+export { withEnqueueTraceparent } from "./src/trace-parent.js";
 export { createDomainIntentTransaction } from "./src/transactions.js";
 export type { DomainIntentSqlWriter } from "./src/transactions.js";
 export { createMemoryTransactionalJobs } from "./src/adapters/memory-transactions.js";

@@ -17,7 +17,8 @@ export function noteClaims({ dispatcher, clock }: { dispatcher: JobDispatchPort;
     const noted: JobDispatchPort = { ...dispatcher,
         async dispatchClaim(claim, options) {
             latest = { operationId: claim.job.operationId, jobId: claim.lease.id, attempt: claim.lease.attempts,
-                waitMs: Math.max(0, clock.now({}) - claim.lease.availableAt) };
+                waitMs: Math.max(0, clock.now({}) - claim.lease.availableAt),
+                ...(claim.lease.traceparent ? { traceparent: claim.lease.traceparent } : {}) };
             return await dispatcher.dispatchClaim?.(claim, options) ?? { ok: true, value: null };
         } };
     const claimOf = ({ operationId }: { operationId: string }) => latest?.operationId === operationId ? latest : undefined;

@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import type { BrowserSpan } from '@open-marketing/contracts';
+import { withEnqueueTraceparent } from '@open-marketing/jobs';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import { keepFailure, keepThrown, raiseThrown, type Settled } from './errors.js';
 import { routeLabel } from './route-label.js';
@@ -29,7 +30,7 @@ export type TimeBootStep = <T>(required: { name: string; run: () => Promise<T> }
     optional?: { counts?: (input: { result: T }) => Record<string, number> }) => Promise<T>;
 type Stats = { dbCount: number; dbMs: number; slow: number };
 /** How long a claimed job had been due, and which try this is, counting from one. */
-export type JobClaim = { waitMs: number; attempt: number };
+export type JobClaim = { waitMs: number; attempt: number; traceparent?: string };
 type Sinks = {
     /** Every sink. */
     tracker: Tracker; port: ObservabilityPort;
@@ -42,6 +43,23 @@ function httpAttributes({ request, label }: { request: HttpRequest; label: strin
     return { parent, options: {
         attributes: { 'om.label': label, 'http.method': request.method, ...(parent ? { 'om.parent_span_id': parent.spanId } : {}) },
         ...(parent ? { traceparent: request.headers?.traceparent } : {}),
+    } };
+}
+
+/** The span that is active now, as a `traceparent`, for work that is queued now and runs later. */
+function activeParent({ port }: { port: ObservabilityPort }) {
+    return (): string | undefined => {
+        const ids = port.activeTraceIds?.();
+        return ids && `00-${ids.traceId}-${ids.spanId}-01`;
+    };
+}
+
+/** A queued job runs under the request that asked for it, when that request left its trace parent. */
+function jobTrace({ kind, claim }: { kind: string; claim?: JobClaim }) {
+    const parent = parseTraceparent({ value: claim?.traceparent });
+    return { parent, options: {
+        attributes: { 'om.label': kind, ...claimAttributes({ claim }), ...(parent ? { 'om.parent_span_id': parent.spanId } : {}) },
+        ...(parent ? { traceparent: claim?.traceparent } : {}),
     } };
 }
 
@@ -69,7 +87,9 @@ export function createTiming(required: Sinks) {
                 'http.status_code': response.status, 'om.db.count': stats.dbCount, 'om.db.ms': Math.round(stats.dbMs) } });
             return settled;
         }) }, options);
-        const work = async () => raiseThrown({ settled: await traced() });
+        const read = activeParent({ port: required.port });
+        // The reader is set outside the span and asked inside it, so it answers with the request's span.
+        const work = async () => raiseThrown({ settled: await withEnqueueTraceparent({ read, work: traced }) });
         return required.local ? required.local.overrides.with({ work }, { traceId: parent?.traceId }) : work();
     }
 
@@ -117,14 +137,17 @@ export function createTiming(required: Sinks) {
     /** One `job.run` span per handled job; `failed` reads the handler's own result. */
     async function job<T>(input: { kind: string; run: () => Promise<T>; failed: (required: { result: T }) => boolean },
         optional: { claim?: JobClaim } = {}): Promise<T> {
-        const settled = await required.tracker.trace({ name: 'job.run', run: async (span): Promise<Settled<T>> => {
+        const { parent, options } = jobTrace({ kind: input.kind, claim: optional.claim });
+        const traced = () => required.tracker.trace({ name: 'job.run', run: async (span): Promise<Settled<T>> => {
             const settled = await keepThrown({ port: required.port, operation: 'job.run', run: input.run }, { label: input.kind });
             const failed = settled.threw || input.failed({ result: settled.value });
             if (!settled.threw && failed) keepFailure({ port: required.port, operation: 'job.run', errorName: 'JobError', result: settled.value },
                 { label: input.kind });
             span.setOutcome({ outcome: failed ? 'error' : 'ok', failed });
             return settled;
-        } }, { attributes: { 'om.label': input.kind, ...claimAttributes(optional) } });
+        } }, options);
+        const work = () => withEnqueueTraceparent({ read: activeParent({ port: required.port }), work: traced });
+        const settled = await (required.local ? required.local.overrides.with({ work }, { traceId: parent?.traceId }) : work());
         return raiseThrown({ settled });
     }
 

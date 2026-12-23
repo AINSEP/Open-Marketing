@@ -21,7 +21,7 @@ of an outbound call, never its host.
 An assistant run records its provider, model, retries, waiting times and the token counts the provider reported, and each
 tool call records the tool's name. A count nobody reported is left out. An export gets these too.
 
-A job a worker claims also records how long it had been due, which attempt it was and how many retries came before it.
+A job a worker claims also records how long it had been due, which attempt it was and how many retries came before it. A job queued while a request or another job was being traced runs under that trace.
 
 ## On this computer (on by default)
 
