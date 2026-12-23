@@ -23,6 +23,7 @@ import { TopBar } from "./TopBar.js";
 import { StaleBuildNotice } from "@jini-ai/ui/build-identity";
 import { useToggleSlot } from "./TopBar.hooks.js";
 import { LocalAccessSettings } from './LocalAccessSettings.js';
+import { UsageSharingSettings } from './UsageSharingSettings.js';
 import { Events } from "./Events.js";
 import { BudgetAlertSettings, FormsSettings } from '../../pages/workspace-settings/index.js';
 import { ObservabilityPage } from '../../pages/observability/index.js';
@@ -132,6 +133,9 @@ function ShellSettings({ shell, host, chartPreference }: {
   const contributions: PageSection[] = [{
     id: 'local-access', label: t('Local access'), content: <LocalAccessSettings api={host.api} runtime={host.runtime} />,
   }];
+  if (host.api.usageSharing) contributions.push({
+    id: 'usage-sharing', label: t('Usage sharing'), content: <UsageSharingSettings api={host.api} runtime={host.runtime} />,
+  });
   if (host.charts) contributions.push({
     id: 'chart-renderer', label: t('Chart renderer'), content: <ChartProviderPicker charts={host.charts} preference={chartPreference} />,
   });

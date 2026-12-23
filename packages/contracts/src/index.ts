@@ -5,7 +5,7 @@ export { memoryPath, memoryMetricSchema, memoryMetricsSchema, memoryProcessSchem
 export type { MemoryMetrics, MemoryProcess, MemoryGroup, MemorySnapshot } from './diagnostics/index.js';
 export { captureEventSchema, recentEventsSchema } from './telemetry/index.js';
 export type { CaptureEvent, RecentEvents } from './telemetry/index.js';
-export { productEventRules, productUsageSettingsSchema } from './telemetry/product-events.js';
+export { productEventRules, productUsageSettingsSchema, usageSharingPath } from './telemetry/product-events.js';
 export type { ProductEventName, ProductUsageEvent, ProductUsageSettings } from './telemetry/product-events.js';
 export { runGrantMetadataSchema, startRunSchema, cancelRunSchema, eventCursorSchema, runEventSchema, eventSubscriptionSchema, watchCapability, watchMessageSchema } from "./agent/index.js";
 export type { RunGrantMetadata, ServiceControlCredential, StartRunRequest, CancelRunRequest, RunEvent, EventSubscription, RunReceipt, CancellationReceipt, WatchMessage } from "./agent/index.js";
