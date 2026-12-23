@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CanonicalSubjectPort, WebEventRepoPort } from "../index.js";
 import { createMemoryWebEventRepo, createSqlWebEventRepo } from "../index.js";
-import { canonicalBatchSize, canonicalVisits } from "../summary.js";
+import { canonicalBatchSize, canonicalVisits } from "../src/summary.js";
 import { clockFixture, context, event, sqliteFixture, touch } from "./fixtures.js";
 
 /** Contact "merged" was folded into "survivor" after its landing was recorded. */
