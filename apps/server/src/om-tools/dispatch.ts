@@ -14,7 +14,7 @@ import { delegatedReceipt, operationKey, sameRun, unknownState, freezeOperation,
 import { prepareExactReview } from './prepare-review.js';
 import { createToolInvocation } from './invocation.js';
 import { createToolApproval } from './approval.js';
-import type { WorkTrace } from '../composition/work-trace.js';
+import { traceStep, type WorkTrace } from '../composition/work-trace.js';
 import { createOperationLifecycle } from './operation-lifecycle.js';
 import { observeOperationFailure } from './operation-observation.js';
 
@@ -124,7 +124,8 @@ export function createOmTools(required: Dependencies): OmTools {
         if (admitted.value) return replay({ ...input, prior: admitted.value });
         if (!await persist({ operation })) return resultOf({ operation });
         if (definition.prepareReview) {
-            const review = await prepareExactReview({ ...input, operation, persist, signal: operationSignal({ ...input, operation }) });
+            const review = await traceStep({ trace: required.trace, context: input.context, label: 'tool.run.review',
+                run: () => prepareExactReview({ ...input, operation, persist, signal: operationSignal({ ...input, operation }) }) });
             if (!review.ok) return review;
         }
         const prepared = await prepareFinancial({ operation, definition, signal: input.signal });

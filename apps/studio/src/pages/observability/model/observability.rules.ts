@@ -13,7 +13,7 @@ const pageNames = new Map(Object.entries(ROUTES).map(([route, page]) => [pageLab
 
 const kinds: Readonly<Record<string, string>> = {
   'page.open': 'Page load', 'api.call': 'App request', http: 'Server request', 'server.tool.call': 'Assistant action',
-  'server.plugin.call': 'Plugin', 'db.query': 'Database', 'outbound.call': 'Outside service', 'server.boot': 'Startup',
+  'server.tool.step': 'Before an assistant action', 'server.plugin.call': 'Plugin', 'db.query': 'Database', 'outbound.call': 'Outside service', 'server.boot': 'Startup',
   'server.boot.phase': 'Startup step', 'job.run': 'Background task', 'agent.run': 'AI run',
 };
 
@@ -31,7 +31,7 @@ export function groupKey(required: { group: ObservabilityGroup }): string { retu
 /** Which table each kind of span belongs to; anything else is a request. */
 const views: Readonly<Record<string, View>> = {
   'page.open': 'pages', 'db.query': 'database', 'job.run': 'jobs', 'server.boot': 'jobs', 'server.boot.phase': 'jobs',
-  'agent.run': 'assistant-runs', 'server.tool.call': 'assistant-runs', 'server.plugin.call': 'assistant-runs',
+  'agent.run': 'assistant-runs', 'server.tool.call': 'assistant-runs', 'server.tool.step': 'assistant-runs', 'server.plugin.call': 'assistant-runs',
 };
 
 /** The groups of one table, largest value of the chosen column first. */

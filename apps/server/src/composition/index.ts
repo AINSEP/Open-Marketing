@@ -20,7 +20,7 @@ import { createFederationGenerationHost, type FederationGenerationHost } from '.
 import type { SandboxImageRenderer } from './creative-sandbox.js';
 import { bindAccountTool } from './account-binding.js';
 import { adChoicesTool } from './ad-choices.js';
-import { createWorkTrace } from './work-trace.js';
+import { createWorkTrace, traceStep, type WorkTrace } from './work-trace.js';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import { serverFailureSecrets } from '../failure-detail.js';
 import { traceConfiguration } from './sqlite-trace.js';
@@ -678,14 +678,15 @@ export async function bootServer(required: {
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
                 // Running a host tool skips federation refresh and plugin discovery.
                 if (value.some(tool => tool.name === input.name)) return { ok: true, value };
-                await connectorFederation?.refresh({});
+                await traceStep({ trace: traceWork, context: input.context, label: 'tool.catalog.connectors',
+                    run: async () => ({ ok: true as const, value: await connectorFederation?.refresh({}) }) });
                 return appendExtraDefinitions({ value, sources: [
                     { operation: 'tool.catalog.backends', source: pluginBackends },
                     { operation: 'tool.catalog.federation', source: resources.addons?.federation },
                     { operation: 'tool.catalog.calendar', source: calendar },
                     { operation: 'tool.catalog.office', source: office },
                     { operation: 'tool.catalog.routines', source: routines },
-                ], input, observer: required.observer });
+                ], input, observer: required.observer, trace: traceWork });
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
         services.leadForms = bindLeadForms({ host: pluginBackends, manual: services.leadEntry! });
@@ -1136,11 +1137,12 @@ async function appendExtraDefinitions(required: Parameters<typeof bootExtraDefin
 
 /** Preserve source order and keep healthy optional catalogs available if another source fails. */
 async function bootExtraDefinitions(required: { sources: readonly { operation: string; source?: ExtraCatalog }[];
-    input: ExtraCatalogInput; observer: ObserverPort }): Promise<readonly OmToolDefinition[]> {
+    input: ExtraCatalogInput; observer: ObserverPort; trace: WorkTrace }): Promise<readonly OmToolDefinition[]> {
     const value: OmToolDefinition[] = [];
     for (const { operation, source } of required.sources) {
         if (!source) continue;
-        const extra = await readExtraCatalog({ source, input: required.input });
+        const extra = await traceStep({ trace: required.trace, context: required.input.context, label: operation,
+            run: () => readExtraCatalog({ source, input: required.input }) });
         if (extra.ok) value.push(...extra.value);
         else {
             const { correlationId, traceId } = required.input.context;
