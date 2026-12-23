@@ -86,7 +86,7 @@ const identicalCopy = Object.entries(commonSpellings).flatMap(([key, locales]) =
   locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' })));
 
 /** New text that shows in English everywhere until the next translation batch. Empty this list when that batch lands. */
-const awaitingTranslation = [
+const awaitingTranslation = ['No people yet', 
   "Your connected accounts will appear here. Open Agent Plugins to connect one.",
   "Your measurement reports will appear here. Connect an account in Agent Plugins to begin.",
   "Connect an account in Agent Plugins",
