@@ -7,7 +7,7 @@ import type { bindOrganicSchedules } from './organic-schedules.js';
 import { organicReviewHandler, reviewJob, scheduleKey } from './organic-schedule-types.js';
 import { z } from 'zod';
 import { epochSchema, haltStopRequestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
-import type { CallContext, ClockPort, HaltStopPermit, HaltStopRequest, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
+import type { AppError, CallContext, ClockPort, HaltStopPermit, HaltStopRequest, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import { appendJobEvidence, createJobHandlerRegistry, createJobService, createSqlJobRepo, createSqlOutboxStore, enqueueInlineJob, failureCompletion, retryDelay, JobStoreError, type ClaimedJob, type Completion, type JobRepoPort, type JobHandler, type JobHandlerRegistry, type JobRequest, type ProcessResult, type TransportResult } from '@open-marketing/jobs';
 import { digestArguments } from '@open-marketing/safety';
 import { createSqlLeadsRepo } from '@open-marketing/leads';
@@ -20,6 +20,7 @@ import { createSqlPrivacyRepo, type PrivacyService } from '@open-marketing/priva
 import type { CreativeToolBinding } from '../om-tool-types.js';
 import { localFailure } from './local-auth.js';
 import { reportingJob, type bindReporting } from './reporting.js';
+import { reportingFailureEvent } from './sync-health.js';
 import type { EgressAttempt } from './egress-lane.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import type { bindBudgetPause } from './budget-pause.js';
@@ -142,8 +143,25 @@ async function runReportingClaim(required: {
         if (!saved.ok) return saved;
     }
     const completion = reportingCompletion({ result, egress, now, attempt: lease.attempts, until });
+    const recorded = await recordFailure({ database: unit, clock, context, jobId: lease.id, result, egress, completion });
+    if (!recorded.ok) return recorded;
     const settled = await outbox.complete({ ...fence, now: clock.now({}) }, completion);
     return { ok: true, value: settled };
+}
+
+/** A refusal before anything was sent is this computer's own, not the platform refusing access. */
+function failureCode(required: { result: Outcome<unknown> | null; egress: EgressAttempt }): AppError['code'] {
+    const code = required.result && !required.result.ok ? required.result.error.code : 'unavailable';
+    return code === 'forbidden' && !required.egress.reachedWire ? 'conflict' : code;
+}
+
+/** Keep why a fetch did not succeed, so the person can be told. A local deferral is not a failure. */
+function recordFailure(required: Omit<Parameters<typeof appendJobEvidence>[0], 'event' | 'evidence'> & {
+    result: Outcome<unknown> | null; egress: EgressAttempt; completion: Completion;
+}) {
+    const { result, egress, completion, ...job } = required;
+    if (result?.ok || completion.state === 'deferred') return Promise.resolve({ ok: true as const, value: undefined });
+    return appendJobEvidence({ ...job, event: reportingFailureEvent, evidence: { code: failureCode({ result, egress }) } });
 }
 
 /** Only an admission refusal before egress can refund the claimed attempt. */
