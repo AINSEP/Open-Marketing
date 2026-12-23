@@ -16,8 +16,11 @@ async function section(cannot, name, work) {
   catch (error) { cannot.push(name + ': ' + error.message.split('\n')[0].slice(0, 300)); return undefined; }
 }
 
-export async function seed({ api, ctx }) {
-  const tools = { ...kit({ api }), ctx };
+/** `times` multiplies the long lists (30 rows or more) for jobs that need a full app, such as the speed test. */
+export async function seed({ api, ctx, times = 1 }) {
+  const base = kit({ api });
+  const many = (label, count, work) => base.many(label, count >= 30 ? count * times : count, work);
+  const tools = { ...base, many, ctx };
   const ids = {};
   for (const [key, work] of [['media', media], ['doc', documents], ['sheet', spreadsheets], ['deck', decks], ['pdf', pdfs],
     ['campaign', campaigns]]) ids[key] = await section(tools.cannot, key, () => work(tools));

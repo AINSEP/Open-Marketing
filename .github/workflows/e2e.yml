@@ -27,11 +27,15 @@ on:
         type: choice
         options: [pilot, core, full]
         default: pilot
+      speed:
+        description: Time every main page on seeded data (report only), instead of the live AI lane
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && (inputs.photos && 'photos' || 'live') || 'ci' }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && (inputs.photos && 'photos' || inputs.speed && 'speed' || 'live') || 'ci' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 defaults:
   run:
@@ -182,7 +186,7 @@ jobs:
           retention-days: 7
 
   live:
-    if: github.event_name == 'workflow_dispatch' && !inputs.photos
+    if: github.event_name == 'workflow_dispatch' && !inputs.photos && !inputs.speed
     needs: build
     environment: e2e-live
     runs-on: ubuntu-latest
@@ -267,6 +271,40 @@ jobs:
           retention-days: 7
 
   # On demand only (`-f photos=true`). Photos are judged by people; a green job never means the screens passed.
+  # Page timings: after a merge to main, or on demand. Report only until speed/limits.json says 'fail'.
+  speed:
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.speed)) }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    # A broken timing run must not hold up a release.
+    continue-on-error: ${{ github.event_name == 'push' }}
+    concurrency:
+      group: speed-${{ github.ref_name }}
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-build
+      - run: tar -xzf e2e-dist.tgz
+      - name: Install Chromium and system dependencies
+        timeout-minutes: 16
+        run: bash development/e2e/install-chromium.sh
+      - name: Time every page
+        run: node development/e2e/speed/run.mjs --out test-results/speed
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: page-speed
+          path: test-results/speed/
+          retention-days: 90
+
   photos:
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.photos && needs.build.result == 'success' }}
     needs: build

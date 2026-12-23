@@ -6,7 +6,7 @@ import { loopback, ownerSetupTimeoutMs, paths, scratch } from '../environment.mj
 import { openWeb } from '../web.mjs';
 
 // The model is a local script behind the server's upstream seam; the key and endpoint are never used on a network.
-const config = () => ({ fixtureOrigin: 'http://127.0.0.1:9', scenario: 'ui-pass', live: false, liveCli: false,
+export const config = () => ({ fixtureOrigin: 'http://127.0.0.1:9', scenario: 'ui-pass', live: false, liveCli: false,
   key: 'sk-fixture-ui-pass-' + randomUUID(), turns: [], byPrompt: chatTurns, values: {}, priorMicros: 0, maxMicros: 1,
   model: { provider: 'openai', model: 'gpt-5.2', protocol: 'openai', endpoint: 'https://api.openai.com', effort: 'medium' } });
 
@@ -19,7 +19,7 @@ async function credentials({ web, token, url }) {
   return { cookie: owner.name + '=' + owner.value };
 }
 
-function ownerApi({ web, token }) {
+export function ownerApi({ web, token }) {
   return async ({ path, body }) => {
     const url = loopback({ address: web.origin + path });
     if (url.origin !== web.origin || !path.startsWith('/api/')) throw new Error('Seed request left the fixture app');
