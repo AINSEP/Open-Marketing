@@ -26,7 +26,7 @@ export function serverFailureSecrets({ env, ownerToken, sessionTokens }: {
 /** Keep the cause of a degraded operation on the server, outside its reply or tool result. */
 export function observeFailureCause({ observer, context, operation, error }: {
  observer: ObserverPort; context: CallContext; operation: string; error: unknown;
-}, options?: { credentialRead?: true }): void {
+}, options?: { credentialRead?: true }): undefined {
  const name = error instanceof Error && /^[A-Za-z]{1,48}(?:Error|Exception)$|^Error$/.test(error.name) ? error.name : 'Error';
  const code = error instanceof Error && 'code' in error && typeof error.code === 'string' && /^[A-Z][A-Z0-9_]{1,39}$/.test(error.code) ? error.code : undefined;
  // Credential readers may throw arbitrary secret values; their error class and code are enough.
@@ -35,4 +35,5 @@ export function observeFailureCause({ observer, context, operation, error }: {
   observer.observe({ operation, outcome: 'unavailable', correlationId: context.correlationId, traceId: context.traceId, runId: context.runId,
    vendorMessage: [name, code, detail].filter(Boolean).join(' ') });
  } catch { /* Diagnostics cannot break the operation reporting the error. */ }
+ return undefined;
 }
