@@ -526,7 +526,7 @@ it('finds the single accepted turn in scoped history while the run receipt is de
     f.launch.mockImplementation(async input => {
         entered.resolve(input);
         await release.promise;
-        return { ok: true, value: { ...input, status: 'pending' } };
+        return { ok: true, value: { runId: input.runId, conversationId: input.conversationId, status: 'pending' } };
     });
     const posting = f.post({ path: '/api/runs', body: { prompt: 'Look', attachments: [f.ref] } });
     try {

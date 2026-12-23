@@ -21,7 +21,7 @@ function fixture({ kind, terminal = 'ended', mode = 'model', heldCancellation }:
   let starts = 0, cancellations = 0; const cursors: number[] = [], prompts: string[] = [];
   const receipt = { runId: 'run', mode, status: 'pending' as const, expiresAt: 301000, conversationId: 'chat' };
   const status = { ended: 'completed', cancelled: 'cancelled', error: 'interrupted' }[terminal];
-  const usage = { kind: 'usage' as const, durationMs: 8000, costUsdMicros: '70000', totalCostUsdMicros: '580000', complete: false, costBasis: 'estimated' as const };
+  const usage = { kind: 'usage' as const, durationMs: 8000, inputTokens: 12 };
   async function pause({ signal }: { signal?: AbortSignal }) {
     entered.resolve();
     if (signal?.aborted) return;
@@ -70,8 +70,8 @@ describe.each([{ kind: 'memory', mode: 'model' }, { kind: 'http', mode: 'model' 
       expect(r.events).toEqual([{ kind: 'text', text: 'Hello' }]);
       f.release(); await r.done;
       expect(r.completions()).toBe(1); expect(r.statuses.at(-1)).toBe('succeeded'); expect(r.errors).toEqual([]);
-      expect(r.events).toContainEqual({ kind: 'usage', durationMs: 8000, inputTokens: undefined, outputTokens: undefined, costUsd: .07 });
-      expect(r.events).toContainEqual({ kind: 'ext', name: 'om.usage-evidence', data: { costBasis: 'estimated', complete: false, totalCostUsdMicros: '580000' } });
+      expect(r.events).toContainEqual({ kind: 'usage', durationMs: 8000, inputTokens: 12, outputTokens: undefined });
+      expect(r.events).toContainEqual({ kind: 'ext', name: 'om.usage-tokens', data: { count: 12 } });
       expect(f.starts()).toBe(1); await vi.waitFor(() => expect(f.host.pending()).toBe(0));
     } finally { f.release(); f.session.dispose(); }
   });

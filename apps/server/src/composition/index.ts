@@ -22,6 +22,7 @@ import { bindAccountTool } from './account-binding.js';
 import { adChoicesTool } from './ad-choices.js';
 import { createWorkTrace, traceStep, type WorkTrace } from './work-trace.js';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
+import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { serverFailureSecrets } from '../failure-detail.js';
 import { traceConfiguration } from './sqlite-trace.js';
 import { bindObservability, type Observability } from './observability.js';
@@ -29,6 +30,7 @@ import { createBootPhases, type TimeBootStep } from '../observability/timing.js'
 import { timeDatabase } from '../observability/database-timing.js';
 import type { OutboundTiming } from '../observability/outbound.js';
 import { createRecentEvents } from '../recent-events.js';
+import { keepError, keepPageError } from '../observability/errors.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
 import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
 import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports, type CatalogMediaHttpPorts } from './catalog.js';
@@ -201,6 +203,8 @@ export interface ServerBootIo extends HttpEffects {
 }
 /** Explicit owned lifecycle returned after successful boot. stop is idempotent and closes SQLite last. */
 export interface BootedServer { readonly studioUrl: string;
+    /** Where the starting process's own error reports go. */
+    readonly observability: ObservabilityPort;
     /** For the process that started the server only. Never log or store the returned link. */
     renewSignInLink(required: Record<string, never>): string;
     stop(required: Record<string, never>): Promise<Outcome<void>> }
@@ -495,7 +499,7 @@ export async function bootServer(required: {
         const { tracker, timing } = resources.trace;
         const services: OwnerServices & OmFeatureServices = {
             contributions: composeStudioContributions(),
-            recentEvents: resources.recentEvents = createRecentEvents({}),
+            recentEvents: resources.recentEvents = createRecentEvents({}, { captured: ({ event }) => keepPageError({ port: resources.trace!.port, event }) }),
             memory: createMemoryMonitor({ ports: { appPid: desktopPid({ env: required.env }), serverPid: process.pid, agentPid: () => resources.agent?.pid({}) ?? null,
                 platform: process.platform, now: () => Date.now(),
                 listUsage: () => listProcessUsage({}), samplePrivateMemory: input => sampleProcessPrivateMemory({ pids: input.pids, platform: process.platform }) } }),
@@ -579,7 +583,8 @@ export async function bootServer(required: {
         resources.frontend = createFrontendSessions({ surfaceExchanges, storedCharts: eventReads, observer: required.observer, clock: required.clock, ids: required.ids, schedule: required.io.schedule, randomToken: required.io.randomToken,
             authorize: input => input.context.principal.kind === 'owner' ? scopedOwnerAuthority({ context: input.context, expected: context! })
                 : resources.agent?.authorize(input) ?? localFailure({ message: 'Agent authority unavailable' }),
-            disconnected: async input => { await resources.tools?.cancel(input); } });
+            // A reload or closed tab is not an answer. Stop and revocation still cancel cards through onRevoked below.
+            disconnected: async input => { await resources.tools?.cancel(input, { keepWaitingCards: true }); } });
         services.ui = { runtime: { clock: required.clock, ids: required.ids }, frontend: resources.frontend.frontend, sessions: resources.frontend };
         resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ projectRoot: required.io.projectRoot,
             stateRoot: config.value.stateRoot, ids: required.ids, hostEnvironment: required.env }),
@@ -719,7 +724,7 @@ export async function bootServer(required: {
         required.io.ready({ studioUrl });
         timing.boot({ phases: phases.finish(), steps: phases.steps() });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
-        return { ok: true, value: { studioUrl, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),
+        return { ok: true, value: { studioUrl, observability: resources.trace.port, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),
             stop: () => stopResources({ resources }) } };
     } catch (error) {
         return failedBoot({ resources, context, observer: required.observer, phase, cause: error });
@@ -818,6 +823,9 @@ async function startBootAddons(required: { resources: BootResources }): Promise<
 
 /** Failed startup releases acquired resources before reporting its phase; diagnostics are optional. */
 async function failedBoot(required: { resources: BootResources; context?: CallContext; observer: ObserverPort; phase: string; cause?: unknown }): Promise<Outcome<never>> {
+    const { trace } = required.resources;
+    // Before the stop below, which closes the store and writes what is queued.
+    if (trace) keepError({ port: trace.port, operation: 'server.boot', error: required.cause }, { label: required.phase });
     await stopResources(required);
     if (required.context) observeBoot({ observer: required.observer, context: required.context, operation: 'server.boot', outcome: 'failed' });
     const cause = required.cause === undefined ? '' : ` (${bootFailureCause({ cause: required.cause })})`;

@@ -123,6 +123,21 @@ it("SQL confirmation expiry and corrupt storage fail closed after reopening", as
  expect(await reopened.get({ context, cardId: card.cardId })).toMatchObject({ ok: false, error: { code: "unavailable", retryable: false } });
 });
 
+it("SQL revoke keeps an expired unanswered card readable and drops a waiting one", async () => {
+ const sqlite = sqliteFixture(); confirmationFixtures.push(sqlite);
+ const time = timing();
+ const port = createSqlConfirmationExchange({ ...time, db: sqlite.port, ttlMs: 10 });
+ const waiting = unwrap({ outcome: await port.present({ context, request: spendRequest({ operationId: "waiting" }) }) });
+ const expired = unwrap({ outcome: await port.present({ context, request: spendRequest({ operationId: "expired" }) }) });
+ unwrap({ outcome: await port.revoke({ context, cardId: waiting.cardId, retainDecision: true }) });
+ expect(await port.get({ context, cardId: waiting.cardId })).toEqual({ ok: true, value: null });
+ time.setNow({ now: expired.expiresAt });
+ unwrap({ outcome: await port.revoke({ context, cardId: expired.cardId, retainDecision: true }) });
+ expect(await port.get({ context, cardId: expired.cardId, includeDecision: true })).toEqual({ ok: true, value: expired });
+ expect(await port.confirm({ context, approver, response: { cardId: expired.cardId, operationId: expired.operationId,
+  argumentsDigest: expired.argumentsDigest, choice: "allow" } })).toMatchObject({ ok: false, error: { code: "expired" } });
+});
+
 it("persists identity and answer time across reopen and rejects old or malformed identity", async () => {
  const sqlite = sqliteFixture(); confirmationFixtures.push(sqlite);
  const time = timing();

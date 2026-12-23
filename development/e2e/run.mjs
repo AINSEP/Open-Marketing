@@ -136,7 +136,8 @@ function selectModel({ plugins, env, live, replayModel }) {
   assert(url.protocol === 'https:' && url.origin === endpoint, 'Model plugin endpoint must be a bare HTTPS origin');
   assert(!live || model.pricing?.inputUsdPerMTok && model.pricing?.outputUsdPerMTok,
     'Live model must have input and output pricing in its installed declaration');
-  return { provider: plugin.id, model: model.id, protocol, endpoint, effort: replayModel?.effort ?? seedEffort({ efforts: model.efforts }) };
+  return { provider: plugin.id, model: model.id, protocol, endpoint, effort: replayModel?.effort ?? seedEffort({ efforts: model.efforts }),
+    ...(model.pricing ? { pricing: model.pricing } : {}) };
 }
 
 function modelConfiguration({ plugins, options, env }) {
@@ -254,7 +255,7 @@ async function inspect({ ctx, pair, options, destination, config, failure }) {
   const faults = rows({ file: ctx.files.faults });
   const capture = rows({ file: ctx.files.capture });
   const available = !!ctx.owner;
-  const spend = available ? usage({ db: ctx.files.db }) : { micros: 0, unpriced: 0 };
+  const spend = available ? usage({ db: ctx.files.db, pricing: config.model.pricing }) : { micros: 0, unpriced: 0 };
   const runs = available ? runRecords({ db: ctx.files.db }) : [];
   const replay = options.live && capture.length
     ? { scenario: pair.scenario.id, surface: pair.surface, model: config.model, turns: capture } : undefined;

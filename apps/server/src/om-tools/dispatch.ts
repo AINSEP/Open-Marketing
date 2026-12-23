@@ -249,7 +249,7 @@ export function createOmTools(required: Dependencies): OmTools {
             return boundary({ ...parsed.value, operation: 'om.tools.answer', run: () => answer(parsed.value) });
         },
         restore: input => boundary({ ...input, operation: 'om.tools.restore', run: () => restore(input) }),
-        cancel: input => boundary({ ...input, operation: 'om.tools.cancel', run: () => cancel({ ...input, disposed }) })
+        cancel: (input, options) => boundary({ ...input, operation: 'om.tools.cancel', run: () => cancel({ ...input, disposed }, options) })
             .then(result => { if (!result.ok) throw { ...result.error, retryable: false }; }),
         dispose() {
             disposed = true;

@@ -19,7 +19,7 @@ export { addonNavigationTargetSchema, marketplaceNavigationTargetSchema, planned
 export type { AddonNavigationTarget, MarketplaceNavigationTarget, PlannedNavigationTarget, CalendarPage, SchedulerPage, OfficePage, OfficeCommand, OfficeReply, ChatAttachmentRef, StudioNavigationTarget, StudioScreen, AssistantSettings, AssistantSettingsStatus, AssistantRunRequest, ConversationSummary, ConversationList, Conversation, AssistantContext, ToolDescriptor, ToolSearch, ToolPage, ToolCall, ToolResult, ToolOperation } from "./api/index.js";
 export { toolImageOutputSchema, type ToolImageOutput } from "./api/index.js";
 export { conversationNavigationSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, watchPreferenceSchema } from "./api/index.js";
-export { agentPluginsPayloadSchema, agentPluginUsageItemSchema, agentPluginUsageLimit, toolDisplayNameSchema, toolRequestedPayloadSchema, toolFailureReasons, phoneValidationReason, studioToolFailureText, toolFailureDetails, browserDownloadMessage, unsentRequestDetail, toolFailureDetailSchema, toolResultPayloadSchema, approvalPayloadSchema, operationPollSchema, frontendInvocationSchema, frontendResultSchema, a2uiSurfacePayloadSchema, surfaceAcknowledgementSchema } from "./agent/index.js";
+export { agentPluginsPayloadSchema, agentPluginUsageItemSchema, agentPluginUsageLimit, toolDisplayNameSchema, toolRequestedPayloadSchema, toolFailureReasons, phoneValidationReason, studioToolFailureText, toolFailureDetails, browserDownloadMessage, unsentRequestDetail, schedulerRefusalDetail, calendarRefusalDetail, toolFailureDetailSchema, toolResultPayloadSchema, approvalPayloadSchema, operationPollSchema, frontendInvocationSchema, frontendResultSchema, a2uiSurfacePayloadSchema, surfaceAcknowledgementSchema } from "./agent/index.js";
 export type { AgentPluginsPayload, AgentPluginUsageItem, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, A2uiSurfacePayload, SurfaceAcknowledgement } from "./agent/index.js";
 export { addonKindSchema, addonSummarySchema, addonListRequestSchema, addonListSchema, setAddonEnabledSchema, uninstallAddonSchema, addonUninstallReceiptSchema, addonUploadSchema, installAddonSchema, installAddonToolSchema, addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonToolEffectsSchema, addonToolSourceSchema, integrationSummarySchema, integrationListSchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, chartProviderDescriptorSchema, chartProviderListSchema } from "./addons/index.js";
 export { chartProviderCursorSchema, chartProviderPageSchema } from './addons/index.js';
@@ -80,6 +80,8 @@ export type { CliDeclaration } from './addons/index.js';
 export { assistantFailureDetailMaxChars, assistantFailureDetailSchema, cliFailureSchema, modelFailureSchema, reportedUsageSchema, serviceFailureSchema } from './agent/index.js';
 export type { ServiceFailure } from './agent/index.js';
 export type { CliFailure } from './agent/index.js';
+export { cliRunSchema } from './agent/index.js';
+export type { CliRunReport, ReportedUsage } from './agent/index.js';
 
 export { cliHostEnvironmentSchema } from './agent/index.js';
 export type { CliHostEnvironment } from './agent/index.js';

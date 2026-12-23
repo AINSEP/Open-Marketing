@@ -374,6 +374,16 @@ it('keeps the end of long stderr and reports the signal that stopped the CLI', a
  } finally { await f.close(); }
 });
 
+it('reports a launch that only lacks tool consent as an unmet tool limit, not a CLI failure', async () => {
+ const f = await cliFixture({ adapter: 'jini', launchPlan: { verdict: 'ASK', keys: ['enabled'] } });
+ try {
+  await f.runtime.startRun(f.request);
+  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' },
+   { kind: 'error', payload: { category: 'unsupported_policy' } }] }));
+  expect(f.launches).toEqual([]);
+ } finally { await f.close(); }
+});
+
 it.each(['ENOENT', 'EACCES'])('reports a child %s error with its redacted message', async code => {
  const f = await cliFixture({ adapter: 'jini' });
  try {
@@ -666,27 +676,41 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' contains an unknow
  } finally { finish.mockRestore(); await f.close(); }
 });
 
-for (const costUsd of [0.125, -1, 'bad', undefined]) it('projects bounded native usage: ' + String(costUsd), async () => {
+it('passes on the native token counts and nothing about money', async () => {
  const f = await cliFixture({ adapter: 'structural' });
  try {
   await f.runtime.startRun(f.request); await f.entered;
-  await f.emitNative({ event: 'agent', data: { type: 'usage', usage: { input_tokens: 12, output_tokens: 3 }, costUsd } } as Parameters<typeof f.emitNative>[0]);
+  await f.emitNative({ event: 'agent', data: { type: 'usage', usage: { input_tokens: 12, output_tokens: 3 }, costUsd: 0.125 } } as Parameters<typeof f.emitNative>[0]);
   await f.emitText({ text: 'Done' }); await f.finish();
   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
-  expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3, ...(costUsd === 0.125 ? { costUsdMicros: '125000' } : {}) } });
+  expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3 } });
  } finally { await f.close(); }
 });
 
-it('keeps a reported native cost when a later usage snapshot contains only tokens', async () => {
+it('passes on the CLI model and every token count the CLI reports', async () => {
  const f = await cliFixture({ adapter: 'structural' });
  try {
   await f.runtime.startRun(f.request); await f.entered;
-  await f.emitNative({ event: 'agent', data: { type: 'usage', costUsd: 0.125 } });
-  await f.emitNative({ event: 'agent', data: { type: 'usage', usage: { input_tokens: 12, output_tokens: 3 } } });
+  await f.emitNative({ event: 'agent', data: { type: 'status', label: 'initializing', model: 'fixture-concrete' } });
+  // CLIs send counts the published event type does not list yet.
+  const usage = { input_tokens: 12, output_tokens: 3, cache_read_input_tokens: 4, cache_creation_input_tokens: 0, thought_tokens: 2 };
+  await f.emitNative({ event: 'agent', data: { type: 'usage', usage } });
   await f.emitText({ text: 'Done' }); await f.finish();
-  await vi.waitFor(() => expect(f.publications.at(-1)).toMatchObject({ kind: 'ended', payload: { usage: {
-   inputTokens: 12, outputTokens: 3, costUsdMicros: '125000',
-  } } }));
+  await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+  expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3, cacheReadTokens: 4,
+   cacheWriteTokens: 0, reasoningTokens: 2 }, cliRun: { model: 'fixture-concrete' } });
+ } finally { await f.close(); }
+});
+
+it('keeps the reported token counts when a later usage report has none', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  await f.emitNative({ event: 'agent', data: { type: 'usage', usage: { input_tokens: 12, output_tokens: 3 } } });
+  await f.emitNative({ event: 'agent', data: { type: 'usage', costUsd: 0.125 } });
+  await f.emitText({ text: 'Done' }); await f.finish();
+  await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+  expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3 } });
  } finally { await f.close(); }
 });
 

@@ -367,7 +367,7 @@ it.each(['Keep my unsent draft', 'fixture' + 'A'.repeat(60)])('retains only safe
   const panelRef = { current: panel }, toggle = vi.fn();
   const state = host.props.session.getSnapshot();
   const hook = renderHook(({ open }) => useDockDraft({ state, open, toggle, panelRef, available: true }), { initialProps: { open: true } });
-  const insertText = vi.fn(); hook.result.current.handle.current = { insertText, addFolders() {} };
+  const insertText = vi.fn(); hook.result.current.handle.current = { insertText, addFolders() {}, stopRun() {} };
   try {
     textarea.value = draft;
     act(() => hook.result.current.toggle());

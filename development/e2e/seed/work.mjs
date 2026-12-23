@@ -52,6 +52,6 @@ export async function planner({ tool, many }) {
   } });
   const made = await many({ label: 'reminders', count: 30, work: ({ i }) => tool({ name: 'om_scheduler_create', input: { name: title({ i, max: 80 }),
     schedule: { kind: 'weekly', weekday: (i % 7), time: '09:00', timezone: 'UTC' }, job: { kind: 'reminder', input: { text: body({ i }).slice(0, 200) } } } }) });
-  await many({ label: 'paused and cancelled reminders', count: Math.min(made.length, 8), work: ({ i }) =>
-    tool({ name: i % 2 ? 'om_scheduler_pause' : 'om_scheduler_cancel', input: { id: made[i].saved?.id ?? made[i].id } }) });
+  await many({ label: 'paused and deleted reminders', count: Math.min(made.length, 8), work: ({ i }) =>
+    tool({ name: i % 2 ? 'om_scheduler_pause' : 'om_scheduler_delete', input: { id: made[i].saved?.id ?? made[i].id } }) });
 }

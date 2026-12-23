@@ -6,11 +6,13 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
-import { dig, query } from './evidence.mjs';
+import { dig, query, usage } from './evidence.mjs';
 import { until } from './environment.mjs';
 
 export const setting = z.object({ provider: z.string().regex(/^[a-z0-9-]+$/), model: z.string().min(1),
-  protocol: z.enum(['openai', 'anthropic', 'google']), endpoint: z.url(), effort: z.string().optional() });
+  protocol: z.enum(['openai', 'anthropic', 'google']), endpoint: z.url(), effort: z.string().optional(),
+  pricing: z.object({ inputUsdPerMTok: z.string(), outputUsdPerMTok: z.string(), cachedInputUsdPerMTok: z.string().optional(),
+    cacheWriteUsdPerMTok: z.object({ '5m': z.string().optional(), '1h': z.string().optional() }).optional() }).optional() });
 
 function upstreamUrl({ model }) {
   const prefixes = { openai: '/v1/chat/completions', anthropic: '/v1/messages',
@@ -247,13 +249,10 @@ function recordResponse({ response, input, body, config, files, digest }) {
 }
 
 function budgetAllows({ files, config, activeRun }) {
-  const [count] = query({ db: files.db, sql: `SELECT COUNT(*) unpriced,
-    COALESCE((SELECT SUM(CAST(json_extract(evidence_json,'$.costUsdMicros') AS INTEGER)) FROM om_model_usage WHERE kind='completion'),0) micros
-    FROM om_model_usage i WHERE kind='intent' AND NOT EXISTS(SELECT 1 FROM om_model_usage c WHERE c.request_id=i.request_id AND c.kind='completion'
-      AND json_extract(c.evidence_json,'$.costUsdMicros') IS NOT NULL)
-    AND i.request_id <> (SELECT request_id FROM om_model_usage WHERE run_id=? AND kind='intent' ORDER BY rowid DESC LIMIT 1)`,
-  params: [activeRun] });
-  return count.unpriced === 0 && count.micros + config.priorMicros < config.maxMicros;
+  const [current] = query({ db: files.db, sql: "SELECT request_id FROM om_model_usage WHERE run_id=? AND kind='intent' ORDER BY rowid DESC LIMIT 1",
+    params: [activeRun] });
+  const spend = usage({ db: files.db, pricing: config.model.pricing, inFlight: current?.request_id });
+  return spend.unpriced === 0 && spend.micros + config.priorMicros < config.maxMicros;
 }
 
 export function modelUpstream({ config, files, fault, release }) {
@@ -274,7 +273,9 @@ export function modelUpstream({ config, files, fault, release }) {
   function chosen({ body, signal }) {
     const messages = body.messages ?? [];
     const prompt = activePrompt({ messages }) ?? '';
-    const key = Object.keys(config.byPrompt).find(text => prompt.endsWith(text));
+    // The app sends the typed words as one paragraph among its own notes, such as the workspace time after them.
+    const paragraphs = prompt.split('\n\n');
+    const key = Object.keys(config.byPrompt).find(text => paragraphs.includes(text) || prompt.endsWith(text));
     const at = messages.findLastIndex(({ role, content }) => role === 'user' && JSON.stringify(content).includes(key ?? prompt));
     const step = messages.slice(at + 1).filter(({ role }) => role === 'assistant').length;
     const turn = config.byPrompt[key]?.[step] ?? { text: ['Done.'] };

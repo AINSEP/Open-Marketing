@@ -1,5 +1,5 @@
 import { campaignSummarySchema } from '@open-marketing/campaign-wire';
-import { agentPluginsPayloadSchema, assistantFailureDetailSchema, cliFailureSchema, reportedUsageSchema, a2uiSurfacePayloadSchema, idSchema, oauthChallengeSchema as sharedOAuthChallengeSchema, studioContributionsSchema } from '@open-marketing/contracts';
+import { agentPluginsPayloadSchema, assistantFailureDetailSchema, cliFailureSchema, cliRunSchema, reportedUsageSchema, a2uiSurfacePayloadSchema, idSchema, oauthChallengeSchema as sharedOAuthChallengeSchema, studioContributionsSchema } from '@open-marketing/contracts';
 import { z } from "zod";
 import { secretFieldName, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, chatMessageSchema, confirmationCardSchema, navigationActionSchema, navigationTargetSchema, studioNavigationTargetSchema, moneySchema, runEventSchema, parseBoundary } from "@open-marketing/contracts";
 import type { Outcome, RunEvent } from "@open-marketing/contracts";
@@ -80,7 +80,7 @@ function withoutToolDetail(required: { input: unknown }): unknown {
   return required.input;
 }
 
-const endedPayloadSchema = z.strictObject({ usage: reportedUsageSchema.optional() });
+const endedPayloadSchema = z.strictObject({ usage: reportedUsageSchema.optional(), cliRun: cliRunSchema.optional() });
 const errorPayloadSchema = z.union([cliFailureSchema, endedPayloadSchema.extend({ code: z.string().max(100), detail: assistantFailureDetailSchema.optional() })]);
 
 /** Adapt the real agent's text/terminal envelopes; sample display payloads remain compatible. */

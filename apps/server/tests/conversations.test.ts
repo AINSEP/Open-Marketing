@@ -259,7 +259,7 @@ it('returns a pollable run receipt while generated title storage is pending', as
  const store = f.conversations.store;
  const rename = vi.fn(() => title.promise);
  vi.spyOn(f.conversations, 'store').mockImplementation(input => ({ ...store(input), rename }));
- const launch = vi.fn(async (input: { runId: string; conversationId: string }) => ({ ok: true as const, value: { ...input, status: 'pending' as const } }));
+ const launch = vi.fn(async ({ runId, conversationId }: { runId: string; conversationId: string }) => ({ ok: true as const, value: { runId, conversationId, status: 'pending' as const } }));
  const runs: NonNullable<OwnerServices['runs']> = { start: (input, options) => f.runs.start({ ...input, ...options, launch }),
   events: f.runs.events, cancel: async () => { throw new Error('Fixture does not cancel'); } };
  const services = { runs } as OwnerServices;
@@ -503,7 +503,7 @@ it('freezes one provider connection at acceptance, persists usage, and excludes 
   const sql = f.sql;
   // Real SQL adapter: insert evidence directly, retaining duplicate-key enforcement.
   for (const requestId of ['r1', 'r2']) {
-   const base = { db: sql, grant, requestId, provider: 'openai' as const, model: 'gpt-5.2', pricing: providerDeclarations.openai.models[0].pricing, now: 1000 };
+   const base = { db: sql, grant, requestId, provider: 'openai' as const, model: 'gpt-5.2', now: 1000 };
    await appendUsage({ ...base, kind: 'intent' });
    await appendUsage({ ...base, kind: 'completion', usage: { ...emptyUsage(), input: 10, output: 5, stopped: true } });
   }
@@ -513,21 +513,17 @@ it('freezes one provider connection at acceptance, persists usage, and excludes 
   const saved = (await f.conversations.store({ context }).messages({ conversationId: first.conversationId! })).at(-1)!;
   expect(saved.events?.filter(item => item.kind === 'usage')).toHaveLength(1);
   const usage = value({ result: await f.runs.events({ context, runId: first.runId, after: 0 }) }).usage!;
-  expect(usage).toMatchObject({ inputTokens: 20, outputTokens: 10, complete: true, costBasis: 'estimated', durationMs: 8000 });
-  expect(usage.costUsdMicros).toBe('176'); expect(usage.totalCostUsdMicros).toBe('176');
+  expect(usage).toEqual({ kind: 'usage', inputTokens: 20, outputTokens: 10, durationMs: 8000 });
   const second = value({ result: await f.runs.start({ context, prompt: 'next', conversationId: first.conversationId, async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
-  const later = value({ result: await f.conversations.usage({ context, runId: second.runId }) });
-  expect(later.complete).toBe(false); expect(later.totalCostUsdMicros).toBe('176');
-  expect(value({ result: await f.conversations.usage({ context, runId: first.runId }) }).totalCostUsdMicros).toBe(usage.totalCostUsdMicros);
   const history = value({ result: await f.conversations.read({ context, conversationId: first.conversationId!, query: { limit: 1 } }) });
   expect(history.messages.length).toBe(1);
   const next = value({ result: await f.conversations.read({ context, conversationId: first.conversationId!, query: { limit: 1, cursor: history.cursor! } }) });
-  expect(next.messages[0].usage?.totalCostUsdMicros).toBe(usage.totalCostUsdMicros);
+  expect(next.messages[0].usage).toMatchObject({ inputTokens: 20, outputTokens: 10 });
   const secondGrant = { ...grant, runId: second.runId };
   await appendUsage({ db: sql, grant: secondGrant, requestId: 'interrupted', kind: 'intent', provider: 'openai', model: 'gpt-5.2', now: 9000 });
   value({ result: await f.runs.record({ context, event: event({ runId: second.runId, sequence: 1, kind: 'error' }) }) });
-  expect(value({ result: await f.conversations.usage({ context, runId: second.runId }) }).costUsdMicros).toBeUndefined();
-  expect(value({ result: await f.conversations.usage({ context: { ...context, scope: { ...context.scope, ownerId: 'foreign' } }, runId: first.runId }) }).totalCostUsdMicros).toBeUndefined();
+  expect(value({ result: await f.conversations.usage({ context, runId: second.runId }) }).inputTokens).toBeUndefined();
+  expect(value({ result: await f.conversations.usage({ context: { ...context, scope: { ...context.scope, ownerId: 'foreign' } }, runId: first.runId }) })).toEqual({ kind: 'usage' });
  } finally { f.close(); }
 });
 
@@ -552,7 +548,7 @@ it('rolls back a terminal event when usage storage fails and permits the same ev
   f.eventReads.usageEvidence = usageEvidence;
   value({ result: await f.runs.record({ context, event: ended }) });
   expect(value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) }))
-   .toMatchObject({ status: 'completed', events: [ended], usage: { complete: false, costBasis: 'unavailable' } });
+   .toMatchObject({ status: 'completed', events: [ended], usage: { kind: 'usage' } });
  } finally { f.eventReads.usageEvidence = usageEvidence; f.close(); }
 });
 
@@ -566,7 +562,8 @@ it('caps durable request intents at 25 and leaves interrupted outcomes unavailab
   const base = { db: f.sql, grant, provider: 'anthropic' as const, model: 'claude-sonnet-5-5', kind: 'intent' as const, now: 1000 };
   for (let n = 0; n < 25; n++) await appendUsage({ ...base, requestId: String(n) });
   await expect(appendUsage({ ...base, requestId: '26' })).rejects.toThrow('Model request limit reached');
-  expect(value({ result: await f.conversations.usage({ context, runId: acceptedRun.runId }) })).toMatchObject({ complete: false, costBasis: 'unavailable' });
+  const unfinished = value({ result: await f.conversations.usage({ context, runId: acceptedRun.runId }) });
+  expect(unfinished.inputTokens).toBeUndefined(); expect(unfinished.outputTokens).toBeUndefined();
  } finally { f.close(); }
 });
 
@@ -1088,7 +1085,7 @@ it('searches scoped history and preserves manual renames against generated namin
   expect(await f.conversations.store({ context }).get({ id: created.conversationId })).toBeNull();
  } finally { f.close(); }
 });
-it('aggregates CLI reports without turning missing costs into zero or erasing known totals', async () => {
+it('reports each turn\'s own token counts and leaves unreported ones absent', async () => {
  const f = await fixture();
  try {
   const first = await accepted({ f });
@@ -1096,22 +1093,24 @@ it('aggregates CLI reports without turning missing costs into zero or erasing kn
   // Only the durable mode snapshot selects report evidence; no model charge rows are written.
   await f.sql.query({ text: 'UPDATE om_assistant_runs SET settings_json=json_set(settings_json,\'$.settings.mode\',\'cli\',\'$.settings.runtimeId\',\'fixture\',\'$.settings.provider\',\'fixture\') WHERE run_id=$1', values: [first.runId] });
   value({ result: await f.runs.record({ context, event: { ...event({ runId: first.runId, sequence: 1, kind: 'ended' }), payload: { usage: { inputTokens: 20, outputTokens: 5, costUsdMicros: '125000' } } } }) });
-  expect(value({ result: await f.conversations.usage({ context, runId: first.runId }) })).toMatchObject({ costBasis: 'reported', costUsdMicros: '125000', totalCostUsdMicros: '125000' });
+  const reported = value({ result: await f.conversations.usage({ context, runId: first.runId }) });
+  expect(reported).toMatchObject({ inputTokens: 20, outputTokens: 5 });
+  expect(reported).not.toHaveProperty('costUsdMicros');
   expect(value({ result: await f.runs.events({ context, runId: first.runId, after: 0 }) }).usage)
-   .toMatchObject({ costBasis: 'reported', costUsdMicros: '125000', inputTokens: 20, outputTokens: 5 });
+   .toMatchObject({ inputTokens: 20, outputTokens: 5 });
   const second = value({ result: await f.runs.start({ context, conversationId: first.conversationId, prompt: 'next', async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
   await f.sql.query({ text: 'UPDATE om_assistant_runs SET settings_json=json_set(settings_json,\'$.settings.mode\',\'cli\',\'$.settings.runtimeId\',\'fixture\',\'$.settings.provider\',\'fixture\') WHERE run_id=$1', values: [second.runId] });
   value({ result: await f.runs.record({ context, event: { ...event({ runId: second.runId, sequence: 1, kind: 'ended' }), payload: { usage: { inputTokens: 8, outputTokens: 2 } } } }) });
-  expect(value({ result: await f.conversations.usage({ context, runId: second.runId }) })).toMatchObject({ costBasis: 'unavailable', inputTokens: 8, totalCostUsdMicros: '125000', complete: false });
+  expect(value({ result: await f.conversations.usage({ context, runId: second.runId }) })).toMatchObject({ inputTokens: 8, outputTokens: 2 });
   const third = value({ result: await f.runs.start({ context, conversationId: first.conversationId, prompt: 'model turn', async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
   await f.sql.query({ text: 'UPDATE om_assistant_runs SET settings_json=json_set(settings_json,\'$.settings.mode\',\'model\') WHERE run_id=$1', values: [third.runId] });
   const { appendUsage } = await import('../src/model-usage.js');
   const grant: RunGrantMetadata = { protocolVersion: 1, grantId: 'mixed', agentInstanceId: 'agent', runId: third.runId, conversationId: first.conversationId!, scope: context.scope, capabilities: ['model'], expiresAt: 99999, revoked: false, authenticationEpoch: 1 };
-  const request = { db: f.sql, grant, requestId: 'mixed-model', provider: 'openai', model: 'gpt-5.2', pricing: providerDeclarations.openai.models[0].pricing, now: 1000 };
+  const request = { db: f.sql, grant, requestId: 'mixed-model', provider: 'openai', model: 'gpt-5.2', now: 1000 };
   await appendUsage({ ...request, kind: 'intent' });
   await appendUsage({ ...request, kind: 'completion', usage: { ...emptyUsage(), input: 10, output: 5, stopped: true } });
   value({ result: await f.runs.record({ context, event: event({ runId: third.runId, sequence: 1, kind: 'ended' }) }) });
-  expect(value({ result: await f.conversations.usage({ context, runId: third.runId }) })).toMatchObject({ costBasis: 'estimated', costUsdMicros: '88', totalCostUsdMicros: '125088', complete: false });
+  expect(value({ result: await f.conversations.usage({ context, runId: third.runId }) })).toMatchObject({ inputTokens: 10, outputTokens: 5 });
   expect(await store.get({ id: first.conversationId! })).toBeTruthy();
  } finally { f.close(); }
 });

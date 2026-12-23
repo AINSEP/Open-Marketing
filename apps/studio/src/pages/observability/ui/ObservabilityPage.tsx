@@ -24,7 +24,7 @@ export function ObservabilityPage(props: ObservabilityHost) {
   const model = useObservability(props);
   const { summary } = model;
   return <ModelContext value={model}>
-    <section className="observability-page" aria-label={t('Observability')} aria-busy={summary.loading}>
+    <section className="observability-page" aria-label={t('Diagnostics')} aria-busy={summary.loading}>
       {summary.value && <Alerts summary={summary.value} />}
       <Toolbar />
       <p className="observability-help">{t('P95: 95 of 100 loads were this fast or faster. P50, P90 and P99 work the same way.')}</p>

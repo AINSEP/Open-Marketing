@@ -62,6 +62,8 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; liv
  messages?: AssistantContext['messages']; prepareBridge?: CliDependencies['prepareBridge']; deferCloseOnStop?: boolean;
  observer?: CliDependencies['observer']; exitDeadline?: ModelClient['deadline'];
  executorOptions?: NonNullable<Parameters<typeof createAgentExecutor>[1]>;
+ /** Jini's own verdict for this launch, so it refuses the run exactly as it does for a real CLI. */
+ launchPlan?: ReturnType<ReturnType<typeof createAgentRuntimeBindings>['launch']['planRun']>;
  loginEnvironment?: CliDependencies['loginEnvironment']; providerEnvSource?: CliDependencies['providerEnvSource'];
  stdio?(input: { home: string; ports: AgentExecutorRuntimePorts }): Promise<StdioFixture>; agentIds?: readonly string[] }) {
  const directory = await mkdtemp(join(tmpdir(), 'om-cli-offline-'));
@@ -127,7 +129,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; liv
  const executorRuns: { factory: number; liveChat: unknown }[] = [];
  const launchEnvs: (NodeJS.ProcessEnv | undefined)[] = [];
  const executors = createCliExecutors({ native, lifecycle, executorRuntime, stdioRegistration: stdio?.registration,
-  agentRuntime: { ...bindings,
+  agentRuntime: { ...bindings, launch: required.launchPlan ? { ...bindings.launch, planRun: () => required.launchPlan! } : bindings.launch,
    strategies: stdio ? { for: input => ({ ...bindings.strategies.for(input), mcpBridge: { prepare: stdio.preparePermission } }) } : bindings.strategies,
    defs: { ...bindings.defs, async ensureCapabilities() {} },
    filesystem: { ...bindings.filesystem, async assertSupport() { return true; } },

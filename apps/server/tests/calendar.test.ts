@@ -4,7 +4,7 @@
  * and the owner-only page route that serves only the fragment's declared assets. */
 import Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
-import type { CallContext } from '@open-marketing/contracts';
+import { toolFailureDetailSchema, type CallContext } from '@open-marketing/contracts';
 import { bindCalendarTools, type CalendarPlugin } from '../src/composition/calendar.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { calendarDeclarationPath, loadBundledCalendar } from '../src/composition/calendar-package.js';
@@ -100,7 +100,11 @@ describe('calendar tools', () => {
             stores[0]!.reply = { error: code };
             const result = await update.invoke({ context, input: { eventId: 'evt-1' } });
             expect(result).toMatchObject({ ok: false, error: { code: expected, message: expect.stringContaining('(' + code + ')') } });
+            expect(toolFailureDetailSchema.safeParse(result.ok ? '' : result.error.message).success).toBe(true);
         }
+        stores[0]!.reply = { error: 'EVENT_MISMATCH', message: 'plugin text' };
+        expect(await update.invoke({ context, input: { eventId: 'evt-1' } })).toMatchObject({ ok: false,
+            error: { code: 'invalid_input', message: expect.stringContaining('currentTitle or currentStart') } });
         stores[0]!.reply = 'not an object';
         expect(await update.invoke({ context, input: {} })).toMatchObject({ ok: false, error: { message: expect.stringContaining('CALENDAR_RESULT_INVALID') } });
     });

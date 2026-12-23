@@ -29,6 +29,7 @@ import { loadBundledCalendar } from './calendar-package.js';
 import { loadBundledOffice } from './office-package.js';
 import { createWebReader } from './web-reader.js';
 import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
+import { keepDesktopCrashes } from './crash-channel.js';
 import { processChannel } from './desktop-bridge.js';
 import { serveSignInLinks, stopWithLauncher } from './sign-in-channel.js';
 import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
@@ -81,8 +82,8 @@ export function createNodeBootIo(required: { projectRoot: string; studioRoot: st
     return { ...required, outbound, connectorFederationExchange: connectorExchange, fs, memoryFiles: fs, importFiles: createNodeGuardedReaderFilesystem({}), ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
-        addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}),
-        web: createWebReader({ loadSearch: () => loadPluginModule({ moduleUrl: pathToFileURL(require.resolve('@jini-ai/agent-plugins/web-search/search.mjs')).href }) }),
+        addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}, { timed: outbound.wrapClient }),
+        web: createWebReader({ loadSearch: () => loadPluginModule({ moduleUrl: pathToFileURL(require.resolve('@jini-ai/agent-plugins/web-search/search.mjs')).href }) }, { timed: outbound.wrapClient }),
         connectorRegistryFetch: ({ url, signal }) => timedFetch(url, { signal, redirect: 'error' }),
         mediaSharePlugins: ({ env }) => loadMediaSharePlugins({ ...required, env, fetch: optional.mediaShareFetch ?? timedFetch,
             entries: ({ path }) => fs.readdir(path), read: async ({ path }) => Buffer.from(await readLocalFile({ fs, path, maxBytes: 4096 })).toString('utf8'),
@@ -104,10 +105,11 @@ export function createNodeBootIo(required: { projectRoot: string; studioRoot: st
  * Standard OAuth accepts POST forms/discovery; plugin exchanges use a separate guarded GET.
  * @complexity One bounded HTTP request; construction opens no socket and retains no credentials.
  */
-export function createOAuthHttp(_required: Record<string, never>): OAuthHttpPorts & { pluginExchangeGet: OAuthHttpPorts['fetchFn'] } {
-    const client = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
+export function createOAuthHttp(_required: Record<string, never>, optional: { timed?: OutboundTiming['wrapClient'] } = {}): OAuthHttpPorts & { pluginExchangeGet: OAuthHttpPorts['fetchFn'] } {
+    const guarded = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
         allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 0,
         connectTimeoutMs: 15000, maxResponseBytes: 65536, maxDecompressedBytes: 65536 } });
+    const client = optional.timed?.({ client: guarded }) ?? guarded;
     const guard = createOAuthUrlGuard({ assertAllowed({ url, label }) {
         if (url.username || url.password || url.hash) throw new Error('Invalid OAuth endpoint');
         if (label === 'redirect URI') {
@@ -235,7 +237,8 @@ async function main(): Promise<void> {
     if (channel) {
         const stopLinks = serveSignInLinks({ channel, renew: () => result.value.renewSignInLink({}) });
         const stopWatching = stopWithLauncher({ events: process, launcher, stop: onSignal });
-        stopSignInLinks = () => { stopLinks(); stopWatching(); };
+        const stopCrashes = keepDesktopCrashes({ channel, port: result.value.observability });
+        stopSignInLinks = () => { stopLinks(); stopWatching(); stopCrashes(); };
     }
     // A launcher that died during startup closed the channel before anything was listening.
     if (stopping || (launcher && !process.connected)) await stop();

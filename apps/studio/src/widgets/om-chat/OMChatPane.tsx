@@ -9,6 +9,7 @@ import { McpUiHost } from '@jini-ai/ui/mcp-ui';
 import '@jini-ai/ui/settings-dialog.css';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import '@jini-ai/admin/themes/default/chat.css';
+import '@jini-ai/chat/react/styles/conversation-list.css';
 import '@jini-ai/admin/shell/components/AssistantDock/dock.css';
 import './chat.css';
 import { fixedFabPosition, useOMChatPane, usePluginOMChatPane, useQuietTitle } from './OMChatPane.hooks.js';

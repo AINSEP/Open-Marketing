@@ -29,7 +29,7 @@ export interface OmTools {
     /** Boot-only owner recovery; no callbacks run and old agent authority is discarded. */
     restore(required: { context: CallContext }): Promise<Outcome<void>>;
     /** Rejects with a non-retryable boundary error if cancellation cannot be persisted/revoked. */
-    cancel(required: { context: CallContext; runId: string }): Promise<void>;
+    cancel(required: { context: CallContext; runId: string }, optional?: { keepWaitingCards?: boolean }): Promise<void>;
     dispose(required: Record<string, never>): Promise<void>;
 }
 

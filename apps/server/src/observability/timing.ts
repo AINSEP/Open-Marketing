@@ -5,6 +5,7 @@ import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import type { BrowserSpan } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
+import { keepFailure, keepThrown, raiseThrown, type Settled } from './errors.js';
 import { routeLabel } from './route-label.js';
 import type { SpanOverrides } from './span-overrides.js';
 
@@ -27,6 +28,8 @@ export interface BootPhase {
 export type TimeBootStep = <T>(required: { name: string; run: () => Promise<T> },
     optional?: { counts?: (input: { result: T }) => Record<string, number> }) => Promise<T>;
 type Stats = { dbCount: number; dbMs: number; slow: number };
+/** How long a claimed job had been due, and which try this is, counting from one. */
+export type JobClaim = { waitMs: number; attempt: number };
 type Sinks = {
     /** Every sink. */
     tracker: Tracker; port: ObservabilityPort;
@@ -53,12 +56,20 @@ export function createTiming(required: Sinks) {
         const label = routeLabel(input.request);
         const { parent, options } = httpAttributes({ request: input.request, label });
         const stats: Stats = { dbCount: 0, dbMs: 0, slow: 0 };
-        const work = () => required.tracker.trace({ name: 'http ' + label, run: span => requests.run(stats, async () => {
-            const response = await input.run();
+        const traced = () => required.tracker.trace({ name: 'http ' + label, run: span => requests.run(stats, async (): Promise<Settled<HttpResponse>> => {
+            const settled = await keepThrown({ port: required.port, operation: 'http.request', run: input.run }, { label });
+            if (settled.threw) {
+                span.setOutcome({ outcome: 'error', failed: true });
+                return settled;
+            }
+            const response = settled.value;
+            if (response.status >= 500) keepFailure({ port: required.port, operation: 'http.request', errorName: 'HttpError', result: response.body },
+                { label, attributes: { 'http.status_code': response.status } });
             span.setOutcome({ outcome: 'responded', failed: response.status >= 500, attributes: {
                 'http.status_code': response.status, 'om.db.count': stats.dbCount, 'om.db.ms': Math.round(stats.dbMs) } });
-            return response;
+            return settled;
         }) }, options);
+        const work = async () => raiseThrown({ settled: await traced() });
         return required.local ? required.local.overrides.with({ work }, { traceId: parent?.traceId }) : work();
     }
 
@@ -104,18 +115,27 @@ export function createTiming(required: Sinks) {
     }
 
     /** One `job.run` span per handled job; `failed` reads the handler's own result. */
-    function job<T>(input: { kind: string; run: () => Promise<T>; failed: (required: { result: T }) => boolean }): Promise<T> {
-        return required.tracker.trace({ name: 'job.run', run: async span => {
-            const result = await input.run();
-            const failed = input.failed({ result });
+    async function job<T>(input: { kind: string; run: () => Promise<T>; failed: (required: { result: T }) => boolean },
+        optional: { claim?: JobClaim } = {}): Promise<T> {
+        const settled = await required.tracker.trace({ name: 'job.run', run: async (span): Promise<Settled<T>> => {
+            const settled = await keepThrown({ port: required.port, operation: 'job.run', run: input.run }, { label: input.kind });
+            const failed = settled.threw || input.failed({ result: settled.value });
+            if (!settled.threw && failed) keepFailure({ port: required.port, operation: 'job.run', errorName: 'JobError', result: settled.value },
+                { label: input.kind });
             span.setOutcome({ outcome: failed ? 'error' : 'ok', failed });
-            return result;
-        } }, { attributes: { 'om.label': input.kind } });
+            return settled;
+        } }, { attributes: { 'om.label': input.kind, ...claimAttributes(optional) } });
+        return raiseThrown({ settled });
     }
 
     return { request, query, browser, boot, job };
 }
 export type Timing = ReturnType<typeof createTiming>;
+
+function claimAttributes({ claim }: { claim?: JobClaim }): Record<string, number> {
+    if (!claim) return {};
+    return { 'om.job.wait_ms': claim.waitMs, 'om.job.attempt': claim.attempt, 'om.job.retries': claim.attempt - 1 };
+}
 
 function endingNow({ durationMs }: { durationMs: number }): [number, number] {
     const end = Date.now();

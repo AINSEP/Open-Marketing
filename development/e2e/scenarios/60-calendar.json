@@ -11,7 +11,7 @@
     },
     {
       "do": "tool", "name": "om_calendar_update_event", "save": "revised",
-      "input": {"eventId": "{{created.event.id}}", "etag": "{{created.event.etag}}", "title": "Launch review"}
+      "input": {"eventId": "{{created.event.id}}", "etag": "{{created.event.etag}}", "currentTitle": "Draft review", "currentStart": "{{created.event.start}}", "title": "Launch review"}
     }
   ],
   "steps": [
@@ -22,7 +22,7 @@
         "choice": "allow", "exact": true,
         "card": {
           "classification": "destructive",
-          "arguments": {"tool": "om_calendar_delete_event", "input": {"eventId": "{{revised.event.id}}", "etag": "{{revised.event.etag}}"}}
+          "arguments": {"tool": "om_calendar_delete_event", "input": {"eventId": "{{revised.event.id}}", "etag": "{{revised.event.etag}}", "currentTitle": "Launch review", "currentStart": "{{revised.event.start}}"}}
         }
       }]
     }
@@ -32,7 +32,7 @@
       "toolId": "om_calendar_get_event", "input": {"eventId": "{{revised.event.id}}"}
     }}]},
     {"after": "om_calendar_get_event", "resultIncludes": ["Launch review"], "calls": [{"name": "execute_delegated_tool", "input": {
-      "toolId": "om_calendar_delete_event", "input": {"eventId": "{{revised.event.id}}", "etag": "{{revised.event.etag}}"}
+      "toolId": "om_calendar_delete_event", "input": {"eventId": "{{revised.event.id}}", "etag": "{{revised.event.etag}}", "currentTitle": "Launch review", "currentStart": "{{revised.event.start}}"}
     }}]},
     {"after": "om_calendar_delete_event", "calls": [{"name": "execute_readonly_delegated_tool", "input": {
       "toolId": "om_calendar_list_events", "input": {"range": {"start": "2027-01-04T00:00:00Z", "end": "2027-01-05T00:00:00Z"}}

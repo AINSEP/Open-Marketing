@@ -230,10 +230,13 @@ export function createOperationLifecycle(required: {
         return undefined;
     }
 
-    async function cancel(input: { context: CallContext; runId: string; disposed: boolean }): Promise<Outcome<void>> {
+    /** `keepWaitingCards` spares a card the owner has not answered, so it outlives the page that showed it. */
+    async function cancel(input: { context: CallContext; runId: string; disposed: boolean }, options?: { keepWaitingCards?: boolean }): Promise<Outcome<void>> {
         if (input.disposed) return { ok: true, value: undefined };
+        const spared = (operation: Operation): boolean => !!options?.keepWaitingCards && !!operation.card && !operation.executing;
         const pending = [...operations.values()].filter(operation => operation.context.runId === input.runId
-            && operation.context.scope.ownerId === input.context.scope.ownerId && operation.context.scope.workspaceId === input.context.scope.workspaceId);
+            && operation.context.scope.ownerId === input.context.scope.ownerId && operation.context.scope.workspaceId === input.context.scope.workspaceId
+            && !spared(operation));
         const changed = pending.filter(operation => markInterrupted({ operation, status: 'cancelled' }));
         let result: Outcome<void> = { ok: true, value: undefined };
         for (const operation of changed) {

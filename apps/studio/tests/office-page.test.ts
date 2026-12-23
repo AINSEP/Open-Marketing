@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { useT } from '@jini-ai/ui';
-import { createElement } from 'react';
+import { createElement, type ComponentType, type ReactNode } from 'react';
 import { act, cleanup, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import type { OfficePage as OfficePageData, OfficeReply, Outcome } from '@open-marketing/contracts';
@@ -195,7 +195,7 @@ function fakeChat() {
 }
 
 interface MountOptions { initial: unknown; locale?: string; disabledPieces: string[]; loaders: { slides(): Promise<{ mount(context: Readonly<Record<string, unknown>>): Promise<unknown> }> } }
-interface SlidesContext { deleteDeck: unknown; ui: { renderStructured: unknown }; onChanged(required: { listener: () => void }): () => void; host: string }
+interface SlidesContext { deleteDeck: unknown; ui: { renderStructured: unknown; PageHeading: ComponentType<{ title: string; actions: ReactNode }> }; onChanged(required: { listener: () => void }): () => void; host: string }
 
 /** Stands in for the plugin's two modules and records what the page gives them. */
 function fakeOffice() {
@@ -234,6 +234,11 @@ it('mounts only Slides at the deck in the address, refreshes it on a chat write,
   expect(context.host).toBe('kept');
   expect(context.deleteDeck).toBeTypeOf('function');
   expect(context.ui.renderStructured).toBeTypeOf('function');
+  // The top bar holds the only level-one heading, so the deck list draws its button without Jini's title.
+  const heading = render(createElement(context.ui.PageHeading, { title: 'Slides', actions: createElement('button', null, 'New deck') }));
+  expect(within(heading.container).queryByRole('heading')).toBeNull();
+  expect(within(heading.container).getByRole('button', { name: 'New deck' })).toBeDefined();
+  heading.unmount();
   const refresh = vi.fn();
   const stop = context.onChanged({ listener: refresh });
   act(() => add({ operationId: 'read', name: 'om_deck_get' }));

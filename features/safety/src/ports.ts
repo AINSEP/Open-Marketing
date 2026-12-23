@@ -33,7 +33,8 @@ export interface SpendPolicyPort {
 }
 /** Confirmation is explicit and owner-only; presentation alone never creates authority. */
 export interface ConfirmationExchangePort {
- /** Revoke only within the authenticated scope; durable adapters await deletion. */
+ /** Revoke only within the authenticated scope; durable adapters await deletion.
+  * retainDecision keeps an answered card, or an unanswered expired one, readable without authority. */
  revoke(required: { context: CallContext; cardId: string; retainDecision?: boolean }, optional?: CallOptions): Promise<Outcome<void>>;
  /** Scoped card reads expose pending, unexpired cards only; get retains exact answered cards. */
  list(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<ConfirmationCard>>>;

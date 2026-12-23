@@ -30,7 +30,9 @@ export type AssistantDatabase = JiniDatabase & SqliteEventLogDatabase & {
  server_media_record: { owner_id: string; workspace_id: string; kind: string; record_key: string; payload: string };
 };
 type Receipt = Awaited<ReturnType<OwnerRunPort['start']>>;
-type LaunchInput = { runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number };
+/** Which AI a run was admitted with. A CLI left on its default model names none here. */
+export interface RunAi { provider?: string; model?: string; cli?: string }
+type LaunchInput = { runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; ai?: RunAi };
 /** Extends the existing process controller; scope, grants and revocation stay with OM. */
 export interface AssistantRuns {
  start(required: { context: CallContext; prompt: string; typed?: string; attachments?: ChatAttachmentRef[]; conversationId?: string; launch(required: LaunchInput): Promise<Receipt> }): Promise<Receipt>;
@@ -223,6 +225,12 @@ function acceptedContext(required: { deps: Dependencies; prompt: string; typed?:
  const userMessage = { id: required.messageId, role: 'user', content: typed ?? prompt, attachments: required.modelContext.attachments, createdAt: required.deps.clock.now({}) };
  return JSON.stringify({ userMessage, ...(typed ? { prompt } : {}) });
 }
+function runAi({ settings }: Pick<AssistantContext, 'settings'>): RunAi | undefined {
+ if (settings.mode === 'sandbox') return undefined;
+ return { provider: settings.provider, model: settings.model === 'default' ? undefined : settings.model,
+  cli: settings.mode === 'cli' ? settings.runtimeId : undefined };
+}
+
 /** Acceptance and OM cursor metadata share one kernel transaction. The Jini launch callback only
  * records dispatch identity here; effects run after this function commits.
  */
@@ -239,7 +247,7 @@ async function acceptRun(required: { deps: Dependencies; context: CallContext; p
      await deps.kernel.run(db => db.insertInto('om_assistant_runs').values({ run_id: run.runId, owner_id: context.scope.ownerId,
       workspace_id: context.scope.workspaceId, conversation_id: conversationId, message_id: run.messageId,
       context_json: JSON.stringify(context), settings_json: JSON.stringify(modelContext), status: 'running', expires_at: expiresAt, retained_bytes: 0 }).execute());
-     dispatch = { runId: run.runId, conversationId, mode: modelContext.settings.mode, expiresAt };
+     dispatch = { runId: run.runId, conversationId, mode: modelContext.settings.mode, expiresAt, ai: runAi(modelContext) };
     } });
    // Jini accepts the logical turn; its launch hook only records OM metadata in this transaction.
    // The actual process request follows commit, so callbacks never wait on an HTTP-held DB lock.

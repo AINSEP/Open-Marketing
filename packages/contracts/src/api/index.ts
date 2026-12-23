@@ -2,7 +2,6 @@ import { themePackCapability } from './theme-packs.js';
 import { z } from "zod";
 import { appErrorSchema, digestSchema, epochSchema, idSchema, localeSchema } from "../values/index.js";
 import { effectCategorySchema } from "../capabilities/index.js";
-import { metricValuesSchema } from "../metrics/index.js";
 export const navigationTargetSchema = z.enum(["workspaces", "creative", "media-library", "campaigns", "measure", "connections", "plugins", "activity", "settings"]);
 /** Additive Studio routes; legacy navigation and exhaustive snapshot records stay unchanged. */
 export const addonNavigationTargetSchema = z.enum(["/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/addons/integrations"]);
@@ -76,9 +75,10 @@ export const approvalResponseSchema = z.strictObject({ cardId: idSchema, operati
 export type ConfirmationCard = z.infer<typeof confirmationCardSchema>;
 export type ApprovalResponse = z.infer<typeof approvalResponseSchema>;
 export const mcpRequestSchema = z.strictObject({ jsonrpc: z.literal("2.0"), id: z.union([idSchema, z.number().int()]), method: z.enum(["initialize", "tools/list", "tools/call", "resources/list", "resources/read"]), params: z.record(z.string(), z.json()).default({}) });
-const micros = metricValuesSchema.shape.spend.unwrap().unwrap();
-/** Flat usage projection. USD as canonical integer micros strings; absent money is unknown, never zero. */
-export const assistantUsageSchema = z.strictObject({ kind: z.literal('usage'), inputTokens: z.number().int().nonnegative().optional(), outputTokens: z.number().int().nonnegative().optional(), costUsdMicros: micros.optional(), durationMs: z.number().nonnegative().optional(), totalCostUsdMicros: micros.optional(), complete: z.boolean(), costBasis: z.enum(['estimated', 'reported', 'unavailable']) });
+/** Token counts and duration of one reply; a count the AI did not report stays absent.
+ * Not strict on purpose: records saved by older versions carry more fields, which are dropped here. */
+export const assistantUsageSchema = z.object({ kind: z.literal('usage'), inputTokens: z.number().int().nonnegative().optional(),
+ outputTokens: z.number().int().nonnegative().optional(), durationMs: z.number().nonnegative().optional() });
 export type AssistantUsage = z.infer<typeof assistantUsageSchema>;
 export const assistantProviderSchema = idSchema;
 export type AssistantProvider = z.infer<typeof assistantProviderSchema>;
@@ -315,8 +315,8 @@ export type Conversation = z.infer<typeof conversationSchema>;
 export const conversationReadSchema = z.strictObject({ conversationId: idSchema, limit: z.number().int().min(1).max(100), cursor: conversationCursorSchema.optional() });
 /** Internal native continuation receipt. Only the scoped agent context can read it back. */
 export const cliSessionRefSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$/);
-export const cliSessionSchema = z.strictObject({ sessionRef: cliSessionRefSchema, sessionKey: digestSchema, systemDigest: digestSchema, screenDigest: digestSchema,
- cumulativeCostUsdMicros: micros.optional() });
+/** Not strict: receipts saved by older versions carry fields that are dropped here. */
+export const cliSessionSchema = z.object({ sessionRef: cliSessionRefSchema, sessionKey: digestSchema, systemDigest: digestSchema, screenDigest: digestSchema });
 export type CliSession = z.infer<typeof cliSessionSchema>;
 const workspaceTimeSchema = z.strictObject({
  nowIso: z.iso.datetime(), nowEpochMs: epochSchema, timeZone: z.string().min(1).max(64),

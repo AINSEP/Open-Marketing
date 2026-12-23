@@ -4,7 +4,7 @@ import { skillGroups, type usePluginSkills } from '../model/plugin-skills.hooks.
 type SkillRows = ReturnType<typeof skillGroups>['builtIn'];
 
 /** Read-only: plugin skills are switched with their plugin. */
-export function PluginSkills({ error, plugins }: ReturnType<typeof usePluginSkills>) {
+export function PluginSkills({ error, plugins }: Pick<ReturnType<typeof usePluginSkills>, 'error' | 'plugins'>) {
   const t = useT();
   const groups = skillGroups({ plugins });
   return <>

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { listRoutineOccurrences, type createRoutineCommands, type Routine, type RoutineJobHandler, type RoutineService } from '@jini-ai/daemon';
-import { toolDescriptorSchema, type AppError, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { schedulerRefusalDetail, toolDescriptorSchema, type AppError, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { serviceDefinition } from '../om-tools/service-definition.js';
 import { fitsToolOutput } from '../om-tool-schema.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
@@ -66,7 +66,7 @@ const codes: Readonly<Record<string, AppError['code']>> = { ABORTED: 'cancelled'
 type CallInput = { entry: ToolEntry; context: CallContext; value: unknown; signal?: AbortSignal };
 
 const day = 86_400_000;
-const deleteNote = '.\nApproval: deleting a schedule (no runId) shows an approval card. To stop it for now but keep it, use om_scheduler_pause, which needs none. Stopping one active run (with runId) needs none';
+const deleteNote = '.\nApproval: shows an approval card. To stop it for now but keep it, use om_scheduler_pause, which needs none';
 
 /** Every assistant run costs the owner's AI account, so a saved one says how many to expect. */
 function howOften({ saved, now }: { saved: unknown; now: number }): string {
@@ -80,14 +80,19 @@ function howOften({ saved, now }: { saved: unknown; now: number }): string {
     return ' Also say how often it runs and that this means ' + rate + ' on their AI account.';
 }
 
+/** The assistant and the owner only see failure text that carries a declared marker; without it the reason is replaced. */
+function schedulerRefusal({ message, code = 'invalid_input' }: { message: string; code?: AppError['code'] }): Outcome<never> {
+    return localFailure({ code, message: (schedulerRefusalDetail + ' ' + message).replace(/\s+/g, ' ').slice(0, 1000) });
+}
+
 /** Map a plugin result to an Outcome. The plugin's refusal messages say what to fix, so they pass through.
  * @complexity O(result bytes). */
 function toOutcome(required: { entry: ToolEntry; result: unknown; now: number }): Outcome<unknown> {
     const refused = z.object({ error: z.string().max(64), message: z.string() }).safeParse(required.result);
-    if (refused.success) return localFailure({ code: codes[refused.data.error] ?? 'invalid_input', message: refused.data.message.slice(0, 500) + ' (' + refused.data.error + ')' });
+    if (refused.success) return schedulerRefusal({ code: codes[refused.data.error], message: refused.data.message.slice(0, 500) + ' (' + refused.data.error + ')' });
     const value = confirmingTools.has(required.entry.name)
         ? { saved: required.result, tellOwner: confirmToOwner + howOften({ saved: required.result, now: required.now }) } : required.result;
-    if (!fitsToolOutput({ value })) return localFailure({ code: 'invalid_input', message: 'The schedule list or history is too long. Ask for one schedule by id, or use offset and limit.' });
+    if (!fitsToolOutput({ value })) return schedulerRefusal({ message: 'The schedule list or history is too long. Ask for one schedule by id, or use offset and limit.' });
     return { ok: true, value };
 }
 
@@ -104,9 +109,9 @@ export function bindSchedulerTools(required: { plugin: SchedulerPlugin; port(inp
         .withWorkspace({ scheduler: required.port(input), timeZone: required.timeZone, now: required.now });
     const call = async (input: CallInput) => {
         const unsupported = unsupportedRunField({ value: input.value });
-        if (unsupported) return localFailure({ code: 'invalid_input', message: unsupported });
+        if (unsupported) return schedulerRefusal({ message: unsupported });
         if (required.isScheduledRun?.({ runId: input.context.runId }) && startsMoreRuns(input))
-            return localFailure({ code: 'forbidden', message: refusedInScheduledRun });
+            return schedulerRefusal({ code: 'forbidden', message: refusedInScheduledRun });
         const bound = bind(input);
         return toOutcome({ entry: input.entry, now: required.now(), result: await bound.invoke({ input: input.value, signal: input.signal }) });
     };
@@ -116,12 +121,8 @@ export function bindSchedulerTools(required: { plugin: SchedulerPlugin; port(inp
 
 type Review = (input: { entry: ToolEntry; context: CallContext; value: unknown }) => ReturnType<NonNullable<OmToolDefinition['prepareReview']>>;
 
-const stopsOneRun = ({ input }: { input: unknown }) => z.object({ runId: z.string() }).safeParse(input).success;
-
-/** Cancel removes a schedule's history from view for good, so it is a delete and asks first. */
+/** Deleting removes a schedule's history from view for good, so it asks first. */
 async function deleteReview(required: { value: unknown; describe(): Promise<string[]> }): ReturnType<Review> {
-    // Stopping a run shows no card, so there is nothing to describe.
-    if (stopsOneRun({ input: required.value })) return { ok: true as const, value: {} };
     let named: string[];
     try { named = await required.describe(); }
     catch { return localFailure({ code: 'invalid_input', message: 'No schedule has that id. List schedules to get a current id.' }); }
@@ -134,12 +135,11 @@ async function deleteReview(required: { value: unknown; describe(): Promise<stri
 }
 
 function definition({ entry, call, review }: { entry: ToolEntry; call(input: CallInput): Promise<Outcome<unknown>>; review: Review }): OmToolDefinition {
-    const deletes = entry.name === 'scheduler_cancel';
+    const deletes = entry.name === 'scheduler_delete';
     const base = serviceDefinition({ name: 'om_' + entry.name, capability: entry.description.replace(/\.$/, '') + (deletes ? deleteNote : ''), schema: inputSchema,
         policy: entry.effect, invoke: input => call({ entry, ...input }),
         ...(deletes ? { prepareReview: input => review({ entry, ...input }) } : {}) });
     // Model APIs reject a top-level oneOf. The plugin re-validates every field at invoke time.
     const { oneOf: _oneOf, ...schema } = entry.inputSchema;
-    const argumentPolicy = deletes ? { argumentPolicy: ({ input }: { input: unknown }) => stopsOneRun({ input }) ? 'write' as const : 'destructive' as const } : {};
-    return { ...base, ...argumentPolicy, inputSchema: schema, ...searchFields({ entry }) };
+    return { ...base, inputSchema: schema, ...searchFields({ entry }) };
 }
