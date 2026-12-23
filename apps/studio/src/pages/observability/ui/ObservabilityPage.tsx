@@ -24,13 +24,14 @@ export function ObservabilityPage(props: ObservabilityHost) {
   const model = useObservability(props);
   const { summary } = model;
   return <ModelContext value={model}>
-    <section className="settings-card observability-page" aria-label={t('Observability')} aria-busy={summary.loading}>
-      {summary.value && <Status summary={summary.value} />}
+    <section className="observability-page" aria-label={t('Observability')} aria-busy={summary.loading}>
+      {summary.value && <Alerts summary={summary.value} />}
       <Toolbar />
       <p className="observability-help">{t('P95: 95 of 100 loads were this fast or faster. P50, P90 and P99 work the same way.')}</p>
       {summary.failed && <><p role="alert">{t('Could not load the timings.')}</p><RetryButton onRetry={summary.retry} /></>}
       {summary.loading && !summary.value && <Spinner label={t('Loading timings…')} />}
       <ViewTable />
+      {summary.value && <StatusLine summary={summary.value} />}
     </section>
   </ModelContext>;
 }
@@ -71,27 +72,28 @@ function Toolbar() {
   </div>;
 }
 
-/** Says at a glance whether timing is really being kept, so an empty table never reads as all fine. */
-function Status({ summary }: { summary: ObservabilitySummary }) {
-  const { t, locale } = useI18n();
-  const { status } = summary;
-  const times = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' });
-  const working = status.saveFailed ? t('Problem saving') : t('On');
+/** Trouble is said loudly, above everything, so an empty table never reads as all fine. */
+function Alerts({ summary }: { summary: ObservabilitySummary }) {
+  const t = useT();
   return <>
     {!summary.recording && <Notice tone="danger">{t('Timings are not being recorded right now.')}</Notice>}
-    <dl className="observability-status">
-      <Fact label={t('Recording')} value={summary.recording ? working : t('Off')} />
-      <Fact label={t('Last record')} value={status.lastRecordAt === null ? t('None yet') : times.format(status.lastRecordAt)} />
-      <Fact label={t('Records kept')} value={status.records.toLocaleString(locale)} />
-      <Fact label={t('File size')} value={status.fileBytes === null ? t('Unknown') : megabytes({ bytes: status.fileBytes, locale })} />
-      <Fact label={t('Sending to an outside service')} value={status.exporting ? t('On') : t('Off')} />
-    </dl>
+    {summary.recording && summary.status.saveFailed && <Notice tone="danger">{t('Problem saving')}</Notice>}
     {summary.truncated && <p className="observability-help">{t('There is more data than can be shown. Choose a shorter time range.')}</p>}
   </>;
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
-  return <div><dt>{label}</dt><dd>{value}</dd></div>;
+/** One quiet line under the table: whether timing is kept, and how much there is. */
+function StatusLine({ summary }: { summary: ObservabilitySummary }) {
+  const { t, locale } = useI18n();
+  const { status, recording } = summary;
+  const times = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+  return <p className="observability-status">
+    {recording && !status.saveFailed && <span>{t('Recording on')}</span>}
+    {status.lastRecordAt !== null && <span>{t('Last record')} {times.format(status.lastRecordAt)}</span>}
+    {recording && <span>{t('Records kept')} {status.records.toLocaleString(locale)}</span>}
+    {status.fileBytes !== null && <span>{megabytes({ bytes: status.fileBytes, locale })}</span>}
+    {status.exporting && <span>{t('Sending to an outside service')}</span>}
+  </p>;
 }
 
 function ViewTable() {
