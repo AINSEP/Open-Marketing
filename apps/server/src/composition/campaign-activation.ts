@@ -275,6 +275,9 @@ async function activate({ context, authorization, permit, signal, activationGuar
     return result.error.code === 'conflict' ? changed() : unavailable();
 }
 
+/** The plugin also reports an unread change as a successful call, with an unknown status. */
+const budgetObserved = z.object({ status: z.literal('budget_observed') });
+
 /** Budget changes use the existing scoped plugin job claim. The authenticated request and
  * Safety permit bind a single decoded amount to one ad set before any native mutation. */
 async function dispatchBudget(required: Parameters<NonNullable<OmToolDefinition['activationDispatch']>>[0] & {
@@ -302,8 +305,9 @@ async function dispatchBudget(required: Parameters<NonNullable<OmToolDefinition[
     const result = await required.jobs.dispatch({ context, pluginId: args.activation.pluginId,
         input: { operationId, connectionId, accountId, arguments: z.record(z.string(), boundedJsonSchema).parse(args) },
         execute: () => { claimed = true; return required.dispatch({ activationGuard: guard }); } });
-    // A sent change with no confirmed result, or an operation another job already claimed, may have applied.
-    const uncertain = !result.ok && (sent || (!claimed && result.error.code === 'conflict'));
+    const observed = result.ok && budgetObserved.safeParse(result.value).success;
+    // A sent change not seen to apply, or an operation another job already claimed, may have applied.
+    const uncertain = sent ? !observed : !claimed && !result.ok && result.error.code === 'conflict';
     return uncertain ? activationOutcomeUnknown : result;
 }
 
