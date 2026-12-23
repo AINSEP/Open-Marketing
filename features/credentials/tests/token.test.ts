@@ -212,7 +212,7 @@ it("fails the whole list on malformed or foreign-scope storage rows", async () =
   ];
   const db = { async query<Row extends Record<string, unknown>>() { return { rows: rows as unknown as Row[], rowCount: rows.length }; } };
   expect(await listCredentialConnections({ db, context, query: { limit: 2 } })).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
-  rows[1].status = "unexpected";
+  rows[1].owner_id = context.scope.ownerId; rows[1].status = "unexpected";
   expect(await listCredentialConnections({ db, context, query: { limit: 2 } })).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
 });
 
