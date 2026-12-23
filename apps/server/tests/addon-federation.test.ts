@@ -30,6 +30,7 @@ import type { Integrations } from '../src/integrations.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { StdioServerParameters } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { removeStateRoot } from './state-root.js';
+import { isUnsentRefusal } from '../src/om-tools/unsent-refusal.js';
 
 /** Use the shipped registry manifest and OM overlay with a synthetic OAuth inventory and bounded HTTP. */
 async function higgsfieldFixture(options: { generation?: boolean; extraTools?: number } = {}) {
@@ -581,6 +582,22 @@ it.each(['failed', 'unknown'] as const)('keeps observed MCP %s outcomes distinct
     await tools.dispatch({ context: f.context, call });
     expect(claims).toBe(1); expect(f.calls.filter(item => item.method === 'tools/call')).toHaveLength(1);
   } finally { tools.dispose({}); await sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
+});
+
+it.each([{ earlierJob: false }, { earlierJob: true }])('calls a refused MCP write unsent only without an earlier job ($earlierJob)', async ({ earlierJob }) => {
+  const f = federationFixture({ unannotated: true });
+  const history = async () => (earlierJob ? { ok: true, value: {} }
+    : { ok: false, error: { code: 'forbidden', message: 'Operation unavailable', retryable: false } }) as never;
+  const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, pluginState: admittedFixtureState, observer: { observe() {} },
+    integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-private-token' } }; } },
+    jobs: { dispatch: input => input.execute({ jobId: 'fixture-job' }), checkpoint: unusedJob, history } });
+  await sessions.reload({ context: f.context, connection: f.connection });
+  const definition = value({ result: await sessions.definitions({ context: f.context }) })[0];
+  const result = await definition.invoke({ context: f.context, input: { operationId: 'bad-arguments', arguments: { query: 1 } } });
+  expect(result).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(isUnsentRefusal({ result })).toBe(!earlierJob);
+  expect(f.calls.map(item => item.method)).not.toContain('tools/call');
+  await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
 });
 
 it('MCP plugin disabled during credential lookup prevents even the discovery handshake', async () => {

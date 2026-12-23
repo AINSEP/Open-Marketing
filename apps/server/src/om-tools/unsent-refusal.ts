@@ -1,4 +1,5 @@
-import { toolFailureDetailSchema, unsentRequestDetail } from '@open-marketing/contracts';
+import { z } from 'zod';
+import { idSchema, toolFailureDetailSchema, unsentRequestDetail } from '@open-marketing/contracts';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
 
 const unsentRefusals = new WeakSet<object>();
@@ -20,6 +21,12 @@ export function isUnsentRefusal({ result }: { result: Outcome<unknown> }): boole
 }
 
 type Failure = Extract<Outcome<unknown>, { ok: false }>;
+
+/** The operation a call names, before the call is validated. */
+export function claimedOperation({ input }: { input: unknown }): string | undefined {
+    const named = z.looseObject({ operationId: idSchema }).safeParse(input);
+    return named.success ? named.data.operationId : undefined;
+}
 
 type JobHistory = (input: { context: CallContext; operationId: string }) => Promise<Outcome<unknown>>;
 

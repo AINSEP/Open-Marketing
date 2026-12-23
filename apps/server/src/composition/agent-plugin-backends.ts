@@ -30,7 +30,7 @@ import type { Integrations } from '../integrations.js';
 import type { AlertMailPort } from '../alerts/email.js';
 import { readBoundedPages } from '../addon-tools.js';
 import { discoverAgentPlugins, mapEnabledAgentPlugins, type AgentPluginDiscovery, type DiscoverAgentPlugins } from '../agent-plugin-discovery.js';
-import { refusedBeforeJob, unsentRefusal } from '../om-tools/unsent-refusal.js';
+import { claimedOperation, refusedBeforeJob, unsentRefusal } from '../om-tools/unsent-refusal.js';
 import { toolPolicy } from '../om-tool-types.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { formRetryPolicy } from './forms.js';
@@ -1691,12 +1691,6 @@ function financialApprovalMissing({ policy, permit, reviewed, safety }: Pick<Inv
     policy: OmToolDefinition['policy']; safety: Dependencies['safety'];
 }): boolean {
     return (policy === 'spend' || policy === 'generation') && !permit && (!!safety || !reviewed);
-}
-
-/** The operation a plugin call names, before the call is validated. */
-function claimedOperation({ input }: { input: unknown }): string | undefined {
-    const named = z.looseObject({ operationId: idSchema }).safeParse(input);
-    return named.success ? named.data.operationId : undefined;
 }
 
 /** A read reports its failure as it is. A write stopped before its job exists says it was not sent. */
