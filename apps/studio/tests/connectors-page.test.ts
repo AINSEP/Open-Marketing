@@ -98,7 +98,7 @@ it('lists a saved connector that waits for sign-in, with a way to sign in again 
   render(createElement(WorkspaceConnectorsPage, {
     ports: {
       catalog: { list: async () => ({ listings: [listing], nextCursor: null, dropped: 0, stale: false }), find: async () => undefined },
-      installer: { list: async () => [{ id: 'mail', title: 'Fixture mail', listingId: listing.id, url: listing.remoteUrl!, transport: 'remote', auth: 'oauth', status: 'needs_auth' }],
+      installer: { list: async () => [{ id: 'mail', title: 'Fixture mail', listingId: listing.id, url: listing.remoteUrl!, transport: 'remote', auth: 'oauth', status: 'needs_auth' } as const],
         disconnect: async () => undefined, connect },
     },
   }));
