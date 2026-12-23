@@ -116,7 +116,7 @@ jobs:
           - { name: server, filter: '@open-marketing/server', build_filter: '@open-marketing/server^...' }
           - { name: studio, filter: '@open-marketing/studio', build_filter: '@open-marketing/studio^...' }
           - { name: agent, filter: '@open-marketing/agent', build_filter: '@open-marketing/agent^...' }
-          - { name: desktop, filter: '@open-marketing/desktop' }
+          - { name: desktop, filter: '@open-marketing/desktop', build_filter: '@open-marketing/desktop^...' }
           - { name: features, filter: './features/**', build_filter: '{./features/**}...' }
           - { name: packages, filter: './packages/**', build_filter: '{./packages/**}^...' }
     env:
@@ -151,7 +151,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
         if: env.SELECTED == 'true'
       - name: Build workspace dependencies
-        if: env.SELECTED == 'true' && matrix.project.name != 'desktop'
+        if: env.SELECTED == 'true'
         run: |
           filters=(--filter "$BUILD_FILTER")
           if [[ "$FULL" != true ]]; then
