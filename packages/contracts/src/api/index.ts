@@ -69,7 +69,9 @@ export const approvalReviewCopySchema = z.object({
     reviewFacts: z.array(z.strictObject({ label: z.string().trim().min(1).max(60), value: z.string().trim().min(1).max(2048) })).max(6).optional(),
 });
 export const confirmationCardSchema = z.strictObject({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, arguments: z.record(z.string(), z.json()), allowedChoices: z.array(approvalChoiceSchema).min(1).max(4), expiresAt: epochSchema, classification: z.enum(["write", "destructive", "spend", "generation"]),
- decision: z.enum(["approved", "denied"]).optional() }).extend(approvalReviewCopySchema.shape);
+ decision: z.enum(["approved", "denied"]).optional(),
+ /** Presentation only: what the action does cannot be taken back. Approval rules never read it. */
+ irreversible: z.boolean().optional() }).extend(approvalReviewCopySchema.shape);
 export const approvalResponseSchema = z.strictObject({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, choice: approvalChoiceSchema });
 export type ConfirmationCard = z.infer<typeof confirmationCardSchema>;
 export type ApprovalResponse = z.infer<typeof approvalResponseSchema>;

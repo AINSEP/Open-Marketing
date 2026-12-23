@@ -68,7 +68,7 @@ export function useApprovalCard(required: ApprovalCardProps) {
     required.onDecision?.({ recorded: result?.ok === true });
     // An unknown write outcome is read back from the server, never blindly retried.
   };
-  const buttons: readonly ApprovalButton[] = parsed.ok ? [...new Set(parsed.value.allowedChoices)].map(choice => ({ choice, label: labels[choice], irreversible: isIrreversible({ choice, classification: parsed.value.classification }), onClick: async event => { if (!humanOnly || event?.nativeEvent.isTrusted) await submit({ choice }); } })) : [];
+  const buttons: readonly ApprovalButton[] = parsed.ok ? [...new Set(parsed.value.allowedChoices)].map(choice => ({ choice, label: labels[choice], irreversible: isIrreversible({ choice, card: parsed.value }), onClick: async event => { if (!humanOnly || event?.nativeEvent.isTrusted) await submit({ choice }); } })) : [];
   const reviewed = parsed.ok ? parsed.value : undefined;
   const draft = reviewed?.arguments.tool === postGuardName ? postGuardSchema.safeParse(reviewed.arguments.input).data : undefined;
   const expired = parsed.ok && now >= parsed.value.expiresAt;
@@ -82,9 +82,9 @@ export function useApprovalCard(required: ApprovalCardProps) {
     statusText: statusText({ status, expired, sample: required.sample, t }),
   };
 }
-/** The card's own effect class says what cannot be taken back: deleting, and anything that spends. */
-function isIrreversible({ choice, classification }: { choice: ApprovalResponse['choice']; classification: ConfirmationCard['classification'] }) {
-  return choice !== 'cancel' && (classification === 'destructive' || classification === 'spend');
+/** What cannot be taken back: deleting, spending, and what the server marks (posting, sending). */
+function isIrreversible({ choice, card }: { choice: ApprovalResponse['choice']; card: ConfirmationCard }) {
+  return choice !== 'cancel' && (card.irreversible === true || card.classification === 'destructive' || card.classification === 'spend');
 }
 
 /** Chat settings are already summarized in plain words by approvalArgumentsText. */

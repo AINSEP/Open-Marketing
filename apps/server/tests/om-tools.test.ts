@@ -672,6 +672,16 @@ it('serializes simultaneous duplicate identities and rejects cross-run/scope rea
     expect(f.effects).toEqual([]); await f.tools.dispose({});
 });
 
+it('marks the card of an action that cannot be taken back, and not the card of a plain save', async () => {
+    for (const [effect, irreversible] of [['post', true], ['send', true], ['destructive', true], ['write', undefined]] as const) {
+        const f = fixture({}); f.definition.effects = [effect]; f.definition.delegatedOwnerApproval = true;
+        value({ result: await f.tools.dispatch({ context: agent, call: f.call }) });
+        const card = value({ result: await f.tools.card({ context: agent, operationId: f.call.operationId }) })!;
+        expect(card.irreversible).toBe(irreversible);
+        await f.tools.dispose({});
+    }
+});
+
 it('cancellation and expiry void cards before a late owner answer can execute', async () => {
     for (const interruption of ['cancel', 'expiry'] as const) {
         const f = fixture({}); value({ result: await f.tools.dispatch({ context: agent, call: f.call }) });

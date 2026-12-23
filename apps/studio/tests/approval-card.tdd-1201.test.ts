@@ -297,3 +297,13 @@ it('unlocks a fresh exact decision for the same campaign draft after the old car
   await userEvent.setup().click(choice({ name: 'Allow' }));
   expect(decisions).toEqual([exactDecision({ card: fresh, choice: 'allow' })]);
 });
+
+it('reddens Allow for a marked write and leaves a card without the mark as it was', () => {
+  const f = spendCard();
+  const write: ConfirmationCard = { ...f.card, classification: 'write' };
+  const view = render(createElement(ApprovalCard, { ...f.props, card: { ...write, irreversible: true } }));
+  expect(choice({ name: 'Allow' }).hasAttribute('data-irreversible')).toBe(true);
+  expect(choice({ name: 'Cancel' }).hasAttribute('data-irreversible')).toBe(false);
+  view.rerender(createElement(ApprovalCard, { ...f.props, card: write }));
+  expect(choice({ name: 'Allow' }).hasAttribute('data-irreversible')).toBe(false);
+});
