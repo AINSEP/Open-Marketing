@@ -5,6 +5,7 @@ import { idSchema, type CallContext } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { serviceDefinition } from '../om-tools/service-definition.js';
 import { officeToolAttempt } from './office-doc-tools.js';
+import { sharePdfEngine } from './pdf-engine.js';
 import type { bindOfficeLibrary, listOfficeLibrary } from './office-files.js';
 
 const target = z.strictObject({ id: idSchema.describe('PDF Library ID from om_pdf_list.') });
@@ -93,6 +94,7 @@ async function readPdf({ library, context, id }: { library: Library; context: Ca
 }
 
 async function pdfApi() {
+    await sharePdfEngine({});
     const [{ createPdfLibEdits }, { openPdfViewer }, { createNodePdf }] = await Promise.all([
         import('@jini-ai/office/pdf/pdf-lib'), import('@jini-ai/file-processor/read/pdf'), import('@jini-ai/office/pdf/pdfjs-node'),
     ]);

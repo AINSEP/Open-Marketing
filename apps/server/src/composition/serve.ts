@@ -30,6 +30,7 @@ import { loadBundledOffice } from './office-package.js';
 import { createWebReader } from './web-reader.js';
 import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
 import { processChannel } from './desktop-bridge.js';
+import { sharePdfEngine } from './pdf-engine.js';
 import { serveSignInLinks, stopWithLauncher } from './sign-in-channel.js';
 import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
 import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
@@ -213,6 +214,8 @@ async function main(): Promise<void> {
     const launcher = process.env.OM_SIGNIN_CHANNEL === 'launcher';
     const devUrl = studioDevUrl({ env: process.env });
     if (!devUrl.ok) { process.stderr.write(devUrl.error.message + '\n'); process.exitCode = 1; return; }
+    // Before anything reads a PDF.
+    await sharePdfEngine({});
     const io = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../../', import.meta.url)),
         studioRoot: fileURLToPath(new URL('../../../studio/dist/', import.meta.url)), ready(value) {
             if (stopping) throw new Error('Startup cancelled');
