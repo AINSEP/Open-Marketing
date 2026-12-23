@@ -54,7 +54,7 @@
   --jini-chat-border:var(--jini-panel-border);
   --jini-chat-border-soft:var(--jini-border);
   --jini-chat-border-strong:var(--jini-control-border);
-  --jini-chat-accent:var(--jini-accent);
+  --jini-chat-accent:var(--jini-accent-strong);
   --jini-chat-accent-soft:var(--jini-accent-soft);
   --jini-chat-danger:var(--jini-danger);
   --jini-chat-font-body:var(--jini-font-body);
