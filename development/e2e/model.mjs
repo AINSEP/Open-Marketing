@@ -270,7 +270,20 @@ export function modelUpstream({ config, files, fault, release }) {
       return recordResponse({ response, input, body, config, files, digest });
     } finally { liveRunning = false; }
   }
+  /** Turns chosen by the owner's prompt and how far that run has got, so one failed run cannot shift the next. */
+  function chosen({ body, signal }) {
+    const messages = body.messages ?? [];
+    const prompt = activePrompt({ messages }) ?? '';
+    const key = Object.keys(config.byPrompt).find(text => prompt.endsWith(text));
+    const at = messages.findLastIndex(({ role, content }) => role === 'user' && JSON.stringify(content).includes(key ?? prompt));
+    const step = messages.slice(at + 1).filter(({ role }) => role === 'assistant').length;
+    const turn = config.byPrompt[key]?.[step] ?? { text: ['Done.'] };
+    assert(!turn.error, 'Scripted failure');
+    index += 1;
+    return streamFrames({ frames: scriptedFrames({ turn, body, index, config }), signal, release });
+  }
   async function scripted({ body, digest, signal }) {
+    if (config.byPrompt) return chosen({ body, signal });
     const turn = config.turns[index];
     const replay = config.replay?.[index];
     assert(config.replay ? replay : turn, 'Unexpected model request');

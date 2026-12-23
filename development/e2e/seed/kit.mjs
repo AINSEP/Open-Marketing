@@ -1,9 +1,23 @@
 /** Call helpers. A failed row is recorded and skipped; three failures in a row end that list. */
+const localWrites = new Set(['om_campaign_save_local', 'om_brand_save_draft', 'om_brand_confirm', 'om_forms_publish',
+  'om_media_trash', 'om_doc_trash', 'om_sheet_trash']);
+
 export function kit({ api }) {
   const cannot = [];
   let sequence = 0;
+  const answer = async (cardId, choice) => {
+    const path = '/api/safety/approvals/' + encodeURIComponent(cardId);
+    const { operationId, argumentsDigest } = await api({ path });
+    await api({ path: path + '/answer', body: { cardId, operationId, argumentsDigest, choice } });
+  };
   const tool = async (name, input) => {
-    const receipt = await api({ path: '/api/tools/call', body: { name, operationId: 'seed-' + ++sequence, input } });
+    const operationId = 'seed-' + ++sequence;
+    let receipt = await api({ path: '/api/tools/call', body: { name, operationId, input } });
+    // The fixture's own local records, the same set the scenarios' setup approves. Nothing here leaves the computer.
+    if (receipt.status === 'pending' && receipt.cardId && localWrites.has(name)) {
+      await answer(receipt.cardId, 'allow');
+      receipt = await api({ path: '/api/tools/operations/' + operationId });
+    }
     if (receipt.status === 'completed') return receipt.output;
     throw new Error(name + ' ' + receipt.status + ' ' + JSON.stringify(receipt.error ?? receipt.cardId ?? '').slice(0, 300));
   };
@@ -17,5 +31,5 @@ export function kit({ api }) {
     if (errors.size) cannot.push(label + ' (' + made.length + ' of ' + count + ' made): ' + [...errors].slice(0, 3).join(' | '));
     return made;
   };
-  return { api, tool, many, cannot };
+  return { api, tool, many, answer, cannot };
 }
