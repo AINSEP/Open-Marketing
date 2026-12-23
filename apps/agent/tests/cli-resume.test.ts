@@ -138,7 +138,7 @@ describe('native resume', () => {
    await f.lifecycle.emit({ runId, input: { event: 'agent', data: { type: 'text_delta', delta: 'Fresh reply' } } });
    await f.finish({ runId, sessionRef: 'replacement-thread' }); await f.ended;
    expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'ended']);
-   expect(f.publications.at(-1)?.payload).toMatchObject({ cliSession: { sessionRef: 'replacement-thread' } });
+   expect(f.publications.at(-1)?.payload).toMatchObject({ cliSession: { sessionRef: 'replacement-thread' }, cliRun: { retries: 1 } });
   } finally { await f.close(); }
  });
 

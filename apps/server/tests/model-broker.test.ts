@@ -524,7 +524,7 @@ it('revocation during streaming fails without a second dispatch', async () => {
 it('replaces cumulative snapshots and never counts reasoning/cache tokens twice', async () => {
  const usage = emptyUsage();
  for (const output of [3, 7, 7]) captureUsage({ protocol: 'openai', usage, data: JSON.stringify({ usage: { prompt_tokens: 100, completion_tokens: output, prompt_tokens_details: { cached_tokens: 20 }, completion_tokens_details: { reasoning_tokens: 4 } } }) });
- expect(usage).toMatchObject({ input: 100, output: 7, cachedRead: 20 });
+ expect(usage).toMatchObject({ input: 100, output: 7, cachedRead: 20, reasoning: 4 });
  expect(() => captureUsage({ protocol: 'openai', usage, data: '{"usage":{"prompt_tokens":-1,"completion_tokens":7}}' })).toThrow();
 });
 
@@ -569,6 +569,16 @@ it('merges a declared google effort recursively while validated contents, tools 
   expect((await f.request({ path: route.replace('custom-flash:', 'other-flash:'), body, headers: { 'x-goog-api-key': token } })).status).toBe(400);
   expect(f.send).toHaveBeenCalledTimes(1);
  } finally { await f.dispose(); }
+});
+
+it('leaves cache and reasoning counts absent when a provider reports none', () => {
+ for (const [protocol, data] of [['openai', '{"usage":{"prompt_tokens":10,"completion_tokens":3}}'],
+  ['google', '{"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":3}}'],
+  ['anthropic', '{"type":"message_start","message":{"usage":{"input_tokens":10}}}']] as const) {
+  const usage = emptyUsage();
+  captureUsage({ protocol, usage, data });
+  expect([usage.cachedRead, usage.cacheWrite, usage.reasoning]).toEqual([undefined, undefined, undefined]);
+ }
 });
 
 it('keeps cache-write categories in receipts and records tokens without money', async () => {

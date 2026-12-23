@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { cliSessionRefSchema } from '@open-marketing/contracts';
-import type { AssistantContext, CliLaunch, CliSession, ToolDescriptor } from '@open-marketing/contracts';
+import type { AssistantContext, CliLaunch, CliSession, ReportedUsage, ToolDescriptor } from '@open-marketing/contracts';
 import type { nativeBrowserOptions } from './cli-browser.js';
 
 /** Fresh launches carry a bounded transcript. The current turn and system instructions are never clipped. */
@@ -47,16 +47,27 @@ export function nativeSessionKey(required: { context: AssistantContext; launch: 
 }
 
 const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional();
+/** Each CLI parser spells the cache and reasoning counts its own way. */
 const nativeUsageSchema = z.object({ type: z.literal('usage'),
- usage: z.object({ input_tokens: tokenCount, output_tokens: tokenCount }).optional() });
+ usage: z.object({ input_tokens: tokenCount, output_tokens: tokenCount,
+  cache_read_input_tokens: tokenCount, cached_read_tokens: tokenCount,
+  cache_creation_input_tokens: tokenCount, cached_write_tokens: tokenCount,
+  thought_tokens: tokenCount, reasoning_tokens: tokenCount }).optional() });
 type NativeUsage = z.infer<typeof nativeUsageSchema>;
 
 /** Jini reports run-local token snapshots; a count the CLI never reported stays absent. */
 export function nativeUsage(required: { snapshot?: NativeUsage }) {
  const { snapshot } = required;
  if (!snapshot) return;
- const { input_tokens: inputTokens, output_tokens: outputTokens } = snapshot.usage ?? {};
- return { ...(inputTokens === undefined ? {} : { inputTokens }), ...(outputTokens === undefined ? {} : { outputTokens }) };
+ const usage = snapshot.usage ?? {};
+ return reportedCounts({ counts: { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
+  cacheReadTokens: usage.cache_read_input_tokens ?? usage.cached_read_tokens,
+  cacheWriteTokens: usage.cache_creation_input_tokens ?? usage.cached_write_tokens,
+  reasoningTokens: usage.thought_tokens ?? usage.reasoning_tokens } });
+}
+
+function reportedCounts({ counts }: { counts: ReportedUsage }): ReportedUsage {
+ return Object.fromEntries(Object.entries(counts).filter(([, value]) => value !== undefined));
 }
 
 /** Observe only the information needed for retry, usage and continuation. */

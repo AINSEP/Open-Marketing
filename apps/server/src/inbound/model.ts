@@ -2,7 +2,7 @@
 // JINI gap: createModelBroker has no upstream credential-rejection hook to mark the selected integration for reconnection.
 import { z } from 'zod';
 import { parseBoundary } from '@open-marketing/contracts';
-import type { AppError, ClockPort, ObserverPort, Outcome, RunGrantMetadata } from '@open-marketing/contracts';
+import type { AppError, ClockPort, ObserverPort, Outcome, ReportedUsage, RunGrantMetadata } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import type { RunGrantVerifierPort } from './om.js';
 
@@ -35,7 +35,7 @@ export interface ModelUpstream {
 /** Local trace callbacks receive only the admitted selection, usage and the actual broker failure. */
 export interface ModelTrace {
     requesting(required: { model: string; provider: string; apiKey: string }): void;
-    usage(required: { usage: { inputTokens?: number; outputTokens?: number } }): void;
+    usage(required: { usage: ReportedUsage }): void;
     failed(required: { error: ModelFailure }): void;
 }
 
@@ -290,7 +290,14 @@ async function completeStream({ input, grant, requestId, provider, model, modelT
     if (!usage.stopped) throw new Error('Model stream ended before completion');
     if (input.usage) await appendUsage({ db: input.usage.db, grant, requestId: requestId!, kind: 'completion', provider,
         model, usage, now: input.clock.now({}) });
-    modelTrace?.usage({ usage: { inputTokens: usage.input, outputTokens: usage.output } });
+    modelTrace?.usage({ usage: tokenCounts({ usage }) });
+}
+
+/** A count the service never reported stays undefined, so the trace leaves it out. */
+function tokenCounts({ usage }: { usage: RequestUsage }): ReportedUsage {
+    const { cacheWrite } = usage;
+    return { inputTokens: usage.input, outputTokens: usage.output, cacheReadTokens: usage.cachedRead,
+        cacheWriteTokens: cacheWrite && cacheWrite['5m'] + cacheWrite['1h'], reasoningTokens: usage.reasoning };
 }
 
 /** Validate UTF-8 and current authority before each bounded source chunk. O(s), <=2 MiB. */

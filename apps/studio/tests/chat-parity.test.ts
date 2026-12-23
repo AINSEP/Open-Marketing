@@ -805,6 +805,15 @@ it('normalizes native success and generic error with bounded reported usage', ()
   }
 });
 
+it('accepts the CLI facts and extra token counts that end a turn', () => {
+  const event = { protocolVersion: 1, eventId: 'native-terminal', runId: 'cli-run', sequence: 1,
+    correlationId: 'correlation', traceId: 'trace' };
+  const report = { usage: { inputTokens: 12, cacheReadTokens: 4, reasoningTokens: 2 }, cliRun: { model: 'fixture-concrete', retries: 1 } };
+  for (const [kind, fields] of [['ended', {}], ['error', { code: 'unavailable' }], ['error', { code: 'unavailable', category: 'cli_failed' }]] as const) {
+    expect(parseStudioEvent({ input: { ...event, kind, payload: { ...fields, ...report } } }).ok).toBe(true);
+  }
+});
+
 it('Jini normalization cannot turn a selected server-model path into a different CLI', async () => {
  const host = testStudio(); const config = cliStatus(); const writes: unknown[] = [];
  config.settings = status().settings;

@@ -4,7 +4,7 @@ import { runProviderToolTurn } from '@jini-ai/agent-runtime/providers/tool-turn'
 import { createStreamingRedactor, type StreamingRedactor } from '@jini-ai/core/redaction';
 import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { agentPluginUsageLimit, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
-import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliSession, ClockPort, IdPort, ServiceFailure, Outcome, RunEvent, StartRunRequest, ToolDescriptor, ToolResultPayload } from '@open-marketing/contracts';
+import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliRunReport, CliSession, ClockPort, IdPort, ReportedUsage, ServiceFailure, Outcome, RunEvent, StartRunRequest, ToolDescriptor, ToolResultPayload } from '@open-marketing/contracts';
 import { executeOmTool } from './om-tools.js';
 import { errorEventDetail, errorEventFailure } from './cli-failure.js';
 import { replyGuidance } from './reply-language.js';
@@ -20,7 +20,8 @@ interface ModelRun {
     reply: { started: boolean; breakBeforeText: boolean };
     redactor?: StreamingRedactor;
     replyLimit?: ReturnType<typeof createReplyLimit>;
-    usage?: { inputTokens?: number; outputTokens?: number };
+    usage?: ReportedUsage;
+    cliRun?: CliRunReport;
     replaceableEvents: Set<number>;
     terminal: boolean; settled: boolean; bytes: number; savedToolBytes: number; savedInputBytes: number; limitReached?: string; serviceDetail?: string; serviceFailure?: ServiceFailure; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }
@@ -28,7 +29,7 @@ interface ModelRun {
 export interface CliTurnRunner {
  run(required: { run: StartRunRequest; context: AssistantContext; documents?: readonly RunDocument[]; tools: readonly ToolDescriptor[]; signal: AbortSignal;
   executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>; onText(required: { text: string; exactSecrets?: readonly string[] }): void;
-  onTextBoundary(): void; onUsage(required: NonNullable<ModelRun['usage']>): void }): Promise<CliSession | void>;
+  onTextBoundary(): void; onUsage(required: NonNullable<ModelRun['usage']>): void; onReport?(required: CliRunReport): void }): Promise<CliSession | void>;
 }
 export type ExternalDriverTurn = Pick<Parameters<CliTurnRunner['run']>[0], 'tools' | 'signal' | 'executeTool' | 'onText'>
  & { runId: string; system?: string; prompt: string };
@@ -277,15 +278,21 @@ function publishPlugins(required: { state: ModelRun; deps: ModelDependencies }):
 async function finishReply(required: { state: ModelRun; deps: ModelDependencies; cliSession?: CliSession }): Promise<void> {
  const { state, cliSession } = required;
  state.terminal = true;
- append({ ...required, kind: 'ended', payload: { ...(state.usage ? { usage: state.usage } : {}), ...(cliSession ? { cliSession } : {}) }, terminal: true });
+ append({ ...required, kind: 'ended', payload: { ...runReport(required), ...(cliSession ? { cliSession } : {}) }, terminal: true });
  await state.publications;
+}
+
+/** The counts and CLI facts a turn reported; absent when it reported none. */
+function runReport({ state }: { state: ModelRun }): { usage?: ReportedUsage; cliRun?: CliRunReport } {
+ return { ...(state.usage ? { usage: state.usage } : {}), ...(state.cliRun ? { cliRun: state.cliRun } : {}) };
 }
 
 type Turn = { state: ModelRun; deps: ModelDependencies; context: AssistantContext; documents?: readonly RunDocument[] };
 async function performCliTurn(required: Turn): Promise<CliSession | void> {
  if (!required.deps.cli) throw new Error('CLI adapter unavailable');
  const session = await required.deps.cli.run({ run: required.state.request, context: required.context, documents: required.documents, tools: required.state.tools, signal: required.state.signal,
-  executeTool: input => callOmTool({ ...required, ...input }), onUsage: usage => { required.state.usage = usage; }, onText: input => providerEvent({ ...required, exactSecrets: input.exactSecrets, event: { type: 'text_delta', delta: input.text } }),
+  executeTool: input => callOmTool({ ...required, ...input }), onUsage: usage => { required.state.usage = usage; },
+  onReport: report => { required.state.cliRun = { ...required.state.cliRun, ...report }; }, onText: input => providerEvent({ ...required, exactSecrets: input.exactSecrets, event: { type: 'text_delta', delta: input.text } }),
   onTextBoundary: () => markTextBoundary(required) });
  if (!active(required)) throw new Error('CLI run interrupted');
  return session;
@@ -423,7 +430,7 @@ async function finishStoppedRun(required: { state: ModelRun; deps: ModelDependen
             return;
         }
         state.terminal = true;
-        const payload = { ...runtimeFailure(required), ...(state.usage ? { usage: state.usage } : {}) };
+        const payload = { ...runtimeFailure(required), ...runReport(required) };
         append({ ...required, kind: 'error', payload, terminal: true });
     }
     await state.publications.catch(() => undefined);
