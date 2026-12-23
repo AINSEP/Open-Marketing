@@ -1,0 +1,1 @@
+.plugin-problem { display:grid; justify-items:start; gap:var(--jini-space-2, 8px); max-width:640px }

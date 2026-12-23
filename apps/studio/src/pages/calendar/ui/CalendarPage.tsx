@@ -1,6 +1,6 @@
 import { useI18n, useT } from '@jini-ai/ui';
 import type { AppError } from '@open-marketing/contracts';
-import { RetryButton } from '../../../shared/ui/RetryButton.js';
+import { PluginProblem } from '../../../shared/ui/PluginProblem.js';
 import { useCalendarPage } from '../model/calendar.hooks.js';
 import type { CalendarPageProps } from '../model/calendar.hooks.js';
 import './calendar.css';
@@ -13,20 +13,10 @@ export function CalendarPage(props: Omit<CalendarPageProps, 'locale'>) {
   const page = useCalendarPage({ ...props, locale });
   return <div className="om-calendar" aria-busy={page.view.kind === 'loading'}>
     {page.view.kind === 'loading' && <p role="status">{t('Opening the calendar…')}</p>}
-    {page.view.kind === 'failed' && <CalendarProblem error={page.view.error} off={page.view.off} retry={page.retry} />}
+    {page.view.kind === 'failed' && <PluginProblem className="om-calendar__problem" title={problemTitle({ t, error: page.view.error, off: page.view.off })}
+      error={page.view.error} off={page.view.off} onRetry={page.retry} />}
     <div ref={page.container} className="om-calendar__plugin" hidden={page.view.kind === 'failed'} />
   </div>;
-}
-
-/** The typed error keeps its own text and code, so an owner can report exactly what failed. */
-function CalendarProblem({ error, off, retry }: { error: AppError; off: boolean; retry(): void }) {
-  const t = useT();
-  return <section className="settings-card om-calendar__problem" role="note">
-    <p>{problemTitle({ t, error, off })}</p>
-    <p className="om-calendar__detail"><code>{error.code}</code> {error.message}</p>
-    {off && <a href="#/addons/agent-plugins">{t('Open Agent Plugins')}</a>}
-    <RetryButton onRetry={retry} />
-  </section>;
 }
 
 function problemTitle({ t, error, off }: { t: ReturnType<typeof useT>; error: AppError; off: boolean }) {

@@ -72,7 +72,7 @@ it('opens Calendar as a real page, not a Soon placeholder, and sends the owner t
     const main = screen.getByRole('main', { name: 'Workspace canvas' });
     const note = await within(main).findByRole('note');
     expect(note.textContent).toContain('Turn on the Calendar agent plugin to plan posts here.');
-    expect(note.textContent).toContain('unavailable');
+    expect(note.textContent).not.toContain('unavailable');
     expect(within(note).getByRole('link', { name: 'Open Agent Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
     expect(main.querySelector('[data-planned-sketch]')).toBeNull();
   } finally { host.dispose(); }
@@ -116,16 +116,19 @@ it('mounts the plugin fragment, refreshes it when a chat write completes, and te
   expect(listeners.size).toBe(0);
 });
 
-it('keeps the server error text and code when the plugin is installed but its page fails', async () => {
+it('logs the server error code instead of showing it when the plugin is installed but its page fails', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const { runtime } = testRuntime();
   const api = { ...createSampleStudioApi({ runtime }), calendarPage: async (): Promise<Outcome<CalendarPageData>> => ({ ok: false, error: { code: 'protocol_mismatch', message: 'Calendar store unreadable', retryable: false } }) };
   const calendarHost: StudioCalendarHost = { render: () => undefined, loadStylesheet: vi.fn(), importModule: vi.fn() };
   render(createElement(CalendarPage, { api, runtime, session: fakeChat().chat, host: calendarHost }));
   const note = await screen.findByRole('note');
   expect(note.textContent).toContain('The calendar could not open.');
-  expect(note.textContent).toContain('protocol_mismatch Calendar store unreadable');
+  expect(note.textContent).toBe('The calendar could not open.Try again');
+  expect(warn).toHaveBeenCalledWith('A plugin page did not open.', 'protocol_mismatch', 'Calendar store unreadable');
   expect(within(note).queryByRole('link')).toBeNull();
   expect(calendarHost.importModule).not.toHaveBeenCalled();
+  warn.mockRestore();
 });
 
 it('says a slow server is slow and reads the page again on Try again', async () => {
@@ -139,7 +142,7 @@ it('says a slow server is slow and reads the page again on Try again', async () 
   expect(note.textContent).toContain('The calendar is taking longer than usual.');
   expect(within(note).queryByRole('link', { name: 'Open Agent Plugins' })).toBeNull();
   await userEvent.setup().click(within(note).getByRole('button', { name: 'Try again' }));
-  await waitFor(() => expect(screen.getByRole('note').textContent).toContain('Second read'));
+  await waitFor(() => expect(screen.getByRole('note').textContent).toContain('The calendar could not open.'));
   expect(calendarPage).toHaveBeenCalledTimes(2);
 });
 

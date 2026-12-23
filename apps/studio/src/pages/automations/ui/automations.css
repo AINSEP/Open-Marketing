@@ -1,5 +1,4 @@
 .om-automations { display: grid; gap: var(--jini-space-4, 16px) }
-.om-automations__problem { display: grid; gap: var(--jini-space-2, 8px); max-width: 640px }
 /* The page title already names this page, and the plugin's section pads itself. */
 .om-automations__plugin .jini-scheduler { max-width: none; margin: 0; padding: 0; color: var(--jini-text) }
 .om-automations__plugin .jini-scheduler > header h2 { visibility: hidden }

@@ -1,6 +1,4 @@
 .om-calendar { display: grid; gap: var(--jini-space-4, 16px) }
-.om-calendar__problem { display: grid; gap: var(--jini-space-2, 8px); max-width: 640px }
-.om-calendar__detail { color: var(--jini-panel-muted, var(--jini-muted)); font-size: var(--jini-font-size-xs); overflow-wrap: anywhere }
 /* Owner 12-20: no gray calendar. The plugin paints its base from --jini-surface; use the page colour here. */
 .om-calendar__plugin { --jini-surface: var(--jini-bg) }
 .om-calendar__plugin [data-view="month"] button.jini-calendar__event {
