@@ -13,6 +13,15 @@ function notSeen({ unit, view = {}, why }) {
   return { screen: unit.screen, state: unit.state, ...view, status: 'not seen', reason: why };
 }
 
+/** One picture of what was there the first time a screen could not be photographed. */
+async function failurePhoto({ session, unit, out }) {
+  const file = [unit.screen, unit.state, 'failure'].join('--') + '.jpg';
+  session.failed ??= new Set();
+  if (session.failed.has(file)) return {};
+  session.failed.add(file);
+  return session.page.screenshot({ path: join(out, file), type: 'jpeg', quality: 70 }).then(() => ({ file }), () => ({}));
+}
+
 async function photograph({ session, unit, view, out }) {
   if (unit.id && !session.ids[unit.id]) return notSeen({ unit, view, why: 'No seeded ' + unit.id + ' record' });
   const target = unit.id ? { ...unit, hash: unit.hash({ value: session.ids[unit.id] }) } : unit;
@@ -22,7 +31,7 @@ async function photograph({ session, unit, view, out }) {
     return { screen: unit.screen, state: unit.state, ...view, status: 'photographed', ...result };
   } catch (error) {
     session.look = undefined;
-    return notSeen({ unit, view, why: reason({ error }) });
+    return { ...notSeen({ unit, view, why: reason({ error }) }), ...await failurePhoto({ session, unit, out }) };
   }
 }
 
