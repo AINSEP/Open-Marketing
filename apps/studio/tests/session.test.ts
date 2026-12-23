@@ -37,7 +37,7 @@ it("drops one run's failure reason when another run is reattached", async () => 
   const { session } = setup({ override: { async *events() { yield { ok: true, value: event({ sequence: 1, kind: "error", payload: { code: "unavailable", category: "RATE_LIMITED" } }) }; } } });
   await session.send({ text: "a brief" });
   expect(session.getSnapshot().turnOutcome).toEqual({ kind: "failed", service: "RATE_LIMITED" });
-  await session.reattachRun("run-2", { onEvent() {}, onDone() {}, onError() {} } as never);
+  await session.transport.reattachRun("run-2", { onEvent() {}, onDone() {}, onError() {} } as never);
   expect(session.getSnapshot().turnOutcome?.service).toBeUndefined();
   session.dispose();
 });
@@ -376,7 +376,7 @@ it("opens the new chat it splits off, and stays put when that chat cannot be mad
   const seeds: { title: string; summary: string }[] = [];
   const { session } = setup({ override: {
     async forkConversation(seed) { seeds.push(seed); return seeds.length === 1 ? { ok: true, value: summary } : { ok: false, error: { code: "unavailable", message: "Down", retryable: true } }; },
-    async conversation() { return { ok: true, value: { conversation: summary, messages: [], cards: [], cursor: null } }; },
+    async conversation() { return { ok: true, value: { conversation: summary, messages: [], cursor: null } }; },
   } });
   await session.forkConversation({ title: summary.title, summary: "You: a brief" });
   expect(session.getSnapshot().conversationId).toBe("split-1");
