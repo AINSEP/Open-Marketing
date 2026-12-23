@@ -32,3 +32,11 @@ it('says what was wrong when the renderer rejects a component', () => {
         clock: { now: () => 0 }, ids: { next: () => 'unused' } });
     expect(rejected).toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('echarts.bar-chart') } });
 });
+
+it('tells the assistant to save a local preview source to Media', () => {
+    const input = { components: [{ id: 'root', component: 'Image', url: 'file:///example/image.png' }] };
+    expect(prepareUiSurface({ input, surfaceId: 'surface', clock: { now: () => 0 }, ids: { next: () => 'fixture' } }))
+        .toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('media_import_file') } });
+    input.components[0].url = '/api/media/example/content';
+    expect(prepareUiSurface({ input, surfaceId: 'surface', clock: { now: () => 0 }, ids: { next: () => 'fixture' } })).toMatchObject({ ok: true });
+});
