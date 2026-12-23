@@ -11,15 +11,15 @@ const last = ['Example', 'Sample', 'Demo', 'Testwell', 'Placeholder'];
 const topics = ['Glow Drops launch', 'Clipkit onboarding', 'Creator program', 'Velvet lip tint', 'Holiday bundle',
   'Spring lookbook', 'Template pack', 'Refill reminder', 'Shade finder', 'Caption studio'];
 
-export const person = i => first[i % first.length] + ' ' + last[Math.floor(i / first.length) % last.length];
-export const email = i => 'person' + i + '@example.com';
+export const person = ({ i }) => first[i % first.length] + ' ' + last[Math.floor(i / first.length) % last.length];
+export const email = ({ i }) => 'person' + i + '@example.com';
 /** The first four titles are the awkward ones; the rest are ordinary and numbered. */
-export function title(i, max = 200) {
+export function title({ i, max = 200 }) {
   const odd = [longName, arabic, japanese, 'A'];
   return (odd[i] ?? topics[i % topics.length] + ' ' + (i + 1)).slice(0, max);
 }
-export const body = i => (i === 0 ? longText : i === 1 ? arabic : i === 2 ? japanese : topics[i % topics.length] + ': notes for review.');
+export const body = ({ i }) => (i === 0 ? longText : i === 1 ? arabic : i === 2 ? japanese : topics[i % topics.length] + ': notes for review.');
 /** Month offsets spread rows over several months before and after today. */
-export const when = (i, direction = -1) => new Date(Date.now() + direction * ((i % 6) * 31 + (i % 27) + 1) * 86_400_000);
+export const when = ({ i, direction = -1 }) => new Date(Date.now() + direction * ((i % 6) * 31 + (i % 27) + 1) * 86_400_000);
 /** Zero, missing and very large values for tables and charts. */
-export const amount = i => [0, null, 1, 12.5, 999_999_999][i % 5];
+export const amount = ({ i }) => [0, null, 1, 12.5, 999_999_999][i % 5];

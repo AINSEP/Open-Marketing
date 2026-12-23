@@ -3,33 +3,43 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const escape = text => String(text).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const escape = ({ text }) => String(text).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-function leads(row) {
+function leads({ row }) {
   const measured = Object.entries(row.measured ?? {}).filter(([key]) => key.startsWith('n_'))
     .map(([key, count]) => key.slice(2) + ' ' + count);
   return [...(row.findings ?? []), ...measured].join(', ');
 }
 
-function figure(row) {
+function figure({ row }) {
   const title = [row.look, row.size, row.dock ? 'chat open' : '', row.state].filter(Boolean).join(' ');
-  if (row.status !== 'photographed') return '<figure><figcaption><b>NOT SEEN</b> ' + escape(title + ': ' + row.reason) + '</figcaption></figure>';
-  return '<figure><a href="../' + escape(row.file) + '"><img loading="lazy" src="../' + escape(row.file) + '"></a><figcaption>' +
-    escape(title) + '<br><small>' + escape(leads(row)) + '</small></figcaption></figure>';
+  if (row.status !== 'photographed') return '<figure><figcaption><b>NOT SEEN</b> ' + escape({ text: title + ': ' + row.reason }) + '</figcaption></figure>';
+  const source = escape({ text: row.file });
+  return '<figure><a href="../' + source + '"><img loading="lazy" src="../' + source + '"></a><figcaption>' +
+    escape({ text: title }) + '<br><small>' + escape({ text: leads({ row }) }) + '</small></figcaption></figure>';
 }
 
-const sheet = (screen, rows) => '<!doctype html><meta charset="utf-8"><title>' + escape(screen) + '</title>' +
+const sheet = ({ screen, rows }) => '<!doctype html><meta charset="utf-8"><title>' + escape({ text: screen }) + '</title>' +
   '<style>body{font:14px system-ui;display:flex;flex-wrap:wrap;gap:16px;align-items:start}h1{width:100%}figure{margin:0;width:360px}img{width:100%;border:1px solid #888}</style>' +
-  '<h1>' + escape(screen) + '</h1>' + rows.map(figure).join('');
+  '<h1>' + escape({ text: screen }) + '</h1>' + Array.from(rows).map(row => figure({ row })).join('');
+
+function byScreen({ rows }) {
+  const screens = new Map();
+  for (const row of rows) {
+    if (!screens.has(row.screen)) screens.set(row.screen, []);
+    screens.get(row.screen).push(row);
+  }
+  return screens;
+}
 
 async function main() {
   const dir = process.argv[2];
   const names = (await readdir(dir)).filter(name => /^findings-\d+-of-\d+\.json$/.test(name));
   const parts = await Promise.all(names.map(async name => JSON.parse(await readFile(join(dir, name), 'utf8'))));
   const rows = parts.flatMap(part => part.rows);
-  const screens = Map.groupBy(rows, row => row.screen);
+  const screens = byScreen({ rows });
   await mkdir(join(dir, 'sheets'), { recursive: true });
-  for (const [screen, list] of screens) await writeFile(join(dir, 'sheets', screen + '.html'), sheet(screen, list));
+  for (const [screen, list] of screens) await writeFile(join(dir, 'sheets', screen + '.html'), sheet({ screen, rows: list }));
   const summary = { screens: screens.size, photos: rows.filter(row => row.status === 'photographed').length,
     notSeen: rows.filter(row => row.status === 'not seen').length, shards: parts.map(part => part.shard),
     cannot: [...new Set(parts.flatMap(part => part.cannot))] };
