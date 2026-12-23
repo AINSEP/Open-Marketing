@@ -6,6 +6,7 @@ import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observabili
 import { createNoopTracker } from '@jini-ai/diagnostics/observability';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
 import { createSqlCredentialAudit } from '@open-marketing/credentials';
+import { createMemoryWorkspaceRepo } from '@open-marketing/workspaces';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { bindReporting } from '../src/composition/reporting.js';
 import { syncWaiting } from '../src/composition/sync-health.js';
@@ -14,7 +15,7 @@ import { maskedErrors } from '../src/observability/error-text.js';
 import { createTiming } from '../src/observability/timing.js';
 import { savedResultsDefinition } from '../src/om-tools.js';
 
-const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' },
+const context: CallContext = { scope: { ownerId: 'owner', workspaceId: '00000000-0000-4000-8000-000000000001' }, principal: { kind: 'owner', ownerId: 'owner' },
     correlationId: 'sync-correlation', traceId: 'sync-trace', runId: 'sync-run' };
 const key = { pluginId: 'fixture-ads', connectionId: 'fixture-connection', accountId: 'fixture-account' };
 const start = Date.parse('2026-10-03T12:00:00Z');
@@ -33,7 +34,7 @@ function fixture({ jobSpan }: { jobSpan?: ReturnType<typeof createTiming>['job']
         '../../../features/credentials/migrations/0001_credentials.sql'])
         native.exec(readFileSync(new URL(migration, import.meta.url), 'utf8'));
     native.prepare(`INSERT INTO om_credential_connection (owner_id, workspace_id, connection_id, plugin_id, status, version, ciphertext, aad_digest)
-        VALUES ('owner', 'workspace', ?, ?, 'connected', 1, 'sealed', 'digest')`).run(key.connectionId, key.pluginId);
+        VALUES (?, ?, ?, ?, 'connected', 1, 'sealed', 'digest')`).run(context.scope.ownerId, context.scope.workspaceId, key.connectionId, key.pluginId);
     let instant = start, sequence = 0;
     const clock = { now: () => instant };
     const ids = { next: () => 'sync-fixture-' + String(++sequence).padStart(4, '0') };
@@ -42,11 +43,12 @@ function fixture({ jobSpan }: { jobSpan?: ReturnType<typeof createTiming>['job']
         async preflightCapability() { return { ok: true, value: undefined }; } };
     const invokeCapability = vi.spyOn(host, 'invokeCapability');
     const database = bindServerDatabase({ native, observer, context });
-    const binding = { id: 'binding', scope: context.scope, connectionId: key.connectionId, externalAccountId: key.accountId };
+    const { scope } = context;
+    // The real repository, so its owner check applies here as it does in the app.
+    const bindings = createMemoryWorkspaceRepo({ workspaces: [scope], connections: [{ scope, connectionId: key.connectionId }],
+        bindings: [{ id: 'binding', scope, connectionId: key.connectionId, externalAccountId: key.accountId }] });
     const reporting = bindReporting({ database: database.workspace, unit: database.unit, clock, ids, observer, host,
-        schedule: () => () => {} }, { connections: database.workspace, accounts: { bindings: {
-            async listAccountBindings() { return { ok: true, value: { items: [binding], cursor: null } }; },
-        } } });
+        schedule: () => () => {} }, { connections: database.workspace, accounts: { bindings } });
     const worker = createFormWorkers({ context, clock, ids, observer, unit: database.unit, reporting, jobSpan,
         forms: { async accept() { throw new Error('Unexpected forms job'); } },
         schedule() { throw new Error('Unexpected worker scheduling'); } });
