@@ -15,16 +15,18 @@ export type AccountDiscovery = { accounts: { accountId: string; label: string }[
 export type ListedRow = { id: string; name?: string };
 
 /** The connection-only discovery tool every account-scoped plugin declares; only the platform name differs.
+ * A provider that cannot list accounts from its sign-in says how to give one in `argumentsText`.
  * @example definePluginTools({ tools: [accountDiscoveryTool({ platform: "Google Ads" })] })
  */
-export function accountDiscoveryTool(required: { platform: string }) {
+export function accountDiscoveryTool(required: { platform: string }, optional: { argumentsText?: string } = {}) {
   const { platform } = required;
+  const { argumentsText = "Optionally give one accountId to return only that account." } = optional;
   return {
     name: "accounts_discover",
     description: `List the ${platform} accounts the saved sign-in can use.
 Use when: ${platform} is connected and no account is linked to this workspace yet.
 Don't use when: The account is already linked — use om_account_binding_get instead.
-Arguments: Optionally give one accountId to return only that account.
+Arguments: ${argumentsText}
 Returns: accounts with accountId and label, and hasMore. Link the chosen one with om_account_bind.
 Side effects: None; read-only.
 Fails when: The connection is missing or rejected, or ${platform} cannot be reached.`,

@@ -6,6 +6,7 @@ const accountId = '123';
 const snapAccount = '11111111-1111-1111-1111-111111111111';
 const snapCampaign = '22222222-2222-2222-2222-222222222222';
 const bindings = {
+  '120-tiktok-accounts': { 'tiktok-ads': accountId },
   '67-adstatus': { 'kakao-ads': accountId, 'line-ads': accountId, 'tiktok-ads': accountId },
   '69-adstatus': { 'pinterest-ads': accountId, 'reddit-ads': 'a2_fixture', 'snapchat-ads': snapAccount,
     'naver-ads': '222', 'x-ads': 'abc1', 'yandex-direct': accountId },
