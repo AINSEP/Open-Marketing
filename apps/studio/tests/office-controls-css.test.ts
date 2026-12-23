@@ -12,5 +12,7 @@ it('gives the Office toolbar controls one height, border and corner radius on on
 });
 
 it('keeps an empty file picker as wide as the title field', () => {
-    expect(css).toMatch(/\.om-office__controls :is\(input, select\) \{[^}]*inline-size:\s*16rem;\s*max-inline-size:\s*100%/);
+    // The label carries the cap and the control fills it, so an empty picker matches the title field.
+    expect(css).toMatch(/\.om-office__controls label \{[^}]*max-inline-size:\s*16rem/);
+    expect(css).toMatch(/\.om-office__controls :is\(input, select\) \{[^}]*inline-size:\s*100%/);
 });
