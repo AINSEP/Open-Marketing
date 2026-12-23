@@ -1,4 +1,4 @@
-import type { ToolRequestedPayload, ToolResultPayload } from '@open-marketing/contracts';
+import { secretFieldName, type ToolRequestedPayload, type ToolResultPayload } from '@open-marketing/contracts';
 
 type Output = Extract<ToolResultPayload['result'], { status: 'completed' }>['output'];
 
@@ -35,8 +35,12 @@ export function savedToolRequest({ payload, usedBytes }: { payload: ToolRequeste
 /** Prefer the original shape with its long text cut. Data that is still too big becomes a preview. */
 function shortenJson({ value }: { value: Output }): Output {
  const shortened = shortenStrings({ value });
- return jsonBytes({ value: shortened }) <= shortenedOutputBytes ? shortened : { preview: shortenText({ text: JSON.stringify(value) }) };
+ if (jsonBytes({ value: shortened }) <= shortenedOutputBytes) return shortened;
+ // A preview is one string, where Studio cannot see field names, so credential values must not enter it.
+ return { preview: shortenText({ text: JSON.stringify(value, hideSecretField) }) };
 }
+
+function hideSecretField(key: string, item: unknown): unknown { return secretFieldName.test(key) ? '[hidden]' : item; }
 
 function shortenStrings({ value }: { value: Output }): Output {
  if (typeof value === 'string') return shortenText({ text: value });

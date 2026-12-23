@@ -184,6 +184,8 @@ export function parseCampaignKey({ value }: { value: unknown }): Outcome<Campaig
   } catch { /* Invalid encodings are ordinary boundary failures. */ }
   return { ok: false, error: { code: "invalid_input", message: "Invalid campaign key", retryable: false } };
 }
+/** Field names whose values are credentials. Studio hides tool details that carry one. */
+export const secretFieldName = /^(authorization|password|secret|client[_-]?secret|access[_-]?token|refresh[_-]?token|api[_-]?key|bearer|credentials?)$/i;
 /** Descriptive server-derived actor reference; parsing grants no trust. Never contains a token secret. */
 export const approverRefSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("jini_user"), userId: idSchema }),
