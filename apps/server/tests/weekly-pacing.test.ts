@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import type { CallContext } from '@open-marketing/contracts';
 import type { MetricDay, MetricsRepoPort } from '@open-marketing/measure';
-import { alertCandidates } from './rules.js';
-import { readWeeklyPacing } from './weekly-pacing.js';
+import { alertCandidates } from '../src/alerts/rules.js';
+import { readWeeklyPacing } from '../src/alerts/weekly-pacing.js';
 
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' },
     principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace', runId: 'run' };

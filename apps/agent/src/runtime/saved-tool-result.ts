@@ -37,10 +37,10 @@ function shortenJson({ value }: { value: Output }): Output {
  const shortened = shortenStrings({ value });
  if (jsonBytes({ value: shortened }) <= shortenedOutputBytes) return shortened;
  // A preview is one string, where Studio cannot see field names, so credential values must not enter it.
- return { preview: shortenText({ text: JSON.stringify(value, hideSecretField) }) };
+ return { preview: shortenText({ text: JSON.stringify(value, (key, item: unknown) => hideSecretField({ key, item })) }) };
 }
 
-function hideSecretField(key: string, item: unknown): unknown { return secretFieldName.test(key) ? '[hidden]' : item; }
+function hideSecretField({ key, item }: { key: string; item: unknown }): unknown { return secretFieldName.test(key) ? '[hidden]' : item; }
 
 function shortenStrings({ value }: { value: Output }): Output {
  if (typeof value === 'string') return shortenText({ text: value });

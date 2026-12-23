@@ -28,12 +28,12 @@ const emailLike = /[^\s@<>()",;:]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 const phoneLike = /(?<![\p{L}\p{N}])(?:\+|\()?\d(?:[\s().-]{0,2}\d){6,14}(?![\p{L}\p{N}])/gu;
 
 function scrubRetired({ text, retired }: { text: string; retired: NonNullable<PersonDetails['retired']> }): string {
-    const phone = (found: string) => {
+    const phone = ({ found }: { found: string }) => {
         const digits = found.replace(/\D/g, '');
         const forms = digits.length === 10 ? [`+${digits}`, `+1${digits}`] : [`+${digits}`];
         return forms.some(value => retired({ kind: 'phone', value })) ? erasedMark : found;
     };
-    return text.replace(emailLike, found => retired({ kind: 'email', value: found }) ? erasedMark : found).replace(phoneLike, phone);
+    return text.replace(emailLike, found => retired({ kind: 'email', value: found }) ? erasedMark : found).replace(phoneLike, found => phone({ found }));
 }
 
 /** @example createPersonMatcher({ emails: ['a@b.test'], phones: [], names: ['Ada King'] }).scrub({ text: 'Call Ada King' }) */
