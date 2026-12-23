@@ -35,7 +35,8 @@ export async function openDesktop({ env, base, state }) {
 }
 
 /** A slow start first shows a small "starting" window, which closes once Studio is up.
- * @param {{ app: import('playwright-core').ElectronApplication }} required */
+ * @param {{ app: import('playwright-core').ElectronApplication }} required
+ * @returns {Promise<import('playwright-core').Page>} */
 function studioWindow({ app }) {
   return until({ label: 'the Studio window on its own', timeout: 45_000, check: () => {
     const [page, ...others] = app.windows();
