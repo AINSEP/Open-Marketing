@@ -13,3 +13,7 @@
   .lead-inbox :is(.lead-chips,.lead-date) { grid-column:1 / -1 }
 }
 .lead-inbox > p:has(> .leads-audience-link) { margin-block-end:var(--jini-space-3) }
+/* Nothing to filter yet; a tag filter already applied keeps its way back. */
+.lead-inbox:has(> .leads-empty) .leads-tag-filter:not(:has(a)) { display:none }
+/* A block box keeps the status menu level with the name; an inline one sits on the text baseline. */
+.lead-inbox .lead-stage { display:flex }

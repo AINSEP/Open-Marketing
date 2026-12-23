@@ -31,7 +31,7 @@ export function LeadsPage(props: LeadsProps) {
     {inbox.busy && <p role="status">{t("Loading leads…")}</p>}
     {inbox.error && <p role="alert">{inbox.error}</p>}
     {inbox.retry && <RetryButton onRetry={inbox.retry} />}
-    {!inbox.busy && !inbox.error && inbox.rows.length === 0 && <p>{t("No leads yet.")}</p>}
+    {!inbox.busy && !inbox.error && inbox.rows.length === 0 && <p className="leads-empty">{t("No leads yet.")}</p>}
     <ul aria-label={t("Leads")}>{visible.map(renderLead)}</ul>
   </section>;
 }

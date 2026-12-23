@@ -9,7 +9,7 @@
   background: var(--jini-bg); border: var(--jini-border-width, 1px) solid var(--jini-panel-border); border-radius: var(--jini-radius-sm);
 }
 .om-automations__plugin .jini-scheduler :is(button, input, textarea, select) {
-  background: var(--jini-bg); color: var(--jini-text);
+  background: var(--jini-control-bg, var(--jini-bg)); color: var(--jini-text);
   border: var(--jini-border-width, 1px) solid var(--jini-panel-border); border-radius: var(--jini-radius-sm);
 }
 /* One main action: the rule above paints every button alike. */
