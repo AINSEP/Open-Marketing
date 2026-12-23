@@ -25,6 +25,7 @@ beforeEach(async () => {
     stateRoot = await filesystem.mkdtemp(join(tmpdir(), 'om-erasure-'));
     native = new Database(':memory:');
     native.exec(readFileSync(new URL('../migrations/0006_alerts.sql', import.meta.url), 'utf8'));
+    native.exec(readFileSync(new URL('../migrations/0017_alert_redaction.sql', import.meta.url), 'utf8'));
     vi.useFakeTimers({ now: Date.parse('2027-01-04T08:00:00Z') });
 });
 afterEach(async () => {
@@ -102,11 +103,12 @@ it('also removes an address the contact no longer has, matched by its digest', a
     await routines.stop({});
 });
 
-it('stays unfinished while a fired reminder and its notice still name the person', async () => {
+it('cleans a fired reminder\'s notice, and stays unfinished while its run history still names the person', async () => {
     const routines = await open();
     await remind({ routines, text: 'Call Mark Hale', at: '2027-01-04T09:00:00Z' });
     await vi.advanceTimersByTimeAsync(3_600_000 + 60_000);
     expect(await erase({ routines })).toBe('remaining');
+    expect(JSON.stringify(native.prepare('SELECT candidate FROM server_alert_notice').all())).not.toContain('Mark Hale');
     await routines.stop({});
 });
 

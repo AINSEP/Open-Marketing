@@ -4,7 +4,7 @@ import type { ErasureRequest } from '@open-marketing/privacy';
 const removedLabels: Readonly<Record<string, string>> = { contacts: 'contact identifiers', forms: 'form answers',
     'web-events': 'web activity', measure: 'measurement records', leads: 'leads' };
 const waitingReasons: Readonly<Record<string, string>> = {
-    schedules: 'Past alerts or scheduled reminders still name this person, or could not be checked.',
+    schedules: 'Scheduled reminder history still names this person, or past alerts and reminders could not be checked.',
 };
 /** These keep what the schedules check searches with while that check is failing. */
 const keptForCheck = ['contacts', 'forms', 'leads'];
