@@ -167,6 +167,7 @@ function operationStatus(required: { value: ToolResult | ToolOperation }): strin
     const output = z.looseObject({ status: z.string().max(64), reason: z.string().max(256).optional() }).safeParse(value.output);
     if (!output.success) return 'Send completed.';
     const { status, reason } = output.data;
+    if (status === 'failed' && reason === 'address_removed') return 'Not sent. That number is no longer saved for this contact. Enter a saved number, then find the contact again.';
     return reason ? { key: 'Send {status}: {reason}.', vars: { status, reason } } : { key: 'Send {status}.', vars: { status } };
   }
   const labels = { pending: 'Awaiting approval. Check status after answering.', cancelled: 'Send cancelled.', interrupted: 'Send interrupted. Start a new message.', failed: 'Send failed.',

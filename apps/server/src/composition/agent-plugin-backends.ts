@@ -224,7 +224,7 @@ Use when: The user has reviewed the recipient, channel and content and wants the
 Don't use when: You only want to see how many SMS segments the text uses — use om_message_preview instead.
 To reach everyone with a tag or in a segment: One call reaches one contact. List the people first with om_audience_segment_members or om_leads_list, then send to each of them.
 Arguments: Use the connection and account IDs from om_message_connections, and the recipient's international phone number. maxCost is the approved ceiling in USD cents.
-Returns: A delivery result with status and deliveryId when available. Read reason on failed results and reconcile unknown delivery before retrying.
+Returns: A delivery result with status and deliveryId when available. Read reason on failed results and reconcile unknown delivery before retrying. Reason address_removed means the number is no longer saved for that contact: read the contact and ask which saved number to use. Reason unknown_recipient means no contact has that number.
 Side effects: May send the reviewed message and incur charges within the approved ceiling after consent checks. It does not add contacts or consent.
 Fails when: The message input is invalid (invalid_input) or sending is unavailable in local mode (not_implemented). Policy refusals are returned as failed with a reason.`,
         search: { keywords: ['deliver text', 'send SMS', 'send message', 'text a contact'],
