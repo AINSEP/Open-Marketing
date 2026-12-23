@@ -274,7 +274,9 @@ export function modelUpstream({ config, files, fault, release }) {
   function chosen({ body, signal }) {
     const messages = body.messages ?? [];
     const prompt = activePrompt({ messages }) ?? '';
-    const key = Object.keys(config.byPrompt).find(text => prompt.endsWith(text));
+    // The app sends the typed words as one paragraph among its own notes, such as the workspace time after them.
+    const paragraphs = prompt.split('\n\n');
+    const key = Object.keys(config.byPrompt).find(text => paragraphs.includes(text) || prompt.endsWith(text));
     const at = messages.findLastIndex(({ role, content }) => role === 'user' && JSON.stringify(content).includes(key ?? prompt));
     const step = messages.slice(at + 1).filter(({ role }) => role === 'assistant').length;
     const turn = config.byPrompt[key]?.[step] ?? { text: ['Done.'] };

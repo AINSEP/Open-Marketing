@@ -9,8 +9,12 @@ async function connectModel({ api, ctx }) {
     body: { mode: 'model', provider: 'openai', model: 'gpt-5.2', effort: 'medium', connectionId } });
 }
 
+/** A blank chat. A reload restores the last conversation, and one still waiting on its card disables "New chat".
+ * @param {{ page: import('playwright-core').Page, origin: string }} required */
 async function openChat({ page, origin }) {
   await page.goto(origin + '/#/chat');
+  await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('om.open-conversation.'))
+    .forEach(key => localStorage.removeItem(key)));
   await page.reload();
   await page.locator('[data-agent-label="Message draft"]').waitFor({ timeout: 20_000 });
 }
@@ -79,6 +83,7 @@ async function newCard({ page, ctx, known }) {
 
 async function cardRun({ run, api, ctx, answer, tool }) {
   const known = new Set(cardIds({ ctx }));
+  await openChat(ctx);
   const { conversationId, runId } = await send({ page: ctx.page, prompt: run.prompt });
   const cardId = await newCard({ page: ctx.page, ctx, known });
   if (!cardId) throw new Error('No approval card for "' + run.prompt + '": ' + await runTail({ api, runId }));
