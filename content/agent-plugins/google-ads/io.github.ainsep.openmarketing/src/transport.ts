@@ -10,6 +10,8 @@ import type { AccountBinding, CredentialPort, GoogleTransportPort, HttpPort, Htt
 
 const dailyOperationsLimitSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).default(2880);
 const dayMs = 86400000;
+/** Largest search reply accepted, for the lead search: 10,000 rows with their answers. */
+export const maxSearchPageBytes = 32 * 1048576;
 const dailyLimitMessage = "daily Google Ads limit reached, resumes at ";
 const maxMutateOperations = 10000;
 const dataManagerScope = "https://www.googleapis.com/auth/datamanager";
@@ -210,7 +212,7 @@ async function sendRequest(required: { binding: Pick<AccountBinding, "scope" | "
   const developerToken = required.headers["developer-token"];
   const admit = developerToken && required.pacing?.pace?.reserveQuota
     ? () => reserveDailyOperations({ pacing: required.pacing, developerToken, units: units.value }) : undefined;
-  return required.http.post({ ...bounds, url, body, admit });
+  return required.http.post({ ...bounds, url, body, admit, maxResponseBytes: required.input.maxResponseBytes });
 }
 function endpoint(required: { binding: Pick<AccountBinding, "scope" | "connectionId" | "customerId">; method: Exclude<VendorRequest["method"], "request_status"> }): string {
   switch (required.method) {
@@ -256,7 +258,8 @@ async function httpRequest(required: HttpDependencies & { input: HttpRequest & {
   // JINI gap: disposing the HTTP deadline detaches its parent. The canonical host keeps observing caller cancellation.
   const signal = required.retainCallerSignal && required.signal ? AbortSignal.any([deadline.signal, required.signal]) : deadline.signal;
   try {
-    outcome = await fetchAdmitted({ ...required, url: input.url, admit: input.admit, maxBytes,
+    outcome = await fetchAdmitted({ ...required, url: input.url, admit: input.admit,
+      maxBytes: Math.min(input.maxResponseBytes ?? maxBytes, maxSearchPageBytes),
       init: { method: optional.method, headers: input.headers, body: input.body, redirect: "error", signal } });
   } catch { outcome = failure({ code: "unavailable", message: "Google transport outcome is unknown" }); }
   finally { deadline.dispose(); }
@@ -296,7 +299,7 @@ async function readBody(required: { response: Response; maxBytes: number; signal
   if (!response.body) return failure({ code: "invalid_input", message: "Empty Google response" });
   try {
     const { text } = await readFetchResponseText({ response, maxResponseBytes: maxBytes, signal, result: "details" });
-    return parseExactIntegerJson({ text }, { numericTextKeys: ["conversions", "conversionsValue"] });
+    return parseExactIntegerJson({ text }, { numericTextKeys: ["conversions", "conversionsValue"], maxBytes });
   } catch (error) {
     if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded", message: "Google response exceeds payload bound" });
     throw error;
@@ -342,12 +345,13 @@ export async function search(required: { dependencies: ReadDependencies; context
   return result.ok ? metricSearchRows({ value: result.value }) : result;
 }
 
-export async function requestSearch(required: { dependencies: ReadDependencies; context: CallContext; query: string; pageToken?: string },
+export async function requestSearch(required: { dependencies: ReadDependencies; context: CallContext; query: string; pageToken?: string; maxResponseBytes?: number },
   optional?: CallOptions): Promise<Outcome<unknown>> {
   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Google read cancelled" });
-  const { query, pageToken } = required;
+  const { query, pageToken, maxResponseBytes } = required;
   const result = await required.dependencies.transport.request({ method: "search", context: required.context,
-    operationId: required.context.correlationId, body: { query, ...(pageToken ? { pageToken } : {}) } });
+    operationId: required.context.correlationId, body: { query, ...(pageToken ? { pageToken } : {}) },
+    ...(maxResponseBytes ? { maxResponseBytes } : {}) });
   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Google read cancelled" });
   return result;
 }

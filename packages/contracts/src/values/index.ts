@@ -110,19 +110,22 @@ export function canonicalizeArguments(required: { arguments: unknown }): Outcome
  } catch { return { ok: false, error: { code: "invalid_input", message: "Arguments exceed JSON bounds", retryable: false } }; }
 }
 
-const exactJsonInput = z.strictObject({ text: z.string().max(1048576) });
-const exactJsonOptions = z.strictObject({ numericTextKeys: z.array(idSchema).max(100).optional() });
-/** Parse <=1 MiB of JSON, recovering unsafe integer tokens and selected numeric fields as text.
+const exactJsonBytes = 1048576;
+const largestExactJsonBytes = 32 * exactJsonBytes;
+const exactJsonInput = z.strictObject({ text: z.string().max(largestExactJsonBytes) });
+const exactJsonOptions = z.strictObject({ numericTextKeys: z.array(idSchema).max(100).optional(),
+ maxBytes: z.number().int().positive().max(largestExactJsonBytes).optional() });
+/** Parse <=1 MiB of JSON (maxBytes raises this to at most 32 MiB), recovering unsafe integer tokens and selected numeric fields as text.
  * Safe ordinary numbers retain their shape. Missing source evidence fails with protocol_mismatch;
  * callers must still schema-validate the returned data. No effects, O(b) time/space in bounded bytes.
  * @example parseExactIntegerJson({ text: '{"id":9007199254740993,"cost":1.25}' }, { numericTextKeys: ["cost"] })
  */
-export function parseExactIntegerJson(required: { text: string }, optional?: { numericTextKeys?: readonly string[] }): Outcome<unknown> {
+export function parseExactIntegerJson(required: { text: string }, optional?: { numericTextKeys?: readonly string[]; maxBytes?: number }): Outcome<unknown> {
   const input = parseBoundary({ schema: exactJsonInput, input: required });
   if (!input.ok) return input;
   const options = parseBoundary({ schema: exactJsonOptions, input: optional ?? {} });
   if (!options.ok) return options;
-  if (new TextEncoder().encode(input.value.text).byteLength > 1048576) return { ok: false, error: { code: "limit_exceeded", message: "JSON exceeds 1 MiB", retryable: false } };
+  if (new TextEncoder().encode(input.value.text).byteLength > (options.value.maxBytes ?? exactJsonBytes)) return { ok: false, error: { code: "limit_exceeded", message: "JSON exceeds its size limit", retryable: false } };
   const keys = new Set(options.value.numericTextKeys);
   try {
     // Native JSON reviver ABI: source is supplied before floating-point precision is lost.

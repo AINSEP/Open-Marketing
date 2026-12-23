@@ -38,10 +38,10 @@ export function metricSearchRows({ value }: { value: unknown }): Outcome<{ rows:
   return success({ value: { rows: rows.slice(0, 1000), complete: rows.length <= 1000 && !nextPageToken } });
 }
 
-export function searchResultPage({ value, maxRows }: { value: unknown; maxRows: number }): Outcome<{ rows: Record<string, unknown>[]; nextPageToken?: string }> {
+export function searchResultPage({ value, maxRows, maxBytes = 1048576 }: { value: unknown; maxRows: number; maxBytes?: number }): Outcome<{ rows: Record<string, unknown>[]; nextPageToken?: string }> {
   const envelope = asRecord({ value });
   if (value === null || typeof value !== "object" || Array.isArray(value)) return failure({ code: "invalid_input", message: "Invalid Google search envelope" });
-  if (Buffer.byteLength(JSON.stringify(value)) > 1048576) return failure({ code: "limit_exceeded", message: "Google response exceeds 1 MiB" });
+  if (Buffer.byteLength(JSON.stringify(value)) > maxBytes) return failure({ code: "limit_exceeded", message: "Google response exceeds 1 MiB" });
   if (!validEnvelope({ envelope })) return failure({ code: "invalid_input", message: "Invalid Google search result" });
   const rows = envelope.results ?? [];
   if (!Array.isArray(rows)) return failure({ code: "invalid_input", message: "Invalid Google rows" });

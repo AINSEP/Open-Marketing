@@ -68,3 +68,17 @@ it("refuses rows for another form and rejects an invalid form ID before search",
   expect(fetch).not.toHaveBeenCalled();
   expect(await read({ context, connection, input: { formId } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
 });
+
+it("reads a vendor page larger than 1 MiB and leaves absent answers out", async () => {
+  const rows = Array.from({ length: 3000 }, (_, index) => ({ leadFormSubmissionData: { id: String(index), asset,
+    resourceName: "customers/" + customerId + "/leadFormSubmissionData/" + index, submissionDateTime: "2026-01-05 10:00:00-08:00",
+    leadFormSubmissionFields: [{ fieldType: "EMAIL", fieldValue: "lead@example.invalid" }, { fieldType: "JOB_TITLE", fieldValue: "x".repeat(400) }] } }));
+  const fetch = vi.fn<PluginCapabilityDependencies["fetch"]>(async () => Response.json({ results: rows }));
+  const reads = createCapabilities({ fetch, configuration: { scope: context.scope, ...connection, pluginDigest: "a".repeat(64), settings: {} },
+    credentials: { access: async () => ({ ok: true, value: { accessToken: "fixture-only" } }) },
+    clock: { now: () => Date.parse("2026-06-01") }, observer: { observe() {} }, wait: async () => ({ ok: true, value: undefined }) });
+  const page = await reads["lead.submissions-read.v1"]({ context, connection, input: { formId } });
+  if (!page.ok) throw new Error(page.error.code);
+  expect(page.value.submissions).toHaveLength(100);
+  expect(Object.keys(page.value.submissions[0]!).sort()).toEqual(["consent", "email", "submissionId", "submittedAt"]);
+});

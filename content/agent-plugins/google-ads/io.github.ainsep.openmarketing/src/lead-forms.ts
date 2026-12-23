@@ -3,7 +3,7 @@ import { epochSchema, idSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, CapabilityInput, CapabilityOutput, Outcome } from "@open-marketing/contracts";
 import { searchResultPage } from "./metrics.ts";
 import { failure, success } from "./schema.ts";
-import { requestSearch, type ReadDependencies } from "./transport.ts";
+import { maxSearchPageBytes, requestSearch, type ReadDependencies } from "./transport.ts";
 
 type Source = { dependencies: ReadDependencies; context: CallContext };
 type Forms = CapabilityOutput<"lead.forms-list.v1">;
@@ -69,8 +69,11 @@ const dateTime = z.iso.datetime({ offset: true });
 function contactFields({ fields = [] }: { fields?: SubmissionData["leadFormSubmissionFields"] }) {
   const answers = new Map(fields.map(({ fieldType, fieldValue }) => [fieldType, fieldValue?.trim() || undefined]));
   const joinedName = [answers.get("FIRST_NAME"), answers.get("LAST_NAME")].filter(Boolean).join(" ").slice(0, 500);
-  return { name: answers.get("FULL_NAME") ?? (joinedName || undefined), email: answers.get("EMAIL") ?? answers.get("WORK_EMAIL"),
-    phone: answers.get("PHONE_NUMBER") ?? answers.get("WORK_PHONE") };
+  const name = answers.get("FULL_NAME") ?? joinedName;
+  const email = answers.get("EMAIL") ?? answers.get("WORK_EMAIL");
+  const phone = answers.get("PHONE_NUMBER") ?? answers.get("WORK_PHONE");
+  // An absent answer is left out, not set to undefined: the host's tool reply accepts JSON values only.
+  return { ...(name ? { name } : {}), ...(email ? { email } : {}), ...(phone ? { phone } : {}) };
 }
 
 function submission({ row, asset, customerId }: { row: Record<string, unknown>; asset: string; customerId: string }): Outcome<Submissions["submissions"][number]> {
@@ -143,9 +146,10 @@ export async function readLeadSubmissions(required: Source & { input: Capability
   const query = "SELECT lead_form_submission_data.id, lead_form_submission_data.resource_name, lead_form_submission_data.asset, "
     + "lead_form_submission_data.submission_date_time, lead_form_submission_data.lead_form_submission_fields "
     + "FROM lead_form_submission_data WHERE lead_form_submission_data.asset = '" + asset + "'";
-  const raw = await requestSearch({ ...required, query, pageToken: position.value.pageToken }, options);
+  // Google fixes the page at 10,000 rows, so a busy form's reply is far larger than other searches.
+  const raw = await requestSearch({ ...required, query, pageToken: position.value.pageToken, maxResponseBytes: maxSearchPageBytes }, options);
   if (!raw.ok) return raw;
-  const page = searchResultPage({ value: raw.value, maxRows: vendorPageSize });
+  const page = searchResultPage({ value: raw.value, maxRows: vendorPageSize, maxBytes: maxSearchPageBytes });
   if (!page.ok) return page;
   return projectPage({ rows: page.value.rows, nextToken: page.value.nextPageToken, position: position.value, asset, customerId });
 }
