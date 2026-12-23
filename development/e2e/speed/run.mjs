@@ -33,20 +33,30 @@ async function open({ batch }) {
   return web;
 }
 
-/** Cold: a restarted server and an empty browser cache for each page. */
+/** The sign-in link loads the dashboard: the first open after a restart, with an empty browser cache.
+ * The page's own cold open follows with the cache emptied again, on a server that has served one dashboard. */
 async function coldOpen({ batch, db, log, target }) {
   await batch.reset();
   let web;
-  let since = Date.now();
-  // The dashboard is what the sign-in link itself loads.
-  const first = await measureOpen({ page: log.page, db, log, go: async () => { web = await open({ batch }); return since; } });
-  if (target.screen === 'dashboard') return first;
+  const first = await measureOpen({ page: log.page, db, log, go: async () => {
+    web = await open({ batch });
+    // The navigation's own start, so the server's restart time is not counted.
+    return web.page.evaluate(() => Math.round(performance.timeOrigin));
+  } });
   await web.page.goto('about:blank');
-  return measureOpen({ page: log.page, db, log, go: async () => {
-    since = Date.now();
+  await emptyCache({ page: web.page });
+  const cold = await measureOpen({ page: log.page, db, log, go: async () => {
+    const since = Date.now();
     await web.page.goto(web.origin + '/#' + target.hash);
     return since;
   } });
+  return { first, cold };
+}
+
+async function emptyCache({ page }) {
+  const cdp = await page.context().newCDPSession(page);
+  try { await cdp.send('Network.clearBrowserCache'); }
+  finally { await cdp.detach(); }
 }
 
 async function warmRounds({ db, log, entries, rounds }) {
@@ -75,7 +85,7 @@ async function measureAll({ isolated, batch, trace, rounds }) {
   process.stdout.write('speed: seeded\n');
   const log = { ...requestLog({ page: web.page }), page: web.page };
   const entries = screens({ ids: data.ids }).map(target => ({ screen: target.screen, target, warm: [], misses: 0 }));
-  for (const entry of entries) entry.cold = await coldOpen({ batch, db: trace.db, log, target: entry.target });
+  for (const entry of entries) Object.assign(entry, await coldOpen({ batch, db: trace.db, log, target: entry.target }));
   process.stdout.write('speed: cold opens done\n');
   await warmRounds({ db: trace.db, log, entries, rounds });
   if (!entries.some(entry => entry.cold.usableMs !== null)) throw new Error('No page.open timing was recorded: is tracing on?');

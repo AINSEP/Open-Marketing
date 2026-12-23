@@ -30,6 +30,13 @@ function screenResult({ screen, cold, warm }) {
     slowestRequests: byRequest({ samples: all }).slice(0, 3), problems };
 }
 
+/** Every restart begins with one, so there is a sample per page opened cold. */
+function firstOpen({ samples }) {
+  return { ...stats({ values: samples.map(sample => sample.usableMs) }), quiet: stats({ values: samples.map(sample => sample.quietMs) }),
+    slowestRequests: byRequest({ samples }).slice(0, 3),
+    neverUsable: samples.filter(sample => sample.usableMs === null).length };
+}
+
 function breaches({ result, limits }) {
   const limit = { coldMs: limits.coldMs, warmP90Ms: limits.warmP90Ms, ...limits.screens[result.screen] };
   const found = [];
@@ -41,8 +48,12 @@ function breaches({ result, limits }) {
 
 export function report({ measured, limits, meta }) {
   const screens = measured.map(screenResult);
-  const requests = byRequest({ samples: measured.flatMap(entry => [...(entry.cold ? [entry.cold] : []), ...entry.warm]) });
-  return { ...meta, limitsMode: limits.mode, breaches: screens.flatMap(result => breaches({ result, limits })), screens, requests };
+  const firsts = measured.flatMap(entry => entry.first ? [entry.first] : []);
+  const first = firstOpen({ samples: firsts });
+  const requests = byRequest({ samples: [...firsts, ...measured.flatMap(entry => [...(entry.cold ? [entry.cold] : []), ...entry.warm])] });
+  const slowFirst = first.n && first.p90 > limits.coldMs ? ['first open after restart P90 ' + first.p90 + ' (limit ' + limits.coldMs + ')'] : [];
+  return { ...meta, limitsMode: limits.mode, breaches: [...slowFirst, ...screens.flatMap(result => breaches({ result, limits }))],
+    firstOpen: first, screens, requests };
 }
 
 const cell = value => value ?? '-';
@@ -52,8 +63,15 @@ const slow = list => list.map(item => '`' + item.label + '` ' + item.p95).join('
 const problems = found => Object.entries(found).map(([name, count]) => name + ' x' + count).join(', ');
 
 export function markdown({ result }) {
+  const first = result.firstOpen;
   return ['## Page speed', 'Commit ' + result.commit + '. Milliseconds until usable. ' + result.rounds
     + ' warm rounds; with about 20 samples P95 and P99 are close to the maximum, so read them with n.',
+  '### First open after a restart (dashboard)',
+  'Server just restarted and empty browser cache, through the sign-in link. The slowest thing a person meets.',
+  table({ head: ['page', 'n', 'P50', 'P90', 'max', 'quiet P90', 'slowest requests (P95)', 'never usable'],
+    rows: [['dashboard, first open', first.n, first.p50, first.p90, first.max, first.quiet.p90, slow(first.slowestRequests), first.neverUsable]] }),
+  '### Pages',
+  'Cold means: server restarted, dashboard opened once, then empty browser cache.',
   table({ head: ['page', 'cold', 'cold quiet', 'n', 'P50', 'P90', 'P95', 'P99', 'quiet P90', 'slowest requests (P95)', 'problems'],
     rows: result.screens.map(s => [s.screen, s.cold?.usableMs, s.cold?.quietMs, s.warm.n, s.warm.p50, s.warm.p90,
       s.warm.p95, s.warm.p99, s.quiet.p90, slow(s.slowestRequests), problems(s.problems)]) }),
