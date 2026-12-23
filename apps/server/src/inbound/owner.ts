@@ -14,7 +14,7 @@ import { guardUserText, redactUserText } from '@jini-ai/chat';
 import type { createRecentEvents } from '../recent-events.js';
 import { captureEventSchema, memorySnapshotSchema, recentEventsSchema, redactKeepingSafeIds, workspaceLanguagePath, workspaceLanguageSchema, type Locale } from '@open-marketing/contracts';
 import { productUsageSettingsSchema } from '@open-marketing/contracts';
-import type { ProductUsageHost } from '../composition/product-analytics.js';
+import type { UsageSwitch } from '../product-usage/settings.js';
 import type { UiFrontendPort } from '../ui-tools.js';
 import type { FrontendSessions } from './frontend.js';
 import type { AssistantRunRequest } from '@open-marketing/contracts';
@@ -66,7 +66,7 @@ export interface OwnerServices {
     conversations?: Conversations;
     ownerLanguage?: ReturnType<typeof bindOwnerLanguage>;
     /** The anonymous usage switch. */
-    usage?: Pick<ProductUsageHost, 'settings' | 'setSettings'>;
+    usage?: UsageSwitch;
     addons?: InspectableAddons;
     handleChartRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     /** Jini Scheduler fragment and declared assets. */

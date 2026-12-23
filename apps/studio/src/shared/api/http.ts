@@ -241,8 +241,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         usageSharing: {
             read: ({ signal }) => request({ dependencies: required, origin, path: usageSharingPath, method: 'GET', signal,
                 parse: value => parseBoundary({ schema: productUsageSettingsSchema, input: value.input }) }),
-            write: ({ enabled }) => request({ dependencies: required, origin, path: usageSharingPath, method: 'POST', body: { enabled },
-                parse: value => parseBoundary({ schema: productUsageSettingsSchema, input: value.input }) }),
+            write: ({ enabled }) => action({ name: 'om_usage_sharing_set', input: { enabled }, schema: productUsageSettingsSchema }),
         },
         browserState: input => request({ dependencies: required, origin, path: '/api/browser/state', method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserOwnerStateSchema, input: value.input }) }),
