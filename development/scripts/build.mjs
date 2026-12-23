@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, resolve, relative } from 'node:path';
+import { compressAssets } from './compress-assets.mjs';
 import { workspacePackages, sourceFiles } from './workspace.mjs';
 import { sourceDigest } from './source-digest.mjs';
 import { spawnFailure, toolSpawnOptions } from './tool-spawn.mjs';
@@ -13,7 +14,10 @@ const command = owner.name === '@open-marketing/studio' ? 'vite' : 'tsc';
 const args = command === 'vite' ? ['build','--sourcemap','--emptyOutDir'] : ['-p','tsconfig.json','--listEmittedFiles'];
 const built = spawnSync(command, args, { encoding: 'utf8', ...toolSpawnOptions() });
 if (built.status !== 0) { console.error(spawnFailure({ result: built })); process.exit(built.status ?? 1); }
-if (command === 'vite') console.log(built.stdout);
+if (command === 'vite') {
+  console.log(built.stdout);
+  console.log(`${compressAssets({ folder: resolve('dist/assets') }).length} files also saved compressed`);
+}
 const digest = sourceDigest({ root, owner });
 const emitted = new Set(built.stdout.split('\n').filter(line => line.startsWith('TSFILE: ')).map(line => relative(root,line.slice(8).trim()).replaceAll('\\','/')));
 const files = sourceFiles({ root, includeOutput: true }).filter(file => file.startsWith(owner.path + '/dist/') && (command === 'vite' || emitted.has(file)));

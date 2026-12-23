@@ -1,15 +1,14 @@
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { ResourceTable } from '@jini-ai/ui/resource-monitor';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
-import type { StudioApiPort } from '../../shared/api/index.js';
-import { useMemoryMonitor } from './memory-monitor.hooks.js';
+import { useMemoryMonitor, type MemoryMonitorProps } from './memory-monitor.hooks.js';
 
 type Monitor = ReturnType<typeof useMemoryMonitor>;
 
 /** A quiet info row for the settings menu; the full breakdown opens in a dialog. Hidden when the API cannot report memory. */
-export function MemoryMonitor(props: { api: StudioApiPort }) {
+export function MemoryMonitor(props: MemoryMonitorProps) {
   const t = useT();
-  const monitor = useMemoryMonitor({ api: props.api });
+  const monitor = useMemoryMonitor(props);
   if (!monitor.enabled) return null;
   return <>
     <button className="memory-chip" type="button" role="menuitem" tabIndex={-1} onClick={monitor.toggle} aria-label={monitor.chip.label} data-warning={monitor.chip.warning ? 'true' : undefined} aria-haspopup="dialog">

@@ -70,9 +70,10 @@ export function createStudioApp(required: StudioAppDependencies) {
       let reconnectVersion = 0;
       let signInRequired = false;
       const projections = createProjectionRevisions();
-      const addonsChanged = () => { if (!mounted) return; addonRevision++; paint(); };
+      const addonsChanged = () => { if (!mounted) return; source.sharedReads?.clear(); addonRevision++; paint(); };
       const connection = createFrontendConnection({ timers: required.runtime.timers, changed({ reload, reconnected }) {
         if (!mounted) return;
+        if (reload) source.sharedReads?.clear();
         if (reload && reconnected) { reconnectVersion++; addonRevision++; }
         if (reload) for (const projection of Object.values(projections)) projection.invalidate();
         paint();
