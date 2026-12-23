@@ -113,7 +113,7 @@ const reportingCooldownEvent = 'reporting.cooldown';
 /** Job evidence distinguishes account pressure from ordinary per-job retry backoff. */
 async function runReportingClaim(required: {
     claim: ClaimedJob; reporting: Pick<ReturnType<typeof bindReporting>, 'sync'>; outbox: JobRepoPort['outbox'];
-    unit: UnitOfWork; clock: ClockPort; observer: ObserverPort;
+    unit: UnitOfWork; clock: ClockPort; observer: ObserverPort; noteReason: ReturnType<typeof noteClaims>['noteReason'];
 }, options?: Parameters<JobHandler['handle']>[1]): Promise<Outcome<boolean>> {
     const { claim: { context, job, lease }, reporting, outbox, clock, unit } = required;
     const request = metricSyncRequestSchema.parse(job.payload);
@@ -145,6 +145,7 @@ async function runReportingClaim(required: {
     const completion = reportingCompletion({ result, egress, now, attempt: lease.attempts, until });
     const recorded = await recordFailure({ database: unit, clock, context, jobId: lease.id, result, egress, completion });
     if (!recorded.ok) return recorded;
+    required.noteReason({ jobId: lease.id, reason: result ?? { error: { code: 'unavailable' } } });
     const settled = await outbox.complete({ ...fence, now: clock.now({}) }, completion);
     return { ok: true, value: settled };
 }
@@ -182,7 +183,7 @@ function reportingCompletion(required: { result: Outcome<unknown> | null; egress
  * Unbound email fails permanently without quota reservation; each handler retains its retry policy.
  * @complexity O(1) time and space: at most twelve entries, no I/O until dispatch. */
 function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { registry: JobHandlerRegistry; outbox: JobRepoPort['outbox'];
-    claimOf: ReturnType<typeof noteClaims>['claimOf'] }): void {
+    claimOf: ReturnType<typeof noteClaims>['claimOf']; noteReason: ReturnType<typeof noteClaims>['noteReason'] }): void {
     const { alerts, halt, creative, reporting, organicSchedules } = required;
     const { privacy } = required;
     const entries: (Pick<JobHandler, 'handle' | 'handleClaim'> & { name: string })[] = [
@@ -313,7 +314,7 @@ export function createFormWorkers(required: {
     const registry = createJobHandlerRegistry({ maxHandlers: 12, maxActive: 1 });
     const repo = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
     const claims = noteClaims({ dispatcher: registry, clock: required.clock });
-    registerWorkers({ ...required, registry, outbox: claims.noteOutbox({ outbox: repo.outbox }), claimOf: claims.claimOf });
+    registerWorkers({ ...required, registry, outbox: claims.noteOutbox({ outbox: repo.outbox }), claimOf: claims.claimOf, noteReason: claims.noteReason });
     const service = createJobService({ repo, dispatcher: claims.dispatcher, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy,
         authorization: { async authorize(input) {
             try { const job = decode({ ...input, expectedContext: required.context });

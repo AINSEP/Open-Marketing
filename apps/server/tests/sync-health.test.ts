@@ -2,12 +2,16 @@
 import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
+import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { createNoopTracker } from '@jini-ai/diagnostics/observability';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
 import { createSqlCredentialAudit } from '@open-marketing/credentials';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { bindReporting } from '../src/composition/reporting.js';
 import { syncWaiting } from '../src/composition/sync-health.js';
 import { createFormWorkers } from '../src/composition/workers.js';
+import { savedErrors } from '../src/observability/error-text.js';
+import { createTiming } from '../src/observability/timing.js';
 import { savedResultsDefinition } from '../src/om-tools.js';
 
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' },
@@ -22,7 +26,7 @@ function value<T>({ result }: { result: Outcome<T> }): T {
     return result.value;
 }
 
-function fixture(_input: Record<string, never>) {
+function fixture({ jobSpan }: { jobSpan?: ReturnType<typeof createTiming>['job'] }) {
     const native = new Database(':memory:');
     for (const migration of ['../../../features/jobs/migrations/0001_jobs.sql', '../../../features/measure/migrations/0003_metrics.sql',
         '../../../features/measure/migrations/0006_metrics_partition.sql', '../migrations/0006_alerts.sql',
@@ -43,7 +47,7 @@ function fixture(_input: Record<string, never>) {
         schedule: () => () => {} }, { connections: database.workspace, accounts: { bindings: {
             async listAccountBindings() { return { ok: true, value: { items: [binding], cursor: null } }; },
         } } });
-    const worker = createFormWorkers({ context, clock, ids, observer, unit: database.unit, reporting,
+    const worker = createFormWorkers({ context, clock, ids, observer, unit: database.unit, reporting, jobSpan,
         forms: { async accept() { throw new Error('Unexpected forms job'); } },
         schedule() { throw new Error('Unexpected worker scheduling'); } });
     /** One scheduled fetch answered with the given platform failure. */
@@ -101,5 +105,17 @@ it('stays quiet about a short failure and names a connection waiting for a new s
         expect(await f.waiting()).toBe(false);
         f.native.prepare("UPDATE om_credential_connection SET status='reconnect_required'").run();
         expect(await f.problems()).toEqual([expect.objectContaining({ reason: 'sign_in_expired', retrying: false })]);
+    } finally { await f.close(); }
+});
+
+it('saves the code and reason of a refused fetch with the failed job', async () => {
+    const reportError = vi.fn();
+    const port = savedErrors({ port: { ...createNoopObservabilityPort({}), reportError } });
+    const f = fixture({ jobSpan: createTiming({ tracker: createNoopTracker({}), port }).job });
+    try {
+        await f.fetchFails({ code: 'forbidden', syncId: 'first' });
+        expect(reportError.mock.calls.map(([report]) => ({ message: report.error.message, ...report.context })))
+            .toEqual([{ message: 'Fixture refusal', operation: 'job.run', level: 'error', label: 'measure.sync_metrics',
+                attributes: { 'om.error': 'JobError', 'om.code': 'forbidden' } }]);
     } finally { await f.close(); }
 });
