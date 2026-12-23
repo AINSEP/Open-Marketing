@@ -6,6 +6,7 @@ import { EMPTY_COMMAND_INPUT_SCHEMA } from '@jini-ai/core/tool-command-validatio
 import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
 import { agentPluginUsageItemSchema, boundedJsonSchema, toolDisplayNameSchema, toolFailureDetails, type CallContext, type Outcome } from '@open-marketing/contracts';
 import type { AddonGuideDefinition } from '../om-tools/addons.js';
+import type { UnknownToolRecord } from '../om-tools/unknown-tool.js';
 import { withPluginSearch, type PluginSearchMetadata } from './plugin-catalog-search.js';
 import { omInputExamples } from '../om-tools/input-examples.js';
 import type { OmToolDefinition, OmTools } from '../om-tool-types.js';
@@ -17,6 +18,7 @@ export type SurfaceCommand = Parameters<CommandSurfaceHost<Caller>['dispatch']>[
 type Dependencies = Pick<OmTools, 'dispatch'> & {
     catalog(required: { context: CallContext; signal?: AbortSignal }): Promise<Outcome<readonly OmToolDefinition[]>>;
     pages?: ReturnType<typeof createResultPages>;
+    unknownTool?: UnknownToolRecord;
 };
 
 export function bindOmCommandSurface(required: CommandSurfaceHost<Caller>) {
@@ -111,11 +113,29 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
         const oldest = catalogs.keys().next().value;
         if (catalogs.size > 8 && oldest !== undefined) catalogs.delete(oldest);
         const reply = await entry.call(request, { context: { callContext, operationId } });
+        // The surface refuses a name it does not hold before any dispatch, so only this place sees it.
+        const asked = reply.isError ? unknownName({ request, commands, tools: entry.tools }) : undefined;
+        if (asked !== undefined) required.unknownTool?.({ context: callContext, name: asked });
         const definitions = found.value;
         const attributed = withToolPlugin({ request, callContext, definitions, reply });
         const projected = pages.project({ owner, name: request.name, reply: attributed });
         return withToolDisplayName({ request, definitions, reply: projected });
     } };
+}
+
+/** The tool a call asked for, when nothing has that name. A gateway call names it in `toolId`. */
+function unknownName({ request, commands, tools }: {
+    request: Omit<Request, 'callContext' | 'operationId'>; commands: readonly SurfaceCommand[];
+    tools: readonly { name: string }[];
+}): string | undefined {
+    const commandIds = commands.map(({ id }) => id);
+    if (request.name !== META_TOOLS.execute && request.name !== META_TOOLS.executeReadonly) {
+        const known = [...commandIds, ...tools.map(({ name }) => name)];
+        return known.includes(request.name) ? undefined : request.name;
+    }
+    const input = request.input;
+    const asked = input && typeof input === 'object' && 'toolId' in input ? input.toolId : undefined;
+    return typeof asked === 'string' && !commandIds.includes(asked) ? asked : undefined;
 }
 
 /** The describe response carries a presentation label alongside the Jini catalog reply. */

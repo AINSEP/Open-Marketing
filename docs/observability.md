@@ -23,6 +23,9 @@ of an outbound call, never its host.
 An assistant run records its provider, model, retries, waiting times and the token counts the provider reported, and each
 tool call records the tool's name. A count nobody reported is left out. An export gets these too.
 
+A call to a tool name that does not exist is recorded as a failed tool call under that name, masked and cut to 96
+characters. A name is recorded once a minute, and at most twenty names a minute.
+
 A run through a command line AI also records, in the local log only, when the tool was started, began waiting for its
 model, and first thought, used a tool and wrote text. Each step lasts from the one before, to show where the wait was. A
 tool kept running from an earlier message has no start steps. A stopped run records none.
