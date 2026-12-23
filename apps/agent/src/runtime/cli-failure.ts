@@ -34,11 +34,16 @@ export function errorEventFailure({ payload }: { payload: unknown }): ServiceFai
  return serviceFailure({ text: [event?.code, event?.error?.code, event?.message].filter(Boolean).join(' ') });
 }
 
+/** A closing `|<epoch seconds>` is a limit's reset time, but its ten digits alone read as a phone number. */
+const resetStamp = /\|[12]\d{9}$/u;
+
 export function redactCliDetail({ text, exactSecrets }: { text?: string; exactSecrets: readonly (string | undefined)[] }): string | undefined {
  if (!text) return;
- const plain = diagnosticText({ text });
+ const plain = diagnosticText({ text }).trimEnd();
+ const stamp = resetStamp.exec(plain)?.[0] ?? '';
  const normalized = exactSecrets.map(secret => secret && diagnosticText({ text: secret }));
- return redactSecrets({ input: plain }, { exactSecrets: normalized, policy: 'aggressive' }).trim() || undefined;
+ const redacted = redactSecrets({ input: plain.slice(0, plain.length - stamp.length) }, { exactSecrets: normalized, policy: 'aggressive' });
+ return (redacted + stamp).trim() || undefined;
 }
 
 /** The service's own wording from an error event, redacted and bounded. Without it a refusal Jini cannot
