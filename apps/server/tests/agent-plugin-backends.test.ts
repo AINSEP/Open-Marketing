@@ -41,6 +41,7 @@ import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
 import type { NeutralCampaignLaunch } from '@open-marketing/campaigns';
 import { bindPausedCampaignDeployment } from '../src/composition/campaigns.js';
 import { handleOwnerRequest } from '../src/inbound/owner.js';
+import { isUnsentRefusal } from '../src/om-tools/unsent-refusal.js';
 
 /** Captured approval evidence; each fixture owns its audit records. */
 function answerAudit() {
@@ -660,10 +661,7 @@ function socialVendor(required: { failLinkedIn?: boolean; failRead?: boolean; in
         if (required.loseBudgetWrite && String(init?.body).startsWith('daily_budget=')) throw new Error('Fixture write reply lost');
         const launch = isMeta && required.activation ? activationResponse({ key, rows, init }) : null;
         if (launch) return launch;
-        if (init?.method === 'GET') {
-            if (required.failRead) throw new Error('Fixture read unavailable');
-            return Response.json(rows.get(key) ?? {});
-        }
+        if (init?.method === 'GET') return fixtureRead({ row: rows.get(key) }, { fail: required.failRead });
         if (!isMeta) return linkedInCreate({ key, body: String(init?.body), rows, id: String(++linkedin), fail: required.failLinkedIn });
         const reply = await required.metaReply?.({ step: key });
         if (reply) return reply;
@@ -1565,6 +1563,21 @@ it('labels the admitted publishing capability and dispatches through the outbox'
         expect(f.calls).toHaveLength(1); expect(f.native.prepare('SELECT id FROM job').all()).toHaveLength(1);
         expect(await tool.invoke({ context, input })).toMatchObject({ ok: false, error: { code: 'conflict' } });
         expect(f.factories()).toBe(1); expect(f.calls).toHaveLength(1);
+    } finally { f.close(); }
+});
+
+it('does not call a repeat of a sent plugin write unsent after its plugin is disabled', async () => {
+    const f = await capabilityFixture({ capabilities: [capabilityRow({ capabilityId: 'organic.publish.v1', effects: ['write'] })],
+        output: { status: 'published', postId: 'fixture-post' } });
+    const input = { operationId: 'sent-then-disabled', connectionId: 'connection', accountId: '123', arguments: { text: 'Exact update', languageCode: 'en' } };
+    try {
+        const tool = value({ result: await f.binding.definitions({ context }) }).find(tool => tool.name === 'vendor_fixture_sixth_organic_publish_v1')!;
+        expect(await tool.invoke({ context, input })).toEqual({ ok: true, value: f.output });
+        f.states.set('fixture-sixth', { ...f.states.get('fixture-sixth')!, enabled: false });
+        const repeat = await tool.invoke({ context, input });
+        expect(repeat).toMatchObject({ ok: false, error: { message: expect.not.stringContaining(unsentRequestDetail) } });
+        expect(isUnsentRefusal({ result: repeat })).toBe(false);
+        expect(f.calls).toHaveLength(1);
     } finally { f.close(); }
 });
 
@@ -2530,3 +2543,8 @@ it('hubspot tools reach the fake service with the brokered token and carry the a
         expect(f.fake.state.contacts.size).toBe(2);
     } finally { f.close(); }
 });
+
+function fixtureRead({ row }: { row: unknown }, { fail }: { fail?: unknown } = {}): Response {
+    if (fail) throw new Error('Fixture read unavailable');
+    return Response.json(row ?? {});
+}

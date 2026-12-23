@@ -129,7 +129,7 @@ async function publishEvent({ state, deps, event, tool, bytes }: {
 function providerEvent(required: { event: ProviderTurnEvent; state: ModelRun; deps: ModelDependencies; exactSecrets?: readonly string[] }): void {
     if (!active(required)) return;
     if (required.event.type === 'error') {
-        required.state.serviceFailure ??= errorEventFailure({ payload: { message: required.event.message, error: { code: required.event.code ?? '' } } });
+        required.state.serviceFailure ??= errorEventFailure({ payload: required.event });
         throw new Error('Model provider unavailable');
     }
     if (required.event.type === 'text_delta') {

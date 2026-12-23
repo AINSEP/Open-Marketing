@@ -19,6 +19,7 @@ import { withGeneration, type FederationGenerationHost, type RemoteCall } from '
 import { toolGenerationsSchema, type ToolGeneration } from './addon-generation-hint.js';
 import type { WorkspaceDocumentReader } from '../runs.js';
 import { parseRemoteTools, type RemoteTool } from './addon-mcp-descriptors.js';
+import { claimedOperation, refusedBeforeJob } from '../om-tools/unsent-refusal.js';
 
 /** Native I/O is supplied by serve; protocol parsing/fencing belongs to the federation package. */
 export interface AddonFederationEffects {
@@ -133,6 +134,14 @@ function assertScope(required: { context: CallContext; expected: CallContext }):
 }
 function denied<T>(): Outcome<T> {
   return { ok: false, error: { code: 'forbidden', message: 'Federation connection unavailable or changed', retryable: false } };
+}
+
+/** A write refused before its job exists was not sent; a read reports its refusal as it is. */
+function refusedCall({ dependencies, policy }: { dependencies: Dependencies; policy: OmToolDefinition['policy'] },
+  input: Parameters<OmToolDefinition['invoke']>[0]): Promise<Outcome<never>> {
+  const result = denied<never>();
+  if (result.ok || policy === 'read' || !dependencies.jobs) return Promise.resolve(result);
+  return refusedBeforeJob({ result, history: dependencies.jobs.history }, { context: input.context, operationId: claimedOperation(input) });
 }
 
 /** Use the existing broker and, for hosted connections, rediscover the authenticated catalog.
@@ -366,13 +375,14 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
       if (!parsed.ok) return parsed;
       return validate(parsed.value.arguments).valid ? parsed : { ok: false, error: { code: 'invalid_input', message: 'MCP arguments invalid', retryable: false } }; },
     async invoke(input) {
-      if (required.unavailable || !sameScope({ context: input.context, expected: required.dependencies.context })) return denied();
+      if (!sameScope({ context: input.context, expected: required.dependencies.context })) return denied();
       const parsed = schema.safeParse(input.input);
-      if (!parsed.success || !validate(parsed.data.arguments).valid) return denied();
+      if (required.unavailable || !parsed.success || !validate(parsed.data.arguments).valid)
+        return refusedCall({ dependencies: required.dependencies, policy }, input);
       const execute = () => invokeDiscovered({ ...required, context: input.context, input: parsed.data, signal: input.signal });
       if (policy === 'read') return execute();
-      if (policy === 'internal' || ((policy === 'spend' || policy === 'generation') && !input.reviewed)) return denied();
-      if (!required.dependencies.jobs) return denied();
+      const unapproved = policy === 'internal' || ((policy === 'spend' || policy === 'generation') && !input.reviewed);
+      if (unapproved || !required.dependencies.jobs) return refusedCall({ dependencies: required.dependencies, policy }, input);
       return required.dependencies.jobs.dispatch({ context: input.context, pluginId: binding.connection.pluginId ?? binding.connection.connectionId,
         input: { ...parsed.data, connectionId: binding.connection.connectionId, accountId: null }, execute });
     } };

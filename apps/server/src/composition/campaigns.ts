@@ -13,7 +13,7 @@ import type { MediaLibrary } from '@open-marketing/media-library';
 import { catalogAuditPort } from './catalog.js';
 import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
-import { refusedBeforeJob } from '../om-tools/unsent-refusal.js';
+import { neverDispatched, refusedBeforeJob } from '../om-tools/unsent-refusal.js';
 import { bindAgentPluginJobs, checkDestinationReview, zeroHandoffCampaignHalt } from './agent-plugin-backends.js';
 import { bindCampaignEditGuard, bindCampaignEditRepo } from './campaign-edit.js';
 import type { DestinationReview } from './agent-plugin-backends.js';
@@ -291,10 +291,15 @@ export function bindPausedCampaignDeployment(required: {
         if (!draft.ok) return draft;
         return { ok: true as const, value: { request, payload: payload.data } };
     }
+    async function refusedLaunch({ result }: { result: Extract<Outcome<unknown>, { ok: false }> }, input: Parameters<OmToolDefinition['invoke']>[0]): Promise<Outcome<unknown>> {
+        if (result !== zeroHandoffCampaignHalt) return refusedBeforeJob({ result, history: jobs.history }, input);
+        // The halt proves nothing was sent only on a first attempt; a copy is reported as unknown.
+        return await neverDispatched({ history: jobs.history }, input) ? result : { ...result };
+    }
     /** Immutable intent and enqueue are one outbox row; claimed/unknown identities never replay. */
     async function deploy(input: Parameters<OmToolDefinition['invoke']>[0]): Promise<Outcome<unknown>> {
         const launch = await checkedLaunch(input);
-        if (!launch.ok) return launch === zeroHandoffCampaignHalt ? launch : refusedBeforeJob({ result: launch, history: jobs.history }, input);
+        if (!launch.ok) return refusedLaunch({ result: launch }, input);
         const { request, payload } = launch.value;
         return jobs.dispatch({ context: input.context, pluginId: 'om-campaigns', input: { operationId: request.envelope.operationId, connectionId: name, accountId: null, arguments: { intent: 'deploy-paused', request: payload } },
             execute: async ({ jobId }) => {

@@ -19,17 +19,19 @@ export function nativeErrorText({ error }: { error: unknown }): string | undefin
  return code && !message.includes(code) ? code + ': ' + message : message;
 }
 
-const errorEventSchema = z.object({ message: z.string().catch(''), error: z.object({ code: z.string() }).optional().catch(undefined) });
+const errorEventSchema = z.object({ message: z.string().catch(''), code: z.string().optional().catch(undefined),
+ error: z.object({ code: z.string() }).optional().catch(undefined) });
 
 /** Jini's reading of an error or failed-run text. Never give it reply text or Open Marketing's own messages. */
 export function serviceFailure({ text }: { text?: string }): ServiceFailure | undefined {
  return (text && classifyAgentServiceFailure({ text })) || undefined;
 }
 
-/** A CLI error event names its cause in the message, the vendor code, or both. */
+/** An error event names its cause in the message, a vendor code, or both. CLI events nest the code;
+ * Jini's HTTP providers send it beside the message, though ProviderTurnEvent does not declare it. */
 export function errorEventFailure({ payload }: { payload: unknown }): ServiceFailure | undefined {
  const event = errorEventSchema.safeParse(payload).data;
- return serviceFailure({ text: [event?.error?.code, event?.message].filter(Boolean).join(' ') });
+ return serviceFailure({ text: [event?.code, event?.error?.code, event?.message].filter(Boolean).join(' ') });
 }
 
 export function redactCliDetail({ text, exactSecrets }: { text?: string; exactSecrets: readonly (string | undefined)[] }): string | undefined {

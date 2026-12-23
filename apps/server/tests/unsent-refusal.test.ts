@@ -30,3 +30,11 @@ it.each([
     expect(result).toBe(original);
     expect(result.ok || isUnsentRefusal({ result })).toBe(false);
 });
+
+it('drops an existing mark when the operation already has a job', async () => {
+    const marked = unsentRefusal({ result: failure({ code: 'conflict' }) });
+    if (marked.ok) throw new Error('Expected a refusal');
+    const result = await refusedBeforeJob({ result: marked, history: hasJob }, { context, operationId: 'first' });
+    expect(result).toEqual(marked);
+    expect(result.ok || isUnsentRefusal({ result })).toBe(false);
+});

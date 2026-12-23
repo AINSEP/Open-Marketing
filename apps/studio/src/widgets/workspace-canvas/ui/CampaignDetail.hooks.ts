@@ -15,6 +15,7 @@ type Editor = { row: StudioRow; original: EditFields; fields: EditFields };
 type AdField = 'creativeId' | 'destinationUrl' | 'headline' | 'primaryText' | 'description' | 'callToAction';
 const stale = 'This campaign changed while you were editing. Reload the latest version before saving.';
 const unknown = 'We couldn’t verify the change. Check status before trying again.';
+const maybePaused = 'The pause may already have taken effect. It is safe to try again.';
 /** `om_campaign_pause` receipt: paused only when the ad platform's readback says so. */
 const pauseReceiptSchema = z.strictObject({ campaignId: idSchema, status: z.enum(['paused', 'unknown']), remoteCampaigns: z.int().min(1).max(100) });
 
@@ -93,7 +94,7 @@ export function useCampaignDetail({ row, api, runtime, refresh, startEditing }: 
     if (busy) return;
     setNotice(''); setStatus('');
     const result = await writes.run({ task: () => operation.run({ name: 'om_campaign_pause', input: { campaignId: row.id }, target: row.id, schema: pauseReceiptSchema }) });
-    if (!result.ok) { setNotice(errorMessage({ code: result.error.code, message: result.error.message })); return; }
+    if (!result.ok) { setNotice(pauseFailure({ code: result.error.code, message: result.error.message })); return; }
     if (result.value.status === 'paused') setStatus('Paused at the ad platform.'); else setNotice(unknown);
     refresh();
   }
@@ -113,6 +114,11 @@ export function errorMessage({ code, message }: { code: string; message: string 
   if (code === 'cancelled') return 'No changes were made.';
   if (code === 'unavailable') return unknown;
   return message;
+}
+
+/** A stopped pause call may already have reached the ad platform, so it never says nothing changed. */
+function pauseFailure({ code, message }: { code: string; message: string }) {
+  return code === 'cancelled' || code === 'expired' ? maybePaused : errorMessage({ code, message });
 }
 
 function useCampaignImages({ api, runtime, editing }: Omit<Props, 'row' | 'refresh'> & { editing: boolean }) {
