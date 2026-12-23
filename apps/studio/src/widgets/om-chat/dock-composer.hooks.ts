@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react';
+import { useT } from '@jini-ai/ui';
 import { useComposerDiscoverySelect } from '@jini-ai/admin/shell/components/AssistantDock/hooks/composer-discovery.hooks';
 import { useRunContext } from '@jini-ai/admin/shell/components/AssistantDock/hooks/run-context.hooks';
 import { useSelectedAgentAuthWarning } from '@jini-ai/admin/shell/components/AssistantDock/hooks/use-selected-agent-auth-warning.hooks';
@@ -12,13 +13,17 @@ import { goToRoute } from '../../shared/ui/route-location.js';
 type Hooks = AssistantDockBinding['state']['hooks'];
 const addOnsRoute = '#/addons/agent-plugins';
 
-export const useDockDiscovery: Hooks['useDiscoverySelect'] = input => useComposerDiscoverySelect({
-  ...input,
-  navigate: route => { goToRoute({ route }); },
-  resolveRoute: ({ itemId }) => itemId === connectAccountItem.id ? addOnsRoute : null,
-  // The assistant loads the enabled skill through the server's scoped add-on catalog.
-  loadSkillDraft: async ({ toolId }) => 'Use the enabled skill with ID ' + toolId + ' from the add-on catalog.\n\n',
-});
+/** A picked skill is written into the box by its name, in the person's language: it is their message. */
+export const useDockDiscovery: Hooks['useDiscoverySelect'] = input => {
+  const t = useT();
+  return useComposerDiscoverySelect({
+    ...input,
+    navigate: route => { goToRoute({ route }); },
+    resolveRoute: ({ itemId }) => itemId === connectAccountItem.id ? addOnsRoute : null,
+    // The assistant loads the enabled skill through the server's scoped add-on catalog.
+    loadSkillDraft: async ({ toolId }) => t('Use the skill “{name}”.', { name: input.composerCapabilities.byItemId.get(toolId)?.item.label ?? toolId }) + '\n\n',
+  });
+};
 
 export const useDockVoiceInput: Hooks['useComposerVoiceInput'] = () => useDockHost().voice;
 
