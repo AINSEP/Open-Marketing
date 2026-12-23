@@ -17,6 +17,7 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "integrations_plugin_secret_clear": {"pluginId": "example-plugin"},
     "integrations_plugin_secret_status": {"pluginId": "example-plugin"},
     "integrations_request_connection": {"pluginId": "example-plugin","target": "credential_123"},
+    "media_import_file": {"path": "generated-preview.png"},
     "media_import_from_url": {"url": "https://example.com/image.png","provenance": {"operationId": "record_123","source": "owner-supplied","prompt": null,"model": null,"seed": null,"cost": null,"vendorTerms": null,"rights": {"evidenceId": "record_123","license": "owner-approved","permittedUses": ["marketing"]}}},
     "media_share": {"mediaId": "example-media"},
     "media_share_revoke": {"mediaId": "example-media","provider": "example-provider"},
