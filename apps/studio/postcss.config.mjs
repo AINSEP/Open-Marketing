@@ -4,6 +4,7 @@
  * A PostCSS config reaches the build, the dev server and the browser tests alike. */
 const kitTooltipBubbleOnly = {
   postcssPlugin: 'om-kit-tooltip-bubble-only',
+  /** @param {{ selector: string }} rule */
   Rule(rule) {
     if (rule.selector === ':where(.jini-tooltip)') rule.selector = ':where(.jini-tooltip:not([data-tooltip]))';
   },
