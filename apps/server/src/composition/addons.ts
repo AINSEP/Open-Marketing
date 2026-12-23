@@ -74,6 +74,7 @@ function agentDiscovery({ manifest }: { manifest: unknown }): AddonDescription['
 }
 
 type CatalogPackageLookup = { pluginId: string; catalog?: AddonSummary };
+type PluginStateLookup = { context: CallContext; pluginId: string; catalog: AddonSummary; bundled: boolean };
 type PackageIdentity = Pick<InstalledAgentPlugin, 'archiveDigest' | 'pluginId' | 'packageRoot'>;
 type PackageFiles = PackageIdentity & Pick<InstalledAgentPlugin, 'files'>;
 type DeclarationPackage = PackageFiles & { raw: string };
@@ -173,6 +174,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     const builtInCharts = new Set<string>();
     /** Every tool call lists the catalog; an installed revision's declarations are read once. */
     const catalogDisplays = createReadCache<Awaited<ReturnType<typeof agentCatalogDisplay>>>({ limit: 500 });
+    /** The tool catalog reads plugin state on every tool request, and reading a package's files is the slow part. */
+    const packageStates = createReadCache<Awaited<ReturnType<typeof readPackageState>>>({ limit: 500 });
     const failedCatalogs = new Set<string>();
     let bundledDefaults: ReadonlyMap<string, BundledDefault> = new Map();
     const addons: InspectableAddons = { ...service, list: listWithOrigin,
@@ -300,7 +303,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             const record = Object.hasOwn(plugins, pluginId) ? plugins[pluginId] : undefined;
             if (!record?.enabled) return null;
             const lookup = { ...input, pluginId, catalog: row, bundled: record.origin === 'bundled' };
-            return options?.metadataOnly ? readPluginDeclarations(lookup) : readPluginState(lookup);
+            return options?.metadataOnly ? readPluginDeclarations(lookup) : readListedPluginState(lookup);
         }
     }
 
@@ -312,18 +315,35 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return { enabled: true, bundled: input.bundled, revision: plugin.archiveDigest, metadata };
     }
 
-    async function readPluginState(input: { context: CallContext; pluginId: string; catalog: AddonSummary; bundled: boolean }): Promise<AgentPluginState> {
+    async function readPluginState(input: PluginStateLookup): Promise<AgentPluginState> {
+        return pluginState({ lookup: input, files: await readPackageState(input) });
+    }
+
+    /** For listing only: an installed revision's files are read once, until a package changes. The catalog
+     * switch, the activation record and saved settings are read every time. Running a tool reads afresh. */
+    async function readListedPluginState(input: PluginStateLookup): Promise<AgentPluginState> {
+        const files = await packageStates.read({ key: JSON.stringify([input.catalog.id, input.catalog.revision]), build: () => readPackageState(input) });
+        return pluginState({ lookup: input, files: structuredClone(files) });
+    }
+
+    /** What the installed files alone say about a plugin. */
+    async function readPackageState(input: CatalogPackageLookup) {
         const plugin = await credentialPackage(input);
         const { manifest, metadata, capabilities } = await installedDeclarations({ plugin });
         const entryPath = 'io.github.ainsep.openmarketing/dist/index.mjs';
-        const [entry, effects, configured] = await Promise.all([
+        const [entry, effects] = await Promise.all([
             plugin.files.includes(entryPath) ? lifecycle.assertContainedOnDisk({ packageRoot: plugin.packageRoot, entryPath }) : undefined,
             agentEffects({ plugin, manifest }),
-            withConversionSettings({ ...input, db: required.db, metadata: metadata.hostedMcp === true
-                ? { ...metadata, displayName: plugin.displayName ?? plugin.pluginId } : metadata }),
         ]);
-        return { enabled: true, bundled: input.bundled, revision: plugin.archiveDigest, displayName: input.catalog.name, metadata: configured,
-            entryUrl: entry && pathToFileURL(entry).href, capabilities, effects: addonToolEffectsSchema.parse([...new Set(effects)]) };
+        return { revision: plugin.archiveDigest, entryUrl: entry && pathToFileURL(entry).href, capabilities,
+            metadata: metadata.hostedMcp === true ? { ...metadata, displayName: plugin.displayName ?? plugin.pluginId } : metadata,
+            effects: addonToolEffectsSchema.parse([...new Set(effects)]) };
+    }
+
+    async function pluginState(input: { lookup: PluginStateLookup; files: Awaited<ReturnType<typeof readPackageState>> }): Promise<AgentPluginState> {
+        const { lookup, files } = input;
+        const metadata = await withConversionSettings({ ...lookup, db: required.db, metadata: files.metadata });
+        return { enabled: true, bundled: lookup.bundled, displayName: lookup.catalog.name, ...files, metadata };
     }
 
     /** Project origin and display metadata for the current catalog revision.
@@ -522,6 +542,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
 
     function dropPackageReads(): void {
         catalogDisplays.clear();
+        packageStates.clear();
         pageVerdicts.clear();
         pageChecks.clear();
         packageGeneration += 1;

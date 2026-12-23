@@ -12,7 +12,9 @@ leaving. Errors and timeouts count as failures.
 
 Names, route templates (such as `GET /api/campaigns/:id`), statement kinds and table names, times and outcomes.
 Never request bodies, query values, record ids in labels, access tokens, prompts, chat text, email addresses or client data.
-Error messages are the one kind of free text kept, on this computer only and masked (see Errors and memory).
+Error messages and stacks are the one kind of free text kept, masked, and also sent by an export when one is set up (see Errors and memory).
+Masking removes keys, passwords, email addresses, phone numbers and home folders. An error that quotes a sentence is kept,
+and sent, with that sentence.
 
 An outbound call records the other side's host and port and the reply status, never the path or query. This includes
 sign-ins and the sites the assistant searches and reads, so their host names are in the log on this computer. An export gets the method, status and time
@@ -21,7 +23,18 @@ of an outbound call, never its host.
 An assistant run records its provider, model, retries, waiting times and the token counts the provider reported, and each
 tool call records the tool's name. A count nobody reported is left out. An export gets these too.
 
-A job a worker claims also records how long it had been due, which attempt it was and how many retries came before it.
+A model's request for a tool that is refused before the tool starts (wrong input, not allowed, a failed check) is
+recorded as a failed tool call with its error code. An approval card that is waiting or declined shows as the approval
+step only.
+
+A call to a tool name that does not exist is recorded as a failed tool call under that name, masked and cut to 96
+characters. A name is recorded once a minute, and at most twenty names a minute.
+
+A run through a command line AI also records, in the local log only, when the tool was started, began waiting for its
+model, and first thought, used a tool and wrote text. Each step lasts from the one before, to show where the wait was. A
+tool kept running from an earlier message has no start steps. A stopped run records none.
+
+A job a worker claims also records how long it had been due, which attempt it was and how many retries came before it. A job queued while a request or another job was being traced runs under that trace.
 
 ## On this computer (on by default)
 
@@ -76,7 +89,7 @@ The local log's `errors` table gets one row for a request that ends in 500 or th
 
 The server log line for a failed assistant run or tool call has its error number, step and class, without the message.
 
-An outside export is given the error's class or code only, never the message or stack, masked or not.
+An outside export is given the same: class, code, message and stack, hidden by the same rules. The causes of an error are listed under its stack, and your home folder or any other account's is written as `~`. In the export the text is in the `exception.message` and `exception.stacktrace` attributes of an `error …` span, continued in `.2`, `.3` and so on. Hiding does not recognise names or ordinary sentences, so an error message that quotes something you or a provider wrote is sent as written. Prompts, chat records and contact records are not exported.
 
 `resource_samples` gets the server process's memory every 30 seconds and at assistant run and turn boundaries. The desktop app's own processes are not sampled.
 

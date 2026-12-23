@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { RunLifecycle } from '@jini-ai/daemon';
-import { assistantFailureDetailMaxChars, type CliSession } from '@open-marketing/contracts';
+import { assistantFailureDetailMaxChars, type CliRunReport, type CliSession } from '@open-marketing/contracts';
 import type { CliTurnRunner } from './model.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
 import { nativeAttemptEvidence, nativeUsage } from './cli-session.js';
@@ -9,10 +9,12 @@ import { errorEventDetail, errorEventFailure, errorEventRefusal, redactedErrorTe
 type Input = Parameters<CliTurnRunner['run']>[0];
 type Evidence = ReturnType<typeof nativeAttemptEvidence>;
 type Identity = Pick<CliSession, 'sessionKey' | 'systemDigest' | 'screenDigest'>;
+type CliStages = NonNullable<CliRunReport['stages']>;
+export type ReachStage = (required: { name: string }) => void;
 export type CliProgress = 'bridge_ready' | 'bridge_failed' | 'bridge_closed' | 'tool_started' | 'tool_completed'
  | 'child_spawned' | 'child_error' | 'child_exited' | 'lifecycle_terminal' | 'lifecycle_interrupted' | 'cancel_failed' | 'finish_failed';
 export type CliAttemptProgress = { outcome: CliProgress; detail?: never } | { outcome: 'native_error'; category: Failure['category']; detail: string };
-type Attempt = { input: Input; runId: string; resume?: CliSession; lifecycle: RunLifecycle;
+type Attempt = { input: Input; runId: string; resume?: CliSession; lifecycle: RunLifecycle; reached: ReachStage;
  trace(required: CliAttemptProgress): void;
  exactSecrets: readonly (string | undefined)[];
  detail(required: { message?: string }): string | undefined;
@@ -21,8 +23,26 @@ type Attempt = { input: Input; runId: string; resume?: CliSession; lifecycle: Ru
 type Result = { retry: true; detail?: string; category?: Failure['category'] } | { retry: false; session?: CliSession };
 const cliFailed = { code: 'unavailable', category: 'cli_failed' } as const;
 
+/** Keeps the first time each start point was reached and reports the list so far, so any ending carries it. */
+export function createCliStages(required: { report(required: { stages: CliStages }): void }): ReachStage {
+ const stages: CliStages = [];
+ return ({ name }) => {
+  if (stages.length >= 32 || stages.some(stage => stage.name === name)) return;
+  stages.push({ name, at: Date.now() });
+  required.report({ stages: [...stages] });
+ };
+}
+
+/** Thinking, a tool and answer text are told apart, so a long wait can be put on one of them. */
+function noteStage({ reached, type, label }: { reached: ReachStage; type: string; label?: unknown }): void {
+ reached({ name: 'stream.first-event' });
+ if (type.startsWith('thinking') || label === 'thinking') reached({ name: 'stream.first-thinking' });
+ if (type === 'tool_use') reached({ name: 'stream.first-tool' });
+ if (type === 'text_delta') reached({ name: 'stream.first-text' });
+}
+
 /** Native tool receipts cannot authorize OM effects, but mark an attempt unsafe to replay. */
-function nativeEvent(required: { event: unknown; input: Input; evidence: Evidence; failed: Failed; secrets: readonly (string | undefined)[] }): void {
+function nativeEvent(required: { event: unknown; input: Input; evidence: Evidence; failed: Failed; secrets: readonly (string | undefined)[]; reached: ReachStage }): void {
  const { evidence, input, failed } = required;
  const envelope = z.object({ kind: z.string(), payload: z.unknown() }).safeParse(required.event);
  if (!envelope.success) return failed({ ...cliFailed, detail: 'The CLI sent an event that Open Marketing could not read.' });
@@ -30,6 +50,7 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
  if (envelope.data.kind !== 'agent') return;
  const data = z.object({ type: z.string() }).passthrough().safeParse(envelope.data.payload);
  if (!data.success) return failed({ ...cliFailed, detail: 'The CLI sent an agent event without a type.' });
+ noteStage({ reached: required.reached, type: data.data.type, label: data.data.label });
  if (data.data.type === 'usage') return evidence.observeUsage({ payload: data.data });
  if (data.data.type === 'status') reportModel({ input, status: data.data });
  if (isNativeStepBoundary(data.data)) return input.onTextBoundary();
@@ -112,7 +133,7 @@ async function subscribeAttempt(required: Attempt, options: { evidence: Evidence
    const failure = { ...cliFailed, category, detail };
    return required.resume ? options.remember(failure) : options.failed(failure);
   }
-  try { nativeEvent({ ...options, event, input: required.input, secrets: [...required.exactSecrets, options.bridgeToken] }); }
+  try { nativeEvent({ ...options, event, input: required.input, reached: required.reached, secrets: [...required.exactSecrets, options.bridgeToken] }); }
   catch (error) { options.failed(reason({ error })); }
  } });
  if (subscription.kind !== 'ok') throw { ...cliFailed, detail: 'Open Marketing could not follow the CLI output (' + subscription.kind + ').' };
@@ -133,6 +154,7 @@ export async function executeNativeAttempt(required: Attempt): Promise<Result> {
   bridge = await prepareAttemptBridge(required, { signal: control.signal, evidence });
   if (input.signal.aborted) throw { code: 'unavailable', category: 'cancelled' };
   subscription = await subscribeAttempt(required, { evidence, failed: control.failed, remember: control.remember, bridgeToken: bridge.token });
+  required.reached({ name: 'cli.launch' });
   const identity = await required.launch({ bridge, failed: control.failed, signal: control.signal });
   const terminal = await lifecycle.waitForTerminal({ runId }, { signal: control.signal });
   if (control.signal.aborted) throw { code: 'unavailable', category: 'timeout' };

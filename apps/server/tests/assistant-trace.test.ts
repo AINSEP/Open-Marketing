@@ -12,7 +12,9 @@ function fixture({ ai }: { ai?: TraceRun['ai'] }) {
     const records: Record<string, unknown>[] = [];
     const ends: { outcome: string; failed: boolean; attributes?: Record<string, unknown> }[] = [];
     const sink: AiTraceSink = { record(event) { records.push(event as unknown as Record<string, unknown>); } };
+    const stages: { name: string; startedAt: number; endedAt: number }[] = [];
     const trace = createAssistantTrace({ clock: { now: () => now }, exactSecrets: [], onFailure() {}, sink,
+        recordStage: stage => { stages.push(stage); },
         observability: { ...createNoopObservabilityPort({}), trackOperation: () => ({ run: work => work(), end: verdict => { ends.push(verdict as typeof ends[number]); } }) },
         reporter: {
             describe() { throw new Error('Unexpected refusal display'); },
@@ -28,7 +30,7 @@ function fixture({ ai }: { ai?: TraceRun['ai'] }) {
             traceId: context.traceId, payload: payload as RunEvent['payload'] });
     }
     const of = ({ kind }: { kind: string }) => records.filter(record => record.kind === kind);
-    return { observe, of, ends, run };
+    return { observe, of, ends, run, stages };
 }
 
 it('dates the record and the first reply from admission and names the chosen AI', () => {
@@ -53,6 +55,12 @@ it('records a CLI model, each reported token count, retries and both waits', () 
     expect(f.ends).toEqual([{ outcome: 'succeeded', failed: false, attributes: { 'om.ai.provider': 'anthropic', 'om.ai.model': 'fixture-concrete',
         'om.ai.cli': 'claude', 'om.ai.retries': 1, 'om.queue_wait_ms': 25, 'om.approval_wait_ms': 300,
         'om.ai.input_tokens': 12, 'om.ai.output_tokens': 3, 'om.ai.reasoning_tokens': 2 } }]);
+});
+
+it('keeps each step of a CLI start, lasting from the one before', () => {
+    const f = fixture({});
+    f.observe({ after: 900, kind: 'ended', payload: { cliRun: { stages: [{ name: 'process.spawn', at: 1100 }, { name: 'stream.first-text', at: 1700 }] } } });
+    expect(f.stages).toEqual([{ name: 'process.spawn', startedAt: 1000, endedAt: 1100 }, { name: 'stream.first-text', startedAt: 1100, endedAt: 1700 }]);
 });
 
 it('adds up the reported counts of a run that made several model requests, apart from any other run', () => {

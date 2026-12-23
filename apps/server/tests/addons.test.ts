@@ -602,6 +602,36 @@ it.each([['skill'], ['site-guide'], ['tools']] as const)('omits missing capabili
     } finally { await f.dispose(); }
 });
 
+it('reads an installed plugin package once for the tool catalog, until a package changes', async () => {
+    const f = await fixture({});
+    const filesystem = { ...f.dependencies.effects.filesystem };
+    const readdir = vi.spyOn(filesystem, 'readdir');
+    const binding = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, filesystem } });
+    const walks = () => readdir.mock.calls.filter(([path]) => String(path).endsWith('/skills/fixture-skill')).length;
+    const state = () => binding.discoverAgentPlugins({ context }).state({ pluginId: 'fixture-agent' });
+    const toggle = async (enabled: boolean) => value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled } }) });
+    try {
+        value({ result: await binding.start() });
+        expect(await state()).toBeNull();
+        value({ result: await binding.addons.install({ context, request: { kind: 'agent-plugin', upload: filesUpload({ files: agentFiles({}) }) } }) });
+        const first = await state();
+        expect(first).toMatchObject({ enabled: true });
+        const walked = walks();
+        // Each tool request asks again with its own discovery.
+        expect(await state()).toEqual(first);
+        expect(await state()).toEqual(first);
+        expect(walks()).toBe(walked);
+        await toggle(false);
+        expect(await state()).toBeNull();
+        await toggle(true);
+        expect(await state()).toEqual(first);
+        expect(walks()).toBeGreaterThan(walked);
+        await toggle(false);
+        value({ result: await binding.addons.uninstall({ context, request: { kind: 'agent-plugin', id: 'fixture-agent' } }) });
+        expect(await state()).toBeNull();
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
 /** Discover the actual published snapshot rather than relying on a test-owned layout formula. */
 async function bundledSnapshot(required: { root: string }): Promise<string> {
     const addonsRoot = join(required.root, 'addons');

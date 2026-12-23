@@ -1,5 +1,5 @@
 /** One bounded host loop over the existing jobs outbox, with acceptance registered before start. */
-import { noteClaims, timedJob } from '../observability/jobs.js';
+import { noteClaims, timedJob, type JobReason, type JobResult, type ReasonedJobHandler } from '../observability/jobs.js';
 import type { Timing } from '../observability/timing.js';
 import { createSerialPump } from '@jini-ai/infra/events/outbox';
 import type { SchedulerPort } from '@jini-ai/daemon/scheduler';
@@ -8,11 +8,11 @@ import { organicReviewHandler, reviewJob, scheduleKey } from './organic-schedule
 import { z } from 'zod';
 import { epochSchema, haltStopRequestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { AppError, CallContext, ClockPort, HaltStopPermit, HaltStopRequest, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
-import { appendJobEvidence, createJobHandlerRegistry, createJobService, createSqlJobRepo, createSqlOutboxStore, enqueueInlineJob, failureCompletion, retryDelay, JobStoreError, type ClaimedJob, type Completion, type JobRepoPort, type JobHandler, type JobHandlerRegistry, type JobRequest, type ProcessResult, type TransportResult } from '@open-marketing/jobs';
+import { appendJobEvidence, createJobHandlerRegistry, createJobService, createSqlJobRepo, createSqlOutboxStore, enqueueInlineJob, failureCompletion, retryDelay, JobStoreError, type ClaimedJob, type Completion, type JobRepoPort, type JobHandler, type JobHandlerRegistry, type JobRequest, type ProcessResult } from '@open-marketing/jobs';
 import { digestArguments } from '@open-marketing/safety';
 import { createSqlLeadsRepo } from '@open-marketing/leads';
 import { leadAlertJob, leadAlertPayloadSchema, publishLeadAlert } from '../alerts/new-lead.js';
-import { metricSyncRequestSchema } from '@open-marketing/measure';
+import { metricSyncRequestSchema, type ConversionDeliveryOutcome } from '@open-marketing/measure';
 import type { AccountDispatchLockPort, HaltReceipt, SafetyService } from '@open-marketing/safety';
 import { formJobDigest, formRetryPolicy, type bindForms } from './forms.js';
 import { advanceErasureClaim, privacyHandler, privacyJob, privacyPayloadSchema, resumeErasures } from './privacy-jobs.js';
@@ -56,6 +56,8 @@ const budgetPauseJobSchema = formJobSchema.extend({ handler: z.literal('alerts.p
 const organicJobSchema = formJobSchema.extend({ handler: z.literal(organicReviewHandler), payload: scheduleKey });
 const privacyJobSchema = formJobSchema.extend({ handler: z.literal(privacyHandler), payload: privacyPayloadSchema });
 const jobSchema = z.discriminatedUnion('handler', [privacyJobSchema, formJobSchema, creativeJobSchema, stopJobSchema, alertJobSchema, emailJobSchema, reportingJobSchema, conversionJobSchema, weeklyJobSchema, organicJobSchema, leadAlertJobSchema, budgetPauseJobSchema]);
+/** Every job kind this worker can run. */
+export const jobKinds: readonly string[] = jobSchema.options.map(option => option.shape.handler.value);
 type ConversionDispatch = ReturnType<ReturnType<typeof bindAgentPluginBackends>['conversions']>['dispatch'];
 /** Jobs validates the durable envelope; this binding owns handler payloads, IDs and local scope. */
 function decode(required: { job: JobRequest; context: CallContext; expectedContext: CallContext }) {
@@ -113,8 +115,8 @@ const reportingCooldownEvent = 'reporting.cooldown';
 /** Job evidence distinguishes account pressure from ordinary per-job retry backoff. */
 async function runReportingClaim(required: {
     claim: ClaimedJob; reporting: Pick<ReturnType<typeof bindReporting>, 'sync'>; outbox: JobRepoPort['outbox'];
-    unit: UnitOfWork; clock: ClockPort; observer: ObserverPort; noteReason: ReturnType<typeof noteClaims>['noteReason'];
-}, options?: Parameters<JobHandler['handle']>[1]): Promise<Outcome<boolean>> {
+    unit: UnitOfWork; clock: ClockPort; observer: ObserverPort;
+}, options?: Parameters<JobHandler['handle']>[1]): Promise<Outcome<boolean> & { readonly error?: JobReason }> {
     const { claim: { context, job, lease }, reporting, outbox, clock, unit } = required;
     const request = metricSyncRequestSchema.parse(job.payload);
     const fence = { id: lease.id, tenantId: lease.tenantId, token: lease.leaseToken! };
@@ -145,9 +147,14 @@ async function runReportingClaim(required: {
     const completion = reportingCompletion({ result, egress, now, attempt: lease.attempts, until });
     const recorded = await recordFailure({ database: unit, clock, context, jobId: lease.id, result, egress, completion });
     if (!recorded.ok) return recorded;
-    required.noteReason({ jobId: lease.id, reason: result ?? { error: { code: 'unavailable' } } });
     const settled = await outbox.complete({ ...fence, now: clock.now({}) }, completion);
-    return { ok: true, value: settled };
+    return { ok: true, value: settled, ...fetchReason({ result, completion }) };
+}
+
+/** What the fetch answered, for the job record. A wait for the platform's limit is not a failure. */
+function fetchReason({ result, completion }: { result: Outcome<unknown> | null; completion: Completion }): { error?: JobReason } {
+    if (result?.ok || completion.state === 'deferred') return {};
+    return { error: result?.error ?? { code: 'unavailable', message: 'The fetch stopped before it gave a reason. Try again.' } };
 }
 
 /** A refusal before anything was sent is this computer's own, not the platform refusing access. */
@@ -183,77 +190,77 @@ function reportingCompletion(required: { result: Outcome<unknown> | null; egress
  * Unbound email fails permanently without quota reservation; each handler retains its retry policy.
  * @complexity O(1) time and space: at most twelve entries, no I/O until dispatch. */
 function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { registry: JobHandlerRegistry; outbox: JobRepoPort['outbox'];
-    claimOf: ReturnType<typeof noteClaims>['claimOf']; noteReason: ReturnType<typeof noteClaims>['noteReason'] }): void {
+    claimOf: ReturnType<typeof noteClaims>['claimOf'] }): void {
     const { alerts, halt, creative, reporting, organicSchedules } = required;
     const { privacy } = required;
-    const entries: (Pick<JobHandler, 'handle' | 'handleClaim'> & { name: string })[] = [
-        ...(privacy ? [{ name: privacyHandler,
-            async handle(): Promise<TransportResult> { return { kind: 'failure', classification: 'unknown' }; },
+    const entries: (ReasonedJobHandler & { name: string })[] = [
+        ...(privacy ? [{ name: privacyHandler, handle: claimOnly,
             handleClaim: (claim: ClaimedJob, options?: Parameters<JobHandler['handle']>[1]) =>
                 advanceErasureClaim({ claim, privacy, repo: createSqlPrivacyRepo({ unitOfWork: required.unit }), outbox: required.outbox,
                     clock: required.clock, observer: required.observer }, options),
         }] : []),
-        ...(organicSchedules ? [{ name: organicReviewHandler, async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
+        ...(organicSchedules ? [{ name: organicReviewHandler, async handle(input: Parameters<JobHandler['handle']>[0]): Promise<JobResult> {
             const result = await organicSchedules.offerReview({ context: input.context, key: scheduleKey.parse(input.job.payload) });
-            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: 'unknown' };
+            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: 'unknown', error: result.error };
         } }] : []),
-        { name: 'forms.accept', async handle(input): Promise<TransportResult> {
+        { name: 'forms.accept', async handle(input): Promise<JobResult> {
             const payload = payloadSchema.parse(input.job.payload);
             const result = await required.forms.accept({ context: input.context, ...payload });
             observe({ ...required, context: input.context, outcome: result.ok ? 'accepted' : result.error.code });
-            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'unavailable' ? 'transient' : 'permanent' };
+            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'unavailable' ? 'transient' : 'permanent', error: result.error };
         } },
-        ...(reporting ? [{ name: 'measure.sync_metrics',
-            async handle(): Promise<TransportResult> { return { kind: 'failure', classification: 'unknown' }; },
+        ...(reporting ? [{ name: 'measure.sync_metrics', handle: claimOnly,
             handleClaim: (claim: ClaimedJob, options?: Parameters<JobHandler['handle']>[1]) =>
                 runReportingClaim({ ...required, claim, reporting }, options),
-        }, { name: 'alerts.weekly_report', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
+        }, { name: 'alerts.weekly_report', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<JobResult> {
             const payload = weeklyReportPayloadSchema.parse(input.job.payload);
             const result = await generateWeeklyReport({ ...required, context: input.context, ...payload, results: reporting.results });
             observe({ ...required, context: input.context, outcome: result.ok ? 'weekly_report_stored' : result.error.code });
-            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'unavailable' ? 'transient' : 'permanent' };
+            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'unavailable' ? 'transient' : 'permanent', error: result.error };
         } }] : []),
-        { name: 'alerts.new_lead', async handle(input): Promise<TransportResult> {
+        { name: 'alerts.new_lead', async handle(input): Promise<JobResult> {
             const payload = leadAlertPayloadSchema.parse(input.job.payload);
             const leads = createSqlLeadsRepo({ unitOfWork: required.unit });
             const result = await publishLeadAlert({ context: input.context, ...payload, get: leads.get,
                 append: notice => appendAlerts({ ...required, ...notice }) });
-            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.retryable ? 'transient' : 'permanent' };
+            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.retryable ? 'transient' : 'permanent', error: result.error };
         } },
-        { name: 'alerts.email', async handle(input): Promise<TransportResult> {
+        { name: 'alerts.email', async handle(input): Promise<JobResult> {
             try {
                 const result = await dispatchAlertEmail({ ...required, context: input.context, payload: alertEmailPayloadSchema.parse(input.job.payload) });
                 const outcome = result.ok ? 'email_dispatched' : result.errorCode === 'not_implemented' ? 'sender_not_bound' : 'email_failed';
                 observe({ observer: required.observer, context: input.context, outcome });
-                return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.unknown ? 'unknown' : 'permanent' };
-            } catch {
+                return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.unknown ? 'unknown' : 'permanent',
+                    error: { code: result.errorCode, message: result.message } };
+            } catch (error) {
                 observe({ observer: required.observer, context: input.context, outcome: 'email_unknown' });
-                return { kind: 'failure', classification: 'unknown' };
+                // A thrown send settles as unknown, and the job record keeps what was thrown.
+                throw error;
             }
         } },
-        ...(required.budgetPause ? [{ name: 'alerts.pause', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
+        ...(required.budgetPause ? [{ name: 'alerts.pause', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<JobResult> {
             const email = await alertSender({ ...required, context: input.context });
             const result = await required.budgetPause!.run({ context: input.context, payload: budgetPausePayloadSchema.parse(input.job.payload), operationId: input.job.operationId, email });
             observe({ ...required, context: input.context, outcome: result.ok ? 'budget_pause_checked' : result.error.code });
-            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'unavailable' ? 'transient' : 'permanent' };
+            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'unavailable' ? 'transient' : 'permanent', error: result.error };
         } }] : []),
-        ...(alerts ? [{ name: 'alerts.evaluate', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
+        ...(alerts ? [{ name: 'alerts.evaluate', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<JobResult> {
             const payload = alertEvaluationPayloadSchema.parse(input.job.payload);
             const email = await alertSender({ ...required, context: input.context });
             const result = await evaluateAlerts({ ...required, intervalMs: alerts.intervalMs, context: input.context, ...payload, sources: alerts.sources, email });
-            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'unavailable' ? 'transient' : 'permanent' };
+            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'unavailable' ? 'transient' : 'permanent', error: result.error };
         } }] : []),
-        ...(halt ? [{ name: 'agent-plugin.halt-stop', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
+        ...(halt ? [{ name: 'agent-plugin.halt-stop', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<JobResult> {
             const result = await halt.dispatch({ context: input.context, payload: stopPayloadSchema.parse(input.job.payload) });
             observe({ ...required, context: input.context, outcome: result.ok ? 'halt_stop_dispatched' : result.error.code });
             // No acknowledgement here establishes remote readback. Never retry uncertain stop writes.
             return stopCompletion({ result });
         } }] : []),
-        ...(creative ? [{ name: 'creative.generate', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
+        ...(creative ? [{ name: 'creative.generate', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<JobResult> {
             const payload = creativePayloadSchema.parse(input.job.payload);
             const result = await creative.dispatchQueued({ context: input.context, ...payload, operationId: input.job.operationId, argumentsDigest: input.job.argumentsDigest });
             observe({ ...required, context: input.context, outcome: result.ok ? 'creative_dispatched' : result.error.code });
-            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'cancelled' ? 'permanent' : 'unknown' };
+            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'cancelled' ? 'permanent' : 'unknown', error: result.error };
         } }] : []),
     ];
     for (const entry of entries) {
@@ -268,8 +275,8 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
 function registerConversion(required: Pick<Parameters<typeof registerWorkers>[0], 'conversions' | 'observer' | 'jobSpan' | 'registry' | 'claimOf'>): void {
     const { conversions } = required;
     if (!conversions) return;
-    const handler: Pick<JobHandler, 'handle' | 'handleClaim'> = {
-        async handle() { return { kind: 'failure', classification: 'unknown' }; },
+    const handler: ReasonedJobHandler = {
+        handle: claimOnly,
         async handleClaim(claim, options) {
             const { subjectId, eventId, deliveryId } = conversionPayloadSchema.parse(claim.job.payload);
             const { scope, correlationId, traceId } = claim.context;
@@ -282,7 +289,7 @@ function registerConversion(required: Pick<Parameters<typeof registerWorkers>[0]
             const result = await conversions.dispatch({ context, ...loaded.value, deliveryId,
                 claim: { jobId: claim.lease.id, leaseToken: claim.lease.leaseToken! } }, options);
             observe({ observer: required.observer, context: claim.context, outcome: result.ok ? 'conversion_dispatched' : result.error.code });
-            return result;
+            return result.ok ? { ...result, ...unsentReason({ outcome: result.value }) } : result;
         },
     };
     const registered = required.registry.register({ name: 'measure.conversion', handler: {
@@ -314,7 +321,7 @@ export function createFormWorkers(required: {
     const registry = createJobHandlerRegistry({ maxHandlers: 12, maxActive: 1 });
     const repo = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
     const claims = noteClaims({ dispatcher: registry, clock: required.clock });
-    registerWorkers({ ...required, registry, outbox: claims.noteOutbox({ outbox: repo.outbox }), claimOf: claims.claimOf, noteReason: claims.noteReason });
+    registerWorkers({ ...required, registry, outbox: claims.noteOutbox({ outbox: repo.outbox }), claimOf: claims.claimOf });
     const service = createJobService({ repo, dispatcher: claims.dispatcher, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy,
         authorization: { async authorize(input) {
             try { const job = decode({ ...input, expectedContext: required.context });
@@ -400,12 +407,23 @@ function workerEnabled(required: { handler: z.infer<typeof jobSchema>['handler']
         default: { const exhaustive: never = required.handler; return exhaustive; }
     }
 }
+/** The registry wants a plain route for claimed jobs too; nothing sends one there. */
+async function claimOnly(): Promise<JobResult> {
+    return { kind: 'failure', classification: 'unknown', error: { code: 'conflict', message: 'This job only runs from the job queue.' } };
+}
+/** A conversion can be settled without reaching the platform; the job record says why. */
+function unsentReason({ outcome }: { outcome: ConversionDeliveryOutcome }): { error?: JobReason } {
+    if (outcome.status === 'delivered') return {};
+    if (outcome.status === 'not_sent') return { error: { code: outcome.reason, message: 'The conversion was not sent to the platform.' } };
+    return { error: { code: 'unavailable', message: 'The platform did not confirm the conversion. Check the platform before sending it again.' } };
+}
 /** A transport ACK or uncertain readback cannot complete a stop job as observed success. */
-function stopCompletion(required: { result: Outcome<unknown> }): TransportResult {
-    if (!required.result.ok) return { kind: 'failure', classification: 'unknown' };
+function stopCompletion(required: { result: Outcome<unknown> }): JobResult {
+    if (!required.result.ok) return { kind: 'failure', classification: 'unknown', error: required.result.error };
     const observed = z.union([z.object({ status: z.literal('stopped') }),
         z.object({ status: z.literal('succeeded'), observedState: z.literal('disabled') })]).safeParse(required.result.value);
-    return observed.success ? { kind: 'success' } : { kind: 'failure', classification: 'unknown' };
+    return observed.success ? { kind: 'success' } : { kind: 'failure', classification: 'unknown',
+        error: { code: 'unconfirmed', message: 'The platform did not confirm the campaign stopped. Check it on the ad platform.' } };
 }
 function stopJobDigest(required: { payload: z.infer<typeof stopPayloadSchema> }): string {
     const result = digestArguments({ arguments: required.payload });
