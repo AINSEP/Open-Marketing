@@ -2,7 +2,7 @@ import { useCallback, useRef } from 'react';
 import type { RefCallback } from 'react';
 import { setPlaygroundRenderTarget } from '@jini-ai/admin/shell/lib/playground-render-target-bus';
 import { useT } from '@jini-ai/ui';
-import type { AssistantSettingsStatus } from '../../shared/api/types.js';
+import type { AssistantSettingsStatus } from '@open-marketing/contracts';
 
 /** Only a loaded status counts; while it is unknown nothing extra is said. */
 export function aiMissing({ settings }: { settings?: AssistantSettingsStatus | null }): boolean {

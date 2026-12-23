@@ -43,6 +43,7 @@ function ColumnHeader({ column }: { column: Column }) {
   return <th scope="col" aria-sort={model.sort === column.key ? 'descending' : 'none'}>
     <button type="button" data-value={column.key} onClick={model.chooseSort}>{column.label ? t(column.label) : column.name}</button></th>;
 }
+const columnByKey = new Map(columns.map(column => [column.key, column] as const));
 const columnHeader = (column: Column) => <ColumnHeader key={column.key} column={column} />;
 const groupRows = (row: TableRow) => <GroupRows key={groupKey(row)} {...row} />;
 const valueCell = (cell: TableRow['cells'][number]) => <ValueCell key={cell.key} cell={cell} />;
@@ -117,7 +118,7 @@ function GroupTable({ groups }: { groups: readonly ObservabilityGroup[] }) {
 /** Carries its column name for the narrow layout, where each value stands on its own. */
 function ValueCell({ cell }: { cell: TableRow['cells'][number] }) {
   const t = useT();
-  const column = columns.find(item => item.key === cell.key)!;
+  const column = columnByKey.get(cell.key)!;
   return <td data-label={column.label ? t(column.label) : column.name}>{cell.text}</td>;
 }
 

@@ -121,9 +121,9 @@
 .topbar-button:hover, .topbar .chat-fab:hover:enabled { background:var(--jini-surface-hover, var(--jini-surface)) }
 .topbar-button[data-active=true], .topbar-button[aria-expanded=true], .topbar .chat-fab[aria-expanded=true] { color:var(--jini-accent-strong) }
 .topbar .chat-fab svg { width:18px; height:18px }
-/* A scrolled menu fades out at both ends instead of cutting an item against the logo. */
+/* A scrolled menu fades out at both ends instead of cutting an item against the logo. A mask reads only opacity, so any solid colour works. */
 .nav-groups { flex:1; min-height:0; overflow-y:auto; margin-top:var(--jini-space-2); padding-block:var(--jini-space-3) 24px; scrollbar-width:none;
-  mask-image:linear-gradient(to bottom, transparent, #000 var(--jini-space-3), #000 calc(100% - 24px), transparent) }
+  mask-image:linear-gradient(to bottom, transparent, var(--jini-text) var(--jini-space-3), var(--jini-text) calc(100% - 24px), transparent) }
 .nav-groups::-webkit-scrollbar { display:none }
 .group-toggle {
   display:flex; align-items:center; justify-content:space-between; gap:8px;
