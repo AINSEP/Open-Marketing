@@ -1433,6 +1433,8 @@ it('boots and checks a page from shipped revisions without reading superseded or
     const f = await fixture({});
     const filesystem = { ...f.dependencies.effects.filesystem };
     const readFile = vi.spyOn(filesystem, 'readFile');
+    // Jini keeps an unchanged package's index, so a later check only stats its manifest.
+    const stat = vi.spyOn(filesystem, 'stat');
     const phases = createBootPhases({});
     const dependencies = { ...f.dependencies, effects: { ...f.dependencies.effects, filesystem } };
     const restarted = bindServerAddons({ ...dependencies, timeStep: phases.step });
@@ -1451,15 +1453,16 @@ it('boots and checks a page from shipped revisions without reading superseded or
         expect(shipped).not.toBe(superseded);
         expect(phases.steps().find(step => step.name === 'add-ons: installed package read')?.counts).toEqual({ 'om.addons.revisions': 2 });
         readFile.mockClear();
+        stat.mockClear();
         expect(await restarted.findTrustedPage({ context, pluginId })).toMatchObject({ pluginId });
-        const read = readFile.mock.calls.map(([path]) => String(path));
+        const read = [...readFile.mock.calls, ...stat.mock.calls].map(([path]) => String(path));
         expect(read.some(path => path.endsWith(join(shipped, 'plugin.json')))).toBe(true);
         expect(read.some(path => path.includes(superseded) || path.includes(join(otherId, 'package')))).toBe(false);
         // Checks of two plugins that run together each get their own package.
         value({ result: await restarted.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: otherId, enabled: true } }) });
         const pages = await Promise.all([pluginId, otherId].map(id => restarted.findTrustedPage({ context, pluginId: id })));
         expect(pages).toMatchObject([{ pluginId }, { pluginId: otherId }]);
-    } finally { readFile.mockRestore(); await restarted.dispose(); await f.dispose(); }
+    } finally { readFile.mockRestore(); stat.mockRestore(); await restarted.dispose(); await f.dispose(); }
 });
 
 it('restores a catalog revision that is not the recorded shipped copy instead of switching it off', async () => {
