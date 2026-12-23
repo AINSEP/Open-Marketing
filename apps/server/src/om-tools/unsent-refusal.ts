@@ -20,8 +20,6 @@ export function isUnsentRefusal({ result }: { result: Outcome<unknown> }): boole
     return unsentRefusals.has(result);
 }
 
-type Failure = Extract<Outcome<unknown>, { ok: false }>;
-
 /** The operation a call names, before the call is validated. */
 export function claimedOperation({ input }: { input: unknown }): string | undefined {
     const named = z.looseObject({ operationId: idSchema }).safeParse(input);
@@ -46,8 +44,9 @@ export async function neverDispatched({ history }: { history: JobHistory }, { co
  * @example return refusedBeforeJob({ result, history: jobs.history }, { context, operationId });
  * @complexity One scoped job lookup.
  */
-export async function refusedBeforeJob({ result, history }: { result: Failure; history: JobHistory },
+export async function refusedBeforeJob({ result, history }: { result: Outcome<never>; history: JobHistory },
     { context, operationId }: { context: CallContext; operationId?: string }): Promise<Outcome<never>> {
+    if (result.ok) return result;
     const { error } = result;
     if (!isUnsentRefusal({ result }) && (error.code === 'unavailable' || error.code === 'cancelled')) return result;
     // An earlier attempt may have reached the platform, so a mark on this refusal must not survive.

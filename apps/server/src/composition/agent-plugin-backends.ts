@@ -228,7 +228,7 @@ Fails when: The message input is invalid (invalid_input) or sending is unavailab
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(messageSendSchema, { io: 'input' })),
         parse: input => parseBoundary({ schema: messageSendSchema, input: input.input }),
         invoke: input => pluginJobBoundary({ ...required.dependencies, context: input.context, execute: async () => {
-            const stopped = (result: Extract<Outcome<unknown>, { ok: false }>) =>
+            const stopped = (result: Outcome<never>) =>
                 refusedBeforeJob({ result, history: required.dependencies.jobs.history }, { context: input.context, operationId: claimedOperation(input) });
             if (unavailableReason) return stopped(localFailure({ code: 'not_implemented', message: unavailableReason }));
             const parsed = parseBoundary({ schema: messageSendSchema, input: input.input });
@@ -1694,7 +1694,7 @@ function financialApprovalMissing({ policy, permit, reviewed, safety }: Pick<Inv
 }
 
 /** A read reports its failure as it is. A write stopped before its job exists says it was not sent. */
-function stoppedEarly({ result, invocation, dependencies }: { result: Extract<Outcome<unknown>, { ok: false }>; invocation: Invocation; dependencies: Dependencies },
+function stoppedEarly({ result, invocation, dependencies }: { result: Outcome<never>; invocation: Invocation; dependencies: Dependencies },
     { read }: { read: boolean }): Promise<Outcome<never>> {
     if (read) return Promise.resolve(result);
     return refusedBeforeJob({ result, history: dependencies.jobs.history }, { context: invocation.context, operationId: claimedOperation(invocation) });
@@ -1706,7 +1706,7 @@ function stoppedEarly({ result, invocation, dependencies }: { result: Extract<Ou
 async function invoke(required: Omit<Execution, 'input' | 'signal'> & { invocation: Invocation }): Promise<Outcome<unknown>> {
     const policy = toolPolicy({ effects: required.contribution.effects });
     const read = policy === 'read';
-    const stopped = (result: Extract<Outcome<unknown>, { ok: false }>) => stoppedEarly({ ...required, result }, { read });
+    const stopped = (result: Outcome<never>) => stoppedEarly({ ...required, result }, { read });
     const parsed = parseSelection({ contribution: required.contribution, input: required.invocation.input });
     if (!parsed.ok) return stopped(parsed);
     if (financialApprovalMissing({ ...required.invocation, policy, safety: required.dependencies.safety }))
