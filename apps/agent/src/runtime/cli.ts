@@ -21,7 +21,7 @@ import { prepareCliWorkspace, stageCliImages } from './cli-attachments.js';
 import { replyGuidance } from './reply-language.js';
 import { nativeBrowserGuidance, nativeBrowserOptions, supportsNativeBrowserExtension } from './cli-browser.js';
 import type { AttachmentFiles } from './cli-attachments.js';
-import { executeNativeAttempt } from './cli-attempt.js';
+import { createCliStages, executeNativeAttempt, type ReachStage } from './cli-attempt.js';
 import type { CliAttemptProgress } from './cli-attempt.js';
 import { launchRefusal, nativeProcessFailure, redactedErrorText, type Failed } from './cli-failure.js';
 import { nativePrompt, nativeSessionKey } from './cli-session.js';
@@ -260,7 +260,7 @@ function launchSelection(required: { launch: unknown; last: ProviderSelection })
 }
 type NativeTurn = { deps: Dependencies; input: CliInput; launches: CliLaunchAudit[]; providerValues: ProviderValues };
 type NativeAttempt = NativeTurn & { runId: string; cwd: string; launch: CliLaunch; browser: ReturnType<typeof nativeBrowserOptions>; sessionKey: string;
- attachments?: Awaited<ReturnType<typeof prepareCliAttachments>>; resume?: CliSession; exactSecrets: string[] };
+ attachments?: Awaited<ReturnType<typeof prepareCliAttachments>>; resume?: CliSession; exactSecrets: string[]; reached: ReachStage };
 
 function traceCli({ input, deps, outcome, detail }: NativeTurn & CliAttemptProgress): void {
  const { correlationId, traceId } = input.run.context;
@@ -281,13 +281,14 @@ async function executeNative(required: NativeTurn): Promise<CliSession | undefin
   const def = deps.native.getAgentDef({ id: launch.runtimeId });
   const prior = input.context.cliSession;
   const resume = def?.resumesSessionViaCli && prior?.sessionKey === sessionKey ? prior : undefined;
-  const attempt = { ...required, attachments, cwd, launch, browser, sessionKey };
+  const reached = createCliStages({ report: report => input.onReport?.(report) });
+  const attempt = { ...required, attachments, cwd, launch, browser, sessionKey, reached };
   const runAttempt = async ({ runId, resume }: { runId: string; resume?: CliSession }) => {
    const exactSecrets = [input.run.runBearer ?? '', ...Object.values(required.providerValues[launch.runtimeId] ?? {})].filter(Boolean);
    const process = nativeProcessFailure({ exactSecrets });
    const native = { ...attempt, runId, resume, exactSecrets };
    return executeNativeAttempt({
-    input, runId, resume, exactSecrets, detail: process.detail, lifecycle: deps.lifecycle, prepareBridge: deps.prepareBridge,
+    input, runId, resume, exactSecrets, reached, detail: process.detail, lifecycle: deps.lifecycle, prepareBridge: deps.prepareBridge,
     trace: event => traceCli({ ...required, ...event }),
     async launch({ bridge, failed, signal }) {
      exactSecrets.push(bridge.token);
@@ -457,6 +458,10 @@ export function createCliExecutors(deps: ExecutorDependencies) {
    const attempt = active.get(runId);
    attempt?.failed({ category: 'cli_failed', detail: ['The CLI could not be cleaned up (' + phase + ').',
     redactedErrorText({ error, exactSecrets: attempt.exactSecrets })].filter(Boolean).join(' ') });
+  },
+  // Jini says when the CLI process started and began waiting for its model; a reused chat process says less.
+  startupSpanSink({ runId, name, phase }: Parameters<NonNullable<CreateAgentExecutorOptions['startupSpanSink']>>[0]) {
+   if (name !== 'run.complete') active.get(runId)?.reached({ name: phase === 'end' ? name + '.end' : name });
   } };
  const http = deps.createExecutor(ports, { ...options, mcpJsonInjection: { ...injection, httpPolicy: 'required', async prepareHttp({ runId }) {
   const attempt = active.get(runId);

@@ -187,6 +187,12 @@ function record(required: { port: ObservabilityPort; name: string; attributes: R
     } catch { /* Timing must not fail the work it measures. */ }
 }
 
+/** One step of an AI run's start, in the local store: the wait that ended when `name` was reached. */
+export function runStageRecorder({ port, overrides }: { port: ObservabilityPort; overrides: SpanOverrides }) {
+    return ({ name, startedAt, endedAt }: { name: string; startedAt: number; endedAt: number }): void =>
+        record({ port, name: 'server.assistant.stage', attributes: { 'om.label': 'until ' + name }, failed: false }, { overrides, times: [startedAt, endedAt] });
+}
+
 /** Start times of each boot phase; `finish` closes the last one. `step` times work inside a phase. */
 export function createBootPhases(optional: { now?: () => number } = {}) {
     const now = optional.now ?? Date.now;

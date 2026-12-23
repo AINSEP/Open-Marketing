@@ -21,6 +21,10 @@ of an outbound call, never its host.
 An assistant run records its provider, model, retries, waiting times and the token counts the provider reported, and each
 tool call records the tool's name. A count nobody reported is left out. An export gets these too.
 
+A run through a command line AI also records, in the local log only, when the tool was started, began waiting for its
+model, and first thought, used a tool and wrote text. Each step lasts from the one before, to show where the wait was. A
+tool kept running from an earlier message has no start steps. A stopped run records none.
+
 A job a worker claims also records how long it had been due, which attempt it was and how many retries came before it. A job queued while a request or another job was being traced runs under that trace.
 
 ## On this computer (on by default)
