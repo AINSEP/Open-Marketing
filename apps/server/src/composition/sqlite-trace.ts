@@ -16,7 +16,7 @@ import { createErrorReporter } from '@jini-ai/core/errors/reporter';
 import { createConsoleLogger } from '@jini-ai/core/primitives';
 import { combineObservabilityPorts } from '@jini-ai/diagnostics/observability';
 import { createTracker } from '@jini-ai/diagnostics/observability/node';
-import { savedErrors } from '../observability/error-text.js';
+import { maskedErrors } from '../observability/error-text.js';
 import { createSpanOverrides, type SpanOverrides } from '../observability/span-overrides.js';
 import { createPluginContributionCapture, createPluginContributionRegistry, createPluginProviderHost } from '@jini-ai/plugins/host';
 import type { PluginProviderLease } from '@jini-ai/plugins/host';
@@ -238,7 +238,7 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
     ] }, { onError: onFailure });
     const open = traceOpener(required);
     const { path, scenario, commit = gitCommit(required), capture } = required.config;
-    // `savedErrors` below has already masked the text, so the store is asked to keep it.
+    // `maskedErrors` below has already masked the text, so the store is asked to keep it.
     const input = { path, app: 'open-marketing', scenario, commit, errorText: 'redacted', ...(capture === 'metadata' ? metadataLimits : {}) };
     const factoryOptions = { open, exactSecrets, onFailure };
     const overrides = createSpanOverrides({ now: () => required.clock.now({}) });
@@ -256,7 +256,7 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
         if (!ai || !obs) throw new Error('SQLite trace provider leases unavailable');
         const sink = ai.port as AiTraceSink;
         const provider = obs.port as ObservabilityPort;
-        const local = savedErrors({ port: provider }, { exactSecrets });
+        const local = maskedErrors({ port: provider }, { exactSecrets });
         const observability = fanOut({ local, others: required.fanOut });
         const reporter = createErrorReporter({
             ids: { newId: () => mintToolErrorId({ randomHex: ({ bytes }) => randomBytes(bytes).toString('hex') }) },

@@ -3,7 +3,7 @@ import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/co
 import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
 import { createErrorReporter } from '@jini-ai/core/errors/reporter';
 import { incidentLog } from '../src/composition/sqlite-trace.js';
-import { hostlessCalls, maskErrorText, savedErrors, typeOnlyErrors } from '../src/observability/error-text.js';
+import { describedErrors, hostlessCalls, maskedErrors, maskErrorText } from '../src/observability/error-text.js';
 
 type Report = Parameters<ObservabilityPort['reportError']>[0];
 
@@ -31,11 +31,18 @@ it('masks a secret the host already knows', () => {
     expect(maskErrorText({ text: 'refused owner-token-value' }, { exactSecrets: ['owner-token-value'] })).not.toContain('owner-token-value');
 });
 
+it('hides another account\'s home folder, and the text a JSON error quotes', () => {
+    const text = 'at /Users/Jane Roe/app/a.js:1:2 and C:\\Users\\jroe\\app\\b.js:3:4 from https://example.test/home/page: '
+        + 'Unexpected token \'M\', "My name is"... is not valid JSON';
+    expect(maskErrorText({ text }, { home: '/Users/example' }))
+        .toBe('at ~/app/a.js:1:2 and ~\\app\\b.js:3:4 from https://example.test/home/page: Unexpected token \'M\', [text] is not valid JSON');
+});
+
 it('saves the code, masked message and masked stack on this computer', () => {
     const { port, seen } = sink();
     const error = Object.assign(new TypeError('no account for person@example.test'), { code: 'ENOENT' });
     error.stack = 'TypeError: no account\n    at read (/Users/example/app/read.js:1:2)';
-    savedErrors({ port }, { home: '/Users/example' }).reportError({ error, context: { operation: 'server.http.owner' } });
+    maskedErrors({ port }, { home: '/Users/example' }).reportError({ error, context: { operation: 'server.http.owner' } });
     const [report] = seen;
     const saved = report!.error as Error;
     expect([saved.name, saved.message]).toEqual(['TypeError', 'no account for [REDACTED:email]']);
@@ -43,14 +50,41 @@ it('saves the code, masked message and masked stack on this computer', () => {
     expect(report!.context.attributes).toEqual({ 'om.error': 'TypeError', 'om.code': 'ENOENT' });
 });
 
-it('gives an outside export the type and code, never a message or stack', () => {
+it('keeps the causes of an error, and the members of a group, under its stack', () => {
     const { port, seen } = sink();
-    const context = { operation: 'server.http.owner' };
-    typeOnlyErrors({ port }).reportError({ error: Object.assign(new TypeError('message text from a request'), { code: 'timeout' }), context });
-    typeOnlyErrors({ port }).reportError({ error: 'plain words from a request', context });
-    expect(seen.map(({ error }) => { const sent = error as Error & { code?: string };
-        return { message: sent.message, stack: sent.stack, code: sent.code }; }))
-        .toEqual([{ message: 'TypeError', stack: undefined, code: 'timeout' }, { message: 'Error', stack: undefined, code: undefined }]);
+    const refused = Object.assign(new TypeError('refused for person@example.test'), { code: 'ECONNREFUSED' });
+    refused.stack = 'TypeError: refused\n    at connect (/Users/example/app/net.js:5:6)';
+    const error = new Error('send failed', { cause: new AggregateError([refused, 'gave up'], 'all attempts failed') });
+    error.stack = 'Error: send failed\n    at send (/Users/example/app/send.js:1:2)';
+    maskedErrors({ port }, { home: '/Users/example' }).reportError({ error, context: { operation: 'job.run' } });
+    expect((seen[0]!.error as Error).stack).toContain('Error: send failed\n    at send (~/app/send.js:1:2)\n'
+        + 'Caused by: AggregateError: all attempts failed\n');
+    expect((seen[0]!.error as Error).stack).toContain('Caused by: TypeError [ECONNREFUSED]: refused for [REDACTED:email]\n'
+        + '    at connect (~/app/net.js:5:6)\nCaused by: Error: gave up');
+});
+
+it('gives an outside export the type, code, masked message and masked stack', () => {
+    const { port, seen } = sink();
+    const spans: unknown[] = [];
+    let running = false;
+    const exporter: ObservabilityPort = { ...port,
+        reportError: input => { expect(running).toBe(true); return port.reportError(input); },
+        trackOperation: input => {
+            spans.push(input);
+            return { run: work => { running = true; try { return work(); } finally { running = false; } },
+                end: verdict => { spans.push(verdict); } };
+        } };
+    const error = Object.assign(new TypeError('no account for person@example.test ' + 'more '.repeat(60)), { code: 'ENOENT' });
+    error.stack = 'TypeError: no account\n    at read (/Users/example/app/read.js:1:2)';
+    maskedErrors({ port: describedErrors({ port: exporter }) }, { exactSecrets: ['owner-token-value'], home: '/Users/example' })
+        .reportError({ error, context: { operation: 'server.http.owner', trace: { traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } } });
+    const message = 'no account for [REDACTED:email] ' + 'more '.repeat(60);
+    expect(spans).toEqual([{ name: 'error server.http.owner', attributes: { 'om.error': 'TypeError', 'om.code': 'ENOENT',
+        'om.trace_id': 'a'.repeat(32), 'exception.message': message.slice(0, 256), 'exception.message.2': message.slice(256),
+        'exception.stacktrace': 'TypeError: no account\n    at read (~/app/read.js:1:2)' } }, { outcome: 'TypeError', failed: true }]);
+    const [report] = seen;
+    expect(report!.context).not.toHaveProperty('trace');
+    expect(Reflect.get(report!.error as Error, 'code')).toBe('ENOENT');
 });
 
 it('exports an outbound call without the host it went to, and hands its result and error back unchanged', async () => {

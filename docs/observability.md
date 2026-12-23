@@ -12,7 +12,7 @@ leaving. Errors and timeouts count as failures.
 
 Names, route templates (such as `GET /api/campaigns/:id`), statement kinds and table names, times and outcomes.
 Never request bodies, query values, record ids in labels, access tokens, prompts, chat text, email addresses or client data.
-Error messages are the one kind of free text kept, on this computer only and masked (see Errors and memory).
+Error messages and stacks are the one kind of free text kept, masked, and also sent by an export when one is set up (see Errors and memory).
 
 An outbound call records the other side's host and port and the reply status, never the path or query. This includes
 sign-ins and the sites the assistant searches and reads, so their host names are in the log on this computer. An export gets the method, status and time
@@ -76,7 +76,7 @@ The local log's `errors` table gets one row for a request that ends in 500 or th
 
 The server log line for a failed assistant run or tool call has its error number, step and class, without the message.
 
-An outside export is given the error's class or code only, never the message or stack, masked or not.
+An outside export is given the same: class, code, message and stack, hidden by the same rules. The causes of an error are listed under its stack, and your home folder or any other account's is written as `~`. In the export the text is in the `exception.message` and `exception.stacktrace` attributes of an `error …` span, continued in `.2`, `.3` and so on. Hiding does not recognise names or ordinary sentences, so an error message that quotes something you or a provider wrote is sent as written. Prompts, chat records and contact records are not exported.
 
 `resource_samples` gets the server process's memory every 30 seconds and at assistant run and turn boundaries. The desktop app's own processes are not sampled.
 
