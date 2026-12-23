@@ -3,13 +3,18 @@ import { amount, body, email, longText, title, when } from './data.mjs';
 
 const objectives = ['traffic', 'leads', 'sales'];
 
+const budget = { minorUnits: 500, currency: 'USD' };
+/** A draft must name an ad account; only a plan saved as paused may have none. */
+const draftTargets = [{ pluginId: 'meta-ads', connectionId: 'fixture-meta', accountId: '123', dailyBudget: budget,
+  expectedExposure: { ...budget, minorUnits: 7000 } }];
+
 function campaignInput({ i }) {
   const start = when({ i, direction: i % 2 ? 1 : -1 }).getTime();
   return { ...(i % 2 ? { state: 'paused' } : {}), ...(i % 4 === 1 ? { dailySpendCap: { minorUnits: 100 + i * 997, currency: 'USD' } } : {}),
     campaign: { schemaVersion: 2, operationId: 'seed-campaign-' + i, name: title({ i }), objective: objectives[i % 3],
       schedule: { window: { start, end: start + 14 * 86_400_000 }, timezone: 'UTC' }, audience: { countries: ['US'] },
       ads: i % 5 ? [{ destinationUrl: 'https://example.com/offer/' + i, headline: title({ i, max: 30 }), primaryText: body({ i }).slice(0, 90) }] : [],
-      targets: [] } };
+      targets: i % 2 ? [] : draftTargets } };
 }
 
 export async function campaigns({ tool, many }) {

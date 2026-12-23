@@ -1,6 +1,6 @@
 /** Call helpers. A failed row is recorded and skipped; three failures in a row end that list. */
 const localWrites = new Set(['om_campaign_save_local', 'om_brand_save_draft', 'om_brand_confirm', 'om_forms_publish',
-  'om_media_trash', 'om_doc_trash', 'om_sheet_trash']);
+  'om_media_trash', 'om_doc_trash', 'om_sheet_trash', 'om_scheduler_cancel']);
 
 export function kit({ api }) {
   const cannot = [];
