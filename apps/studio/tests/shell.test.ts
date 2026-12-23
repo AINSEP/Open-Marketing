@@ -8,6 +8,7 @@ import { act, fireEvent, render as renderRoot, renderHook, screen, cleanup, wait
 import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from "@testing-library/user-event";
 import { Shell } from "../src/app/shell/Shell.js";
+import { LocalAccessSettings } from "../src/app/shell/LocalAccessSettings.js";
 import { pageTabWriteHandles, usePortSnapshot } from "../src/shared/ui/index.js";
 import { testStudio } from "./support/studio.js";
 import type { StudioApiPort } from "../src/shared/api/index.js";
@@ -267,6 +268,42 @@ it("shows Unavailable when a snapshot fails", async () => {
   try {
     render(createElement(Shell, { ...host.props, api }));
     expect(await screen.findByText("Server unavailable")).toBeDefined();
+  } finally { host.dispose(); }
+});
+
+it("shows one failed-load message with Try again, then the page once the read works", async () => {
+  const host = testStudio();
+  const original = await host.props.api.snapshot({});
+  let reads = 0;
+  const api = { ...host.props.api, snapshot: async () => reads++ ? original : ({ ok: false, error: { code: "unavailable", message: "fixture", retryable: false } } as const) };
+  try {
+    const user = userEvent.setup();
+    render(createElement(Shell, { ...host.props, api }));
+    expect(await screen.findByText("Could not load the workspace.")).toBeDefined();
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText("Server unavailable")).toBeNull());
+    expect(screen.queryByText("Could not load the workspace.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  } finally { host.dispose(); }
+});
+
+it("replaces the local access choices with Try again while the setting cannot be read", async () => {
+  const host = testStudio();
+  let reads = 0;
+  const localAccess = {
+    read: async () => reads++ ? ({ ok: true, value: { localAccess: "open" } } as const) : ({ ok: false, error: { code: "unavailable", message: "fixture", retryable: true } } as const),
+    lock: async () => ({ ok: false, error: { code: "unavailable", message: "fixture", retryable: true } } as const),
+    requestOpen: async () => ({ ok: false, error: { code: "unavailable", message: "fixture", retryable: true } } as const),
+  };
+  try {
+    const user = userEvent.setup();
+    render(createElement(LocalAccessSettings, { api: { ...host.props.api, localAccess }, runtime: host.props.runtime }));
+    expect(await screen.findByText("Local access unavailable")).toBeDefined();
+    expect(screen.queryByRole("radio")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getAllByRole("radio")).toHaveLength(2));
+    expect(screen.queryByText("Local access unavailable")).toBeNull();
   } finally { host.dispose(); }
 });
 

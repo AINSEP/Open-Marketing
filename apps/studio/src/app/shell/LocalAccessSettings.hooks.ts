@@ -11,6 +11,8 @@ export function useLocalAccessSettings({ api, runtime }: { api: StudioApiPort; r
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(!access);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retry = access ? (): void => { setUnavailable(false); setAttempt(value => value + 1); } : undefined;
 
   useEffect(() => {
     if (!access || busy) return;
@@ -23,7 +25,7 @@ export function useLocalAccessSettings({ api, runtime }: { api: StudioApiPort; r
       if (result.value.localAccess === 'open') setToken('');
     }, () => { if (!controller.signal.aborted) setUnavailable(true); });
     return () => controller.abort();
-  }, [access, busy, revision, runtime]);
+  }, [access, busy, revision, runtime, attempt]);
 
   async function lock() {
     if (!access || busy) return;
@@ -51,5 +53,5 @@ export function useLocalAccessSettings({ api, runtime }: { api: StudioApiPort; r
     finally { setBusy(false); }
   }
 
-  return { mode, token, busy, unavailable, failed, lock, open };
+  return { mode, token, busy, unavailable, failed, lock, open, retry };
 }
