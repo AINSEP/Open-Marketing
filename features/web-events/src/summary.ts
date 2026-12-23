@@ -1,5 +1,6 @@
 import { idSchema, epochSchema } from "@open-marketing/contracts";
-import type { Outcome, TimeWindow } from "@open-marketing/contracts";
+import type { CallContext, CallOptions, Outcome, TimeWindow } from "@open-marketing/contracts";
+import type { CanonicalSubjectPort } from "./ports.js";
 import { z } from "zod";
 import { visitChannelSchema, type VisitChannel, type VisitSummary, type WebEvent } from "./types.js";
 
@@ -24,6 +25,28 @@ export function taggedChannel({ properties }: { properties: WebEvent["properties
     typeof value === "string" ? value.trim().toLowerCase() : "");
   if (!medium && !source && !campaign) return undefined;
   return mediumChannels.get(medium) ?? (medium ? undefined : mediumChannels.get(source)) ?? "Other tagged";
+}
+
+/** Point each row at its surviving contact, so a merged person is counted once. One lookup per subject. */
+export async function canonicalVisits(required: {
+  events: readonly unknown[]; context: CallContext; subjects?: CanonicalSubjectPort;
+}, optional?: CallOptions): Promise<Outcome<readonly unknown[]>> {
+  const { events, context, subjects } = required;
+  if (!subjects) return { ok: true, value: events };
+  const roots = new Map<string, string>();
+  const resolved: unknown[] = [];
+  for (const raw of events) {
+    const row = rowSchema.safeParse(raw);
+    if (!row.success || !row.data.subjectId) { resolved.push(raw); continue; }
+    const { subjectId } = row.data;
+    if (!roots.has(subjectId)) {
+      const root = await subjects.canonical({ context, subjectId }, optional);
+      if (!root.ok) return root;
+      roots.set(subjectId, root.value);
+    }
+    resolved.push({ ...row.data, subjectId: roots.get(subjectId) });
+  }
+  return { ok: true, value: resolved };
 }
 
 /** Read newest stored landings up to the scan limit and assign each person to their earliest

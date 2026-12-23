@@ -85,7 +85,11 @@ export function bindIdentity(required: { unit: UnitOfWork; clock: ClockPort; ids
                 purpose: input.purpose, now: required.clock.now({}) });
             return { ok: true, value: { allowed } };
         } } });
-    const webRepo = createSqlWebEventRepo({ pool: required.unit, clock: required.clock });
+    const webRepo = createSqlWebEventRepo({ pool: required.unit, clock: required.clock }, { subjects: {
+        async canonical(input, options) {
+            const root = await contactsRepo.get(input, options);
+            return root.ok ? { ok: true, value: root.value?.subjectId ?? input.subjectId } : root;
+        } } });
     const webEvents = createWebEventService({ repo: webRepo, clock: required.clock, ids: required.ids, tokens: required.tokens,
         observedCampaigns: optional?.observedCampaigns ?? { async observed() { return { ok: true, value: [] }; } },
         collectionAuthority: { async assess(input) {

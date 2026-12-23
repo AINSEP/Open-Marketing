@@ -1,17 +1,17 @@
 import { digestSchema, epochSchema } from "@open-marketing/contracts";
 import type { CallContext, ClockPort, Outcome } from "@open-marketing/contracts";
-import type { WebEventRepoPort } from "./ports.js";
+import type { CanonicalSubjectPort, WebEventRepoPort } from "./ports.js";
 import type { AttributionTouch, Visit, WebEvent } from "./types.js";
 import { bindVisit, boundary, checkVisitReplay, failure, replayDigest, storedEvent, validateBinding, validateContext, validateRead, validateRecord, validateSummary, validateSubject, validateVisit } from "./rules.js";
 
-import { summarizeVisits, visitScanLimit } from "./summary.js";
+import { canonicalVisits, summarizeVisits, visitScanLimit } from "./summary.js";
 
 type Record = { event: WebEvent; touch: AttributionTouch; digest: string };
 /** Instance-owned double; synchronous state changes are atomic and output is cloned.
  * @complexity Appends O(e), visit uniqueness O(v), reads O(e log e); instance records e/v.
  * @example createMemoryWebEventRepo({ clock }).saveVisit({ context, visit })
  */
-export function createMemoryWebEventRepo(required: { clock: ClockPort }): WebEventRepoPort {
+export function createMemoryWebEventRepo(required: { clock: ClockPort }, optional?: { subjects?: CanonicalSubjectPort }): WebEventRepoPort {
   const records = new Map<string, Record>();
   const visits = new Map<string, Visit>();
   const scopedHistory = new Map<string, Record[]>();
@@ -22,8 +22,9 @@ export function createMemoryWebEventRepo(required: { clock: ClockPort }): WebEve
       if (invalid) return invalid;
       const prefix = scopePrefix(input);
       const recent = scopedHistory.get(prefix)?.slice(-(visitScanLimit + 1)).reverse() ?? [];
-      const events = recent.map(({ event }) => summaryEvent({ event, prefix, anonymousVisits }));
-      return summarizeVisits({ events, window: input.window });
+      const rows = recent.map(({ event }) => summaryEvent({ event, prefix, anonymousVisits }));
+      const events = await canonicalVisits({ events: rows, context: input.context, subjects: optional?.subjects }, options);
+      return events.ok ? summarizeVisits({ events: events.value, window: input.window }) : events;
     },
     async lastHeartbeat(input, options) {
       const invalid = validateContext({ context: input.context, options });

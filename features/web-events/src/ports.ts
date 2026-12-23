@@ -1,6 +1,11 @@
 import type { CallContext, CallOptions, CampaignKey, Outcome, TimeWindow } from "@open-marketing/contracts";
 import type { AttributionTouch, Visit, VisitSummary, WebEvent } from "./types.js";
 
+/** Contacts owns merge lineage, so the caller adapts it. Events keep the subject they were recorded with. */
+export interface CanonicalSubjectPort {
+  canonical(required: { context: CallContext; subjectId: string }, optional?: CallOptions): Promise<Outcome<string>>;
+}
+
 /** Scoped event/visit storage with deduplication and bounded reads (limit 1..100).
  * @example repo.touchesFor({ context, subjectId, window, limit: 100 }) */
 export interface WebEventRepoPort {
