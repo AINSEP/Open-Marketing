@@ -1,5 +1,5 @@
 import { createElement, useId } from 'react';
-import { useT } from '@jini-ai/ui';
+import { useI18n } from '@jini-ai/ui';
 import { ApprovalCard } from '../../../features/approve/index.js';
 import { credentialSetupHref, findReviewCard, formatReviewTime, useDraftsAndReviews, type EmailDraft, type PostReview } from '../model/reviews.hooks.js';
 
@@ -7,7 +7,7 @@ type Props = Parameters<typeof useDraftsAndReviews>[0];
 type State = ReturnType<typeof useDraftsAndReviews>;
 
 export function DraftsAndReviews(props: Props) {
-  const t = useT();
+  const { t } = useI18n();
   const state = useDraftsAndReviews(props);
   return <>
     <section className="settings-card" aria-label={t('Email drafts')} data-agent-element="email-drafts">
@@ -35,7 +35,7 @@ function renderDraftButton(state: State, draft: EmailDraft) {
 }
 
 function EmailDraftForm({ draft, state }: { draft: EmailDraft; state: State }) {
-  const t = useT();
+  const { t, locale } = useI18n();
   const bodyId = useId();
   return <>
     <p>{draft.review ? t(draft.state === 'due_for_review' ? 'Ready for manual review' : 'Scheduled for manual review') : t('Unsent draft')}</p>
@@ -51,7 +51,7 @@ function EmailDraftForm({ draft, state }: { draft: EmailDraft; state: State }) {
       <dl>
         <dt>{t('From address')}</dt><dd>{draft.review.from}</dd>
         <dt>{t('Sending connection')}</dt><dd>{draft.review.pluginId} · {draft.review.connectionId}</dd>
-        <dt>{t('Review time')}</dt><dd><time dateTime={new Date(draft.review.scheduledAt).toISOString()}>{formatReviewTime(draft.review)}</time></dd>
+        <dt>{t('Review time')}</dt><dd><time dateTime={new Date(draft.review.scheduledAt).toISOString()}>{formatReviewTime({ ...draft.review, locale })}</time></dd>
         <dt>{t('Time zone')}</dt><dd>{draft.review.timeZone}</dd>
       </dl>
       <p>{t('Review cost: USD 0.00')}</p>
@@ -67,7 +67,7 @@ function renderPost({ state, ...props }: Props & { state: State }, post: PostRev
 }
 
 function PostReviewRow(props: Props & { post: PostReview; card?: State['cards'][number]; refresh(): void }) {
-  const t = useT();
+  const { t, locale } = useI18n();
   const { post } = props;
   const imageUrl = post.image && props.api.media?.contentUrl({ id: post.image.assetId });
   const statuses: Record<string, string> = { scheduled: 'Scheduled for review', awaiting_approval: 'Ready for review', declined: 'Post review declined.',
@@ -78,7 +78,7 @@ function PostReviewRow(props: Props & { post: PostReview; card?: State['cards'][
     <p>{post.publisher.arguments.text}</p>
     <dl>
       <dt>{t('Destination')}</dt><dd>{post.destination}</dd>
-      <dt>{t('Review time')}</dt><dd><time dateTime={new Date(post.scheduledAt).toISOString()}>{formatReviewTime(post)}</time></dd>
+      <dt>{t('Review time')}</dt><dd><time dateTime={new Date(post.scheduledAt).toISOString()}>{formatReviewTime({ ...post, locale })}</time></dd>
       <dt>{t('Time zone')}</dt><dd>{post.timeZone}</dd>
     </dl>
     <p>{t(statuses[post.state] ?? 'Review status unavailable.')}</p>
