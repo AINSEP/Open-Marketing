@@ -3,7 +3,8 @@ import { z } from "zod";
 import { callContextSchema, campaignKeySchema, encodeCampaignKey, parseCampaignKey, digestSchema, epochSchema, idSchema, scopeSchema, timeWindowSchema } from "@open-marketing/contracts";
 import type { AppError, CallContext, CallOptions, Outcome, Scope, TimeWindow } from "@open-marketing/contracts";
 import type { AttributionTouch, Visit, WebEvent } from "./types.js";
-import { landingPropertiesSchema } from "./types.js";
+import { landingPropertiesSchema, visitChannelSchema, visitSummaryWindowSchema } from "./types.js";
+import { taggedChannel } from "./summary.js";
 
 type Failure = Extract<Outcome<never>, { ok: false }>;
 const opaqueId = idSchema.regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/).refine(value => value.trim() === value);
@@ -15,8 +16,8 @@ const contextKeys = ["client_user_agent", "event_source_url"] as const;
 const contextValue = z.string().min(1).max(1024);
 /** One landing schema/version; authority-bearing scope is supplied separately by ingress. */
 export const eventSchema = z.strictObject({ eventId: opaqueId, schema: z.literal("om.web.landing"), version: z.literal(1), source: z.literal("first-party"), subjectId: opaqueId.optional(), anonymousId: opaqueId.optional(), name: z.literal("landing"), properties: landingPropertiesSchema, occurredAt: epochSchema, receivedAt: epochSchema, cursor: epochSchema, traceId: opaqueId }).refine(value => value.subjectId !== undefined || value.anonymousId !== undefined);
-/** Storage accepts only sanitized identifiers, never raw URLs or macro metadata. */
-export const storedEventSchema = eventSchema.safeExtend({ properties: z.strictObject({ linkId: opaqueId.optional(), campaignId: opaqueId.optional(), destinationId: digestSchema.optional() }) });
+/** Storage accepts sanitized identifiers and a traffic category, never raw URLs or macro values. */
+export const storedEventSchema = eventSchema.safeExtend({ properties: z.strictObject({ linkId: opaqueId.optional(), campaignId: opaqueId.optional(), destinationId: digestSchema.optional(), utmChannel: visitChannelSchema.optional() }) });
 /** Authenticator/storage outputs remain tainted until these strict schemas accept them. */
 export const visitSchema = z.strictObject({ visitId: opaqueId, scope: scopeSchema, anonymousId: opaqueId, subjectId: opaqueId.nullable(), expiresAt: epochSchema });
 export const touchSchema = z.strictObject({ touchId: opaqueId, eventId: opaqueId, occurredAt: epochSchema, linkId: opaqueId.nullable(), campaignId: opaqueId.nullable(), clickIdentifiers: z.strictObject({ gclid: clickId.optional(), gbraid: clickId.optional(), wbraid: clickId.optional(), fbclid: clickId.optional(),
@@ -128,7 +129,7 @@ export function replayDigest(required: { event: WebEvent }): string {
   const semantic = { eventId: event.eventId, schema: event.schema, version: event.version, source: event.source, name: event.name, subjectId: event.subjectId ?? null, anonymousId: event.anonymousId ?? null, occurredAt: event.occurredAt, linkId: touch.linkId, campaignId: touch.campaignId, destinationId: eventDestination(required), clicks: canonicalClicks({ clicks: touch.clickIdentifiers }) };
   return createHash("sha256").update(JSON.stringify(semantic)).digest("hex");
 }
-/** Immutable envelope contains IDs only; click values live solely in mutable touches. */
+/** Click values live solely in mutable touches. Traffic retains only a category from first receipt. */
 export function storedEvent(required: { event: WebEvent; receivedAt: number; cursor: number }): WebEvent {
   const properties: Record<string, string> = {};
   const touch = mapTouch({ event: required.event, touchId: "stored" });
@@ -136,6 +137,8 @@ export function storedEvent(required: { event: WebEvent; receivedAt: number; cur
   if (touch.campaignId !== null) properties.campaignId = touch.campaignId;
   const destinationId = eventDestination(required);
   if (destinationId !== null) properties.destinationId = destinationId;
+  const channel = taggedChannel({ properties: required.event.properties });
+  if (channel !== undefined) properties.utmChannel = channel;
   return { ...required.event, properties, receivedAt: required.receivedAt, cursor: required.cursor };
 }
 /** Validate visit metadata, scope and expiry at issuer and authenticator boundaries. */
@@ -171,6 +174,10 @@ export function bindVisit(required: { visit: Visit | undefined; subjectId: strin
   return { ok: true, value: { ...required.visit, subjectId: required.subjectId } };
 }
 /** Half-open time window and 1..100 limit bound every attribution response. */
+export function validateSummary(required: { context: CallContext; window: TimeWindow; options?: CallOptions }): Failure | undefined {
+  return validateContext(required) ?? (visitSummaryWindowSchema.safeParse(required.window).success ? undefined : failure({ code: "invalid_input" }));
+}
+
 export function validateRead(required: { context: CallContext; subjectId: string; window: TimeWindow; limit: number; options?: CallOptions }): Failure | undefined {
   const invalid = validateSubject(required);
   if (invalid) return invalid;

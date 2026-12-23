@@ -115,6 +115,7 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "om_posts_image_snapshot": {"target": {"tool": "publisher_123","connectionId": "connection_123","accountId": "account_123"},"assetId": "record_123"},
     "om_posts_reschedule": {"scheduleId": "example-schedule","revision": 1,"scheduledAt": 1911945600000,"timeZone": "UTC"},
     "om_posts_schedule": {"publisher": {"tool": "example-publisher","connectionId": "connection_123","accountId": "account_123","arguments": {"text": "Example post"}},"scheduledAt": 1911945600000,"timeZone": "UTC"},
+    "om_results_overview": {"window": {"start": 1735689600000, "end": 1738368000000}},
     "om_needs_you_list": {},
     "om_privacy_request_erasure": {"subjectId": "example-subject"},
     "om_privacy_status": {"requestId": "record_123"},

@@ -38,6 +38,7 @@ import { audienceDefinitions, contactListDefinitions } from './audience.js';
 import { webDefinitions } from './web.js';
 import { collectionsDefinitions } from './collections.js';
 import { needsYouDefinition } from './needs-you.js';
+import { resultsDefinitions } from './results.js';
 
 /** Current enabled instruction sources are reloaded on discovery and again at dispatch.
  * Source callbacks only disclose instructions; executable tools keep their verified effects.
@@ -92,6 +93,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...formDefinitions({ forms: services.forms }),
         ...formSettingsDefinitions(services),
         ...webEventDefinitions({ webEvents: services.webEvents }),
+        ...resultsDefinitions({ webEvents: services.webEvents, leads: services.leads, language: services.ownerLanguage }),
         ...trackingDefinitions({ tracking: services.tracking }),
         ...reportingDefinitions({ reporting: services.reporting }),
         ...savedReportDefinitions({ savedReports: services.savedReports }),
