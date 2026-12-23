@@ -86,7 +86,8 @@ const identicalCopy = Object.entries(commonSpellings).flatMap(([key, locales]) =
   locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' })));
 
 /** New text that shows in English everywhere until the next translation batch. Empty this list when that batch lands. */
-const awaitingTranslation = ['This request expired before anyone answered. You can ask the assistant again.'];
+const awaitingTranslation = ['This request expired before anyone answered. You can ask the assistant again.',
+  'Form submission', 'Open lead', 'Suggested reply'];
 
 function translationProblem({ text, key, locale, allow }) {
   if (typeof text !== 'string' || text.trim() === '') return 'empty or invalid translation';

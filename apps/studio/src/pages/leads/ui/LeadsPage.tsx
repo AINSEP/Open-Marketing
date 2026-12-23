@@ -8,10 +8,9 @@ import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { ListFilter } from '../../../shared/ui/ListFilter.js';
 import { useListFilter } from '../../../shared/ui/list-filter.hooks.js';
 import type { FilterableItem } from '../../../shared/ui/list-filter.rules.js';
+import { leadSourceLabels } from '../../../shared/ui/lead-source.js';
 import type { LeadRowProps, LeadsProps } from '../model/leads.hooks.js';
 import './leads.css';
-
-const sourceKinds = { form: "Form submission", call: "Phone enquiry", booking: "Booking enquiry", manual: "Manual lead" };
 
 /** First 50 leads; history remains available through the shared assistant/CLI tools. */
 export function LeadsPage(props: LeadsProps) {
@@ -41,7 +40,7 @@ const stages: Readonly<Record<string, string>> = { new: "New", qualified: "Quali
 /** A lead is found by its name, source, tags or source kind and filtered by its stage. */
 function leadFields({ item }: { item: LeadRowProps }): FilterableItem {
   const { lead } = item;
-  return { status: lead.stage, text: [lead.manual?.name, lead.manual?.source, sourceKinds[lead.source.kind], ...(lead.tags ?? [])] };
+  return { status: lead.stage, text: [lead.manual?.name, lead.manual?.source, leadSourceLabels[lead.source.kind], ...(lead.tags ?? [])] };
 }
 function stageLabel({ status }: { status: string }): string { return stages[status] ?? status; }
 
@@ -53,14 +52,14 @@ const renderLead = ((row: LeadRowProps) => <LeadRow key={row.lead.leadId} {...ro
 function LeadRow(props: LeadRowProps) {
   const { t, locale } = useI18n();
   const { lead } = props;
-  const label = lead.manual?.name ?? t(sourceKinds[lead.source.kind]);
+  const label = lead.manual?.name ?? t(leadSourceLabels[lead.source.kind]);
   const consent = lead.manual && lead.manual.consent !== 'unknown' ? t(leadConsentCopy[lead.manual.consent]) : '';
   const added = lead.createdAt ? new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric' }).format(lead.createdAt) : '';
   const enquiry = lead.source.kind === 'call' || lead.source.kind === 'booking';
   return <li className="lead-row" data-agent-selection="row" data-agent-selection-id={lead.leadId} {...agentHandle({ handle: 'lead-row-' + agentHandleSegment({ value: lead.leadId }) }, { label, role: 'region' })}>
     <strong className="lead-name">{label}</strong>
     <span className="lead-chips">
-      {lead.manual && enquiry && <span className="lead-chip">{t(sourceKinds[lead.source.kind])}</span>}
+      {lead.manual && enquiry && <span className="lead-chip">{t(leadSourceLabels[lead.source.kind])}</span>}
       {lead.manual && !lead.tags?.includes(lead.manual.source) && <span className="lead-chip">{lead.manual.source}</span>}
       {props.tagLinks.map(renderTag)}
       {lead.attribution.campaign && <span className="lead-chip lead-chip-campaign">{t('Campaign-attributed')}</span>}

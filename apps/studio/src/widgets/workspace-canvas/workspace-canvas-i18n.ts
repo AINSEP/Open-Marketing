@@ -5931,9 +5931,13 @@ const campaignMessages = {
   "bn": ["ক্যাম্পেইনের তালিকায় ফিরুন", "বিজ্ঞাপন প্ল্যাটফর্মে পাঠানো হয়েছে। বদলাতে একটি কপি তৈরি করুন।", "কিছু পাঠানো হয়নি এবং কোনো খরচ হয়নি।", "অনুপস্থিত: {items}", "দৈনিক সীমা", "প্রতিদিন {amount}", "সেট করা নেই", "তারিখ", "লক্ষ্য", "দেশ", "বিজ্ঞাপন অ্যাকাউন্ট", "কোনো বিজ্ঞাপন অ্যাকাউন্ট বাছাই করা হয়নি", "ক্যাম্পেইন সম্পাদনা করুন", "আরও পদক্ষেপ", "পরিবর্তন বাতিল করবেন?", "পরিবর্তন বাতিল করুন", "সম্পাদনা চালিয়ে যান", "ক্যাম্পেইনের নাম", "মুদ্রা", "শুরুর তারিখ", "শেষের তারিখ", "সময় অঞ্চল", "বিজ্ঞাপন যোগ করুন", "পরিবর্তন সেভ করুন", "বিজ্ঞাপন {number}", "ছবি", "ছবি নেই", "গন্তব্য পৃষ্ঠার লিঙ্ক", "বিজ্ঞাপন সরান", "কপি করুন", "মুছুন", "ক্যাম্পেইন লোড হচ্ছে…", "ক্যাম্পেইন উপলভ্য নয়", "ওয়েবসাইট ভিজিট", "বিক্রি", "ছবি", "লিঙ্ক", "বিজ্ঞাপন অ্যাকাউন্ট", "দেখুন", "সম্পাদনা করুন", "{title} দেখুন", "{title} সম্পাদনা করুন", "শিরোনাম", "মূল টেক্সট", "লিঙ্কের বিবরণ", "বোতামের লেখা", "কোনো বোতাম নেই", "আরও জানুন", "এখনই কিনুন", "সাইন আপ করুন", "যোগাযোগ করুন", "এখনই বুক করুন", "ডাউনলোড করুন", "সাবস্ক্রাইব করুন", "কোটেশন নিন", "দৈনিক বাজেট নেই", "কোনো তারিখ নেই", "বিজ্ঞাপন প্ল্যাটফর্মের আইডি", "অসম্পূর্ণ", "যাচাই করা দরকার", "পাঠানো হচ্ছে", "পাঠানো হয়নি", "শেষ হয়েছে", "প্ল্যাটফর্ম প্রত্যাখ্যান করেছে"],
 } satisfies Record<keyof typeof existing, readonly string[]>;
 
+/** Alert-row text, English until the next translation batch. */
+const alertRowCopy = { 'Form submission': 'Form submission', 'Open lead': 'Open lead', 'Suggested reply': 'Suggested reply' };
+
 export const workspaceCanvasI18n = Object.fromEntries(Object.entries(existing).map(([locale, messages]) =>
   [locale, { ...messages, ...Object.fromEntries(campaignKeys.map((key, index) => [key, campaignMessages[locale as keyof typeof existing][index]])),
     ...Object.fromEntries(handControlKeys.map((key, index) => [key, handControlMessages[locale as keyof typeof existing][index]])),
     ...campaignGoalsI18n[locale],
-    ...brandProfileI18n[locale] }],
+    ...brandProfileI18n[locale],
+    ...alertRowCopy }],
 ));
