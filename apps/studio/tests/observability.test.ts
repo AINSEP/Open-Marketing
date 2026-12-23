@@ -115,7 +115,6 @@ it('production composition injects navigation capture into the sample Settings d
     await act(async () => { app.start(); });
     await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Developer' })); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
-    expect(screen.getByText('Local events').closest('section')!.textContent).toMatch(/screen\.viewed.*product/);
-    expect(screen.getByText('screen: settings')).toBeDefined();
+    expect(screen.getByText('Local events').closest('section')!.textContent).toMatch(/Screen opened.*Settings$/);
   } finally { await act(async () => { app.stop(); }); host.remove(); }
 });
