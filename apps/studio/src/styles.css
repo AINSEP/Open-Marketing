@@ -527,6 +527,8 @@ select.jini-select.jini-input {
 .canvas-empty { margin-top:var(--jini-space-5) }
 /* A list of jobs already answers "your jobs will appear here". */
 .job-controls:has(> .job-list) ~ .canvas-empty { display:none }
+.job-list { display:grid; gap:var(--jini-space-3); margin:0; padding:0; list-style:none }
+.job-list > li { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3) }
 .canvas-empty .canvas-card-body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--jini-space-4); min-height:240px; text-align:center; padding:var(--jini-space-7) var(--jini-space-panel) }
 .canvas-empty .canvas-card-body p+p { margin:0 }
 .workspace-canvas .canvas-empty a { min-height:0 }
