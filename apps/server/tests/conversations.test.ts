@@ -376,12 +376,10 @@ it('commits the new chat and typed message to disk before dispatch', async () =>
   const launch = vi.fn(async (input: { conversationId: string; runId: string }) => {
    const native = new Database(filename, { readonly: true });
    try {
-    const db = bindServerDatabase({ native, context, observer: { observe() {} } });
-    const store = createSqliteChatStore({ kernel: db.kernel as unknown as KyselyKernel<AssistantDatabase>, scope: context.scope, clock: { nowMs: () => 1000 } });
-    expect(await store.get({ id: input.conversationId })).toMatchObject({ id: input.conversationId });
-    expect(await store.messages({ conversationId: input.conversationId })).toEqual(expect.arrayContaining([
-     expect.objectContaining({ role: 'user', content: 'My question' }),
-    ]));
+    expect(native.prepare('SELECT id FROM ai_chats WHERE id = ? AND scope_id = ? AND owner_id = ?')
+     .get(input.conversationId, context.scope.workspaceId, context.scope.ownerId)).toEqual({ id: input.conversationId });
+    expect(native.prepare("SELECT content FROM ai_chat_messages WHERE conversation_id = ? AND role = 'user'")
+     .all(input.conversationId)).toEqual([{ content: 'My question' }]);
     return { ok: true as const, value: { ...input, status: 'pending' as const } };
    } finally { native.close(); }
   });
