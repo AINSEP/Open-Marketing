@@ -31,7 +31,7 @@ test("host manifest defaults to enabled admission and valid capability envelopes
 test("tool catalogue excludes conversions, arbitrary HTTP/mutate, shell and backend halt permits", () => {
   const names = tools.map(tool => tool.name);
   for (const name of ["upload_conversions", "http", "mutate", "shell", "halt_stop"]) assert.equal(names.includes(name), false);
-  assert.equal(names.length, 11);
+  assert.equal(names.length, 12);
   const expectedEffects = {
     list_accounts: ["read"], read_campaign: ["read"], read_budget: ["read"], report: ["read"],
     create_paused: ["write"], activate: ["write", "ad_spend"], set_budget: ["write", "ad_spend"],
