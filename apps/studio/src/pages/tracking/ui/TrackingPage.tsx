@@ -100,10 +100,10 @@ function CampaignKeyFields({ index, tracking }: { index: number; tracking: Track
   return <fieldset className="measure-campaign-row">
     <legend>{t('Campaign {number}', { number: new Intl.NumberFormat(locale).format(index + 1) })}</legend>
     <div className="measure-form-grid">
-      <label>{t("Ad platform")}<Select aria-label={t("Ad platform")} agentHandle={"tracking-pluginId-" + index} value={value.pluginId} onChange={tracking.pluginChanges[index]!}
+      <label>{t("Ad platform")}<Select aria-label={t("Ad platform")} agentHandle={"tracking-plugin-" + index} value={value.pluginId} onChange={tracking.pluginChanges[index]!}
         options={[{ value: '', label: t("Not linked") }, ...options]} translate={t} /></label>
       <AdChoiceField choices={choices.accounts} value={value.accountId} change={tracking.keyChanges[index]!.accountId}
-        agentHandle={"tracking-accountId-" + index} hintId={help + "-account"} translate={t}
+        agentHandle={"tracking-account-" + index} hintId={help + "-account"} translate={t}
         hint={<>{tracking.ads.account?.accountId === value.accountId && tracking.ads.account?.pluginId === value.pluginId && <strong>{tracking.ads.account.label}. </strong>}{t("Find it in your ad platform’s account settings or account menu.")}</>}
         text={{ label: t("Ad account"), numberLabel: t("Ad account number"), choose: t("Choose an ad account"), loading: t("Loading…"),
           failed: t("The list could not be loaded. Type the number instead."), empty: t("The list is empty. Type the number instead."),
@@ -111,7 +111,7 @@ function CampaignKeyFields({ index, tracking }: { index: number; tracking: Track
       <AccountCheck check={choices.accountCheck} accountId={value.accountId} translate={t} />
       <AccountLink link={choices.accountLink} translate={t} agentHandle={"tracking-link-account-" + index} />
       <AdChoiceField choices={choices.campaigns} value={value.vendorCampaignId} change={tracking.keyChanges[index]!.vendorCampaignId}
-        agentHandle={"tracking-vendorCampaignId-" + index} hintId={help} translate={t}
+        agentHandle={"tracking-vendor-campaign-" + index} hintId={help} translate={t}
         hint={t("Find it in your ad platform’s campaign list, next to the campaign or in its details.")}
         text={{ label: t("Campaign"), numberLabel: t("Campaign number"), choose: t("Choose a campaign"), loading: t("Loading…"),
           failed: t("The list could not be loaded. Type the number instead."), empty: t("The list is empty. Type the number instead."),
