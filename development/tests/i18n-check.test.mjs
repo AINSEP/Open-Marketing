@@ -3,7 +3,7 @@ import { wordProblems } from '../scripts/i18n-check.mjs';
 
 const key = 'Hello {name}, meet {name}';
 const sourceKeys = new Set([key, 'Close']);
-const problems = ({ words, locale = 'es' }, options) => wordProblems({ words, locale, sourceKeys }, options);
+const problems = ({ words, locale = 'es' }, { allow } = {}) => wordProblems({ words, locale, sourceKeys }, { allow });
 
 it.each([
   { fault: 'a stale key', words: { Stale: 'Obsoleta' }, problem: 'es: stale key "Stale"' },

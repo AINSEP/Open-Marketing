@@ -62,7 +62,7 @@ it('compares the last change it received with the one the server names on reconn
       sources.push(source);
       return { addEventListener: source.addEventListener.bind(source) as EventSource['addEventListener'], close() {} };
     } } });
-  const send = (input: object) => sources.at(-1)!.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(input) }));
+  const send = (input: { type: string; [field: string]: unknown }) => sources.at(-1)!.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(input) }));
   const attach = ({ id, changes }: { id: string; changes: string }) => send({ type: 'attached', sessionId: id, bindToken: 'fixture', changes });
   const reconnect = async (input: { id: string; changes: string }) => {
     const opened = sources.length;
