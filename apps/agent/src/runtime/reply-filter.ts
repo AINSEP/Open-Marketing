@@ -1,5 +1,6 @@
 /** Filter tool-shaped prose before any delta is published or saved. Keep Markdown code fences intact. */
 type JsonCursor = { depth: number; quoted: boolean; escape: boolean };
+const toolNamespaces = ['om_', 'vendor_', 'mcp_', 'media_', 'page.', 'navigation.'];
 const localStarts = ['file://', '/home/', '/Users/', '/root/', '~/'];
 const pathStart = String.raw`(?:file:\/\/|\/(?:home|Users|root)\/|~\/|[A-Za-z]?:[\\/]Users[\\/])`;
 const fenceStart = '`{3,}|~{3,}';
@@ -24,7 +25,9 @@ function afterJson({ cursor, text }: { cursor: JsonCursor; text: string }): numb
 function trailingPrefix({ text, prefixes }: { text: string; prefixes: readonly string[] }): number {
  // Only a token at the end can be split across consecutive chunks.
  const suffix = /(?:^|[\s([<"`'])([^\s([<"`']+|[`~]{1,2})$/u.exec(text)?.[1] ?? '';
- if (suffix && prefixes.some(prefix => prefix.startsWith(suffix.toLowerCase()))) return suffix.length;
+ const token = suffix.toLowerCase();
+ if (token && prefixes.some(prefix => prefix.startsWith(token))) return suffix.length;
+ if (/^[\w.-]+$/.test(token) && toolNamespaces.some(namespace => token.startsWith(namespace))) return suffix.length;
  return /[`~]{1,2}$/.exec(text)?.[0].length ?? 0;
 }
 
@@ -34,9 +37,11 @@ function incompleteFence({ match, rest, finish }: { match: RegExpExecArray; rest
 
 export function createReplyFilter({ tools }: { tools: readonly string[] }) {
  const names = [...new Set(['visualize', ...tools.filter(name => /^[\w.-]+$/.test(name))])];
- const calls = names.map(name => name.replaceAll('.', '\\.')).join('|');
+ const explicitNames = names.map(name => name.replaceAll('.', '\\.'));
+ const delegatedNames = toolNamespaces.map(prefix => prefix.replaceAll('.', '\\.') + '[\\w.-]+');
+ const calls = [...explicitNames, ...delegatedNames].join('|');
  const marker = new RegExp(`(${fenceStart})|(?<![\\w/:])(${pathStart})|(?<![\\w.-])(?:${calls})\\{`, 'i');
- const prefixes = [...names, ...localStarts, ':\\users\\', ':/users/'].map(value => value.toLowerCase());
+ const prefixes = [...names, ...toolNamespaces, ...localStarts, ':\\users\\', ':/users/'].map(value => value.toLowerCase());
  let pending = '';
  let fence = '';
  let skippingPath = false;
