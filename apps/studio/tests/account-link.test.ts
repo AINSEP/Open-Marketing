@@ -14,13 +14,13 @@ const connection = { pluginId: 'fixture-ads', connectionId: 'main' };
 const accounts: AdChoices = { status: 'ready', items: [{ id: '42', label: 'Main account' }], hasMore: false };
 const unchecked: AdChoices = { status: 'idle', items: [], hasMore: false };
 type Tool = NonNullable<StudioApiPort['tool']>;
-const done = (output: object | null) => ({ ok: true as const, value: { status: 'completed' as const, output: output as never } });
+const done = ({ output }: { output: object | null }) => ({ ok: true as const, value: { status: 'completed' as const, output: output as never } });
 
 function fixtureApi({ binding = null, bind }: { binding?: unknown; bind?: Awaited<ReturnType<Tool>> } = {}) {
   const tool = vi.fn(async ({ call }: Parameters<Tool>[0]) => {
-    if (call.name === 'om_account_binding_get') return done(binding);
-    if (call.name === 'om_account_bind') return bind ?? done({ connectionId: 'main', externalAccountId: '42' });
-    return done({ items: [{ id: '7', label: 'Buyers' }], hasMore: false });
+    if (call.name === 'om_account_binding_get') return done({ output: binding as object | null });
+    if (call.name === 'om_account_bind') return bind ?? done({ output: { connectionId: 'main', externalAccountId: '42' } });
+    return done({ output: { items: [{ id: '7', label: 'Buyers' }], hasMore: false } });
   });
   return { tool, api: { tool } as Partial<StudioApiPort> as StudioApiPort };
 }
@@ -36,7 +36,7 @@ async function show(api: StudioApiPort) {
   await act(async () => { render(createElement(Picker, { api, runtime: host.runtime })); });
   return host;
 }
-const names = (tool: ReturnType<typeof fixtureApi>['tool']) => tool.mock.calls.map(([input]) => input.call.name);
+const names = ({ tool }: ReturnType<typeof fixtureApi>) => tool.mock.calls.map(([input]) => input.call.name);
 
 it('offers nothing for an account that is already linked', async () => {
   await show(fixtureApi({ binding: { connectionId: 'main', externalAccountId: '42' } }).api);
@@ -52,7 +52,7 @@ it('links a found account through om_account_bind, then reads the lists again', 
   expect(screen.getByRole('status').textContent).toBe('Account linked.');
   expect(screen.queryByRole('button')).toBeNull();
   await act(async () => { host.advance({ ms: 400 }); });
-  expect(names(tool).filter(name => name === 'om_ad_choices')).toHaveLength(2);
+  expect(names({ tool, api }).filter(name => name === 'om_ad_choices')).toHaveLength(2);
 });
 
 it('says why a link was refused and offers another try', async () => {
@@ -61,5 +61,5 @@ it('says why a link was refused and offers another try', async () => {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Use this account' })); });
   expect(screen.getByRole('alert').textContent).toBe('This account is already linked through another sign-in.');
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
-  expect(names(tool).filter(name => name === 'om_account_bind')).toHaveLength(2);
+  expect(names({ tool, api }).filter(name => name === 'om_account_bind')).toHaveLength(2);
 });

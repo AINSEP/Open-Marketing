@@ -2,6 +2,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { adChoicesOutputSchema } from '@open-marketing/contracts';
 import type { z } from 'zod';
+import type { useT } from '@jini-ai/ui';
 import type { StudioApiPort, StudioRuntime } from '../api/index.js';
 
 export type AdChoiceQuery = { pluginId: string; connectionId: string; accountId: string | null; kind: 'account' | 'audience' | 'campaign' };
@@ -117,7 +118,7 @@ export function useAccountCheck({ api, runtime, connection, accounts, accountId 
   return useAdChoices({ api, runtime, query });
 }
 
-export type Translate = (key: string, params?: Record<string, string>) => string;
+export type Translate = ReturnType<typeof useT>;
 
 /** What to say under a typed account ID; empty when there is nothing to check. */
 export function accountCheckSentence({ check, accountId, translate }: { check: AdChoices; accountId: string; translate: Translate }): string {
