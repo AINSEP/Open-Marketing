@@ -34,7 +34,7 @@ export function pausedAds({ creativeDigest }) {
       if (!authorized || !collection) return { code: 405 };
       // Like the real API, a validate-only campaign call checks the fields and creates nothing.
       if (collection === 'campaigns' && decode({ body }).execution_options?.includes('validate_only'))
-        return { code: 200, value: { success: true } };
+        return { code: 200, value: { success: true }, checked: true };
       const id = names[collection];
       if (entities.has(id)) return { code: 409 };
       if (collection === 'adimages') {
