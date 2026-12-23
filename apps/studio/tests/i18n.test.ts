@@ -161,7 +161,7 @@ it('keeps the current language when its words cannot be fetched, and shows it af
     await act(async () => { fireEvent.click(screen.getByRole('radio', { name: /español/ })); });
     expect(screen.getByRole('alert').textContent).toContain('Workspace language unavailable.');
     expect(document.documentElement.lang).toBe('en');
-    await act(async () => { fireEvent.click(within(screen.getByRole('alert')).getByRole('button')); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
     expect(document.documentElement.lang).toBe('es');
     expect(screen.queryByRole('alert')).toBeNull();
   } finally { await studio.stop(); }
@@ -174,7 +174,7 @@ it('opens in English with a retry when the saved language cannot be fetched at s
   try {
     await studio.start();
     expect(document.documentElement.lang).toBe('en');
-    await act(async () => { fireEvent.click(within(screen.getByRole('alert')).getByRole('button')); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
     expect(document.documentElement.lang).toBe('es');
   } finally { await studio.stop(); }
 }, 30_000);

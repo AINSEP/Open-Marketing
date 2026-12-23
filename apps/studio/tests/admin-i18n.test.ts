@@ -22,10 +22,18 @@ vi.mock(import('../src/widgets/om-chat/index.js'), async importOriginal => ({
   OMChatPane: () => createElement(Fragment),
 }));
 
+/** Shown in English in every language until the next batch of translations. A word file never holds English placeholders. */
+const awaitingTranslation = [
+  'Control what the assistant does in a web browser, or stop it.',
+  'Turn raw video into a clean cut, without the pauses and mistakes.',
+  'VidCut',
+];
+
 it('covers the English source labels provided by the route and appearance registries', () => {
   const words = studioDictionaries.es!;
   const routeKeys = Object.values(ROUTES).flatMap(route => [route.label, route.description]).filter(Boolean);
-  expect([...routeKeys, ...NAV_GROUPS.map(group => group.label)].every(key => Object.hasOwn(words, key))).toBe(true);
+  const missing = [...routeKeys, ...NAV_GROUPS.map(group => group.label)].filter(key => !Object.hasOwn(words, key));
+  expect(missing.sort()).toEqual([...awaitingTranslation].sort());
   const appearanceKeys = [...THEMES.filter(theme => theme.id !== 'om-ink'), ...Object.values(ACCENTS)].map(choice => choice.label);
   expect(appearanceKeys.every(key => Object.hasOwn(words, key))).toBe(true);
 });
