@@ -2,9 +2,9 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { AccountLink } from '../src/shared/integrations/AccountLink.js';
-import { useAccountLink } from '../src/shared/integrations/account-link.hooks.js';
-import { useAdChoices, type AdChoices } from '../src/shared/integrations/ad-choices.hooks.js';
+import { AccountLink } from '../src/entities/integrations/AccountLink.js';
+import { useAccountLink } from '../src/entities/integrations/account-link.hooks.js';
+import { useAdChoices, type AdChoices } from '../src/entities/integrations/ad-choices.hooks.js';
 import type { StudioApiPort, StudioRuntime } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 

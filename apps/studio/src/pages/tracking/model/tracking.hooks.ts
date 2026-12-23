@@ -6,10 +6,9 @@ import { z } from 'zod';
 import { campaignKeySchema, epochSchema, parseBoundary } from '@open-marketing/contracts';
 import type { Outcome, ToolCall } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
-import { useAccountLink } from '../../../shared/integrations/account-link.hooks.js';
-import { useAccountCheck, useAdChoices } from '../../../shared/integrations/ad-choices.hooks.js';
-import { connectionFor, useAdConnections, type AdConnections } from '../../../shared/integrations/ad-connections.hooks.js';
-import type { MeasureAccount } from '../../../shared/integrations/default-account.js';
+import {
+  useAccountLink, useAccountCheck, useAdChoices, connectionFor, useAdConnections, type AdConnections, type MeasureAccount,
+} from '../../../entities/integrations/index.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
 
 const destinationSchema = z.url({ protocol: /^https$/ }).max(2048);

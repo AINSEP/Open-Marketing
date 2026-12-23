@@ -5,14 +5,12 @@ import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 /** Owner-only manifest forms; private credentials go directly to the authenticated server API. */
 import { useIntegrations, useConnectionRow, useOAuthVendor, usePluginSecret, useMailProvider } from '../model/integrations.hooks.js';
-import { OAuthHandoff, OAuthSetup } from '../../../shared/integrations/OAuthSetup.js';
+import { OAuthHandoff, OAuthSetup, CredentialFields, useFilledForm } from '../../../entities/integrations/index.js';
 import type { ConnectionRowProps, IntegrationsPageProps, OAuthVendorProps, PluginCardRow } from '../model/integrations.hooks.js';
 import { ApprovalCard } from '../../../features/approve/index.js';
 import { ConversionGrants } from './ConversionGrants.js';
 import { DraftsAndReviews } from './DraftsAndReviews.js';
 import { MessageComposer } from './MessageComposer.js';
-import { CredentialFields } from '../../../shared/integrations/CredentialFields.js';
-import { useFilledForm } from '../../../shared/integrations/filled-form.hooks.js';
 import { PluginLogo } from '../../../shared/ui/index.js';
 import type { PluginLogoAsset } from '../../../shared/ui/plugin-logo.rules.js';
 

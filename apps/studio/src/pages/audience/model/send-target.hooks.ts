@@ -1,8 +1,6 @@
 /** Where a segment is sent: connection, account and audience, chosen by name. The only bound account is prefilled. */
 import { useState } from 'react';
-import { useAccountLink } from '../../../shared/integrations/account-link.hooks.js';
-import { useAccountCheck, useAdChoices } from '../../../shared/integrations/ad-choices.hooks.js';
-import { useAdConnections, type AdConnection } from '../../../shared/integrations/ad-connections.hooks.js';
+import { useAccountLink, useAccountCheck, useAdChoices, useAdConnections, type AdConnection } from '../../../entities/integrations/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 
 export function useSendTarget(required: { api: StudioApiPort; runtime: StudioRuntime }) {

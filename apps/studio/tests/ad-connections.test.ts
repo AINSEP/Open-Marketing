@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectionOptions, keepSelected, pluginOptions } from '../src/shared/integrations/ad-connections.hooks.js';
+import { connectionOptions, keepSelected, pluginOptions } from '../src/entities/integrations/ad-connections.hooks.js';
 import { withPlugin } from '../src/pages/tracking/model/tracking.hooks.js';
 
 const row = ({ connectionId }: { connectionId: string }) => ({ connectionId, pluginId: 'fixture-ads', name: 'Fixture Ads', status: 'saved' as const });

@@ -4,7 +4,7 @@ import { MIN_PLAUSIBLE_API_KEY_LENGTH } from '@jini-ai/ui';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import type { AddonSummary } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
-import { cardFields, readCardForm } from '../../shared/integrations/credential-form.js';
+import { cardFields, readCardForm } from '../../entities/integrations/index.js';
 import { compareRows, readKeysCatalog, refreshKeyStatus, saveKey, settleKeysRow } from './api-keys.rules.js';
 import type { KeyCard, KeysApi, KeysRow, KeysRowFailure, KeysRowResult } from './api-keys.rules.js';
 

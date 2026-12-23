@@ -1,10 +1,9 @@
 import type { z } from 'zod';
-import { pluginDisplayName } from '../../shared/integrations/plugin-name.js';
+import { pluginDisplayName, connectionPlaintext } from '../../entities/integrations/index.js';
 export { pluginDisplayName };
 import { connectIntegrationTokenSchema, pluginSecretSaveSchema } from '@open-marketing/contracts';
 import type { AddonSummary, AppError, CredentialCard, IntegrationSummary, Outcome, credentialPluginStatusSchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
-import { connectionPlaintext } from '../../shared/integrations/credential-form.js';
 import { findPluginLogo } from '../../shared/ui/plugin-logo.rules.js';
 import type { PluginLogoAsset } from '../../shared/ui/plugin-logo.rules.js';
 

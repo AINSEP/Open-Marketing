@@ -2,9 +2,7 @@ import { useI18n, useT } from '@jini-ai/ui';
 import { Select } from '@jini-ai/ui/admin-widgets';
 import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
-import { keepSelected, pluginOptions } from '../../../shared/integrations/ad-connections.hooks.js';
-import { AccountLink } from '../../../shared/integrations/AccountLink.js';
-import { AccountCheck, AdChoiceField } from '../../../shared/integrations/AdChoiceField.js';
+import { keepSelected, pluginOptions, AccountLink, AccountCheck, AdChoiceField } from '../../../entities/integrations/index.js';
 import { hasLinkedPlugin, useCampaignChoices, useTracking } from '../model/tracking.hooks.js';
 import type { TrackingCampaignKey, TrackingProps, TrackingTemplate } from '../model/tracking.hooks.js';
 

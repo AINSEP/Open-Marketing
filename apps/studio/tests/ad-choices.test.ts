@@ -1,9 +1,9 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AccountCheck, AdChoiceField } from '../src/shared/integrations/AdChoiceField.js';
-import { readAdChoices, type AdChoices } from '../src/shared/integrations/ad-choices.hooks.js';
-import { connectionFor, type AdConnections } from '../src/shared/integrations/ad-connections.hooks.js';
+import { AccountCheck, AdChoiceField } from '../src/entities/integrations/AdChoiceField.js';
+import { readAdChoices, type AdChoices } from '../src/entities/integrations/ad-choices.hooks.js';
+import { connectionFor, type AdConnections } from '../src/entities/integrations/ad-connections.hooks.js';
 import { withChoice } from '../src/pages/tracking/model/tracking.hooks.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';

@@ -5,11 +5,9 @@ import { IconButton } from '@jini-ai/ui-kit/react';
 import { useAudience, useDetailHeading } from '../model/audience.hooks.js';
 import type { AudienceProps, AudienceRowView, Segment } from '../model/audience.hooks.js';
 import { useSendTarget } from '../model/send-target.hooks.js';
-import { connectionOptions, keepSelected } from '../../../shared/integrations/ad-connections.hooks.js';
+import { connectionOptions, keepSelected, AccountLink, AccountCheck, AdChoiceField } from '../../../entities/integrations/index.js';
 import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
-import { AccountLink } from '../../../shared/integrations/AccountLink.js';
-import { AccountCheck, AdChoiceField } from '../../../shared/integrations/AdChoiceField.js';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import './audience.css';
 

@@ -4,7 +4,7 @@ import type { ChangeEvent } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { z } from 'zod';
 import { appErrorSchema, campaignKeySchema, epochSchema, idSchema, integrationListSchema, reportMetricsInputSchema, metricValuesSchema, timeWindowSchema } from '@open-marketing/contracts';
-import { readDefaultAccount, type MeasureAccount } from '../../../shared/integrations/default-account.js';
+import { readDefaultAccount, type MeasureAccount } from '../../../entities/integrations/index.js';
 import type { ConfirmationCard, IntegrationSummary, Outcome, ToolCall, ToolResult } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { leadCountText, metricText, observationText, reportingPeriod, scaledMetricText } from '../../../widgets/workspace-canvas/index.js';

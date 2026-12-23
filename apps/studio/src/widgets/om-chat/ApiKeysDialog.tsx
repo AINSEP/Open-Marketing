@@ -3,14 +3,11 @@ import { Button } from '@jini-ai/ui-kit/react';
 import type { AddonSummary, CredentialCard } from '@open-marketing/contracts';
 import { ApprovalCard } from '../../features/approve/index.js';
 import { usePluginOAuth } from '../../shared/api/plugin-oauth.hooks.js';
-import { OAuthHandoff, OAuthSetup } from '../../shared/integrations/OAuthSetup.js';
-import { CredentialFields } from '../../shared/integrations/CredentialFields.js';
+import { OAuthHandoff, OAuthSetup, CredentialFields, cardFields, submitOAuthClient, useFilledForm } from '../../entities/integrations/index.js';
 import { PluginLogo } from '../../shared/ui/index.js';
 import { RetryButton } from '../../shared/ui/RetryButton.js';
-import { cardFields, submitOAuthClient } from '../../shared/integrations/credential-form.js';
 import { loadFailure, useApiKeysDialog, useKeyForm } from './ApiKeysDialog.hooks.js';
 import type { FailedKeysRow, KeysHost, UpdateKey } from './ApiKeysDialog.hooks.js';
-import { useFilledForm } from '../../shared/integrations/filled-form.hooks.js';
 import { pluginDisplayName } from './api-keys.rules.js';
 import type { KeyCard, KeysRow } from './api-keys.rules.js';
 
