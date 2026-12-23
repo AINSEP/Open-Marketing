@@ -36,6 +36,7 @@ export interface DestinationIdentifiers {
 export interface SubjectPage { readonly items: readonly Subject[]; readonly cursor: string | null }
 /** Frozen caller API. Missing subjects, suppression or authority yield explicit failed Outcomes. */
 export interface ContactService {
+  editAddress(required: { context: CallContext; subjectId: string; kind: "email" | "phone"; oldValue: string; newValue?: string }, optional?: CallOptions): Promise<Outcome<Subject>>;
   upsert(required: { context: CallContext; identifiers: readonly IdentifierInput[]; timezone?: string }, optional?: CallOptions): Promise<Outcome<Subject>>;
   resolve(required: { context: CallContext; identifier: IdentifierInput }, optional?: CallOptions): Promise<Outcome<Subject>>;
   merge(required: { context: CallContext; sourceSubjectId: string; targetSubjectId: string }, optional?: CallOptions): Promise<Outcome<Subject>>;

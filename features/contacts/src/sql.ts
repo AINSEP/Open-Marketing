@@ -84,7 +84,7 @@ async function readIdentifiers(required: { session: SqlSession; input: Parameter
   if (!loaded.ok) return loaded;
   if (!loaded.value) return failure({ code: "unavailable", message: "Subject not found" });
   if (loaded.value.erased) return failure({ code: "forbidden", message: "Subject erased" });
-  const rows = await session.query({ text: `SELECT ${identifierColumns} FROM contact_identifier WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3 LIMIT 1001`, values: [...scopeValues(input), loaded.value.subject.subjectId] });
+  const rows = await session.query({ text: `SELECT ${identifierColumns} FROM contact_identifier WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3 AND normalized_value IS NOT NULL LIMIT 1001`, values: [...scopeValues(input), loaded.value.subject.subjectId] });
   const identifiers = storedIdentifiersSchema.safeParse(rows.rows);
   if (!identifiers.success) return failure({ code: "unavailable", message: "Invalid stored identifiers" });
   return { ok: true, value: identifiers.data };
@@ -144,10 +144,14 @@ async function write(required: { session: SqlSession; input: Parameters<ContactR
   if (!previous.ok) return previous;
   const writable = checkWritable({ loaded: previous.value, subject: input.subject });
   if (!writable.ok) return writable;
+  if (input.retire) {
+    const retired = await retireAddresses({ session, input, retire: input.retire });
+    if (!retired.ok) return retired;
+  }
   const values = [...scopeValues(input), input.subject.subjectId];
   if (!previous.value) {
     await session.query({ text: "INSERT INTO contact_subject(owner_id,workspace_id,subject_id,created_at,timezone) VALUES($1,$2,$3,$4,$5)", values: [...values, input.subject.createdAt, input.subject.timezone ?? null] });
-  } else {
+  } else if (!input.retire) {
     await session.query({ text: "UPDATE contact_subject SET timezone=$4 WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3", values: [...values, input.subject.timezone ?? previous.value.subject.timezone ?? null] });
   }
   const attached = await attach({ session, input });
@@ -157,6 +161,20 @@ async function write(required: { session: SqlSession; input: Parameters<ContactR
   if (!loaded.value) return failure({ code: "unavailable", message: "Subject write unavailable" });
   return { ok: true, value: loaded.value.subject };
 }
+/** Retire only a currently saved address. A stale edit fails before attaching a second replacement. */
+async function retireAddresses(required: { session: SqlSession; input: Parameters<ContactRepoPort["upsert"]>[0]; retire: NonNullable<Parameters<ContactRepoPort["upsert"]>[0]["retire"]> }): Promise<Outcome<void>> {
+  const { session, input, retire } = required;
+  const result = await session.query({
+    text: `UPDATE contact_identifier SET normalized_value=NULL
+      WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3 AND kind=$4
+      AND normalized_value IS NOT NULL AND identifier_digest IN (SELECT value FROM json_each($5))
+      RETURNING identifier_id`,
+    values: [...scopeValues(input), input.subject.subjectId, retire.kind, JSON.stringify(retire.digests)],
+  });
+  return result.rows.length ? { ok: true, value: undefined } : failure({ code: "conflict", message: "Saved address has already changed" });
+}
+
+
 function checkWritable(required: { loaded: Loaded | null; subject: Subject }): Outcome<void> {
   if (required.loaded?.erased) return failure({ code: "forbidden", message: "Subject erased" });
   if (required.loaded && required.loaded.subject.subjectId !== required.subject.subjectId) return failure({ code: "conflict", message: "Cannot update a merged subject" });
@@ -175,11 +193,25 @@ async function attachOne(required: { session: SqlSession; input: Parameters<Cont
   const { input, identifier, session } = required;
   const values = [...scopeValues(input), identifier.identifierId, identifier.subjectId, identifier.kind, identifier.normalizedValue, identifier.normalizationVersion, identifier.identifierDigest, identifier.keyVersion];
   const existing = await session.query({ text: `SELECT ${identifierColumns} FROM contact_identifier WHERE owner_id=$1 AND workspace_id=$2 AND identifier_id=$3`, values: values.slice(0, 3) });
-  if (existing.rows.length) return compareStored({ stored: existing.rows[0], identifier });
-  const duplicate = await session.query({ text: "SELECT identifier_id FROM contact_identifier WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3 AND kind=$4 AND identifier_digest=$5", values: [...scopeValues(input), identifier.subjectId, identifier.kind, identifier.identifierDigest] });
-  if (duplicate.rows.length) return { ok: true, value: undefined };
+  if (existing.rows.length) return restoreExisting({ session, input, stored: existing.rows[0], identifier });
+  const matching = [...scopeValues(input), identifier.subjectId, identifier.kind, identifier.identifierDigest];
+  const duplicate = await session.query({ text: "SELECT identifier_id FROM contact_identifier WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3 AND kind=$4 AND identifier_digest=$5", values: matching });
+  if (duplicate.rows.length) {
+    await session.query({ text: "UPDATE contact_identifier SET normalized_value=$6 WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3 AND kind=$4 AND identifier_digest=$5 AND normalized_value IS NULL", values: [...matching, identifier.normalizedValue] });
+    return { ok: true, value: undefined };
+  }
   await session.query({ text: "INSERT INTO contact_identifier(owner_id,workspace_id,identifier_id,subject_id,kind,normalized_value,normalization_version,identifier_digest,key_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", values });
   return { ok: true, value: undefined };
+}
+async function restoreExisting({ session, input, stored, identifier }: {
+  session: SqlSession; input: Parameters<ContactRepoPort["upsert"]>[0]; stored: Record<string, unknown>; identifier: Identifier;
+}): Promise<Outcome<void>> {
+  const retired = stored.normalizedValue === null;
+  const checked = compareStored({ stored: retired ? { ...stored, normalizedValue: identifier.normalizedValue } : stored, identifier });
+  if (!checked.ok || !retired) return checked;
+  await session.query({ text: "UPDATE contact_identifier SET normalized_value=$4 WHERE owner_id=$1 AND workspace_id=$2 AND identifier_id=$3 AND normalized_value IS NULL",
+    values: [...scopeValues(input), identifier.identifierId, identifier.normalizedValue] });
+  return checked;
 }
 function compareStored(required: { stored: unknown; identifier: Identifier }): Outcome<void> {
   const parsed = identifierSchema.safeParse(required.stored);

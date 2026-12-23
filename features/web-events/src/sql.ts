@@ -2,7 +2,9 @@ import { digestSchema, epochSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, ClockPort, Outcome, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { WebEventRepoPort } from "./ports.js";
 import type { AttributionTouch, Visit, WebEvent } from "./types.js";
-import { bindVisit, boundary, checkVisitReplay, storedEventSchema, failure, replayDigest, storedDigestSchema, storedEvent, touchSchema, validateBinding, validateContext, validateRead, validateRecord, validateSubject, validateVisit, visitSchema } from "./rules.js";
+import { bindVisit, boundary, checkVisitReplay, storedEventSchema, failure, replayDigest, storedDigestSchema, storedEvent, touchSchema, validateBinding, validateContext, validateRead, validateRecord, validateSummary, validateSubject, validateVisit, visitSchema } from "./rules.js";
+
+import { summarizeVisits, visitScanLimit } from "./summary.js";
 
 type SessionInput = { session: SqlSession; context: CallContext };
 type SqlOptions = { pool: UnitOfWork; clock: ClockPort };
@@ -17,6 +19,12 @@ const subjectPredicate = "(e.subject_id = $3 OR (e.subject_id IS NULL AND EXISTS
  */
 export function createSqlWebEventRepo(required: SqlOptions): WebEventRepoPort {
   return {
+    async visitSummary(request, options) {
+      const invalid = validateSummary({ ...request, options });
+      if (invalid) return invalid;
+      const input = structuredClone(request);
+      return transaction({ ...required, options, work: session => readVisitSummary({ session, input }) });
+    },
     async lastHeartbeat(input, options) {
       const invalid = validateContext({ context: input.context, options });
       if (invalid) return invalid;
@@ -96,6 +104,23 @@ export function createSqlWebEventRepo(required: SqlOptions): WebEventRepoPort {
     },
   };
 }
+/** Limit the scoped cursor scan before reading payloads or looking up contacts. The existing
+ * workspace/cursor index bounds this even when few events fall inside the requested window. */
+async function readVisitSummary({ session, input }: { session: SqlSession; input: Parameters<WebEventRepoPort["visitSummary"]>[0] }) {
+  const result = await session.query({
+    text: `SELECT COALESCE(e.subject_id, v.subject_id) AS subjectId, e.anonymous_id AS anonymousId,
+      e.occurred_at AS occurredAt, json_extract(e.payload, '$.properties.utmChannel') AS channel
+      FROM (
+        SELECT subject_id, anonymous_id, occurred_at, payload, cursor FROM web_event
+        WHERE owner_id = $1 AND workspace_id = $2 ORDER BY cursor DESC LIMIT $3
+      ) e LEFT JOIN web_visit v
+        ON v.owner_id = $1 AND v.workspace_id = $2 AND v.anonymous_id = e.anonymous_id
+      ORDER BY e.cursor DESC`,
+    values: [...scopeValues(input), visitScanLimit + 1],
+  });
+  return summarizeVisits({ events: result.rows, window: input.window });
+}
+
 function scopeValues(required: { context: CallContext }): string[] { return [required.context.scope.ownerId, required.context.scope.workspaceId]; }
 /** Cancellation at root exit yields a failed Outcome so the owner rolls back partial writes. */
 async function transaction<T>(required: SqlOptions & { options?: CallOptions; work: (session: SqlSession) => Promise<Outcome<T>> }): Promise<Outcome<T>> {

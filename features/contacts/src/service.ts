@@ -25,6 +25,7 @@ export function createContactService(required: Dependencies): ContactService {
     return boundary(input, options);
   }
   return {
+    async editAddress(input, options) { return run({ work: async () => editAddress({ dependencies, input, options }) }, options); },
     async upsert(input, options) { return run({ work: async () => upsert({ dependencies, input, options }) }, options); },
     async resolve(input, options) { return run({ work: async () => resolve({ dependencies, input, options }) }, options); },
     async merge(input, options) { return run({ work: async () => {
@@ -120,6 +121,45 @@ async function resolve(required: { dependencies: Dependencies; input: Parameters
   const outcome = await lookup({ ...required, context: parsed.value.context, identifier: { kind: parsed.value.identifier.kind, normalizedValue: normalized.value } });
   return requireSubject({ outcome });
 }
+const editAddressSchema = z.strictObject({
+  context: callContextSchema, subjectId: idSchema, kind: z.enum(["email", "phone"]),
+  oldValue: z.string().min(1).max(2048), newValue: z.string().min(1).max(2048).optional(),
+});
+
+async function editAddress(required: { dependencies: Dependencies; input: Parameters<ContactService["editAddress"]>[0]; options?: CallOptions }): Promise<Outcome<Subject>> {
+  const parsed = parseBoundary({ schema: editAddressSchema, input: required.input });
+  if (!parsed.ok) return parsed;
+  const { context, subjectId, kind, oldValue, newValue } = parsed.value;
+  const previous = normalizeInput({ identifier: { kind, raw: oldValue } });
+  if (!previous.ok) return previous;
+  const old = { kind, normalizedValue: previous.value };
+  const owner = await lookup({ ...required, context, identifier: old });
+  if (!owner.ok) return owner;
+  if (owner.value?.subjectId !== subjectId) return failure({ code: "invalid_input", message: "Address does not belong to this contact" });
+  const replacement = await replacementIdentifiers({ ...required, context, old, subjectId, newValue });
+  if (!replacement.ok) return replacement;
+  const digests: string[] = [];
+  for (const [keyVersion, key] of Object.entries(required.dependencies.digest.keys)) {
+    const digest = identifierDigest({ ...old, keyVersion, key });
+    if (!digest.ok) return digest;
+    digests.push(digest.value);
+  }
+  const result = await required.dependencies.repo.upsert({ context, subject: owner.value, identifiers: replacement.value, retire: { kind, digests } }, required.options);
+  return requireSubject({ outcome: checkedSubject({ outcome: result, context }) });
+}
+
+async function replacementIdentifiers(required: { dependencies: Dependencies; context: CallContext; old: Normalized; subjectId: string; newValue?: string; options?: CallOptions }): Promise<Outcome<readonly Identifier[]>> {
+  if (required.newValue === undefined) return { ok: true, value: [] };
+  const normalized = normalizeInput({ identifier: { kind: required.old.kind, raw: required.newValue } });
+  if (!normalized.ok) return normalized;
+  if (normalized.value === required.old.normalizedValue) return failure({ code: "invalid_input", message: "Replacement must differ from the saved address" });
+  const identifier = { kind: required.old.kind, normalizedValue: normalized.value };
+  const owner = await lookup({ ...required, identifier });
+  if (!owner.ok) return owner;
+  if (owner.value && owner.value.subjectId !== required.subjectId) return failure({ code: "conflict", message: "Address belongs to another contact. Merge the contacts if they are the same person." });
+  return prepareIdentifiers({ ...required, identifiers: [identifier] });
+}
+
 function requireSubject(required: { outcome: Outcome<Subject | null> }): Outcome<Subject> {
   if (!required.outcome.ok) return required.outcome;
   if (!required.outcome.value) return failure({ code: "unavailable", reason: "not_found", message: "Subject not found" });

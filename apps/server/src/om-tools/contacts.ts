@@ -1,4 +1,4 @@
-import { idSchema, phoneValidationReason, type CallContext, type Outcome, pageQuerySchema } from '@open-marketing/contracts';
+import { idSchema, phoneValidationReason, type CallContext, type Locale, type Outcome, pageQuerySchema } from '@open-marketing/contracts';
 import { z } from 'zod';
 import type { ContactService, IdentifierInput, Subject } from '@open-marketing/contacts';
 import { workspacePhone } from '../owner-language.js';
@@ -60,9 +60,78 @@ Fails when: An input ID is malformed (invalid_input) or a required contact canno
             invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.merge({ context, ...value }, { signal }) }) }),
             search: { keywords: ['merge people', 'duplicates', 'same person'],
                 queries: ['Can you merge these two contacts?', 'Those profiles are the same person. Can you combine them?'] } },
+        ...addressDefinitions({ service, language: required.language }),
     ];
 }
 type ToolPhone = { context: CallContext; language?: Parameters<typeof workspacePhone>[0]['language'] };
+const removalReview: Record<Locale, readonly [title: string, address: string]> = {
+    en: ['Remove this contact address?', 'Address'],
+    es: ['¿Eliminar este dato de contacto?', 'Dato de contacto'],
+    id: ['Hapus alamat kontak ini?', 'Alamat kontak'],
+    de: ['Diese Kontaktdaten entfernen?', 'Kontaktdaten'],
+    'zh-CN': ['移除此联系方式？', '联系方式'],
+    'zh-TW': ['移除此聯絡方式？', '聯絡方式'],
+    'pt-BR': ['Remover este dado de contato?', 'Dado de contato'],
+    ru: ['Удалить эти контактные данные?', 'Контактные данные'],
+    fa: ['این اطلاعات تماس حذف شود؟', 'اطلاعات تماس'],
+    ar: ['إزالة بيانات الاتصال هذه؟', 'بيانات الاتصال'],
+    ja: ['この連絡先情報を削除しますか？', '連絡先情報'],
+    ko: ['이 연락처 정보를 삭제할까요?', '연락처 정보'],
+    pl: ['Usunąć te dane kontaktowe?', 'Dane kontaktowe'],
+    hu: ['Eltávolítod ezt az elérhetőséget?', 'Elérhetőség'],
+    fr: ['Supprimer cette coordonnée ?', 'Coordonnée'],
+    uk: ['Видалити ці контактні дані?', 'Контактні дані'],
+    tr: ['Bu iletişim bilgisi kaldırılsın mı?', 'İletişim bilgisi'],
+    th: ['ลบข้อมูลติดต่อรายการนี้หรือไม่', 'ข้อมูลติดต่อ'],
+    it: ['Rimuovere questo recapito?', 'Recapito'],
+    hi: ['यह संपर्क पता हटाएँ?', 'संपर्क पता'],
+    ur: ['یہ رابطے کی تفصیل ہٹائیں؟', 'رابطے کی تفصیل'],
+    bn: ['এই যোগাযোগের তথ্য সরাবেন?', 'যোগাযোগের তথ্য'],
+};
+
+const savedAddress = z.strictObject({
+    subjectId: idSchema.describe('Contact ID from contact lookup or the lead record.'),
+    kind: z.enum(['email', 'phone']).describe('Which type of address to change.'),
+    oldValue: z.string().min(1).max(2048).describe('The saved email address or phone number.'),
+});
+
+function addressDefinitions({ service, language }: { service: ContactService; language?: ToolPhone['language'] }) {
+    return [
+        { ...serviceDefinition({
+            name: 'om_contacts_correct_address', policy: 'write',
+            capability: 'Correct a saved email address or phone number. Supply the contact ID, kind, old value and replacement. If the replacement belongs to another contact, suggest merging if both records are the same person. Existing consent and opt-outs stay with the contact.',
+            schema: savedAddress.extend({ newValue: z.string().min(1).max(2048).describe('The corrected email address or phone number.') }),
+            invoke: ({ context, value, signal }) => editToolAddress({ service, context, language, value, signal }),
+        }), search: { keywords: ['correct email', 'correct phone', 'contact address typo'], queries: ['Fix the typo in this contact’s email.', 'Correct this lead’s phone number.'] } },
+        { ...serviceDefinition({
+            name: 'om_contacts_remove_address', policy: 'destructive',
+            capability: 'Remove a saved email address or phone number from a contact after approval. Supply the contact ID, kind and exact saved value. The contact and its opt-outs remain.',
+            schema: savedAddress,
+            prepareReview: ({ context, value }) => addressReview({ context, language, value }),
+            invoke: ({ context, value, signal }) => editToolAddress({ service, context, language, value, signal }),
+        }), search: { keywords: ['remove email', 'remove phone', 'delete address'], queries: ['Remove this contact’s old email address.', 'Delete this phone number from the contact.'] } },
+    ];
+}
+
+async function addressReview({ context, language, value }: ToolPhone & { value: z.infer<typeof savedAddress> }) {
+    const locale = await language?.read({ scope: context.scope });
+    const identifier = await toolIdentifier({ context, language, path: 'oldValue', identifier: { kind: value.kind, raw: value.oldValue } });
+    if (!identifier.ok) return identifier;
+    const [reviewTitle, label] = removalReview[locale?.ok ? locale.value : 'en'];
+    return { ok: true as const, value: { reviewTitle, reviewFacts: [{ label, value: identifier.value.raw.slice(0, 500) }] } };
+}
+
+async function editToolAddress({ service, context, language, value, signal }: ToolPhone & {
+    service: ContactService; value: z.infer<typeof savedAddress> & { newValue?: string }; signal?: AbortSignal;
+}) {
+    const { subjectId, kind } = value;
+    const old = await toolIdentifier({ context, language, path: 'oldValue', identifier: { kind, raw: value.oldValue } });
+    if (!old.ok) return old;
+    const updated = value.newValue === undefined ? undefined : await toolIdentifier({ context, language, path: 'newValue', identifier: { kind, raw: value.newValue } });
+    if (updated && !updated.ok) return updated;
+    return contactOutput({ outcome: await service.editAddress({ context, subjectId, kind, oldValue: old.value.raw, newValue: updated?.value.raw }, { signal }) });
+}
+
 async function toolIdentifier({ identifier, path, context, language }: ToolPhone & { identifier: IdentifierInput; path: string }): Promise<Outcome<IdentifierInput>> {
     if (identifier.kind !== 'phone') return { ok: true, value: identifier };
     const phone = await workspacePhone({ raw: identifier.raw, path, scope: context.scope, language });
