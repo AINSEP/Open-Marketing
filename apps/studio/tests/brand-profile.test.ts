@@ -418,7 +418,7 @@ it('blocks draft confirmation during watch and reconciles only a recorded watche
 it('edits logo, colours and fonts on the default Brand route and previews colour swatches', async () => {
   const f = fixture();
   render(createElement(BrandProfile, f.props));
-  const logo = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Logo asset IDs' });
+  const logo = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Logo IDs from Media' });
   await waitFor(() => expect(logo.value).toBe('logo-one'));
   expect(screen.getByRole('img', { name: 'accent #00C896' })).toBeTruthy();
   fireEvent.change(screen.getByRole('textbox', { name: 'Brand fonts' }), { target: { value: 'Inter | heading' } });

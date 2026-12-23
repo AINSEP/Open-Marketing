@@ -538,13 +538,15 @@ select.jini-select.jini-input {
 .brand-profile fieldset { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--jini-space-4); border:0; margin:0; padding:0; min-width:0 }
 .brand-profile legend { font-weight:var(--jini-font-weight-semibold); padding:0 0 var(--jini-space-4) }
 .brand-profile fieldset>p,.brand-profile fieldset>fieldset,.brand-profile fieldset>label:first-of-type { grid-column:1 / -1 }
-.brand-profile fieldset>fieldset { border-top:1px solid var(--jini-panel-border); padding-top:var(--jini-space-4) }
+.brand-profile fieldset>fieldset { padding-top:var(--jini-space-4) }
 .brand-profile label { display:grid; gap:var(--jini-space-2); font-size:var(--jini-font-size-sm); color:var(--jini-panel-muted) }
 .brand-profile input,.brand-profile textarea { width:100%; min-width:0; padding:var(--jini-space-3); border:1px solid var(--jini-control-border); border-radius:var(--jini-radius-sm); background:var(--jini-control-bg); color:var(--jini-panel-text) }
-.brand-profile textarea { resize:vertical }
+.brand-profile textarea { resize:vertical; field-sizing:content; min-block-size:6em }
+.brand-profile .jini-field-label { margin:0; font:inherit; color:inherit }
+.brand-profile .canvas-card-body>p+button { margin-top:var(--jini-space-3) }
 .brand-swatches { display:flex; flex-wrap:wrap; align-content:start; gap:var(--jini-space-2) }
 .brand-swatch { inline-size:var(--jini-space-7); block-size:var(--jini-space-7); border:var(--jini-border-width) solid var(--jini-border); border-radius:var(--jini-radius-sm) }
-.brand-profile form button { justify-self:start }
+.brand-profile form button { justify-self:start; align-self:end }
 .settings-card input[type=radio],.settings-card input[type=checkbox] { width:16px; height:16px; min-height:0; flex-shrink:0; margin:0; padding:0; box-shadow:none }
 .appearance-card fieldset { margin:var(--jini-space-5) 0 0 }
 .appearance-theme-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:var(--jini-space-3); border:0; padding:0; min-width:0 }
