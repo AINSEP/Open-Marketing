@@ -10,18 +10,18 @@ it('names a usage limit reported by a CLI error event and keeps its wording, wit
     await f.emitNative({ event: 'error', data: { message: limit, error: { code: 'rate_limit', message: limit } } });
     await f.ended;
     expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'RATE_LIMITED', detail: limit } });
-  } finally { await f.dispose(); }
+  } finally { await f.close(); }
 });
 
 it('keeps a normal reply that quotes a limit sentence as a normal reply', async () => {
   const f = await cliFixture({ adapter: 'structural' });
   try {
     await f.runtime.startRun(f.request); await f.entered;
-    await f.emitText(limit);
-    f.finish({ code: 0 });
+    await f.emitText({ text: limit });
+    await f.finish({ code: 0 });
     await vi.waitFor(() => expect(f.publications.at(-1)).toMatchObject({ kind: 'ended' }));
     expect(f.publications.filter(({ kind }) => kind === 'error')).toEqual([]);
-  } finally { await f.dispose(); }
+  } finally { await f.close(); }
 });
 
 it.each([
@@ -34,5 +34,5 @@ it.each([
     await f.emitNative({ event: 'error', data: { message } });
     await f.ended;
     expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category, detail: message } });
-  } finally { await f.dispose(); }
+  } finally { await f.close(); }
 });
