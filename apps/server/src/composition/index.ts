@@ -579,7 +579,8 @@ export async function bootServer(required: {
         resources.frontend = createFrontendSessions({ surfaceExchanges, storedCharts: eventReads, observer: required.observer, clock: required.clock, ids: required.ids, schedule: required.io.schedule, randomToken: required.io.randomToken,
             authorize: input => input.context.principal.kind === 'owner' ? scopedOwnerAuthority({ context: input.context, expected: context! })
                 : resources.agent?.authorize(input) ?? localFailure({ message: 'Agent authority unavailable' }),
-            disconnected: async input => { await resources.tools?.cancel(input); } });
+            // A reload or closed tab is not an answer. Stop and revocation still cancel cards through onRevoked below.
+            disconnected: async input => { await resources.tools?.cancel(input, { keepWaitingCards: true }); } });
         services.ui = { runtime: { clock: required.clock, ids: required.ids }, frontend: resources.frontend.frontend, sessions: resources.frontend };
         resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ projectRoot: required.io.projectRoot,
             stateRoot: config.value.stateRoot, ids: required.ids, hostEnvironment: required.env }),

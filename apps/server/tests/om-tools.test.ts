@@ -1825,7 +1825,7 @@ async function frontendFixture(required: { throughHttp: boolean; watch?: boolean
         schedule(input) { const id = ++timerId; timers.set(id, input); return () => { timers.delete(id); }; },
         authorize: input => live || input.context.principal.kind === 'owner' ? { ok: true, value: undefined }
             : { ok: false, error: { code: 'expired', message: 'Fixture run revoked', retryable: false } },
-        disconnected: required.disconnected ?? (input => f.tools.cancel(input)) });
+        disconnected: required.disconnected ?? (input => f.tools.cancel(input, { keepWaitingCards: true })) });
     f.services.ui = { runtime: { clock: f.clock, ids: f.ids }, frontend: relay.frontend, sessions: relay };
     const request = (input: { method: 'GET' | 'POST'; path: string; body?: unknown; query?: Record<string, string>; context?: CallContext; signal?: AbortSignal }) => {
         const args = { request: input, context: input.context ?? owner, services: f.services };
@@ -1919,15 +1919,19 @@ for (const throughHttp of [false, true]) describe('bound frontend relay / ' + (t
             expect(f.effects).toEqual([]);
         } finally { await f.dispose(); }
     });
-    it('disconnect invalidates the attachment token and revokes its pending cards', async () => {
+    it('disconnect invalidates the attachment token and keeps the waiting card answerable', async () => {
         const f = await frontendFixture({ throughHttp });
         try {
             await f.tools.dispatch({ context: agent, call: f.call });
             const result = f.relay.frontend.page({ context: agent, name: 'page.navigate', input: { page: 'settings' } }); await f.next();
             f.disconnect.abort(); expect(await result).toMatchObject({ ok: false, error: { code: 'cancelled' } });
             expect(f.bind()).toMatchObject({ ok: false });
-            expect(await f.tools.card({ context: owner, operationId: f.call.operationId })).toEqual({ ok: true, value: null });
+            // Waits for the disconnect cleanup, so the card below is read after it ran.
+            await f.relay.endRun({ context: owner, runId: 'run', status: 'completed' });
             expect(f.effects).toEqual([]); expect(f.timers.size).toBe(0);
+            const card = value({ result: await f.tools.card({ context: owner, operationId: f.call.operationId }) }); expect(card).not.toBeNull();
+            expect(await f.tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card!.cardId, operationId: card!.operationId, argumentsDigest: card!.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
+            expect(f.effects).toEqual([{ value: 7 }]);
         } finally { await f.dispose(); }
     });
     it('refuses stale tokens, foreign owners, unclaimed capabilities and oversized replies', async () => {
