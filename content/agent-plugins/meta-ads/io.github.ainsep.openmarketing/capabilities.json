@@ -6,7 +6,7 @@
       "capabilityId": "campaign.create-paused.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "9fae717bf543ce1735ee887547c1509e9d362d9d9ff457bf57a9d1dfacbca01d",
+      "schemaFingerprint": "c46cb6e20dcd3f46fffa521ca59f2072db47d7c4de0c2ed49d310c59e4fa9616",
       "admitted": true,
       "effects": [
         "write"

@@ -36,6 +36,7 @@ import type { AlertMailPort } from '../alerts/email.js';
 import { readBoundedPages } from '../addon-tools.js';
 import { discoverAgentPlugins, mapEnabledAgentPlugins, type AgentPluginDiscovery, type DiscoverAgentPlugins } from '../agent-plugin-discovery.js';
 import { claimedOperation, refusedBeforeJob, unsentRefusal } from '../om-tools/unsent-refusal.js';
+import { parseToolInput } from '../om-tools/service-definition.js';
 import { toolPolicy } from '../om-tool-types.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { formRetryPolicy } from './forms.js';
@@ -1107,11 +1108,17 @@ function deploymentContribution(required: { module: Namespace }): Contribution[]
         || typeof required.module.readCampaignDeployment !== 'function') return [];
     const plan = z.toJSONSchema(schema, { io: 'input' });
     if (plan.not && Object.keys(plan.not).length === 0) return []; // A reject-all placeholder is not a deployment command.
-    return [{ name: deploymentName, description: 'Create a PAUSED/DRAFT campaign after exact owner approval', effects: ['write'],
+    return [{ name: deploymentName, description: `Create a paused campaign after exact approval.
+Use when: You have the complete platform-specific plan and the bound account.
+Don't use when: You have a saved workspace draft — use om_campaign_deploy_paused.
+Arguments: Give connectionId, accountId, and arguments.plan. Follow this tool's plan schema and example, including the required fields and exact values.
+Returns: The approval card, followed by the campaign creation result after approval.
+Side effects: Creates paused ads on the selected account after approval.
+Fails when: A plan field is missing or invalid (invalid_input), or the account cannot be used (forbidden).`, effects: ['write'],
         inputSchema: { type: 'object', properties: { plan }, required: ['plan'], additionalProperties: false },
         parse: input => { const parsed = z.strictObject({ plan: boundedJsonSchema }).safeParse(input.input);
             if (!parsed.success) return localFailure({ code: 'invalid_input', message: 'Invalid deployment plan' });
-            return parseBoundary({ schema, input: parsed.data.plan }); } }];
+            return parseToolInput({ schema, inputSchema: plan, input: parsed.data.plan }, { showAcceptedValues: true }); } }];
 }
 /** Resolve the exact acknowledged parent using the existing bounded deployment journal. */
 async function activationDeployment(required: { context: CallContext; operationId: string; jobs: Dependencies['jobs'] }) {

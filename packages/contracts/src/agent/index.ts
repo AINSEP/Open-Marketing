@@ -93,6 +93,8 @@ const browserFailureReasonSchema = z.union([
  z.templateLiteral(['Open the account menu on ', failureLine, ' so I can see which account is signed in, then tell me.']),
 ]);
 
+const failureField = z.string().regex(/^(?=.{1,160}$)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]{1,6}\])*$/);
+
 export const toolFailureDetailSchema = z.union([
  z.literal([...Object.values(toolFailureDetails), browserDownloadMessage, 'Image source blocked by outbound policy',
   'The ad account is halted.', 'A halt is pending for the ad account.',
@@ -101,11 +103,12 @@ export const toolFailureDetailSchema = z.union([
   'This contact already has that address. Use om_contacts_remove_address to remove the old one.',
   'Saved address has already changed']),
  z.templateLiteral([
-  z.string().regex(/^(?=.{1,160}$)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]{1,6}\])*$/),
+  failureField,
   ': ',
   z.enum(['must not be empty', 'is below the minimum', 'exceeds the maximum', 'use a supported value',
    'has the wrong type or is missing', 'has an invalid format', phoneValidationReason]),
  ]),
+ z.templateLiteral([failureField, ': choose one of ', z.string().regex(/^[A-Za-z0-9_-]{1,48}(?:, [A-Za-z0-9_-]{1,48}){0,11}$/)]),
  studioToolFailureReasonSchema,
  browserFailureReasonSchema,
  z.templateLiteral([`${toolFailureDetails.platform_refused} `, failureLine]),

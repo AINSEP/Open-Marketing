@@ -20,7 +20,8 @@ const targetingSchema = z.strictObject({
   flexible_spec: z.array(z.strictObject({ interests: z.array(z.strictObject({ id: vendorIdSchema })).min(1).max(10) })).length(1).optional(),
   age_min: commandSchema.options[1].shape.targeting.shape.age_min,
   age_max: commandSchema.options[1].shape.targeting.shape.age_max,
-}).refine(value => [value.countries, value.zips, value.custom_locations].filter(item => item !== undefined).length === 1 && value.age_min <= value.age_max);
+}).refine(value => [value.countries, value.zips, value.custom_locations].filter(item => item !== undefined).length === 1 && value.age_min <= value.age_max)
+  .describe("Include exactly one of countries, zips, or custom_locations. Give age_min and age_max in order.");
 
 /** Closed website traffic/leads/sales plan with one geography and an explicit destination.
  * Parent slots cannot name arbitrary substitution paths; parsing enforces geography exclusivity.
@@ -31,7 +32,7 @@ export const metaCallToActions = ["LEARN_MORE", "SIGN_UP", "SHOP_NOW", "CONTACT_
 const imageAdSchema = existingAdSchema.omit({ creativeId: true }).extend({ assetId: idSchema, digest: digestSchema, pageId: vendorIdSchema, instagramUserId: vendorIdSchema, callToAction: z.enum(metaCallToActions), message: z.string().min(1).max(5000), headline: z.string().min(1).max(255).optional(), description: z.string().min(1).max(255).optional(), link: z.url({ protocol: /^https?$/ }).max(2048) });
 const adSchema = z.union([existingAdSchema, imageAdSchema.refine(value => value.link === value.destinationUrl)]);
 export const campaignDeploymentPlanSchema = z.strictObject({
-  campaign: commandSchema.options[0].extend({ objective: z.enum(["OUTCOME_TRAFFIC", "OUTCOME_LEADS", "OUTCOME_SALES"]), specialAdCategories: z.array(z.enum(Object.values(metaSpecialCategories))).max(1) }),
+  campaign: commandSchema.options[0].extend({ objective: z.enum(["OUTCOME_TRAFFIC", "OUTCOME_LEADS", "OUTCOME_SALES"]), specialAdCategories: z.array(z.enum(Object.values(metaSpecialCategories))).max(1).describe("Required. Use [] for no special category; otherwise use one listed category and give specialAdCategoryCountry.") }),
   adset: commandSchema.options[1].extend({ campaignId: z.strictObject({ from: z.literal("campaign") }), targeting: targetingSchema, schedule: commandSchema.options[1].shape.schedule.unwrap(), optimizationGoal: z.enum(["LINK_CLICKS", "OFFSITE_CONVERSIONS"]), promotedObject: z.strictObject({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }).optional() }),
   ad: adSchema.optional(),
   ads: z.array(adSchema).min(1).max(20).optional(),

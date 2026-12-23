@@ -39,7 +39,7 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "om_browser_file_import": {"handle": "record_123","folder": "Finance"},
     "om_browser_handoff": {"op": "request","tabId": "record_123","reason": "sign_in"},
     "om_browser_look": {"op": "snapshot","tabId": "record_123","includeText": true},
-    "om_campaign_create_paused": {"connectionId": "connection_123","accountId": "account_123","name": "Example campaign","objective": "traffic","creativeIds": ["example-asset"],"creativeDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","placements": ["feed"]},
+    "om_campaign_create_paused": {"operationId": "example-create-paused", "connectionId": "connection_123","accountId": "account_123","name": "Example campaign","objective": "traffic","creativeIds": ["example-asset"],"creativeDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","placements": ["feed"]},
     "om_campaign_delete": {"campaignId": "campaign_123","expectedRevision": 0},
     "om_campaign_deploy_paused": {"campaignId": "campaign_123"},
     "om_campaign_duplicate": {"campaignId": "campaign_123"},
