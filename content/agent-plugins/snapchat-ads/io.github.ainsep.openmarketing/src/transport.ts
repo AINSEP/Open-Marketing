@@ -1,3 +1,4 @@
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import type { PluginCapabilitiesFactory, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { context, envelope, campaignPage, mapping, midnight, statsUrl, projectSeries, status } from "./metrics-status.js";
 import { createHash } from "node:crypto";
@@ -134,21 +135,11 @@ function rejection(required: { status: number }): Outcome<never> {
 /** O(b) bytes/time/space, b<=1MiB. Malformed JSON and size failures never expose response bytes. */
 async function readBody(required: { response: Response; exactMetrics?: true }): Promise<Outcome<unknown>> {
   if (!required.response.body) return failure({ code: "protocol_mismatch" });
-  const reader = required.response.body.getReader(), chunks: Uint8Array[] = [];
-  let bytes = 0;
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      chunks.push(chunk.value);
-    }
-    const text = Buffer.concat(chunks).toString("utf8");
+    const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: 1048576, result: "details" });
     if (required.exactMetrics) return parseExactIntegerJson({ text }, { numericTextKeys: ["spend", "impressions", "swipes", "conversion_purchases", "conversion_purchases_value"] });
     return { ok: true, value: JSON.parse(text) as unknown };
-  } catch { return failure({ code: "protocol_mismatch" }); }
-  finally { reader.releaseLock(); }
+  } catch (error) { return failure({ code: error instanceof ResponseLimitExceededError ? "limit_exceeded" : "protocol_mismatch" }); }
 }
 function decode(required: { dependencies: SnapchatDependencies; prepared: Prepared; body: unknown }): Outcome<SnapchatResult> {
   const { invocation, configuration } = required.prepared;

@@ -1,0 +1,152 @@
+/** Every server span OM adds: requests, slow queries, boot phases, jobs and the browser's own spans.
+ * Labels are fixed templates and ids. Nothing here awaits on a request's behalf; the store batches writes. */
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
+import type { BrowserSpan } from '@open-marketing/contracts';
+import type { HttpRequest, HttpResponse } from '../ports.js';
+import { routeLabel } from './route-label.js';
+import type { SpanOverrides } from './span-overrides.js';
+
+/** A query at least this slow gets its own span; faster ones are only counted on their request. */
+export const slowQueryMs = 50;
+const slowQueriesPerRequest = 20;
+const traceparentPattern = /^00-((?!0{32})[0-9a-f]{32})-((?!0{16})[0-9a-f]{16})-[0-9a-f]{2}$/;
+
+export function parseTraceparent({ value }: { value?: string }): { traceId: string; spanId: string } | undefined {
+    const match = value === undefined ? null : traceparentPattern.exec(value);
+    return match ? { traceId: match[1]!, spanId: match[2]! } : undefined;
+}
+
+export interface BootPhase { readonly name: string; readonly startedAt: number; readonly endedAt: number }
+type Stats = { dbCount: number; dbMs: number; slow: number };
+type Sinks = {
+    /** Every sink. */
+    tracker: Tracker; port: ObservabilityPort;
+    /** The local store alone, for spans that carry their own ids and times. */
+    local?: { port: ObservabilityPort; overrides: SpanOverrides };
+};
+
+function httpAttributes({ request, label }: { request: HttpRequest; label: string }) {
+    const parent = parseTraceparent({ value: request.headers?.traceparent });
+    return { parent, options: {
+        attributes: { 'om.label': label, 'http.method': request.method, ...(parent ? { 'om.parent_span_id': parent.spanId } : {}) },
+        ...(parent ? { traceparent: request.headers?.traceparent } : {}),
+    } };
+}
+
+export function createTiming(required: Sinks) {
+    const requests = new AsyncLocalStorage<Stats>();
+    /** Captured before any request, so a browser span never becomes a child of the POST that carried it. */
+    const outside = AsyncLocalStorage.snapshot();
+
+    function request(input: { request: HttpRequest; run: () => Promise<HttpResponse> }): Promise<HttpResponse> {
+        // Reading or sending timings is not itself timed.
+        if (input.request.path.startsWith('/api/observability/')) return input.run();
+        const label = routeLabel(input.request);
+        const { parent, options } = httpAttributes({ request: input.request, label });
+        const stats: Stats = { dbCount: 0, dbMs: 0, slow: 0 };
+        const work = () => required.tracker.trace({ name: 'http ' + label, run: span => requests.run(stats, async () => {
+            const response = await input.run();
+            span.setOutcome({ outcome: 'responded', failed: response.status >= 500, attributes: {
+                'http.status_code': response.status, 'om.db.count': stats.dbCount, 'om.db.ms': Math.round(stats.dbMs) } });
+            return response;
+        }) }, options);
+        return required.local ? required.local.overrides.with({ work }, { traceId: parent?.traceId }) : work();
+    }
+
+    /** `operation` and `table` come from the statement's keywords, never its text or values. */
+    function query(input: { durationMs: number; failed: boolean; describe: () => { operation: string; table?: string } }): void {
+        const stats = requests.getStore();
+        if (stats) { stats.dbCount += 1; stats.dbMs += input.durationMs; }
+        if (input.durationMs < slowQueryMs || (stats && ++stats.slow > slowQueriesPerRequest)) return;
+        const { operation, table } = input.describe();
+        const label = table ? operation + ' ' + table : operation;
+        record({ port: required.port, name: 'db.query', attributes: { 'om.label': label, 'om.duration_ms': Math.round(input.durationMs) },
+            failed: input.failed }, { overrides: required.local?.overrides, times: endingNow(input) });
+    }
+
+    function browser(input: { spans: readonly BrowserSpan[] }): number {
+        const local = required.local;
+        if (!local) return 0;
+        for (const span of input.spans) {
+            const ids = parseTraceparent({ value: span.traceparent })!;
+            const label = span.name === 'api.call' ? routeLabel(splitRoute({ route: span.label })) : span.label;
+            const attributes = { 'om.label': label, ...(span.parentSpanId ? { 'om.parent_span_id': span.parentSpanId } : {}),
+                ...(span.name === 'page.open' ? vitalAttributes(span.vitals) : {}) };
+            outside(() => record({ port: local.port, name: span.name, attributes, failed: span.outcome !== 'ok' },
+                { overrides: local.overrides, times: [span.startedAt, span.startedAt + Math.round(span.durationMs)], ...ids, outcome: span.outcome }));
+        }
+        return input.spans.length;
+    }
+
+    /** Recorded once, after the store has opened: `server.boot` with one child per phase. Local only. */
+    function boot(input: { phases: readonly BootPhase[] }): void {
+        const local = required.local;
+        const first = input.phases[0];
+        const last = input.phases.at(-1);
+        if (!local || !first || !last) return;
+        try {
+            const root = local.overrides.with({ work: () => local.port.trackOperation({ name: 'server.boot', attributes: {} }) }, { times: [first.startedAt] });
+            root.run(() => input.phases.forEach(phase => record({ port: local.port, name: 'server.boot.phase', attributes: { 'om.label': phase.name }, failed: false },
+                { overrides: local.overrides, times: [phase.startedAt, phase.endedAt] })));
+            local.overrides.with({ work: () => root.end({ outcome: 'ok', failed: false }) }, { times: [last.endedAt] });
+        } catch { /* A failing sink must not fail startup. */ }
+    }
+
+    /** One `job.run` span per handled job; `failed` reads the handler's own result. */
+    function job<T>(input: { kind: string; run: () => Promise<T>; failed: (required: { result: T }) => boolean }): Promise<T> {
+        return required.tracker.trace({ name: 'job.run', run: async span => {
+            const result = await input.run();
+            const failed = input.failed({ result });
+            span.setOutcome({ outcome: failed ? 'error' : 'ok', failed });
+            return result;
+        } }, { attributes: { 'om.label': input.kind } });
+    }
+
+    return { request, query, browser, boot, job };
+}
+export type Timing = ReturnType<typeof createTiming>;
+
+function endingNow({ durationMs }: { durationMs: number }): [number, number] {
+    const end = Date.now();
+    return [end - Math.round(durationMs), end];
+}
+
+function splitRoute({ route }: { route: string }): { method: string; path: string } {
+    const [method = '', path = ''] = route.split(' ', 2);
+    return { method, path };
+}
+
+function vitalAttributes(vitals: Readonly<Record<string, number | undefined>> = {}): Record<string, number> {
+    return Object.fromEntries(Object.entries(vitals).flatMap(([key, value]) => value === undefined ? [] : [['om.vital.' + key, value]]));
+}
+
+/** One already-finished span. A failing sink never reaches the caller. */
+function record(required: { port: ObservabilityPort; name: string; attributes: Record<string, string | number>; failed: boolean },
+    optional: { overrides?: SpanOverrides; times?: readonly number[]; traceId?: string; spanId?: string; outcome?: string } = {}): void {
+    const write = () => {
+        const span = required.port.trackOperation({ name: required.name, attributes: required.attributes });
+        span.end({ outcome: optional.outcome ?? (required.failed ? 'error' : 'ok'), failed: required.failed });
+    };
+    try {
+        if (optional.overrides) optional.overrides.with({ work: write }, { traceId: optional.traceId, spanId: optional.spanId, times: optional.times });
+        else write();
+    } catch { /* Timing must not fail the work it measures. */ }
+}
+
+/** Start times of each boot phase; `finish` closes the last one. */
+export function createBootPhases(optional: { now?: () => number } = {}) {
+    const now = optional.now ?? Date.now;
+    const marks: { name: string; startedAt: number }[] = [];
+    return {
+        enter({ name }: { name: string }): string {
+            marks.push({ name, startedAt: now() });
+            return name;
+        },
+        finish(): BootPhase[] {
+            const end = now();
+            return marks.map((mark, index) => ({ ...mark, endedAt: marks[index + 1]?.startedAt ?? end }));
+        },
+    };
+}

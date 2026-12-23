@@ -176,3 +176,14 @@ Counts (approx, deduplicated by name, excluding "see above" rows): Tier 1 = 15, 
 15. Dittofeed (S22) / Laudspeaker (W21) - open-source, self-hosted marketing automation precedents (one died, one acquired); lessons for OM's OSS positioning.
 
 Honorable mentions: Gooseworks (brand context layer), Zaymo (agents via MCP), Rankai and Theo (SEO and AI websites), HockeyStack (attribution).
+
+## Added 2026-12-22: Graphed (not from the YC list above)
+
+All from the company's own site unless said otherwise; no independent reviews found.
+
+- What it sells: an AI data analyst for marketing that builds dashboards, charts and reports, and runs the data pipeline and warehouse behind them ([graphed.com](https://www.graphed.com/)).
+- Claims 750+ data sources; some connectors (Amazon Ads, MongoDB) marked coming soon on the homepage.
+- Agents such as a paid ads agent, deployed by its own forward-deployed engineers ([platform](https://www.graphed.com/platform), [services](https://www.graphed.com/fde)).
+- An MCP server lets outside assistants query the warehouse with SQL and build dashboards.
+- Company: founded 2025, Bellevue WA, very small ([PitchBook](https://pitchbook.com/profiles/company/1167713-29)).
+- Against OM: hosted analytics plus a service layer. OM is local and self-hosted, and acts on campaigns with approval cards. Gap to watch: the breadth of data connectors.

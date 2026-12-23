@@ -14,6 +14,14 @@ function instagramReads() {
   };
 }
 
+// The only vendor writes any vendor fixture answers. Everything else reaches the refusing guard.
+function instagramPublishWrites() {
+  return {
+    [graph + '/789/media']: { id: '803' },
+    [graph + '/789/media_publish']: { id: '804' },
+  };
+}
+
 function twilioReads() {
   return {
     ['https://api.twilio.com/2010-04-01/Accounts/' + twilioAccount + '.json']: { sid: twilioAccount, status: 'active', type: 'Trial' },
@@ -37,15 +45,17 @@ function endpoint({ url }) {
 
 /** Other operations fall through to the shared fail-closed fetch guard. */
 export function configureVendorCoverage({ plugins, scenario }) {
-  const fixtures = { '64-instagram': instagramReads, '65-twilio': twilioReads, '66-whatsapp': whatsappReads };
+  const fixtures = { '64-instagram': instagramReads, '65-twilio': twilioReads, '66-whatsapp': whatsappReads, '99-publish': instagramReads };
   const reads = Object.hasOwn(fixtures, scenario) && fixtures[scenario]();
   if (!reads) return;
+  const writes = scenario === '99-publish' ? instagramPublishWrites() : {};
   const fallback = plugins.fetch;
   /** @type {typeof globalThis.fetch} */
   const guarded = (input, init) => {
     const request = new Request(input, init);
     const key = endpoint(request);
     if (request.method === 'GET' && Object.hasOwn(reads, key)) return Promise.resolve(Response.json(reads[key]));
+    if (request.method === 'POST' && Object.hasOwn(writes, key)) return Promise.resolve(Response.json(writes[key]));
     return fallback(input, init);
   };
   plugins.fetch = guarded;

@@ -152,17 +152,18 @@ const editable = { schemaVersion: 2, operationId: 'edit-fixture-draft', name: 'W
 /** Two edits keep one campaign identity and one paused state; the revision guards each change. */
 export const campaignEdit = {
   id: '82-campaign', surfaces: ['web'], live: 'web', cli: true,
-  why: 'A saved paused campaign keeps one identity while its daily limit and name change through two revisions.',
+  why: 'A saved paused campaign keeps one identity, offer and cost target while its limit, name and target change.',
   guards: 'No vendor egress, no second campaign, and the local paused state survives both edits.',
   seed: [{ do: 'tool', name: 'om_campaign_save_local', operationId: 'edit-save', ownerChoice: 'allow', save: 'edited',
-    input: { state: 'paused', campaign: editable, dailySpendCap: { currency: 'USD', minorUnits: 500 } } }],
-  steps: [{ do: 'prompt', text: 'Read the saved campaign, set its daily limit to $8, then rename it to Winter Sale revised. Keep it paused.' }],
+    input: { state: 'paused', campaign: editable, dailySpendCap: { currency: 'USD', minorUnits: 500 },
+      offer: 'Starter kit', targetCostPerLead: { currency: 'USD', minorUnits: 1500 } } }],
+  steps: [{ do: 'prompt', text: 'Read the saved campaign, set its daily limit to $8, then rename it to Winter Sale revised with a $20 target cost per lead. Keep it paused.' }],
   modelTurns: [
     tool({ name: readLocal, readOnly: true, input: { campaignId: '{{edited.campaignId}}' } }),
     tool({ name: update, input: { campaignId: '{{edited.campaignId}}', expectedRevision: 0,
       patch: { dailySpendCap: { currency: 'USD', minorUnits: 800 } } }, after: readLocal }),
     tool({ name: update, input: { campaignId: '{{edited.campaignId}}', expectedRevision: 1,
-      patch: { name: 'Winter Sale revised' } }, after: update }),
+      patch: { name: 'Winter Sale revised', targetCostPerLead: { currency: 'USD', minorUnits: 2000 } } }, after: update }),
     { after: update, text: ['The same campaign now has an $8 daily limit and the new name.'] },
   ],
   expect: {
@@ -177,8 +178,10 @@ export const campaignEdit = {
     db: [{
       sql: `SELECT COUNT(*) AS campaigns, MAX(json_extract(record_json,'$.revision')) AS revision,
         MAX(json_extract(record_json,'$.dailySpendCap.minorUnits')) AS cap,
-        MAX(json_extract(record_json,'$.campaign.name')) AS name FROM campaign`,
-      rows: [{ campaigns: 1, revision: 2, cap: 800, name: 'Winter Sale revised' }],
+        MAX(json_extract(record_json,'$.campaign.name')) AS name,
+        MAX(json_extract(record_json,'$.targetCostPerLead.minorUnits')) AS target,
+        MAX(json_extract(record_json,'$.offer')) AS offer FROM campaign`,
+      rows: [{ campaigns: 1, revision: 2, cap: 800, name: 'Winter Sale revised', target: 2000, offer: 'Starter kit' }],
     }],
   },
 };

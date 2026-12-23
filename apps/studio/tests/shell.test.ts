@@ -64,6 +64,17 @@ it("left navigation changes the center canvas and labels every route as sample d
     expect(host.route()).toBe("campaigns");
   } finally { host.dispose(); }
 });
+it("names the open page in the browser tab title", async () => {
+  const host = testStudio();
+  try {
+    const user = userEvent.setup(); render(createElement(Shell, { ...host.props, doc: document }));
+    await screen.findByText("Local sandbox · preview");
+    await user.click(screen.getByRole("link", { name: "Campaigns" }));
+    expect(document.title).toBe("Campaigns · Open Marketing");
+    await user.click(screen.getByRole("link", { name: "Media" }));
+    expect(document.title).toBe("Media · Open Marketing");
+  } finally { host.dispose(); }
+});
 it("renders Agent Plugins and opens chat with the published Jini surfaces", async () => {
   const host = testStudio({ hashRoutes: true });
   try {
@@ -443,8 +454,10 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
       await go({ route });
       const prefix = route.replace(/^\//, '').replaceAll('/', '-') + '-tab-';
       const handles = pageTabWriteHandles.filter(handle => handle.startsWith(prefix));
-      if (route === 'settings') handles.splice(handles.indexOf('settings-tab-chart-renderer'), 1);
-      await waitFor(() => expect(screen.getAllByRole('tab').map(tab => tab.getAttribute('data-agent-element')).sort()).toEqual(handles.sort()));
+      // This host has no chart renderer or budget alerts, so Settings leaves both tabs out.
+      const absent = ['settings-tab-chart-renderer', 'settings-tab-budget-alerts'];
+      const shown = handles.filter(handle => !absent.includes(handle));
+      await waitFor(() => expect(screen.getAllByRole('tab').map(tab => tab.getAttribute('data-agent-element')).sort()).toEqual(shown.sort()));
     }
     await go({ route: '/addons/agent-plugins?tab=installed' });
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search add-ons' }), { target: { value: 'preserved' } });

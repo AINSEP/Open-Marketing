@@ -8,8 +8,8 @@ export function organicPostDefinitions({ organicSchedules: posts }: Pick<OmFeatu
     return [
         { ...serviceDefinition({ name: 'om_posts_schedule', capability: `Queue an organic social post for review at a specified time.
 Use when: You want Studio to surface a future review of a caption or supported still-image post that a connected publisher can send.
-Don't use when: The post is already in the review queue and only needs a different time — use om_posts_reschedule instead. For a dated note or reminder with no publisher, use om_calendar_create_event.
-Arguments: Needs a connected publisher (publisher.tool, connectionId, accountId, arguments). Give epoch milliseconds and an IANA time zone. For a still image, use imageAssetId and the target from om_posts_image_destination_get.
+Don't use when: The post is already in the review queue and only needs a different time — use om_posts_reschedule instead. For a reminder use om_scheduler_create; for a dated event with no publisher use om_calendar_create_event.
+Arguments: Needs a connected publisher (publisher.tool, connectionId, accountId, arguments). Give epoch milliseconds and an IANA time zone. For a still image, use imageAssetId and the target from om_posts_image_destination_get. When queuing a saved draft, give its draftId.
 Returns: A schedule with scheduleId, revision and state. Keep the ID and revision to change or cancel it.
 Side effects: Queues a local review. Image review cannot publish, and text publishing still requires exact approval.
 Fails when: The time is not in the future (invalid_input), the publishing target is unavailable (forbidden), or the schedule ID is already used (conflict)`,

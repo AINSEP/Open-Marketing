@@ -168,6 +168,8 @@ for (const kind of ["memory", "sql"] as const) {
       expect(first).toEqual({ ok: true, value: { items: [], cursor: latest.submissionId } });
       const next = await fixture.service().listSubmissions({ context, publicationId: "publication-one", page: { limit: 1, cursor: latest.submissionId } });
       expect(next).toMatchObject({ ok: true, value: { items: [{ id: old.submissionId }], cursor: null } });
+      expect(await fixture.service().listSubmissions({ context, publicationId: "publication-two", allVersions: true, page: { limit: 10 } }))
+        .toMatchObject({ ok: true, value: { items: [{ id: latest.submissionId }, { id: old.submissionId }] } });
       expect(await fixture.service().listSubmissions({ context, publicationId: "publication-one", page: { limit: 101 } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     });
     it("workspace/slug mismatches and cancelled calls cannot write", async () => {

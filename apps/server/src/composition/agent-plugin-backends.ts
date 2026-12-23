@@ -1,9 +1,10 @@
 import type { WorkTrace } from './work-trace.js';
+import { capabilityDescriptions } from './capability-descriptions.js';
 import { cooldownRefusal, type createEgressLane, type EgressAttempt } from './egress-lane.js';
 /** Installed vendor namespaces contribute to the ONE catalog. Vendor codecs stay in their packages. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { browserCompanionInstallationSchema, timeWindowSchema } from '@open-marketing/contracts';
+import { campaignValidateOutputSchema, browserCompanionInstallationSchema, timeWindowSchema } from '@open-marketing/contracts';
 import type { BrowserBackendList, BrowserCompanionInstallation } from '@open-marketing/contracts';
 import { createMailAdapterContext, createMailProviderRegistry } from '@jini-ai/platform/mail';
 import type { MailProviderModule, MailerSendResult } from '@jini-ai/platform/mail';
@@ -465,8 +466,10 @@ function capabilityContributions(required: { module: Namespace; state: AgentPlug
         const catalog = capabilityCatalog[capability.capabilityId];
         const effects = effectiveCapabilityEffects({ capabilityId: capability.capabilityId, declaredEffects: capability.effects });
         if (!effects.ok || !catalog.input) throw new Error('Capability unavailable');
-        return { capability, ownerOnly: assistantWriteCapabilities.has(capability.capabilityId) ? true as const : undefined, name: capability.capabilityId, description: 'Plugin capability ' + capability.capabilityId,
-            effects: effects.value, inputSchema: z.toJSONSchema(catalog.input, { io: 'input' }),
+        const written = capabilityDescriptions[capability.capabilityId];
+        const schema = z.toJSONSchema(catalog.input, { io: 'input' });
+        return { capability, ownerOnly: assistantWriteCapabilities.has(capability.capabilityId) ? true as const : undefined, name: capability.capabilityId, description: written?.description ?? 'Plugin capability ' + capability.capabilityId,
+            effects: effects.value, inputSchema: written ? { ...schema, description: written.arguments } : schema,
             parse: input => parseBoundary<unknown>({ schema: catalog.input!, input: input.input }) };
     });
 }
@@ -912,6 +915,15 @@ async function destinationRefusal(required: { dependencies: Dependencies; contex
     return prefix + 'plugin changed during the check; try again';
 }
 
+/** Why this plugin cannot translate the target, or undefined when it can. */
+function translatorRefusal({ module, target }: { module: Namespace; target: NeutralCampaignLaunch['targets'][number] }): Outcome<never> | undefined {
+    if (typeof module.translateCampaign !== 'function') return localFailure({ code: 'not_implemented', message: 'NEEDS: live campaign translator' });
+    // A translator that does not declare support would read a lifetime draft as having no budget at all.
+    if (target.lifetimeBudget && module.lifetimeBudgets !== true)
+        return localFailure({ code: 'invalid_input', message: `${target.pluginId} supports daily budgets only. Use dailyBudget for this destination.` });
+    return undefined;
+}
+
 /** One reviewed constituent per target; translators receive call-local read-only effects and cancellation.
  * @complexity Bounded bundle/catalog reads plus the translator's bounded preparation reads; metadata <=64 KiB. */
 async function prepareDestination(required: { dependencies: Dependencies; context: CallContext; campaign: NeutralCampaignLaunch; operationId: string; target: NeutralCampaignLaunch['targets'][number] }, optional?: CallOptions): Promise<Outcome<{ constituent: CampaignConstituent; evidence: CampaignValidationEvidence; review: DestinationReview | null }>> {
@@ -929,7 +941,8 @@ async function prepareDestination(required: { dependencies: Dependencies; contex
     const module: Namespace = { ...await dependencies.loadModule({ moduleUrl: pluginModuleUrl({ state }) + '?revision=' + definition.revision }) };
     const configured = pluginDependencies(execution);
     if (!configured.ok) return configured;
-    if (typeof module.translateCampaign !== 'function') return localFailure({ code: 'not_implemented', message: 'NEEDS: live campaign translator' });
+    const unsupported = translatorRefusal({ module, target });
+    if (unsupported) return unsupported;
     const translated = await pluginEgressOutcome({ execution, work: async () => exported<(input: Record<string, unknown>, options?: CallOptions) => (Outcome<unknown> & { review?: unknown }) | Promise<Outcome<unknown> & { review?: unknown }>>({ module, name: 'translateCampaign' })({
         campaign: required.campaign, target, resolved: resolved.value, context, dependencies: configured.value, assets: campaignAssets(execution) }, { signal: optional?.signal }) });
     if (!translated.ok) return translated;
@@ -964,24 +977,49 @@ function campaignMetadata(required: { dependencies: Dependencies; context: CallC
     return { ok: true, value: fixture.data.resolved };
 }
 
-const destinationReviewSchema = z.strictObject({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema,
+// Mirrors the campaign contract's specialCategory values.
+const neutralSpecialCategory = z.enum(['housing', 'employment', 'financial_services', 'politics']).optional();
+const destinationReviewSchema = z.strictObject({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema.optional(), lifetimeBudget: moneySchema.optional(),
     window: timeWindowSchema, ages: z.strictObject({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
-    geography: z.string().min(1).max(1400) });
+    gender: z.enum(['female', 'male']).optional(), interests: z.array(z.string().min(1).max(200)).min(1).max(10).optional(),
+    specialCategory: neutralSpecialCategory, geography: z.string().min(1).max(1400) });
 export type DestinationReview = z.infer<typeof destinationReviewSchema>;
+
+/** A destination must echo each requested audience filter in its review; a plugin that drops one is refused, never silently widened. */
+function unmetTargeting(required: { audience: NeutralCampaignLaunch['audience']; specialCategory: NeutralCampaignLaunch['specialCategory']; review: DestinationReview | null }): string | undefined {
+    const { ageRange, gender, interests } = required.audience;
+    const review = required.review;
+    if (required.specialCategory && review?.specialCategory !== required.specialCategory)
+        return 'Destination cannot declare a special ad category. Choose an ad platform that can, or create this campaign on that platform';
+    if (ageRange && canonicalDigest({ value: review?.ages ?? null }) !== canonicalDigest({ value: ageRange })) return 'Destination cannot honor the requested age range';
+    if (gender && review?.gender !== gender) return 'Destination cannot target by gender';
+    if (interests && canonicalDigest({ value: interestKeys({ names: review?.interests }) }) !== canonicalDigest({ value: interestKeys({ names: interests }) }))
+        return 'Destination cannot target by interests';
+    return undefined;
+}
+function interestKeys({ names = [] }: { names?: readonly string[] }): string[] {
+    return names.map(name => name.toLowerCase()).sort();
+}
 
 /** Bind prepared review facts to the draft and compute the nominal elapsed-flight exposure in minor units. */
 export function checkDestinationReview(required: { campaign: NeutralCampaignLaunch; target: NeutralCampaignLaunch['targets'][number]; review: DestinationReview | null }): Outcome<void> {
     const { campaign, target, review } = required;
     const { window } = campaign.schedule;
-    if (review && canonicalDigest({ value: [review.dailyBudget, review.window] }) !== canonicalDigest({ value: [target.dailyBudget, window] }))
-        return localFailure({ code: 'conflict', message: 'Prepared daily budget, currency or flight differs from the draft' });
-    const { ageRange } = campaign.audience;
-    if (ageRange && canonicalDigest({ value: review?.ages ?? null }) !== canonicalDigest({ value: ageRange }))
-        return localFailure({ code: 'invalid_input', message: 'Destination cannot honor the requested age range' });
-    const flightDays = BigInt(Math.ceil((window.end - window.start) / 86400000));
-    const nominal = BigInt(target.dailyBudget.minorUnits) * flightDays;
-    if (nominal > BigInt(Number.MAX_SAFE_INTEGER)) return localFailure({ code: 'limit_exceeded', message: `Nominal flight estimate ${nominal} minor units ${target.dailyBudget.currency} exceeds the supported range` });
-    if (nominal !== BigInt(target.expectedExposure.minorUnits)) return localFailure({ code: 'invalid_input', message: `Set expected exposure for ${target.pluginId} account ${target.accountId} to ${nominal} minor units ${target.dailyBudget.currency}` });
+    const reviewed = review && [review.dailyBudget ?? null, review.lifetimeBudget ?? null, review.window];
+    if (reviewed && canonicalDigest({ value: reviewed }) !== canonicalDigest({ value: [target.dailyBudget ?? null, target.lifetimeBudget ?? null, window] }))
+        return localFailure({ code: 'conflict', message: 'Prepared budget, currency or flight differs from the draft' });
+    const unmet = unmetTargeting({ audience: campaign.audience, specialCategory: campaign.specialCategory, review });
+    if (unmet) return localFailure({ code: 'invalid_input', message: unmet });
+    return exposureMatches({ target, window });
+}
+
+/** A lifetime budget is itself the exposure; a daily budget is counted over every elapsed flight day. */
+function exposureMatches({ target, window }: { target: NeutralCampaignLaunch['targets'][number]; window: { start: number; end: number } }): Outcome<void> {
+    const { currency } = target.expectedExposure;
+    const days = BigInt(Math.ceil((window.end - window.start) / 86400000));
+    const nominal = target.lifetimeBudget ? BigInt(target.lifetimeBudget.minorUnits) : BigInt(target.dailyBudget!.minorUnits) * days;
+    if (nominal > BigInt(Number.MAX_SAFE_INTEGER)) return localFailure({ code: 'limit_exceeded', message: `Nominal flight estimate ${nominal} minor units ${currency} exceeds the supported range` });
+    if (nominal !== BigInt(target.expectedExposure.minorUnits)) return localFailure({ code: 'invalid_input', message: `Set expected exposure for ${target.pluginId} account ${target.accountId} to ${nominal} minor units ${currency}` });
     return { ok: true, value: undefined };
 }
 
@@ -1007,13 +1045,18 @@ async function validatedDestination(required: { context: CallContext; target: Ne
         const result = await validator.invoke({ context, input: { operationId: hash({ value: ['validate', args.input.operationId] }),
             connectionId: args.input.connectionId, accountId: args.input.accountId, arguments: { operationId: args.input.operationId, plan: args.input.arguments.plan } } });
         if (!result.ok) return result;
-        status = 'validated';
+        status = evidenceStatus({ output: result.value });
     }
     const evidence = { pluginDigest, schemaFingerprint, argumentsDigest, status,
         evidenceDigest: canonicalDigest({ value: { pluginDigest, schemaFingerprint, argumentsDigest, status } }) };
     const constituent: CampaignConstituent = { arguments: boundedJsonSchema.parse(args) as CampaignConstituent['arguments'], pluginDigest, schemaFingerprint,
         envelope: { operationId: args.input.operationId, connectionId: args.input.connectionId, accountId: args.input.accountId, effects: ['write'], argumentsDigest, moneyExposure: null, requiredLimit: null } };
     return { ok: true, value: { constituent, evidence, review: review.data } };
+}
+/** The card says vendor-validated only when no level was left unchecked. */
+function evidenceStatus(required: { output: unknown }): CampaignValidationEvidence['status'] {
+    const output = campaignValidateOutputSchema.safeParse(required.output);
+    return output.success && output.data.status === 'validated' && !output.data.notValidated?.length ? 'validated' : 'unsupported';
 }
 /** Shared catalog name derivation for direct reads and campaign dry runs; no I/O. */
 export function capabilityToolName(required: { pluginId: string; capabilityId: string }): string {
@@ -1463,8 +1506,9 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
     const inputSchema: Record<string, unknown> = z.toJSONSchema(selectionSchema, { io: 'input' });
     const properties = inputSchema.properties as Record<string, unknown>;
     properties.arguments = contribution.inputSchema;
-    // Preserve shallow descriptors' fingerprints. Hoist only plans that exceed the wire depth.
-    if (contribution.name === deploymentName && !toolDescriptorSchema.shape.inputSchema.safeParse(inputSchema).success) {
+    // Preserve shallow descriptors' fingerprints. Hoist only plans too deep to fingerprint: digests stop at
+    // depth 16, while a descriptor allows 64, so the descriptor check cannot decide this.
+    if (contribution.name === deploymentName && !digestArguments({ arguments: inputSchema }).ok) {
         const args = contribution.inputSchema.properties as { plan: Record<string, unknown> };
         const { $schema: _dialect, ...deploymentPlan } = args.plan;
         inputSchema.$defs = { deploymentPlan };

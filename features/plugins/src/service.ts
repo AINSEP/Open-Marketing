@@ -3,8 +3,9 @@ import { addonListRequestSchema, addonListSchema, addonSummarySchema, addonUnins
     installAddonSchema, parseBoundary, setAddonEnabledSchema, uninstallAddonSchema } from '@open-marketing/contracts';
 import type { AddonKind, AddonList, AddonSummary, AddonUninstallReceipt, CallContext, CallOptions,
     InstallAddon, Outcome, SetAddonEnabled, UninstallAddon } from '@open-marketing/contracts';
-import type { AddonDependencies, AddonRepository, PreparedAddon, PluginService } from './types.js';
+import type { AddonDependencies, AddonDescription, AddonRepository, PreparedAddon, PluginService } from './types.js';
 import { addonBoundary, addonFailure, attempt, installRefusal, reconciliationFailure } from './results.js';
+import { createReadCache } from './description-cache.js';
 
 /** Inert binding. Scope mutation overlap is refused, without another queue or outbox.
  * Every failed enable persists closed state and unregisters runtime resources before returning.
@@ -13,6 +14,7 @@ import { addonBoundary, addonFailure, attempt, installRefusal, reconciliationFai
  */
 export function createPluginService(required: AddonDependencies): PluginService {
     const busy = new Set<string>();
+    const descriptions = createReadCache<AddonDescription>({ limit: 500 });
     return {
         list: (input, options) => addonBoundary({ ...input, dependencies: required, operation: 'addons.list', run: async () => {
             const query = parseBoundary({ schema: addonListRequestSchema, input: input.query });
@@ -31,7 +33,7 @@ export function createPluginService(required: AddonDependencies): PluginService 
         describe: (input, options) => addonBoundary({ ...input, dependencies: required, operation: 'addons.describe', run: async () => {
             const addon = await findAddon({ ...input, repo: required.repo });
             if (!addon || !addon.enabled || addon.revision !== input.revision) return addonFailure({ code: 'conflict' });
-            const value = await required.packages[input.kind].describe({ ...input, addon });
+            const value = await readDescription({ ...input, addon });
             // Instructions may await filesystem reads: recheck removal/disable after those awaits.
             const current = await findAddon({ ...input, repo: required.repo });
             if (!current?.enabled || current.revision !== input.revision) return addonFailure({ code: 'conflict' });
@@ -39,13 +41,24 @@ export function createPluginService(required: AddonDependencies): PluginService 
         } }, options),
     };
 
+    /** A plugin's summary is built once per revision. Skill and reference instructions are always read again. */
+    function readDescription(input: { context: CallContext; addon: AddonSummary; skill?: string; file?: string }) {
+        const { context, addon } = input;
+        const build = () => required.packages[addon.kind].describe(input);
+        if (input.skill || input.file) return build();
+        const key = JSON.stringify([context.scope.ownerId, context.scope.workspaceId, addon.kind, addon.id, addon.version, addon.revision]);
+        return descriptions.read({ key, build });
+    }
+
     /** Instance-local guard prevents enable/install/uninstall races; read paths remain available. */
     function mutate<T>(input: { context: CallContext; operation: string; run: () => Promise<Outcome<T>> }, options?: CallOptions): Promise<Outcome<T>> {
         return addonBoundary({ ...input, dependencies: required, run: async () => {
             const key = JSON.stringify([input.context.scope.ownerId, input.context.scope.workspaceId]);
             if (busy.has(key)) return addonFailure({ code: 'conflict' });
             busy.add(key);
-            try { return await attempt({ run: input.run }); } finally { busy.delete(key); }
+            // A change may alter what a plugin describes: forget before it, and again for reads made during it.
+            descriptions.clear();
+            try { return await attempt({ run: input.run }); } finally { busy.delete(key); descriptions.clear(); }
         } }, options);
     }
 }

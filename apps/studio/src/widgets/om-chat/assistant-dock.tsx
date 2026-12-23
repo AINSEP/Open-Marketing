@@ -14,7 +14,7 @@ import { ChatCleanupPanel, ChatCleanupSelectionActions } from '@jini-ai/chat/rea
 import type { WiredChatCleanup } from '@jini-ai/chat/react/chat-cleanup/chat-cleanup.hooks';
 import { dockSettingsMenuSections } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
 import { CHAT_TOOL_CALL_OPTIONS } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
-import { RemixIcon, Toast, useT } from '@jini-ai/ui';
+import { Toast, useT } from '@jini-ai/ui';
 import { InfoTip } from '@jini-ai/ui/admin-widgets';
 import { Button, Switch } from '@jini-ai/ui-kit/react';
 import { redactChatText } from '../../features/chat-run/index.js';
@@ -22,13 +22,14 @@ import { translateAssistantLabel } from './dock-chrome.hooks.js';
 import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { assistantTitleKey, dockStateDeps, dockStateHooks, dockStateOverrides } from './assistant-dock-state.hooks.js';
 import { DockHost, useDockHost } from './dock-host.hooks.js';
+import { DockHeaderActions } from './DockHeaderActions.js';
 import { DockArchiveSelected, DockDispositionHistory } from './DockDisposition.js';
 import { StudioMicButton } from './DockMicButton.js';
 import { useDockChatCleanup } from './dock-cleanup.hooks.js';
 import { isDesktopAdmin } from './dock-folders.hooks.js';
 import { skillInstallConfirmationHost } from './dock-skills.hooks.js';
 import { useStudioRunContext } from './dock-reply.hooks.js';
-import { useDockTitle } from './dock-title.hooks.js';
+import { useDockTitle, useHeadingName } from './dock-title.hooks.js';
 import { StudioChatContext, useStudioChatPane } from './dock-transcript.hooks.js';
 
 type PaneBinding = AssistantDockBinding['pane'];
@@ -129,8 +130,14 @@ function StudioTitle({ title, displayTitle, onRename, disabled, report }: Compon
   const { busy } = useDockHost();
   const t = useChatT();
   const rename = useDockTitle({ onRename });
-  return rename.editing ? <ConversationTitleEditor report={report} title={title} onCancel={rename.cancel} onCommit={rename.commit} />
-    : <button type="button" className="jini-conv-title-button" aria-label={t('Rename chat')} disabled={busy || disabled} onClick={rename.edit}>{displayTitle}</button>;
+  const nameHeading = useHeadingName({ name: displayTitle });
+  // Jini's header has no action slot, so the title slot also carries Studio's header actions.
+  return <>
+    {rename.editing ? <ConversationTitleEditor report={report} title={title} onCancel={rename.cancel} onCommit={rename.commit} />
+      : <button type="button" className="jini-conv-title-button" aria-label={t('Rename chat')} disabled={busy || disabled} onClick={rename.edit}>{displayTitle}</button>}
+    <DockHeaderActions />
+    <span hidden ref={nameHeading} />
+  </>;
 }
 
 function StudioLeadingAccessory(props: ComponentProps<typeof DockLeadingAccessory>) {
@@ -148,16 +155,12 @@ function pluginHandle({ pluginRefId }: { pluginRefId: string }) {
   return agentHandleSegment({ value: pluginRefId });
 }
 
-/** Studio's advanced settings add work mode, the runtime browser preference, and API keys. */
+/** Studio's advanced settings add work mode and the runtime browser preference. Also hosts the API keys dialog. */
 function StudioSettings(bound: KitChatSettingsDialogProps) {
   const { props, chat } = useContext(DockHost)!;
-  const t = useT();
   return <>
     {props.open && bound.open && <ChatSettingsDialog {...bound} open displaySections={chat.watch.section ? [...bound.displaySections, chat.watch.section] : bound.displaySections} displayExtra={<>{bound.displayExtra}<div className="jini-chat-cleanup">
       {chat.runtime.nativeBrowser && <Switch {...chat.runtime.nativeBrowser} />}
-      <Button ref={chat.keys.ref} className="jini-chat-cleanup-toggle" onPress={chat.keys.show} agentHandle="chat-api-keys" attrs={{ 'aria-haspopup': 'dialog' }}>
-        <RemixIcon name="key-2-line" size={18} />{t('API keys')}
-      </Button>
     </div></>} />}
     {props.open && chat.keys.open && <ApiKeysDialog api={props.api} runtime={props.runtime} close={chat.keys.close} leave={chat.keys.leave} />}
   </>;

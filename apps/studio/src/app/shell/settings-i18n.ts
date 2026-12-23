@@ -66,6 +66,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "Últimos eventos locales · más recientes primero",
     "No local events yet": "Aún no hay eventos locales",
     "Get started": "Empezar",
+    "Budget alerts": "Alertas de presupuesto"
   },
   id: {
     "Default": "Bawaan",
@@ -131,6 +132,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "Peristiwa lokal terbaru · yang terbaru di atas",
     "No local events yet": "Belum ada peristiwa lokal",
     "Get started": "Mulai",
+    "Budget alerts": "Peringatan anggaran"
   },
   de: {
     "Default": "Standard",
@@ -196,6 +198,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "Letzte lokale Ereignisse · neueste zuerst",
     "No local events yet": "Noch keine lokalen Ereignisse",
     "Get started": "Erste Schritte",
+    "Budget alerts": "Budgetwarnungen"
   },
   "zh-CN": {
     "Default": "默认",
@@ -261,6 +264,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "最近的本地事件 · 最新优先",
     "No local events yet": "暂无本地事件",
     "Get started": "开始使用",
+    "Budget alerts": "预算提醒"
   },
   "zh-TW": {
     "Default": "預設",
@@ -326,6 +330,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "最近的本機事件 · 新到舊",
     "No local events yet": "尚無本機事件",
     "Get started": "開始使用",
+    "Budget alerts": "預算提醒"
   },
   "pt-BR": {
     "Default": "Padrão",
@@ -391,6 +396,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "Últimos eventos locais · mais recentes primeiro",
     "No local events yet": "Ainda não há eventos locais",
     "Get started": "Começar",
+    "Budget alerts": "Alertas de orçamento"
   },
   ru: {
     "Default": "По умолчанию",
@@ -456,6 +462,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "Последние локальные события · сначала новые",
     "No local events yet": "Локальных событий пока нет",
     "Get started": "Начало работы",
+    "Budget alerts": "Оповещения о бюджете"
   },
   fa: {
     "Default": "پیش‌فرض",
@@ -521,6 +528,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "آخرین رویدادهای محلی · تازه‌ترین در بالا",
     "No local events yet": "هنوز رویداد محلی وجود ندارد",
     "Get started": "شروع کار",
+    "Budget alerts": "هشدارهای بودجه"
   },
   ar: {
     "Default": "افتراضي",
@@ -586,6 +594,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "أحدث الأحداث المحلية · الأحدث أولًا",
     "No local events yet": "لا توجد أحداث محلية بعد",
     "Get started": "البدء",
+    "Budget alerts": "تنبيهات الميزانية"
   },
   ja: {
     "Default": "既定",
@@ -651,6 +660,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "最新のローカルイベント · 新しい順",
     "No local events yet": "ローカルイベントはまだありません",
     "Get started": "はじめに",
+    "Budget alerts": "予算アラート"
   },
   ko: {
     "Default": "기본값",
@@ -716,6 +726,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "최신 로컬 이벤트 · 최신순",
     "No local events yet": "아직 로컬 이벤트가 없습니다",
     "Get started": "시작하기",
+    "Budget alerts": "예산 알림"
   },
   pl: {
     "Default": "Domyślny",
@@ -781,6 +792,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "Ostatnie zdarzenia lokalne · najnowsze najpierw",
     "No local events yet": "Brak zdarzeń lokalnych",
     "Get started": "Pierwsze kroki",
+    "Budget alerts": "Alerty budżetowe"
   },
   hu: {
     "Default": "Alapértelmezett",
@@ -846,6 +858,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "Legutóbbi helyi események · a legújabb elöl",
     "No local events yet": "Még nincsenek helyi események",
     "Get started": "Első lépések",
+    "Budget alerts": "Költségkeret-riasztások"
   },
   fr: {
     "Default": "Par défaut",
@@ -911,6 +924,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "Derniers événements locaux · les plus récents en premier",
     "No local events yet": "Aucun événement local pour le moment",
     "Get started": "Premiers pas",
+    "Budget alerts": "Alertes budgétaires"
   },
   uk: {
     "Default": "За замовчуванням",
@@ -976,6 +990,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "Останні локальні події · спочатку нові",
     "No local events yet": "Локальних подій ще немає",
     "Get started": "Початок роботи",
+    "Budget alerts": "Сповіщення про бюджет"
   },
   tr: {
     "Default": "Varsayılan",
@@ -1041,6 +1056,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "Son yerel olaylar · en yeni önce",
     "No local events yet": "Henüz yerel olay yok",
     "Get started": "Başlayın",
+    "Budget alerts": "Bütçe uyarıları"
   },
   th: {
     "Default": "ค่าเริ่มต้น",
@@ -1106,6 +1122,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "เหตุการณ์ล่าสุดในเครื่อง · เรียงจากใหม่ไปเก่า",
     "No local events yet": "ยังไม่มีเหตุการณ์ในเครื่อง",
     "Get started": "เริ่มต้นใช้งาน",
+    "Budget alerts": "การแจ้งเตือนงบประมาณ"
   },
   it: {
     "Default": "Predefinito",
@@ -1171,6 +1188,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "Ultimi eventi locali · dal più recente",
     "No local events yet": "Nessun evento locale per ora",
     "Get started": "Per iniziare",
+    "Budget alerts": "Avvisi sul budget"
   },
   hi: {
     "Default": "डिफ़ॉल्ट",
@@ -1236,6 +1254,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "हाल के लोकल इवेंट · नए पहले",
     "No local events yet": "अभी तक कोई लोकल इवेंट नहीं है",
     "Get started": "शुरू करें",
+    "Budget alerts": "बजट अलर्ट"
   },
   ur: {
     "Default": "طے شدہ",
@@ -1301,6 +1320,7 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "حالیہ مقامی واقعات · تازہ ترین پہلے",
     "No local events yet": "ابھی کوئی مقامی واقعہ نہیں",
     "Get started": "شروع کریں",
+    "Budget alerts": "بجٹ الرٹس"
   },
   bn: {
     "Default": "ডিফল্ট",
@@ -1366,5 +1386,6 @@ export const settingsDictionaries = {
     "Latest local events · newest first": "সাম্প্রতিক স্থানীয় ইভেন্ট · নতুনগুলো আগে",
     "No local events yet": "এখনো কোনো স্থানীয় ইভেন্ট নেই",
     "Get started": "শুরু করুন",
+    "Budget alerts": "বাজেট সতর্কতা"
   },
 } as const satisfies Readonly<Record<Exclude<Locale, 'en'>, Readonly<Record<string, string>>>>;

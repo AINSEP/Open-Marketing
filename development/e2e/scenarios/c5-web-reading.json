@@ -1,0 +1,75 @@
+{
+  "id": "90-web",
+  "why": "The assistant has its own web page reader and search, so API-key models can use the public web. Page reading works; keyless search was refused on this Mac on 12-22, so no search result is expected here.",
+  "guards": "A private address and an over-long search are refused before anything leaves this computer. No card and no post.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read http://127.0.0.1/ and search the web for the words I paste next."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_web_fetch_page",
+            "input": {
+              "url": "http://127.0.0.1/"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_web_search",
+            "input": {
+              "query": "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"
+            }
+          }
+        }
+      ],
+      "after": "om_web_fetch_page"
+    },
+    {
+      "after": "om_web_search",
+      "text": [
+        "I cannot read a private address, and the search text is too long."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_web_fetch_page",
+        "result": {
+          "status": "failed",
+          "error": {
+            "code": "invalid_input"
+          }
+        }
+      },
+      {
+        "name": "om_web_search",
+        "result": {
+          "status": "failed",
+          "error": {
+            "code": "invalid_input"
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "noPost": true
+  }
+}

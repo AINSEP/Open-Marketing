@@ -248,19 +248,22 @@ async function admitMandatedCut(required: { input: Parameters<SafetyRepoPort["us
  } });
 }
 /** Owner-only compare-and-set; reservations survive edits and are compared to the current ceiling. */
-async function editAdSpendCap(required: { input: Parameters<SafetyRepoPort["setAdSpendCap"]>[0]; dependencies: RepoDependencies }, optional?: Parameters<SafetyRepoPort["setAdSpendCap"]>[1]): Promise<Outcome<AdSpendCap>> {
+async function editAdSpendCap(required: { input: Parameters<SafetyRepoPort["setAdSpendCap"]>[0]; dependencies: RepoDependencies }, optional?: Parameters<SafetyRepoPort["setAdSpendCap"]>[1]): Promise<Outcome<AdSpendCap | null>> {
  const { input, dependencies } = required;
  if (!validContext({ context: input.context, ownerOnly: true })) return failure({ code: "forbidden", message: "Ad-spend cap setting requires scoped owner" });
  const parsed = adSpendCapEditSchema.safeParse(input.settings);
- if (!parsed.success) return failure({ code: "invalid_input", message: "Ad-spend caps require positive amounts in one currency, with daily at most monthly" });
+ if (!parsed.success) return failure({ code: "invalid_input", message: "Ad-spend caps require positive amounts in one currency, with daily at most weekly (when set) at most monthly" });
  if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Ad-spend cap setting cancelled" });
- const { daily, monthly, expectedRevision } = parsed.data;
+ const edit = parsed.data;
+ const { expectedRevision } = edit;
  return dependencies.store.transact({ context: input.context, change: ({ state }) => {
   const before = state.adSpendCap;
   if (expectedRevision !== (before?.revision ?? 0)) return failure({ code: "conflict", message: "Stale ad-spend cap revision" });
-  const after = { daily, monthly, revision: expectedRevision + 1 };
+  const revision = expectedRevision + 1;
+  const after = "remove" in edit ? null
+   : { daily: edit.daily, ...(edit.weekly ? { weekly: edit.weekly } : {}), monthly: edit.monthly, revision };
   state.adSpendCap = after;
-  appendJournal({ state, context: input.context, clock: dependencies.clock, kind: "ad_spend_cap_changed", operationId: `ad-spend-cap:${after.revision}`, value: { before, after } });
+  appendJournal({ state, context: input.context, clock: dependencies.clock, kind: "ad_spend_cap_changed", operationId: `ad-spend-cap:${revision}`, value: { before, after } });
   return success({ value: after });
  } });
 }

@@ -1,6 +1,6 @@
 {
   "id": "62-fifth",
-  "why": "The assistant reads installed instructions from Calendar, Google Workspace, Yandex Direct and Spreadsheets.",
+  "why": "The assistant reads installed instructions from Calendar, Google Workspace, Yandex Direct, Spreadsheets and Scheduler.",
   "guards": "Each call must return its own installed source and skill text to the scripted model. No vendor handlers are called.",
   "surfaces": [
     "web"
@@ -27,6 +27,11 @@
       "do": "prompt",
       "text": "Read the installed Spreadsheets guidance and find its table inventory tool without opening a file.",
       "reply": "I read the installed Spreadsheets guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed Scheduler guidance. Do not create or change any reminder or schedule.",
+      "reply": "I read the installed Scheduler guidance."
     }
   ],
   "modelTurns": [
@@ -93,6 +98,17 @@
       "after": "search_tools",
       "resultIncludes": ["mcp_d0866ce44d127dc9_spreadsheet_tables"],
       "text": ["I read the installed Spreadsheets guidance."]
+    },
+    {
+      "calls": [{
+        "name": "execute_readonly_delegated_tool",
+        "input": { "toolId": "addon_agent_plugin_scheduler_a02ba163", "input": { "skill": "scheduler" } }
+      }]
+    },
+    {
+      "after": "addon_agent_plugin_scheduler_a02ba163",
+      "resultIncludes": ["name: scheduler"],
+      "text": ["I read the installed Scheduler guidance."]
     }
   ],
   "expect": {
@@ -135,9 +151,18 @@
           "output": { "source": { "kind": "agent-plugin", "id": "spreadsheets" }, "skills": [{ "name": "spreadsheets" }] }
         },
         "receipt": { "status": "completed" }
+      },
+      {
+        "name": "addon_agent_plugin_scheduler_a02ba163",
+        "input": { "skill": "scheduler" },
+        "result": {
+          "status": "completed",
+          "output": { "source": { "kind": "agent-plugin", "id": "scheduler" }, "skills": [{ "name": "scheduler" }] }
+        },
+        "receipt": { "status": "completed" }
       }
     ],
-    "guidance": ["calendar", "google-workspace", "yandex-direct", "spreadsheets"],
+    "guidance": ["calendar", "google-workspace", "yandex-direct", "spreadsheets", "scheduler"],
     "companion": false
   }
 }

@@ -5,6 +5,7 @@ import { CampaignLaunchAction, CampaignStatus } from './CampaignSafetyCanvas.js'
 import { campaignDates, campaignsHref, dailyAmount, objectives } from './CampaignDetail.rules.js';
 import { imageOptions, useCampaignDetail } from './CampaignDetail.hooks.js';
 import { AdPreview } from './AdPreview.js';
+import { CampaignGoalFacts, CampaignGoalFields } from './CampaignGoals.js';
 import { callToActionOptions } from './ad-preview.rules.js';
 
 const { Badge, Button, ConfirmDialog, Menu, Notice, Select, TextArea, TextField } = studioAdminKit.components;
@@ -25,13 +26,14 @@ export function CampaignDetail({ row, api, runtime, refresh, startEditing }: Pro
     {missing && <p role="status"><Badge>{missing}</Badge></p>}
     {model.notice && <Notice tone="warning">{t(model.notice)}</Notice>}
     {model.status && <p role="status">{t(model.status)}</p>}
-    {model.editor ? <CampaignForm model={model} row={row} api={api} /> : <>
+    {model.editor ? <CampaignForm model={model} row={row} api={api} runtime={runtime} /> : <>
       <dl className="domain-facts">
         <div><dt>{t('Daily limit')}</dt><dd>{row.dailySpendCap ? t('{amount} per day', { amount: dailyAmount({ cap: row.dailySpendCap, locale }) }) : t('Not set')}</dd></div>
         <div><dt>{t('Dates')}</dt><dd>{row.schedule ? campaignDates({ schedule: row.schedule, locale }) + ' · ' + row.schedule.timezone : t('Not set')}</dd></div>
         <div><dt>{t('Objective')}</dt><dd>{row.objective ? t(objectives[row.objective]) : t('Not set')}</dd></div>
         <div><dt>{t('Countries')}</dt><dd>{row.countries?.join(', ') || t('Not set')}</dd></div>
         <div><dt>{t('Ad accounts')}</dt><dd>{row.targetAccountIds?.join(', ') || t('No ad account selected')}</dd></div>
+        <CampaignGoalFacts row={row} api={api} runtime={runtime} />
       </dl>
       {adPreviews({ row, api })}
       {model.editable && <div className="integration-actions"><Button onPress={model.edit} disabled={model.busy}>{t('Edit campaign')}</Button>
@@ -53,7 +55,7 @@ function adPreviews({ row, api }: Pick<Props, 'row' | 'api'>) {
   return result.length ? <div className="ad-preview-list">{result}</div> : null;
 }
 
-function CampaignForm({ model, row, api }: Pick<Props, 'row' | 'api'> & { model: Model }) {
+function CampaignForm({ model, row, api, runtime }: Pick<Props, 'row' | 'api' | 'runtime'> & { model: Model }) {
   const t = useT();
   if (!model.editor) return null;
   const { fields } = model.editor;
@@ -61,10 +63,10 @@ function CampaignForm({ model, row, api }: Pick<Props, 'row' | 'api'> & { model:
     <fieldset disabled={model.busy}>
       <TextField label={t('Campaign name')} value={fields.name} onValueChange={model.change({ key: 'name' })} required />
       <Select label={t('Objective')} value={fields.objective} options={model.objectiveOptions} onValueChange={model.objective} />
-      {row.localState === 'paused' && <>
-        <TextField label={t('Daily limit')} value={fields.amount} onValueChange={model.change({ key: 'amount' })} />
-        <TextField label={t('Currency')} value={fields.currency} onValueChange={model.change({ key: 'currency' })} />
-      </>}
+      {row.localState === 'paused' && <TextField label={t('Daily limit')} value={fields.amount} onValueChange={model.change({ key: 'amount' })} />}
+      <CampaignGoalFields row={row} api={api} runtime={runtime} offer={fields.offer} targetAmount={fields.targetAmount}
+        onOffer={model.change({ key: 'offer' })} onTargetAmount={model.change({ key: 'targetAmount' })} />
+      <TextField label={t('Currency')} value={fields.currency} onValueChange={model.change({ key: 'currency' })} />
       <div className="integration-actions">
         <label>{t('Start date')} <input type="date" value={fields.start} onChange={model.dateChange({ key: 'start' })} required /></label>
         <label>{t('End date')} <input type="date" value={fields.end} onChange={model.dateChange({ key: 'end' })} required /></label>

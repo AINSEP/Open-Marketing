@@ -10,10 +10,11 @@ import { createLeadsService, createSqlLeadsRepo, type LeadAttribution, type Lead
 import { leadAlertJob } from '../alerts/new-lead.js';
 import { createSqlMetricsRepo } from '@open-marketing/measure';
 import type { AttributionTouch } from '@open-marketing/web-events';
-import { normalizeEmail, normalizePhoneE164, type IdentifierInput } from '@open-marketing/contacts';
+import { normalizeEmail } from '@open-marketing/contacts';
 import { bindIdentity, processingAllowed } from './identity.js';
 import type { bindServerDatabase } from './database.js';
 import { findLeadSubjects } from './lead-identities.js';
+import { bindSubmissionErasure, typedIdentifiers } from './forms-erasure.js';
 import { localFailure } from './local-auth.js';
 import type { createSubjectLane } from './subject-lane.js';
 
@@ -58,7 +59,7 @@ async function captureAcceptanceEvidence(required: {
 
 /** Select the first projected paid claim in newest-first repository order; a page without
  * one stays unattributed. O(n) time, O(1) space, n <=100. */
-function latestPaidTouch(required: { touches: readonly AttributionTouch[] }): LeadAttribution {
+export function latestPaidTouch(required: { touches: readonly AttributionTouch[] }): LeadAttribution {
     for (const touch of required.touches) {
         const campaign = parseCampaignKey({ value: touch.campaignId });
         if (campaign.ok) return { campaign: campaign.value, touchId: touch.touchId, touchedAt: touch.occurredAt, modelVersion: 'last_paid_touch_30d.v1' };
@@ -121,10 +122,7 @@ export function bindForms(required: {
         const data = z.object({ email: z.string().min(1).max(320), om_publication: z.literal(input.publicationId) }).parse(input.data);
         const email = normalizeEmail({ raw: data.email });
         if (!email.ok) return email;
-        const rawPhone = z.string().catch('').parse(input.data[input.phoneFieldId ?? '']);
-        const phone = normalizePhoneE164({ raw: rawPhone });
-        const identifiers: IdentifierInput[] = [{ kind: 'email', raw: email.value }];
-        if (phone.ok) identifiers.push({ kind: 'phone', raw: phone.value });
+        const identifiers = typedIdentifiers(input);
         const subjects = await findLeadSubjects({ ...input, identifiers, digestKey: required.digestKey });
         return subjects.ok ? { ok: true as const, value: { identifiers, subjectIds: subjects.value } } : subjects;
     }
@@ -175,11 +173,26 @@ export function bindForms(required: {
             acceptFormSubmission({ ...input, submissions, publications: storage.publications, acceptance: acceptanceFor({ ...held, phoneFieldId }), unitOfWork: required.database.unit }) });
     }
     const leads = createLeadsService({ repo: createSqlLeadsRepo({ unitOfWork: required.database.unit }), clock: required.clock, ids: required.ids });
-    return { forms, leads, ...storage, definitions, submissions, acceptance, async accept(input: Parameters<typeof acceptOnce>[0]) {
+    const { policy } = bindIdentity({ ...required, unit: required.database.unit });
+    const erasure = bindSubmissionErasure({ reads: required.database.reads, digestKey: required.digestKey, publications: storage.publications,
+        unaccepted: storage.unaccepted, submissions, async blocked(input) {
+            const allowed = await processingAllowed({ ...input, policy });
+            return allowed.ok ? { ok: true, value: !allowed.value } : allowed;
+        } });
+    /** A person's form answers: those accepted for them, and any other submission that names them. */
+    const subjects: typeof storage.subjects = { ...storage.subjects, async purgeSubject(input, optional) {
+        const accepted = await storage.subjects.purgeSubject(input, optional);
+        return accepted.ok ? erasure.purgeSubject(input) : accepted;
+    } };
+    return { forms, leads, ...storage, subjects, definitions, submissions, acceptance, async accept(input: Parameters<typeof acceptOnce>[0]) {
         try {
             input = structuredClone(input);
-            const result = await acceptOnce(input);
-            return !result.ok && result.error.code === 'conflict' ? acceptOnce(input) : result;
+            const first = await acceptOnce(input);
+            const result = !first.ok && first.error.code === 'conflict' ? await acceptOnce(input) : first;
+            if (result.ok || result.error.code !== 'forbidden') return result;
+            // Unavailable retries the job, so refused answers are not left behind.
+            const erased = await erasure.purgeRefused(input);
+            return erased.ok ? result : localFailure<{ subjectId: string }>({ message: 'Refused answers not yet erased' });
         } catch { return localFailure<{ subjectId: string }>({ message: 'Acceptance unavailable' }); }
     } };
 }

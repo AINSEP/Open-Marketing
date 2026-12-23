@@ -18,7 +18,9 @@ it('normalizes a public HTTPS origin and preserves the configured recipient', ()
     expect(parseBootEnvironment({ env: { ...env, OM_PUBLIC_ORIGIN: 'https://Public.Example.test:443/', OM_OWNER_EMAIL: 'Owner@example.test' } }))
         .toStrictEqual({ ok: true, value: { stateRoot: '/fixture/state', mode: 'local-sandbox', host: '127.0.0.1',
             port: 0, timezone: 'UTC', ownerEmail: 'Owner@example.test', publicOrigin: 'https://public.example.test',
-            appDb: '/fixture/state/om.sqlite', trace: undefined } });
+            appDb: '/fixture/state/om.sqlite',
+            // Timing capture is always on and stays in the private state folder.
+            trace: { path: '/fixture/state/observability.sqlite', capture: 'metadata', commit: 'release', scenario: 'default' } } });
 });
 
 it.each([

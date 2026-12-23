@@ -98,8 +98,6 @@ it.skipIf(!existsSync(binary))('restores the checked work mode and applies a bac
   await browserJourney({ run: async page => {
     await page.getByRole('button', { name: 'Open assistant', exact: true }).click();
     const gear = page.getByRole('button', { name: 'Chat settings', exact: true });
-    await gear.click();
-    await page.getByRole('menuitem', { name: 'More settings…' }).click();
     const keys = page.getByRole('button', { name: 'API keys', exact: true });
     await keys.click();
     const credentialDialog = page.getByRole('dialog', { name: 'API keys', exact: true });
@@ -108,6 +106,8 @@ it.skipIf(!existsSync(binary))('restores the checked work mode and applies a bac
     await page.keyboard.press('Escape');
     await credentialDialog.waitFor({ state: 'hidden' });
     expect(await keys.evaluate(button => button.ownerDocument.activeElement === button)).toBe(true);
+    await gear.click();
+    await page.getByRole('menuitem', { name: 'More settings…' }).click();
     const settings = page.getByRole('dialog', { name: 'Chat settings' });
     const watchOption = ({ name }: { name: string }) => settings.getByRole('radio', { name, exact: true });
     await expect(watchOption({ name: 'Auto' }).isChecked()).resolves.toBe(true);
@@ -135,13 +135,13 @@ it.skipIf(!existsSync(binary))('restores the checked work mode and applies a bac
     await expect(page.evaluate(() => window.watchFixture.clickChat({ handle: 'chat-settings-more' })))
       .resolves.toMatchObject({ clicked: 'chat-settings-more' });
     await expect(watchOption({ name: 'Prefer background' }).isChecked()).resolves.toBe(true);
+    await page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'Close', exact: true }).click();
     await expect(page.evaluate(() => window.watchFixture.clickChat({ handle: 'chat-api-keys' })))
       .resolves.toMatchObject({ clicked: 'chat-api-keys' });
     await credentialDialog.waitFor();
     await expect(page.evaluate(() => window.watchFixture.clickChat({ handle: 'chat-dock-toggle' })))
       .resolves.toContain('Chat control is unavailable');
     await page.keyboard.press('Escape');
-    await page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'Close', exact: true }).click();
     await expect(page.evaluate(() => window.watchFixture.clickChat({ handle: 'chat-history-toggle' })))
       .resolves.toMatchObject({ clicked: 'chat-history-toggle', after: { expanded: true } });
     await page.keyboard.press('Escape');

@@ -33,11 +33,11 @@ export async function updateCampaign({ dependencies, input }: Edit<CampaignUpdat
   const { patch, ...ref } = parsed.value;
   const current = await editableCampaign({ dependencies, input: { context, ...ref } }, optional);
   if (!current.ok) return current;
-  const { dailySpendCap, ...changes } = patch;
+  const { dailySpendCap, targetCostPerLead, offer, ...changes } = patch;
   if (dailySpendCap && !current.value.localState) return fail({ code: "invalid_input", message: "Save this draft as Paused before adding a daily limit" });
   const campaign = await editedPlan({ dependencies, context, campaign: { ...current.value.campaign, ...changes }, refreshImages: !!changes.ads }, optional);
   if (!campaign.ok) return campaign;
-  const saved = await dependencies.repo.updateNeutral({ context, ...ref, campaign: campaign.value, dailySpendCap }, optional);
+  const saved = await dependencies.repo.updateNeutral({ context, ...ref, campaign: campaign.value, dailySpendCap, targetCostPerLead, offer }, optional);
   return saved.ok ? success({ value: editReceipt(saved.value) }) : saved;
 }
 
@@ -60,10 +60,10 @@ export async function duplicateCampaign({ dependencies, input }: Edit<CampaignDu
   const found = await dependencies.repo.getNeutral({ context, campaignId: parsed.value.campaignId }, optional);
   if (!found.ok) return found;
   if (!found.value) return fail({ code: "forbidden", message: "Campaign unavailable in scope" });
-  const { campaign, localState, dailySpendCap } = found.value;
+  const { campaign, localState, dailySpendCap, targetCostPerLead, offer } = found.value;
   if (campaign.operationId === operationId) return fail({ code: "conflict", message: "Copying requires a fresh operation ID" });
   const name = parsed.value.name ?? campaign.name.slice(0, 193) + " (copy)";
-  const saved = await saveLocalCampaign({ dependencies, input: { context, campaign: { ...campaign, operationId, name }, localState, dailySpendCap } }, optional);
+  const saved = await saveLocalCampaign({ dependencies, input: { context, campaign: { ...campaign, operationId, name }, localState, dailySpendCap, targetCostPerLead, offer } }, optional);
   return saved.ok ? success({ value: editReceipt(saved.value) }) : saved;
 }
 

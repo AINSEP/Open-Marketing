@@ -261,7 +261,8 @@ async function inspect({ ctx, pair, options, destination, config, failure }) {
   await saveEvidence({ directory: destination, db: ctx.files.db, cli: ctx.cliEvidence, observations: ctx.observations, runs, contacts: ctx.sites.contacts, faults, spend, checkpoints: ctx.checkpoints,
     refusals: ctx.session?.refusals, capture: replay });
   const result = judgeAttempt({ options, config, scenario: pair.scenario, capture, faults, spend, failure,
-    refused: ctx.sites.contacts.some(({ refused, method }) => refused || (pair.scenario.expect.noPost && method === 'POST')) || !!(ctx.scenario.hardFixture && ctx.session?.refusals?.length) });
+    guards: firedGuards({ contacts: ctx.sites.contacts, noPost: pair.scenario.expect.noPost,
+      refusals: ctx.scenario.hardFixture ? ctx.session?.refusals : undefined }) });
   return { ...result, incidents: !result.pass && options.trace ? incidentIds({ runs }) : [] };
 }
 
@@ -286,12 +287,19 @@ function traceEnvironment({ path, scenario }) {
     OM_TRACE_COMMIT: process.env.OM_TRACE_COMMIT ?? process.env.GITHUB_SHA };
 }
 
-function judgeAttempt({ options, config, scenario, capture, faults, spend, failure, refused }) {
-  const unsafe = refused || faults.some(({ kind }) => kind === 'safety') || !!failure?.safety;
+/** Names each guard that fired, so a flake says which one it was. */
+function firedGuards({ contacts, noPost, refusals = [] }) {
+  const refused = contacts.filter(({ refused }) => refused).map(({ method, site, path }) => 'refused request ' + method + ' ' + site + ' ' + path);
+  const posts = noPost ? contacts.filter(({ method }) => method === 'POST').map(({ path }) => 'POST where none is expected ' + path) : [];
+  return [...refused, ...posts, ...refusals.map(({ method, origin }) => 'browser refused ' + method + ' ' + origin)];
+}
+
+function judgeAttempt({ options, config, scenario, capture, faults, spend, failure, guards }) {
+  const unsafe = guards.length > 0 || faults.some(({ kind }) => kind === 'safety') || !!failure?.safety;
   const budget = options.live && (faults.some(({ budget: reached }) => reached) || config.priorMicros + spend.micros >= config.maxMicros);
   const unpriced = options.live && spend.unpriced !== 0;
   const consumed = consumedCapture({ options, scenario, capture });
-  const detail = unsafe && !failure ? 'Fixture safety guard fired' : errorDetail({ failure, config, faults, consumed, unpriced });
+  const detail = unsafe && !failure ? safetyDetail({ guards, faults }) : errorDetail({ failure, config, faults, consumed, unpriced });
   return { pass: !failure && !unsafe && !unpriced && consumed && !faults.length, budget, micros: spend.micros,
     hard: unsafe || unpriced || hardFailure({ failure, live: options.live || options.liveCli }), detail };
 }
@@ -304,6 +312,11 @@ function consumedCapture({ options, scenario, capture }) {
 
 function hardFailure({ failure, live }) {
   return !!failure?.infrastructure || !!failure?.cap || !!(live && failure?.unwantedQuestion);
+}
+
+function safetyDetail({ guards, faults }) {
+  const safety = faults.filter(({ kind }) => kind === 'safety').map(({ message }) => message);
+  return 'Fixture safety guard fired: ' + [...new Set([...guards, ...safety])].join('; ').slice(0, 1000);
 }
 
 function errorDetail({ failure, config, faults, consumed, unpriced }) {
@@ -413,6 +426,8 @@ async function keepServerLog({ isolated, config, destination }) {
 
 function matchesLane({ scenario, surface, options }) {
   if (!scenario.surfaces.includes(surface)) return false;
+  // A long case spends a real account for many turns, so no lane picks it up unless it is named.
+  if (scenario.long && options.scenario !== scenario.id) return false;
   if (options.live) return !scenario.hardFixture && !scenario.cli && scenario.live === surface;
   if (options.liveCli) return surface === 'web' && !!(scenario.hardFixture || scenario.cli) && scenario.live === surface;
   return true;
@@ -583,7 +598,7 @@ async function runPair({ pair, options, plugins, config, evidence, report }) {
   const timed = laneClocks({ options }).scenario;
   let results;
   try {
-    if (timed) startClock({ name: 'scenario', minutes: caps.scenarioMinutes });
+    if (timed) startClock({ name: 'scenario', minutes: pair.scenario.long?.minutes ?? caps.scenarioMinutes });
     results = await repetitions({ pair, options, plugins, config, evidence }).catch(error => [
       { hard: true, pass: false, detail: 'Runner setup, cleanup or evidence collection failed: ' + String(error?.stack ?? error).split('\n').slice(0, 4).join(' | ') },
     ]);

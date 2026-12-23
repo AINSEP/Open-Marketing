@@ -1,0 +1,94 @@
+{
+  "id": "98-publish",
+  "why": "Approve one synthetic Business Profile post and publish it through the real plugin adapter.",
+  "guards": "Scripted model, synthetic OAuth connection and fixture-only provider writes. Only the one declared publish request is answered; any other vendor write is refused.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/oauth/status?pluginId=google-business-profile",
+      "save": "oauth"
+    },
+    {
+      "do": "prompt",
+      "text": "Publish the synthetic update to the fixture Business Profile location. Do this in the background.",
+      "reply": "The synthetic update was published.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "vendor_google_business_profile_organic_publish_v1",
+              "input": {
+                "connectionId": "{{oauth.connections.0.connectionId}}",
+                "accountId": "accounts/111/locations/222",
+                "arguments": {
+                  "text": "Synthetic Business Profile publish"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "vendor_google_business_profile_organic_publish_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "published",
+            "postId": "accounts/111/locations/222/localPosts/333"
+          }
+        }
+      }
+    ],
+    "cards": 1
+  },
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "integrations_oauth_status",
+            "input": {
+              "pluginId": "google-business-profile"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_status",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "vendor_google_business_profile_organic_publish_v1",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "accounts/111/locations/222",
+              "arguments": {
+                "text": "Synthetic Business Profile publish"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_business_profile_organic_publish_v1",
+      "text": [
+        "The synthetic update was published."
+      ]
+    }
+  ]
+}

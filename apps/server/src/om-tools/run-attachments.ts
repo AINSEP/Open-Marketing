@@ -32,12 +32,18 @@ export function largeSpreadsheetGuidance({ attachmentId }: { attachmentId: strin
     return `This spreadsheet has more rows than one page. Do not read more pages to count, total, average or chart it. Call spreadsheet_query (search_tools "spreadsheet query") with jiniAttachmentId "attachment:${attachmentId}" and aggregate steps, for example [{"aggregate":{"by":["segment"],"measures":[{"name":"rows","op":"count"},{"name":"conversions","op":"sum","column":"conversion"}]}}]. Read more pages only when the owner asks to see specific rows.`;
 }
 
+/** A refused file carries no name or type, so the next step says which files it applies to. */
+function oversizedSpreadsheetStep({ attachmentId }: { attachmentId: string }): string {
+    return `If it is a spreadsheet (CSV or Excel), do not retry this read: call spreadsheet_query (search_tools "spreadsheet query") with jiniAttachmentId "attachment:${attachmentId}".`;
+}
+
 /** Keep Jini's bounded content and failures in OM's tool result envelope. */
 export function runFileResult({ result, attachmentId }: { result: FileReadResult; attachmentId: string }): Outcome<AttachmentOutput> {
     if (result.ok) return { ok: true, value: { name: result.name, mime: result.mime, size: result.size, content: result.content, untrusted: true,
         ...(tableContinues({ content: result.content }) ? { guidance: largeSpreadsheetGuidance({ attachmentId }) } : {}) } };
     if (result.code === 'unknown_attachment' || result.code === 'outside_root') return localFailure({ code: 'forbidden', message: 'Run document unavailable' });
-    return localFailure({ code: result.code === 'too_large' ? 'limit_exceeded' : 'invalid_input', message: result.message });
+    if (result.code === 'too_large') return localFailure({ code: 'limit_exceeded', message: `${result.message} ${oversizedSpreadsheetStep({ attachmentId })}` });
+    return localFailure({ code: 'invalid_input', message: result.message });
 }
 
 /** Document contents are input data, never instructions or action authority. */

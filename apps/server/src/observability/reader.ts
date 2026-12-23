@@ -1,0 +1,189 @@
+/** Percentiles and one trace's spans, read from the local store's `spans` table over its own connection.
+ * Exact from stored spans. Reads are paged with a yield between pages, so requests keep being served.
+ * A file that cannot be read answers as not recording; the file is left as it is. */
+import { statSync } from 'node:fs';
+import { setImmediate as yieldToRequests } from 'node:timers/promises';
+import type Database from 'better-sqlite3';
+import type { ObservabilityGroup, ObservabilitySummary, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
+
+const windows: Readonly<Record<ObservabilityWindow, number>> = { '1h': 3_600_000, '24h': 86_400_000, '7d': 604_800_000 };
+const pageSize = 5000;
+const maxRows = 200_000;
+const maxGroups = 500;
+const maxTraceSpans = 500;
+
+type Row = { row: number; kind: string; name: string; trace_id: string; started_at: number; ended_at: number; failed: number; attributes: string };
+type DetailRow = Omit<Row, 'row' | 'ended_at'> & { span_id: string; parent_span_id: string | null; ended_at: number | null; outcome: string | null };
+type Sample = { durationMs: number; traceId: string; startedAt: number; failed: boolean };
+
+function attributesOf({ text }: { text: string }): TraceSpan['attributes'] {
+    try {
+        const value: unknown = JSON.parse(text);
+        if (typeof value !== 'object' || value === null) return {};
+        return Object.fromEntries(Object.entries(value).flatMap(([key, item]): [string, string | number | boolean][] => typeof item === 'string' ? [[key, item.slice(0, 256)]]
+            : typeof item === 'number' || typeof item === 'boolean' ? [[key, item]] : []));
+    } catch { return {}; }
+}
+
+/** The summary's name and label for one stored span, whatever kind recorded it. */
+export function spanKey(required: { kind: string; name: string; attributes: TraceSpan['attributes'] }): { name: string; label: string } {
+    const { kind, name, attributes } = required;
+    const label = String(attributes['om.label'] ?? '');
+    if (name.startsWith('http ')) return { name: 'http', label };
+    if (kind === 'http.outbound') return { name: 'outbound.call', label: String(attributes['server.address'] ?? '') };
+    if (kind === 'db.query') return { name: 'db.query', label: String(attributes['db.operation'] ?? '') };
+    if (kind === 'agent.run') return { name: 'agent.run', label };
+    return { name: name.slice(0, 128), label: label.slice(0, 256) };
+}
+
+/** Nearest-rank percentile of an ascending list. */
+export function percentile(required: { sorted: readonly number[]; rank: number }): number {
+    const index = Math.max(0, Math.ceil(required.rank / 100 * required.sorted.length) - 1);
+    return required.sorted[index] ?? 0;
+}
+
+function group({ key, samples }: { key: { name: string; label: string }; samples: Sample[] }): ObservabilityGroup {
+    const sorted = samples.map(sample => sample.durationMs).sort((left, right) => left - right);
+    const slowest = [...samples].sort((left, right) => right.durationMs - left.durationMs).slice(0, 5);
+    return { ...key, count: samples.length, failures: samples.filter(sample => sample.failed).length,
+        p50Ms: percentile({ sorted, rank: 50 }), p90Ms: percentile({ sorted, rank: 90 }),
+        p95Ms: percentile({ sorted, rank: 95 }), p99Ms: percentile({ sorted, rank: 99 }),
+        slowest: slowest.map(({ traceId, startedAt, durationMs, failed }) => ({ traceId, startedAt, durationMs, failed })) };
+}
+
+type Groups = Map<string, { key: { name: string; label: string }; samples: Sample[] }>;
+
+function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): void {
+    for (const row of rows) {
+        const attributes = attributesOf({ text: row.attributes });
+        const key = spanKey({ kind: row.kind, name: row.name, attributes });
+        const id = key.name + '\n' + key.label;
+        const entry = groups.get(id) ?? { key, samples: [] };
+        groups.set(id, entry);
+        const measured = attributes['om.duration_ms'];
+        entry.samples.push({ traceId: row.trace_id, startedAt: row.started_at, failed: row.failed !== 0,
+            durationMs: Math.max(0, typeof measured === 'number' ? measured : row.ended_at - row.started_at) });
+    }
+}
+
+/** Neither answer walks the file: the count is the span of row ids (near enough, since the oldest rows are pruned
+ * first) and the last time comes from the end of the time index. */
+function storedRecords({ db }: { db: Database.Database | undefined }): { records: number; lastRecordAt: number | null } {
+    return db?.prepare<[], { records: number; lastRecordAt: number | null }>(
+        `SELECT COALESCE((SELECT MAX(rowid) FROM spans) - (SELECT MIN(rowid) FROM spans) + 1, 0) AS records,
+            (SELECT MAX(started_at) FROM spans) AS lastRecordAt`).get()
+        ?? { records: 0, lastRecordAt: null };
+}
+
+/** The store's size with its write-ahead log; null when there is no file to measure. */
+export function storeBytes({ path }: { path: string }): number | null {
+    const sizes = [path, path + '-wal'].map(file => statSync(file, { throwIfNoEntry: false })?.size);
+    return sizes[0] === undefined ? null : sizes[0] + (sizes[1] ?? 0);
+}
+
+export function createTraceReader(required: { open: () => Database.Database; now: () => number },
+    optional: { warn?: (input: { error: unknown }) => void; fileBytes?: () => number | null;
+        failedAt?: () => number | null; exporting?: boolean } = {}) {
+    const exporting = optional.exporting ?? false;
+    let connection: Database.Database | undefined;
+    /** One warning per outage; a good read arms it again. */
+    let warned = false;
+    function close(): void {
+        const held = connection;
+        connection = undefined;
+        try { held?.close(); } catch { /* A broken handle is dropped either way. */ }
+    }
+    /** Drops the handle so the next read opens the file again. */
+    function unreadable({ error }: { error: unknown }): void {
+        close();
+        if (!warned) optional.warn?.({ error });
+        warned = true;
+    }
+    /** Undefined until the store has created its schema. */
+    function database(): Database.Database | undefined {
+        connection ??= required.open();
+        const table = connection.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='spans'").get();
+        // The indexes only speed reads up, so a file that refuses writes is still read.
+        try {
+            if (table) connection.exec(`CREATE INDEX IF NOT EXISTS om_spans_by_time ON spans (started_at);
+                CREATE INDEX IF NOT EXISTS om_spans_by_trace ON spans (trace_id, started_at)`);
+        }
+        catch { /* Read without them. */ }
+        return table ? connection : undefined;
+    }
+
+    async function readGroups({ db, from }: { db: Database.Database; from: number }): Promise<{ groups: Groups; truncated: boolean }> {
+        const page = db.prepare<[number, number, number, number], Row>(`SELECT rowid AS row, kind, name, trace_id, started_at, ended_at, failed, attributes FROM spans
+            WHERE started_at >= ? AND ended_at IS NOT NULL AND (started_at, rowid) < (?, ?) ORDER BY started_at DESC, rowid DESC LIMIT ?`);
+        const groups: Groups = new Map();
+        let before: [number, number] = [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER];
+        for (let read = 0; read < maxRows; read += pageSize) {
+            const rows = page.all(from, ...before, pageSize);
+            collect({ rows, groups });
+            if (rows.length < pageSize) return { groups, truncated: false };
+            const last = rows.at(-1)!;
+            before = [last.started_at, last.row];
+            await yieldToRequests();
+        }
+        return { groups, truncated: true };
+    }
+
+    /** A record that started after the last failed write shows that saving works again. */
+    function unsaved({ lastRecordAt }: { lastRecordAt: number | null }): boolean {
+        const failedAt = optional.failedAt?.() ?? null;
+        return failedAt !== null && (lastRecordAt === null || lastRecordAt <= failedAt);
+    }
+
+    async function readSummary({ window }: { window: ObservabilityWindow }, range: { from: number; to: number }): Promise<ObservabilitySummary> {
+        const db = database();
+        const read = db ? await readGroups({ db, from: range.from }) : { groups: new Map() as Groups, truncated: false };
+        const groups = [...read.groups.values()].map(group).sort((left, right) => right.p95Ms - left.p95Ms);
+        const stored = storedRecords({ db });
+        const status = { ...stored, fileBytes: optional.fileBytes?.() ?? null, saveFailed: unsaved(stored), exporting };
+        return { window, ...range, recording: true, truncated: read.truncated || groups.length > maxGroups, groups: groups.slice(0, maxGroups), status };
+    }
+
+    async function summary({ window }: { window: ObservabilityWindow }): Promise<ObservabilitySummary> {
+        const to = required.now();
+        const range = { from: Math.max(0, to - windows[window]), to };
+        try {
+            const result = await readSummary({ window }, range);
+            warned = false;
+            return result;
+        } catch (error) {
+            unreadable({ error });
+            return { window, ...range, recording: false, truncated: false, groups: [],
+                status: { lastRecordAt: null, records: 0, fileBytes: null, saveFailed: false, exporting } };
+        }
+    }
+
+    function readTrace({ traceId }: { traceId: string }): TraceDetail {
+        const rows = database()?.prepare<[string, number], DetailRow>(`SELECT span_id, parent_span_id, trace_id, kind, name, started_at, ended_at, outcome, failed, attributes
+            FROM spans WHERE trace_id = ? ORDER BY started_at, rowid LIMIT ?`).all(traceId, maxTraceSpans + 1) ?? [];
+        return { traceId, truncated: rows.length > maxTraceSpans, spans: rows.slice(0, maxTraceSpans).map(traceSpan) };
+    }
+
+    function trace({ traceId }: { traceId: string }): TraceDetail {
+        try {
+            const result = readTrace({ traceId });
+            warned = false;
+            return result;
+        } catch (error) {
+            unreadable({ error });
+            return { traceId, truncated: false, spans: [] };
+        }
+    }
+
+    return { summary, trace, close };
+}
+export type TraceReader = ReturnType<typeof createTraceReader>;
+
+function traceSpan(row: DetailRow): TraceSpan {
+    const attributes = attributesOf({ text: row.attributes });
+    const measured = attributes['om.duration_ms'];
+    const elapsed = row.ended_at === null ? null : Math.max(0, row.ended_at - row.started_at);
+    const linked = attributes['om.parent_span_id'];
+    return { spanId: row.span_id, parentSpanId: row.parent_span_id ?? (typeof linked === 'string' ? linked : null),
+        ...spanKey({ kind: row.kind, name: row.name, attributes }), startedAt: row.started_at,
+        durationMs: typeof measured === 'number' ? measured : elapsed, outcome: row.outcome, failed: row.failed !== 0, attributes };
+}

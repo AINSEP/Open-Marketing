@@ -1,8 +1,10 @@
+import { validateCampaignDeployment } from "./campaign-deployment.js";
 import { metaCurrencyExponent } from "./reporting.js";
 import { z } from "zod";
 import { capabilityCatalog, metricBatchSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, CampaignStatusOutput, CapabilityInput, CapabilityOutput, ClockPort, Outcome, PluginCapability, PluginCapabilityDependencies, PluginCapabilities, PluginCapabilitiesFactory, TrackingTagInput } from "@open-marketing/contracts";
 import { createAudienceCapabilities } from "./audiences.js";
+import { createLeadFormCapabilities } from "./lead-forms.js";
 import { campaignIdFilter, createCampaignControlCapabilities } from "./campaign-controls.js";
 import { boundedJson, digest, failure, parse } from "./boundary.js";
 import { vendorIdSchema } from "./commands.js";
@@ -26,6 +28,14 @@ const campaignSchema = z.object({ id: vendorIdSchema, account_id: vendorIdSchema
 const feedback = z.record(z.string().max(100), z.string().min(1).max(1000));
 const adSchema = z.object({ id: vendorIdSchema, account_id: vendorIdSchema, campaign_id: vendorIdSchema, effective_status: z.string().min(1).max(100), ad_review_feedback: z.object({ global: feedback.optional(), placement_specific: z.record(z.string().max(100), feedback).optional() }).nullish() });
 const adsetSchema = z.object({ id: vendorIdSchema, account_id: vendorIdSchema, campaign_id: vendorIdSchema, promoted_object: z.object({ pixel_id: vendorIdSchema.optional() }).nullish() });
+// Unlike the campaign row, a garbled ad-set budget fails the read: skipping one would shrink the total.
+const budgetAdsetSchema = z.object({ id: vendorIdSchema, account_id: vendorIdSchema, campaign_id: vendorIdSchema, effective_status: z.string().min(1).max(100),
+  daily_budget: budgetAmountSchema.optional(), lifetime_budget: budgetAmountSchema.optional(), start_time: metaTimeSchema.optional(), end_time: metaTimeSchema.optional(), is_budget_schedule_enabled: z.boolean().optional() });
+// Every status an edge can list (Meta does not list deleted objects), so a stopped ad set is seen, not silently left out.
+const listedAdsetStatuses = JSON.stringify(["ACTIVE", "PAUSED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO", "CAMPAIGN_PAUSED", "ARCHIVED", "ADSET_PAUSED", "IN_PROCESS", "WITH_ISSUES"]);
+// Switched on: these spend whenever the campaign does. Any other status makes the campaign's total unknown.
+const switchedOnAdsetStatuses = new Set(["ACTIVE", "CAMPAIGN_PAUSED", "IN_PROCESS", "WITH_ISSUES"]);
+type Budget = { kind: "daily" | "lifetime"; minor: bigint; start?: number; end?: number };
 const pixelSchema = z.object({ id: vendorIdSchema, code: z.string().max(32768).optional() });
 type ReadCall = (required: { edge: string; parameters: Record<string, string> }) => Promise<Outcome<unknown>>;
 
@@ -34,20 +44,24 @@ type ReadCall = (required: { edge: string; parameters: Record<string, string> })
  * @complexity O(1) setup; handlers share the bounded reader's per-invocation limits.
  * @example createCapabilities({ fetch, credentials, clock, observer, wait, configuration })
  */
-export const createCapabilities = ((required: PluginCapabilityDependencies): Reads & PluginCapabilities & ReturnType<typeof createCampaignControlCapabilities> => {
+export const createCapabilities = ((required: PluginCapabilityDependencies): Reads & Record<"campaign.validate.v1", PluginCapability<"campaign.validate.v1">> & PluginCapabilities & ReturnType<typeof createCampaignControlCapabilities> & ReturnType<typeof createLeadFormCapabilities> => {
   const configured = createConfiguredDispatch(required);
   const audiences = createAudienceCapabilities({ configured });
   const controls = createCampaignControlCapabilities({ configured, clock: required.clock });
+  const leadForms = createLeadFormCapabilities({ configured, dependencies: required });
   if (!configured.ok) return {
     "report.metrics.v1": async () => configured,
+    "campaign.validate.v1": async () => configured,
     "campaign.status.v1": async () => configured,
     "tracking.tag.v1": async () => configured,
     ...audiences,
     ...controls,
+    ...leadForms,
   };
   const { configuration, dispatch } = configured.value;
   const { scope, connectionId, accountId } = configuration;
-  return { ...createReadCapabilities({ binding: { scope, connectionId, accountId }, dispatch, clock: required.clock }), ...audiences, ...controls };
+  const validate: PluginCapability<"campaign.validate.v1"> = (call, options) => validateCampaignDeployment({ dependencies: required, call }, options);
+  return { "campaign.validate.v1": validate, ...createReadCapabilities({ binding: { scope, connectionId, accountId }, dispatch, clock: required.clock }), ...audiences, ...controls, ...leadForms };
 }) satisfies PluginCapabilitiesFactory;
 
 /** Bind only the activation handlers with the billing proof supplied by the eligible host. */
@@ -172,31 +186,78 @@ async function readStatus(required: { dependencies: Dependencies; read: ReadCall
   if (campaigns.value.some(row => row.account_id !== required.dependencies.binding.accountId || !required.ids.includes(row.id))) return failure({ code: "forbidden", message: "Foreign Meta campaign" });
   if (ads.value.some(row => row.account_id !== required.dependencies.binding.accountId || !required.ids.includes(row.campaign_id))) return failure({ code: "forbidden", message: "Foreign Meta ad" });
   if (new Set(campaigns.value.map(row => row.id)).size !== campaigns.value.length || new Set(ads.value.map(row => row.id)).size !== ads.value.length) return failure({ code: "invalid_input", message: "Duplicate Meta status row" });
+  const budgets = await adsetBudgets({ ...required, campaigns: campaigns.value });
+  if (!budgets.ok) return budgets;
   const evidence = campaignReasons({ ads: ads.value });
-  const observations = new Map(campaigns.value.map(row => [row.id, campaignObservation({ campaign: row, evidence: evidence.get(row.id), currency: metadata.value.currency })]));
+  const observations = new Map(campaigns.value.map(row => [row.id, campaignObservation({ campaign: row, budget: hasOwnBudget(row) ? ownBudget(row) : budgets.value.get(row.id), evidence: evidence.get(row.id), currency: metadata.value.currency })]));
   return { ok: true, value: { observedAt: required.dependencies.clock.now({}), complete: observations.size === required.ids.length,
     campaigns: required.ids.map(id => observations.get(id) ?? { vendorCampaignId: id, status: "unknown", disapprovalDescriptions: [] }),
   } };
 }
 /** Preserve campaign state/reasons while projecting optional budget and checked child evidence. */
-function campaignObservation(required: { campaign: z.infer<typeof campaignSchema>; evidence?: { descriptions: string[]; rejectedChildAds: number }; currency: string }): unknown {
+function campaignObservation(required: { campaign: z.infer<typeof campaignSchema>; budget?: Budget; evidence?: { descriptions: string[]; rejectedChildAds: number }; currency: string }): unknown {
   const statuses: Record<string, string> = { ACTIVE: "active", PAUSED: "paused", CAMPAIGN_PAUSED: "paused", ARCHIVED: "ended", DELETED: "ended", PENDING_REVIEW: "pending", PREAPPROVED: "pending", DISAPPROVED: "disapproved" };
   const issues = required.campaign.issues_info?.flatMap(value => value.error_message ?? value.error_summary ?? []) ?? [];
-  const budget = currentBudget({ campaign: required.campaign, currency: required.currency });
+  const budget = currentBudget(required);
   return { vendorCampaignId: required.campaign.id, status: statuses[required.campaign.effective_status] ?? "unknown", disapprovalDescriptions: [...new Set([...issues, ...(required.evidence?.descriptions ?? [])])], rejectedChildAds: required.evidence?.rejectedChildAds ?? 0, ...(budget ? { currentBudget: budget } : {}) };
 }
-/** Scale Meta minimum-denomination text exactly; ambiguous/unset budgets and invalid flights are omitted.
+function hasOwnBudget(row: { daily_budget?: string; lifetime_budget?: string }): boolean {
+  return [row.daily_budget, row.lifetime_budget].some(amount => amount !== undefined && amount !== "0");
+}
+function metaTime({ value }: { value?: string }): number {
+  return Date.parse(value?.replace(/([+-]\d{2})(\d{2})$/, "$1:$2") ?? "");
+}
+/** Exactly one set amount, else unknown; only a lifetime amount carries a flight. O(1). */
+function budgetOf(required: { daily?: string; lifetime?: string; start?: string; end?: string }): Budget | undefined {
+  const daily = required.daily === "0" ? undefined : required.daily;
+  const lifetime = required.lifetime === "0" ? undefined : required.lifetime;
+  if (Boolean(daily) === Boolean(lifetime)) return undefined;
+  if (daily) return { kind: "daily", minor: BigInt(daily) };
+  return { kind: "lifetime", minor: BigInt(lifetime!), start: metaTime({ value: required.start }), end: metaTime({ value: required.end }) };
+}
+function ownBudget(row: z.infer<typeof campaignSchema>): Budget | undefined {
+  return budgetOf({ daily: row.daily_budget, lifetime: row.lifetime_budget, start: row.start_time, end: row.stop_time });
+}
+function adsetBudget(row: z.infer<typeof budgetAdsetSchema>): Budget | undefined {
+  if (!switchedOnAdsetStatuses.has(row.effective_status) || row.is_budget_schedule_enabled !== false) return undefined;
+  return budgetOf({ daily: row.daily_budget, lifetime: row.lifetime_budget, start: row.start_time, end: row.end_time });
+}
+/** All daily, or all lifetime on one flight; anything else is unknown, never a partial total. O(rows). */
+function totalBudget({ rows }: { rows: z.infer<typeof budgetAdsetSchema>[] }): Budget | undefined {
+  const budgets = rows.map(adsetBudget);
+  const first = budgets[0];
+  if (!first) return undefined;
+  let minor = 0n;
+  for (const budget of budgets) {
+    if (!budget || budget.kind !== first.kind || budget.start !== first.start || budget.end !== first.end) return undefined;
+    minor += budget.minor;
+  }
+  return { ...first, minor };
+}
+/** Ad-set totals for campaigns with no budget of their own, from one bounded edge read. A failed or
+ * incomplete read leaves those budgets unknown and keeps the statuses. O(rows), <=5,000 rows. */
+async function adsetBudgets(required: { dependencies: Dependencies; read: ReadCall; campaigns: z.infer<typeof campaignSchema>[] }): Promise<Outcome<Map<string, Budget>>> {
+  const ids = required.campaigns.filter(row => !hasOwnBudget(row)).map(row => row.id);
+  const budgets = new Map<string, Budget>();
+  if (!ids.length) return { ok: true, value: budgets };
+  const adsets = await pages({ read: required.read, edge: "/adsets", schema: budgetAdsetSchema, parameters: { filtering: campaignIdFilter({ ids }), effective_status: listedAdsetStatuses,
+    fields: "id,account_id,campaign_id,effective_status,daily_budget,lifetime_budget,start_time,end_time,is_budget_schedule_enabled" } });
+  if (!adsets.ok) return adsets.error.code === "cancelled" ? adsets : { ok: true, value: budgets };
+  if (adsets.value.some(row => row.account_id !== required.dependencies.binding.accountId || !ids.includes(row.campaign_id))) return failure({ code: "forbidden", message: "Foreign Meta ad set" });
+  if (new Set(adsets.value.map(row => row.id)).size !== adsets.value.length) return failure({ code: "invalid_input", message: "Duplicate Meta status row" });
+  for (const id of ids) {
+    const total = totalBudget({ rows: adsets.value.filter(row => row.campaign_id === id) });
+    if (total) budgets.set(id, total);
+  }
+  return { ok: true, value: budgets };
+}
+/** Scale Meta minimum-denomination text exactly; unknown budgets and invalid flights are omitted.
  * O(1) bounded string/schema work; no ISO exponent lookup, floats, I/O or historical inference.
  */
-function currentBudget({ campaign, currency }: { campaign: z.infer<typeof campaignSchema>; currency: string }): CampaignStatusOutput["campaigns"][number]["currentBudget"] {
-  const daily = campaign.daily_budget === "0" ? undefined : campaign.daily_budget;
-  const lifetime = campaign.lifetime_budget === "0" ? undefined : campaign.lifetime_budget;
-  if (Boolean(daily) === Boolean(lifetime)) return undefined;
-  const amountMicros = (daily ?? lifetime) + "0".repeat(6 - metaCurrencyExponent({ currency }));
-  const candidate = daily ? { kind: "daily", amountMicros, currency } : { kind: "lifetime", amountMicros, currency, flight: {
-    start: Date.parse(campaign.start_time?.replace(/([+-]\d{2})(\d{2})$/, "$1:$2") ?? ""),
-    end: Date.parse(campaign.stop_time?.replace(/([+-]\d{2})(\d{2})$/, "$1:$2") ?? ""),
-  } };
+function currentBudget({ budget, currency }: { budget?: Budget; currency: string }): CampaignStatusOutput["campaigns"][number]["currentBudget"] {
+  if (!budget) return undefined;
+  const amountMicros = budget.minor + "0".repeat(6 - metaCurrencyExponent({ currency }));
+  const candidate = budget.kind === "daily" ? { kind: budget.kind, amountMicros, currency } : { kind: budget.kind, amountMicros, currency, flight: { start: budget.start, end: budget.end } };
   const checked = capabilityCatalog["campaign.status.v1"].output.shape.campaigns.element.shape.currentBudget.safeParse(candidate);
   return checked.success ? checked.data : undefined;
 }

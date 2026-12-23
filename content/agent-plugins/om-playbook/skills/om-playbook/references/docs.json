@@ -2,7 +2,7 @@
   "id": "docs",
   "title": "Docs",
   "summary": "Write and edit documents stored in this workspace.",
-  "explanation": "Open Docs for written documents. List them with om_doc_list and read one with om_doc_read before changing it. Create with om_doc_create, then change parts with om_doc_replace_section, om_doc_replace_text or om_doc_insert. Export with om_doc_export. Changes can be reversed with om_doc_undo.",
+  "explanation": "Open Docs for written documents. List them with om_doc_list and read one with om_doc_read before changing it. Create with om_doc_create, then change parts with om_doc_replace_section, om_doc_replace_text or om_doc_insert. Export with om_doc_export. To put a document on screen use navigation.open with page docs and item set to its ID. Changes can be reversed with om_doc_undo.",
   "tools": [
     "om_doc_list",
     "om_doc_read",

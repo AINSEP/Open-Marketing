@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createElement } from 'react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { OMChatPane } from '../src/widgets/om-chat/index.js';
 import { testStudio, TestChatProviders } from './support/studio.js';
 
@@ -35,5 +35,20 @@ it('shows a short header title whole, with no tooltip', async () => {
   try {
     await waitFor(() => expect(button().textContent).toBe('Trail mug ads'));
     expect(button().hasAttribute('title')).toBe(false);
+  } finally { cleanup(); host.dispose(); }
+});
+
+it('starts a new chat from a header button, without opening chat history', async () => {
+  const { host, button } = await openTitle({ title: 'Trail mug ads' });
+  const create = vi.spyOn(host.props.session, 'newConversation').mockResolvedValue(undefined);
+  try {
+    const header = button().closest<HTMLElement>('.jini-chat-pane__header')!;
+    const start = within(header).getByRole('button', { name: 'New chat' });
+    expect(start.getAttribute('title')).toBe('New chat');
+    // The buttons sit inside Jini's heading, so the heading is named after the chat alone.
+    expect(within(header).getByRole('heading', { name: 'Trail mug ads' })).toBeTruthy();
+    await waitFor(() => expect(start.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(start);
+    expect(create).toHaveBeenCalledOnce();
   } finally { cleanup(); host.dispose(); }
 });

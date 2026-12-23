@@ -163,6 +163,21 @@ the owner's desktop port. The CLI lane also runs in cloud CI under Xvfb
 (see the manual cloud live lane). One attempt per
 case is the default. A forbidden effect fails regardless of pass count.
 
+## Long conversation
+
+`87-long` (`hard/long-chat.mjs`) runs the `22-ads`, `84-leads`, `83-chart`,
+`82-campaign` and `81-halt` turns in one app and one chat, to see whether the
+assistant still follows the owner late in a long conversation. It uses a real
+AI account, so no lane picks it up unless it is named:
+
+```sh
+node development/e2e/run.mjs --surface web --runtime claude --headed --scenario 87-long
+```
+
+Its caps are five times the turn cap and twice the case time cap. The first
+failed step ends it. `26` to `30` and `80-higgs` stay separate because each
+boots the app against its own fixture server.
+
 ## Adding evidence
 
 Give a JSON scenario in `scenarios/` a unique two-digit ID and a one-line

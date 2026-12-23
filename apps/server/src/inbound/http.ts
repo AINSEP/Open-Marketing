@@ -1,4 +1,5 @@
 /** Node transport only: bounded metadata/body reads, static studio assets, explicit lifecycle. */
+import { browserSpanBatchMaxBytes, observabilityBrowserSpansPath } from '@open-marketing/contracts';
 import { addAbortListener } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readBoundedBody } from '@jini-ai/http-kit/node-bridge';
@@ -70,6 +71,7 @@ function bodyLimit(required: { path: string; query: Record<string, string> }): n
     if (required.path === '/api/attachments' && required.query.name !== undefined) return attachmentLimit({ name: required.query.name, kind: required.query.kind });
     if (required.path === '/api/media/upload') return libraryUploadBodyLimit;
     if (required.path === '/api/dev/events') return 2048;
+    if (required.path === observabilityBrowserSpansPath) return browserSpanBatchMaxBytes;
     if (required.path === '/api/addons/v1/install') return addonFolderJsonMaxBytes;
     if (/^\/api\/agent\/v1\/runs\/[^/]+\/events$/.test(required.path)) return fileToolOutputMaxBytes + ordinaryJsonMaxBytes;
     return required.path.startsWith('/api/agent/v1/model/') ? modelBrokerMaxBytes : ordinaryJsonMaxBytes;
@@ -255,8 +257,17 @@ export async function prepareStudioAssets(required: { fs: LocalFilesystem; studi
     } catch { return localFailure({ message: 'Built studio assets are unavailable; build @open-marketing/studio first' }); }
 }
 
+/** The file to serve: /assets paths name real built files. A page address is one with no extension, or a browser
+ * navigation whose dot does not name a file type this server serves (a page address may contain a dot). */
+function studioFile({ request, path }: { request: HttpRequest; path: string }): string {
+    const extension = extname(path);
+    if (path.startsWith('/assets/')) return path.slice(1);
+    const page = !extension || (!contentTypes[extension] && request.headers?.accept?.includes('text/html'));
+    return page ? 'index.html' : path.slice(1);
+}
+
 /** Reject encoded traversal and sensitive extensions; resolve symlinks before containment checks.
- * SPA routes serve index.html; /assets paths must name real built files. No directory listing.
+ * SPA routes serve index.html; the API namespace never does. No directory listing.
  * @returns HTML/bytes or a typed 404/400. @complexity O(b), b <=8 MiB per asset.
  */
 export async function serveStudioAsset(required: { request: HttpRequest; fs: LocalFilesystem; studioRoot: string }): Promise<HttpResponse> {
@@ -266,9 +277,8 @@ export async function serveStudioAsset(required: { request: HttpRequest; fs: Loc
         if (path.includes('\0') || path.includes('\\') || path.split('/').some(segment => segment === '..' || segment === '.')) {
             return { status: 400, body: localFailure({ code: 'invalid_input', message: 'Invalid static path' }) };
         }
-        const extension = extname(path);
-        const relativePath = path.startsWith('/assets/') || extension ? path.slice(1) : 'index.html';
-        const type = contentTypes[extname(relativePath)];
+        const relativePath = studioFile({ request: required.request, path });
+        const type = path === '/api' || path.startsWith('/api/') ? undefined : contentTypes[extname(relativePath)];
         if (!type) return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Asset not found' }) };
         const file = await required.fs.realpath(resolve(required.studioRoot, relativePath));
         const containment = relative(required.studioRoot, file);

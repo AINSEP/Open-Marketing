@@ -210,6 +210,18 @@ it.each(['sandbox', 'ready', 'reconnect_required', 'disconnected', 'unavailable'
  } finally { f.close(); }
 });
 
+it('still reads saved settings whose effort the provider no longer offers', async () => {
+ const f = await fixture({});
+ try {
+  const settings = { mode: 'model' as const, provider: 'anthropic', model: 'claude-opus-5-5', effort: 'retired-effort', connectionId: null };
+  await f.sql.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) DO UPDATE SET settings_json=excluded.settings_json',
+   values: [context.scope.ownerId, context.scope.workspaceId, JSON.stringify(settings)] });
+  const read = value({ result: await f.conversations.settings({ context }) });
+  expect(read).toMatchObject({ settings, ready: false, status: 'unavailable' });
+  expect(read.models?.map(model => model.id)).toContain('claude-opus-5-5');
+ } finally { f.close(); }
+});
+
 it('bounds strict model choices and accepts settings responses without choices', () => {
  const status = { settings: { mode: 'sandbox', model: 'fixture', connectionId: null }, ready: true, status: 'sandbox' };
  const choice = { id: 'fixture', label: 'Fixture' };
@@ -681,6 +693,13 @@ for (const adapter of ['memory', 'sqlite'] as const) describe('CLI frozen conver
    expect(launches).toBe(0);
   } finally { f.close(); }
  });
+});
+it('names a selected provider key that is not set and keeps the runtime selectable', async () => {
+ const inventory = cliInventoryFixture();
+ inventory.runtimes[0].missingProviderEnv = ['SUBQ_API_KEY'];
+ const catalog = await readCliRuntimes({ context, addons: cliAddons(), inventory: async () => ({ ok: true, value: inventory }) });
+ expect(catalog.runtimes.find(item => item.runtimeId === inventory.runtimes[0].runtimeId)).toMatchObject({ available: true,
+  diagnostic: 'Provider key not set: SUBQ_API_KEY. Add it to your shell profile, then Rescan.' });
 });
 it('enables the HTTP and registered stdio CLI transports with Full CLI access', async () => {
  const inventory = cliInventoryFixture();

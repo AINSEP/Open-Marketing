@@ -9,10 +9,17 @@ import { serviceDefinition } from './service-definition.js';
 
 export type AddonGuideDefinition = OmToolDefinition & { readonly pluginDiscovery?: AddonDiscovery };
 
+/** Every instruction source is named `addon_<kind>_…`; management tools are `addons_…`. */
+const guideNamePrefix = 'addon_';
 const guidanceUnavailable = 'Could not read this add-on’s instructions. Check whether it is enabled in Add-ons.';
 
-export async function appendAddonDefinitions(required: { context: CallContext; addons: AddonToolDependencies; definitions: OmToolDefinition[] }): Promise<Outcome<readonly OmToolDefinition[]>> {
+export async function appendAddonDefinitions(required: { context: CallContext; addons: AddonToolDependencies; definitions: OmToolDefinition[] }, optional: { name?: string } = {}): Promise<Outcome<readonly OmToolDefinition[]>> {
     const { definitions } = required;
+    // A call for any other tool must not wait for every installed package to be described.
+    if (optional.name !== undefined && !optional.name.startsWith(guideNamePrefix)) {
+        definitions.push(...addonDefinitions({ dependencies: required.addons }));
+        return { ok: true, value: definitions };
+    }
     const unavailableSources = new Set<string>();
     const pluginSources = new Map<string, AddonDiscovery>();
     const dependencies = { ...required.addons, addons: { ...required.addons.addons, async describe(input: Parameters<AddonToolDependencies['addons']['describe']>[0]) {

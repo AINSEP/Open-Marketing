@@ -1,3 +1,4 @@
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { z } from "zod";
 import { epochSchema } from "@open-marketing/contracts";
 import type { AppError, CallOptions, Outcome } from "@open-marketing/contracts";
@@ -124,20 +125,10 @@ async function fetchRead(required: { dependencies: WhatsAppDependencies; prepare
 /** Stream cap is enforced before JSON parsing, independent of Content-Length. @complexity O(b), b<=1MiB. */
 export async function readBody(required: { response: Response }): Promise<Outcome<unknown>> {
   if (!required.response.body) return failure({ code: "protocol_mismatch" });
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      chunks.push(chunk.value);
-    }
-    return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown };
-  } catch { return failure({ code: "protocol_mismatch" }); }
-  finally { reader.releaseLock(); }
+    const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: 1048576, result: "details" });
+    return { ok: true, value: JSON.parse(text) as unknown };
+  } catch (error) { return failure({ code: error instanceof ResponseLimitExceededError ? "limit_exceeded" : "protocol_mismatch" }); }
 }
 
 /** Schema-project one page; never follow provider links or turn missing status into readiness. @complexity O(n), n<=100. */

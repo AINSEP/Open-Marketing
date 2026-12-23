@@ -71,7 +71,7 @@ export function bindCampaignActivation(required: Dependencies) {
             ? dispatchBudget({ ...input, args: args.data, jobs: required.jobs, verifyEgress })
             : activationDispatch(input);
     };
-    const definition: OmToolDefinition = { name, description: 'Review an exact campaign launch or ad set daily budget increase',
+    const definition: OmToolDefinition = { name, description: 'Review an exact campaign launch or ad set daily budget increase. A lifetime budget can be spent in one day, so it counts in full against the daily cap; budget increases apply to daily budgets only.',
         capability: 'Exact campaign launch or budget increase', inputSchema: toolInputSchema({ schema: selection }), effects: ['ad_spend'],
         revision: '1', policy: 'spend', ownerOnly: true, sideEffects: 'external', safety, activationDispatch: dispatch,
         parse: ({ input }) => selection.safeParse(input).success ? { ok: true, value: selection.parse(input) }
@@ -146,7 +146,7 @@ async function prepare({ context, call, dependencies }: { context: CallContext; 
     const evidence = await readEvidence({ ...source.value, signal: options?.signal });
     if (!evidence.ok) return evidence;
     const budget = reviewBudget({ input: input.data, evidence: evidence.value, draft: source.value.draft,
-        amount: source.value.target.dailyBudget });
+        target: source.value.target });
     if (!budget.ok) return budget;
     const { coverage, accountLimit } = evidence.value;
     const { target, draft, draftDigest, binding } = source.value;
@@ -160,13 +160,16 @@ async function prepare({ context, call, dependencies }: { context: CallContext; 
 }
 
 function reviewBudget(required: { input: Selection['input']; evidence: Evidence; draft: { schedule: { window: Evidence['coverage'] } };
-    amount: Money }): Outcome<string | undefined> {
-    const { evidence, input: { budgetIncrease }, draft, amount } = required;
+    target: { dailyBudget?: Money; lifetimeBudget?: Money } }): Outcome<string | undefined> {
+    const { evidence, input: { budgetIncrease }, draft, target } = required;
     if (!same({ left: evidence.coverage, right: draft.schedule.window })) return changed();
+    if (Boolean(target.lifetimeBudget) !== (evidence.budgetKind === 'lifetime')) return changed();
+    if (budgetIncrease && target.lifetimeBudget)
+        return localFailure({ code: 'invalid_input', message: 'Budget increases apply to daily budgets only. Activate the lifetime budget as saved.' });
     if (budgetIncrease) return reviewedBudgetEntity({ evidence, ...budgetIncrease });
     if (evidence.entities.every(entity => entity.configured === 'active'))
         return localFailure({ code: 'conflict', message: 'Campaign is already active' });
-    if (!same({ left: evidence.configuredBudget, right: amount }) || !evidence.entities.every(entity => entity.configured === 'paused')) return changed();
+    if (!same({ left: evidence.configuredBudget, right: target.lifetimeBudget ?? target.dailyBudget }) || !evidence.entities.every(entity => entity.configured === 'paused')) return changed();
     return { ok: true, value: undefined };
 }
 
@@ -203,7 +206,7 @@ function reviewRequest(input: { operationId: string; input: Selection['input']; 
     const args = { tool: name, input: input.input, activation };
     return { ok: true, value: { arguments: args, activation: { pluginId, reviewedRoom: accountLimit.room }, pluginDigest: input.binding.pluginDigest, schemaFingerprint: input.binding.schemaFingerprint,
         envelope: { operationId: input.operationId, accountId, connectionId, effects: ['ad_spend'], argumentsDigest: checkedDigest({ value: args }),
-            moneyExposure: { amount: flightCeiling, dailyCeiling, window: input.window },
+            moneyExposure: { amount: flightCeiling, dailyCeiling, window: input.window, ...(input.evidence.budgetKind && { lifetimeBudget: true as const }) },
             requiredLimit: { amount: dailyCeiling, timezone, semantics: 'maximum_billed', evidenceId: materialDigest } } } };
 }
 

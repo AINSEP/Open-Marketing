@@ -2,8 +2,8 @@
 import { createHash } from 'node:crypto';
 import { addonPackageMaxBytes, addonUploadSchema, parseBoundary } from '@open-marketing/contracts';
 import type { AddonKind, AddonUpload, CallOptions, Outcome } from '@open-marketing/contracts';
-import { validateSkillPath } from '@jini-ai/agentic/skills/install';
-import type { ArchiveReaderPort } from '@jini-ai/agentic/skills/install';
+import { SkillInputError, validateSkillPath } from '@jini-ai/agentic/skills/install';
+import type { ArchiveEntry, ArchiveReaderPort } from '@jini-ai/agentic/skills/install';
 import type { AgentPluginArchiveReaderPort } from '@jini-ai/agent-plugins/lifecycle';
 
 export type AddonFiles = ReadonlyMap<string, Uint8Array>;
@@ -22,11 +22,31 @@ export async function decodeAddonUpload(required: { upload: AddonUpload; archive
         const files = parsed.value.kind === 'files' ? decodeFiles({ upload: parsed.value })
             : await decodeArchive({ bytes: Buffer.from(parsed.value.base64, 'base64'), archiveReader: required.archiveReader }, optional);
         return detectAddonRoot({ files });
-    } catch {
+    } catch (error) {
         if (optional?.signal?.aborted) return uploadFailure({ code: 'cancelled', message: 'Add-on upload cancelled' });
-        return uploadFailure({ code: 'invalid_input', message: parsed.value.kind === 'zip'
-            ? 'Use a valid ZIP with safe paths and files within the upload limits.'
-            : 'Check the uploaded file paths and size limits.' });
+        return uploadFailure({ code: 'invalid_input', message: refusalMessage({ error, kind: parsed.value.kind }) });
+    }
+}
+
+/** A refusal whose message tells the uploader what to change. */
+class AddonRefusal extends Error {}
+
+const tooLarge = 'A file is larger than 16 MiB, or the add-on is larger than 32 MiB when unpacked.';
+
+/** Errors other than our own come from the ZIP reader; their text is library detail. */
+function refusalMessage(required: { error: unknown; kind: AddonUpload['kind'] }): string {
+    if (required.error instanceof AddonRefusal) return required.error.message;
+    return required.kind === 'zip'
+        ? 'Could not read the ZIP. It may be damaged, password-protected, or contain an unsafe file name.'
+        : 'Check the uploaded file paths and size limits.';
+}
+
+function checkPath(required: { path: string }): void {
+    try {
+        validateSkillPath({ filePath: required.path });
+    } catch (error) {
+        if (!(error instanceof SkillInputError)) throw error;
+        throw new AddonRefusal(`File path not allowed: "${required.path.slice(0, 120)}". Remove hidden files such as .DS_Store, and use short relative paths without "..".`);
     }
 }
 
@@ -45,10 +65,9 @@ async function decodeArchive(required: { bytes: Uint8Array; archiveReader: Archi
     const seen = new Set<string>();
     try {
         for await (const entry of archive.entries) {
-            if (++entries > 4096 || optional?.signal?.aborted) throw new RangeError('Archive refused');
-            const path = entry.kind === 'directory' ? entry.path.replace(/\/$/, '') : entry.path;
-            validateSkillPath({ filePath: path });
-            if (seen.has(path) || entry.kind === 'other') throw new RangeError('Archive refused');
+            if (++entries > 4096) throw new AddonRefusal('The add-on has more than 4096 files and folders.');
+            if (optional?.signal?.aborted) throw new AddonRefusal('Add-on upload cancelled');
+            const path = checkEntry({ entry, seen });
             seen.add(path);
             if (entry.kind === 'directory') continue;
             const bytes = await readEntry({ entry, remaining: addonPackageMaxBytes - total }, optional);
@@ -59,23 +78,33 @@ async function decodeArchive(required: { bytes: Uint8Array; archiveReader: Archi
     } finally { archive.close({}); }
 }
 
+function checkEntry(required: { entry: ArchiveEntry; seen: ReadonlySet<string> }): string {
+    const { entry } = required;
+    const path = entry.kind === 'directory' ? entry.path.replace(/\/$/, '') : entry.path;
+    checkPath({ path });
+    if (entry.kind === 'other') throw new AddonRefusal('The add-on contains a link or special file. Use regular files only.');
+    if (required.seen.has(path)) throw new AddonRefusal('The add-on has the same file path twice.');
+    return path;
+}
+
 /** Observed bytes and chunk counts, rather than ZIP metadata, bound retained memory. */
-async function readEntry(required: { entry: import('@jini-ai/agentic/skills/install').ArchiveEntry; remaining: number }, optional?: CallOptions): Promise<Buffer> {
-    if (!Number.isSafeInteger(required.entry.size) || required.entry.size > Math.min(16777216, required.remaining)) throw new RangeError('Archive refused');
+async function readEntry(required: { entry: ArchiveEntry; remaining: number }, optional?: CallOptions): Promise<Buffer> {
+    if (!Number.isSafeInteger(required.entry.size) || required.entry.size > Math.min(16777216, required.remaining)) throw new AddonRefusal(tooLarge);
     const chunks: Uint8Array[] = [];
     let size = 0;
     for await (const chunk of required.entry.read({})) {
         size += chunk.byteLength;
-        if (size > Math.min(16777216, required.remaining) || chunks.length >= 65536 || optional?.signal?.aborted) throw new RangeError('Archive refused');
+        if (size > Math.min(16777216, required.remaining) || chunks.length >= 65536 || optional?.signal?.aborted) throw new AddonRefusal(tooLarge);
         chunks.push(Uint8Array.from(chunk));
     }
-    if (size !== required.entry.size) throw new RangeError('Archive size mismatch');
+    if (size !== required.entry.size) throw new AddonRefusal('The ZIP is damaged: a file does not match its recorded size.');
     return Buffer.concat(chunks, size);
 }
 
 function appendFile(required: { files: Map<string, Uint8Array>; path: string; bytes: Uint8Array }): void {
-    validateSkillPath({ filePath: required.path });
-    if (required.files.has(required.path) || required.bytes.byteLength > 16777216) throw new RangeError('Upload refused');
+    checkPath({ path: required.path });
+    if (required.files.has(required.path)) throw new AddonRefusal('The add-on has the same file path twice.');
+    if (required.bytes.byteLength > 16777216) throw new AddonRefusal(tooLarge);
     required.files.set(required.path, required.bytes);
 }
 

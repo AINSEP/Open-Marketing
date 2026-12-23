@@ -58,10 +58,11 @@ jobs:
           if (( ${#existing[@]} )); then pnpm lint:ox "${existing[@]}" 2>&1 | tee lint.log; fi
       - name: Lint
         if: env.FULL == 'true'
-        run: pnpm om:lint 2>&1 | tee lint.log
+        run: /usr/bin/time -v pnpm om:lint 2>&1 | tee lint.log
       - name: Source integrity and complexity
         if: ${{ !cancelled() && env.FULL != 'true' && env.SOURCE_CHECKS == 'true' }}
-        run: node --max-old-space-size=8192 development/scripts/lint.mjs 2>&1 | tee integrity.log
+        # Reports peak memory ("Maximum resident set size") so the allocation can be lowered from evidence.
+        run: /usr/bin/time -v node --max-old-space-size=8192 development/scripts/lint.mjs 2>&1 | tee integrity.log
       - name: Boundaries
         if: ${{ !cancelled() && (env.FULL == 'true' || env.SOURCE_CHECKS == 'true') }}
         env:

@@ -1,0 +1,115 @@
+/** The browser side of the Jini observability port. Jini's own browser port sends no start times or
+ * durations, so spans are timed here and sent in the host's wire shape. Only three things are
+ * measured: page opens (`openPage`), the app's API calls (`trackOutboundCall`) and web vitals
+ * (`metric`, named after a field of the vitals schema). The rest stays a no-op. */
+import { browserSpanSchema, type BrowserSpan, type BrowserVitals } from '@open-marketing/contracts';
+import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { createSpanDelivery } from './delivery.js';
+
+const maxMs = 3_600_000;
+/** A finished page open waits this long for late vitals, then is sent. */
+const holdMs = 5000;
+interface SpanIds { readonly traceId: string; readonly spanId: string }
+interface OpenPage extends SpanIds { pending: number }
+type Outcome = BrowserSpan['outcome'];
+
+export interface PageSpan {
+  /** API calls started while this page was opening and not answered yet. */
+  pending(): number;
+  end(required: { outcome: Outcome; endedAt: number }): void;
+}
+export interface StudioObservability extends ObservabilityPort {
+  /** Epoch milliseconds from the page's monotonic clock. */
+  now(): number;
+  openPage(required: { page: string; startedAt: number }): PageSpan;
+  flush(): void;
+}
+
+function traceparent(ids: SpanIds): string { return `00-${ids.traceId}-${ids.spanId}-01`; }
+
+function callOutcome(required: { statusCode?: number; error?: unknown }): Outcome {
+  const name = required.error instanceof Error ? required.error.name : undefined;
+  if (name === 'AbortError') return 'aborted';
+  if (name === 'TimeoutError') return 'timeout';
+  return required.error !== undefined || (required.statusCode ?? 0) >= 400 ? 'error' : 'ok';
+}
+
+/** @example const observability = createStudioObservability({ host: window, send: fetch, url });
+ * @complexity O(1) per span. */
+export function createStudioObservability(required: { host: Window; send: typeof fetch; url: string }): StudioObservability {
+  const delivery = createSpanDelivery(required);
+  const { host } = required;
+  let page: OpenPage | undefined;
+  let active: SpanIds | undefined;
+  /** A finished page open waits here, to carry the vitals seen while it showed. */
+  let held: Extract<BrowserSpan, { name: 'page.open' }> | undefined;
+  let holdTimer: number | undefined;
+  let vitals: BrowserVitals = {};
+  const now = (): number => Math.round(host.performance.timeOrigin + host.performance.now());
+  const elapsed = (input: { startedAt: number; endedAt: number }): number => Math.min(maxMs, Math.max(0, input.endedAt - input.startedAt));
+  const hex = (input: { bytes: number }): string =>
+    Array.from(host.crypto.getRandomValues(new Uint8Array(input.bytes)), byte => byte.toString(16).padStart(2, '0')).join('');
+  const ids = (input: { traceId: string | undefined }): SpanIds => ({ traceId: input.traceId ?? hex({ bytes: 16 }), spanId: hex({ bytes: 8 }) });
+
+  /** One span the server would refuse rejects its whole batch, so each is checked first. */
+  function add(input: { span: BrowserSpan }): void {
+    if (browserSpanSchema.safeParse(input.span).success) delivery.add(input);
+  }
+  function release(): void {
+    host.clearTimeout(holdTimer);
+    if (held) add({ span: { ...held, ...(Object.keys(vitals).length > 0 && { vitals }) } });
+    held = undefined;
+  }
+
+  const trackOutboundCall: ObservabilityPort['trackOutboundCall'] = ({ method, url }) => {
+    const owner = page;
+    const span = ids({ traceId: owner?.traceId });
+    const startedAt = now();
+    if (owner) owner.pending++;
+    return {
+      run(work) {
+        const previous = active;
+        active = span;
+        try { return work(); } finally { active = previous; }
+      },
+      end(outcome) {
+        if (owner) owner.pending--;
+        add({ span: { name: 'api.call', label: `${method.toUpperCase()} ${new URL(url).pathname}`.slice(0, 208),
+          traceparent: traceparent(span), ...(owner && { parentSpanId: owner.spanId }),
+          startedAt, durationMs: elapsed({ startedAt, endedAt: now() }), outcome: callOutcome(outcome) } });
+      },
+    };
+  };
+  return {
+    ...createNoopObservabilityPort({}),
+    trackOutboundCall,
+    supportsMetric: true,
+    /** `counter` values add up (long tasks); the others keep the largest value seen. */
+    metric({ name, value }, options) {
+      const key = name as keyof BrowserVitals;
+      const before = vitals[key] ?? 0;
+      const next = options?.kind === 'counter' ? before + value : Math.max(before, value);
+      vitals = { ...vitals, [key]: Math.min(key === 'cls' ? 100 : maxMs, next) };
+    },
+    activeTraceparent: () => active && traceparent(active),
+    now,
+    openPage({ page: label, startedAt }) {
+      release();
+      vitals = {};
+      const opened: OpenPage = { ...ids({ traceId: undefined }), pending: 0 };
+      page = opened;
+      let done = false;
+      return {
+        pending: () => opened.pending,
+        end({ outcome, endedAt }) {
+          if (done) return;
+          done = true;
+          if (page === opened) page = undefined;
+          held = { name: 'page.open', label, traceparent: traceparent(opened), startedAt, durationMs: elapsed({ startedAt, endedAt }), outcome };
+          holdTimer = host.setTimeout(release, holdMs);
+        },
+      };
+    },
+    flush() { release(); delivery.flush(); },
+  };
+}

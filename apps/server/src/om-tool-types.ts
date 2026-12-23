@@ -86,6 +86,8 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly exactApproval?: true;
     /** Server-owned policy for a definition with both immediate and reviewed mutations. */
     requiresExactApproval?(required: { input: unknown }): boolean;
+    /** For one tool that is a delete with some arguments and a plain write with others. */
+    argumentPolicy?(required: { input: unknown }): OmToolPolicy;
     prepareReview?(input: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<EffectRequest['arguments']>>;
     readonly revision: string;
     readonly policy: OmToolPolicy;

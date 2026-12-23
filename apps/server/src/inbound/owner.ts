@@ -1,4 +1,6 @@
 import { conversationDispositionSchema, conversationMoveSchema } from '@open-marketing/contracts';
+import type { ObservabilityService } from '../observability/service.js';
+import { handleObservabilityRequest } from './observability.js';
 import { matchesRoute } from './route-match.js';
 import { handleAddonRequest } from './addons.js';
 import { handleIntegrationRequest } from './integrations.js';
@@ -49,6 +51,7 @@ export interface OwnerServices {
     readonly campaigns: CampaignRepoPort;
     campaignDeployments?: (required: { context: CallContext; drafts: readonly { campaignId: string; draftOperationId: string }[] }, optional?: CallOptions) => Promise<Outcome<CampaignDeploymentSummary[]>>;
     readonly safety: SafetyRepoPort;
+    budgetAlerts?: import('./budget-alerts.js').BudgetAlertSettingsPort;
     accountLabel?(required: { context: CallContext; accountId: string }, optional?: CallOptions): Promise<Outcome<string>>;
     readonly confirmations: ConfirmationExchangePort;
     formSubjects?: FormSubjectPort;
@@ -62,6 +65,8 @@ export interface OwnerServices {
     ownerLanguage?: ReturnType<typeof bindOwnerLanguage>;
     addons?: InspectableAddons;
     handleChartRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
+    /** Jini Scheduler fragment and declared assets. */
+    handleSchedulerRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     /** Jini Calendar fragment and declared assets; absent until serve.ts supplies the calendar plugin. */
     handleCalendarRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     /** Jini Office page, assets and slide commands; absent until serve.ts supplies the office plugin. */
@@ -72,6 +77,7 @@ export interface OwnerServices {
     tokenPaste?: ReturnType<typeof import('../integration-connection-card.js').createTokenPaste>;
     tools?: OmTools;
     alerts?: Pick<ReturnType<typeof bindAlerts>, 'list' | 'acknowledge'>;
+    observability?: ObservabilityService;
 }
 type OwnerInput = { request: HttpRequest; context: CallContext; services: OwnerServices };
 type CampaignRow = z.infer<typeof routes.campaigns.schema>["items"][number];
@@ -119,9 +125,10 @@ function adPreview({ ads }: { ads: NeutralCampaignRecord['campaign']['ads'] }) {
 /** A saved cap wins; an unpaused draft keeps its budget on each target, so show their per-day total (one currency only). */
 function dailyLimit({ record }: { record: NeutralCampaignRecord }) {
     if (record.dailySpendCap) return record.dailySpendCap;
-    const budgets = record.campaign.targets.map(target => target.dailyBudget);
+    const budgets = record.campaign.targets.flatMap(target => target.dailyBudget ?? []);
     const currency = budgets[0]?.currency;
-    if (!currency || budgets.some(budget => budget.currency !== currency)) return null;
+    // A lifetime budget has no per-day figure; a partial total would read as the whole one.
+    if (!currency || budgets.length !== record.campaign.targets.length || budgets.some(budget => budget.currency !== currency)) return null;
     return { currency, minorUnits: budgets.reduce((sum, budget) => sum + budget.minorUnits, 0) };
 }
 
@@ -141,7 +148,9 @@ export async function readCampaign(required: { context: CallContext; services: O
     const record = neutral.value;
     return { ok: true, value: { ...campaignRow({ record, deployment }), revision: record.revision ?? 0,
         missing: missingItems(record), countries: record.campaign.audience.countries, ads: record.campaign.ads,
-        targetAccountIds: record.campaign.targets.map(target => target.accountId), localState: record.localState ?? 'draft' } };
+        targetAccountIds: record.campaign.targets.map(target => target.accountId), localState: record.localState ?? 'draft',
+        ...(record.targetCostPerLead ? { targetCostPerLead: record.targetCostPerLead } : {}), ...(record.offer ? { offer: record.offer } : {}),
+        ...(deployment ? { vendorReferences: deployment.references } : {}) } };
 }
 
 /** One bounded repository page and a scoped lookup of saved deployment evidence. */
@@ -374,16 +383,24 @@ function ownerMediaRequest(required: OwnerInput): Promise<HttpResponse> | HttpRe
     return required.request.method === 'POST' ? uploadOwnerMedia({ ...required, media }) : listOwnerMedia({ ...required, media });
 }
 
+/** Route families that own everything under their prefix. */
+function prefixRoute(required: OwnerInput): Promise<HttpResponse> | HttpResponse | undefined {
+    if (required.request.path.startsWith('/api/frontend-sessions/')) return required.services.ui?.sessions
+        ? required.services.ui.sessions.handle(required) : { status: 503, body: localFailure({ message: 'Frontend transport unavailable' }) };
+    if (required.request.path === '/api/tools' || required.request.path.startsWith('/api/tools/')) return ownerToolRequest(required);
+    if (required.request.path.startsWith('/api/addons/v1/')) return addonOwnerRequest(required);
+    if (required.request.path.startsWith('/api/observability/')) return handleObservabilityRequest(required);
+    return undefined;
+}
+
 /** Fixed owner route dispatcher. Caller MUST authenticate and derive scope before invocation.
  * Success on answer is recorded only; no route constructs or dispatches vendor dependencies.
  * @example handleOwnerRequest({ request, context: authenticatedOwner, services });
  * @complexity O(path length) routing, fixed route set; each operation has bounded reads/body.
  */
 export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResponse> {
-    if (required.request.path.startsWith('/api/frontend-sessions/')) return required.services.ui?.sessions
-        ? required.services.ui.sessions.handle(required) : { status: 503, body: localFailure({ message: 'Frontend transport unavailable' }) };
-    if (required.request.path === '/api/tools' || required.request.path.startsWith('/api/tools/')) return ownerToolRequest(required);
-    if (required.request.path.startsWith('/api/addons/v1/')) return addonOwnerRequest(required);
+    const prefixed = prefixRoute(required);
+    if (prefixed) return prefixed;
     switch (required.request.method + ' ' + required.request.path) {
         case 'POST /api/dev/events': return captureEvent(required);
         case 'GET /api/dev/events': return respond({ outcome: required.services.recentEvents
@@ -636,6 +653,9 @@ async function addonOwnerRequest(required: OwnerInput): Promise<HttpResponse> {
     }
     if (required.request.path === '/api/addons/v1/calendar-page' || required.request.path.startsWith('/api/addons/v1/calendar-assets/')) {
         return required.services.handleCalendarRequest?.(required) ?? { status: 503, body: localFailure({ message: 'The Calendar plugin is not installed on this server' }) };
+    }
+    if (/^\/api\/addons\/v1\/scheduler-(?:page$|assets\/)/.test(required.request.path)) {
+        return required.services.handleSchedulerRequest?.(required) ?? { status: 503, body: localFailure({ message: 'The Scheduler plugin is not installed on this server' }) };
     }
     if (/^\/api\/addons\/v1\/office-(?:page$|command$|assets\/)/.test(required.request.path)) {
         return required.services.handleOfficeRequest?.(required) ?? { status: 503, body: localFailure({ message: 'The Office plugin is not installed on this server' }) };

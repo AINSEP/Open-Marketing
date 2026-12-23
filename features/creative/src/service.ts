@@ -3,7 +3,7 @@ import type { CallContext, CallOptions, Outcome, ObserverPort } from "@open-mark
 import type { CreativeService, GenerationPollRequest, GenerationStatus } from "./types.js";
 import type { CreativeDependencies } from "./lifecycle.js";
 import { dispatchGeneration, recordOutcome, requestGeneration } from "./lifecycle.js";
-import { ingestVerifiedCompletion, reconcilePage, refreshJob } from "./reconciliation.js";
+import { ingestVerifiedCompletion, reconcilePage, refreshJob, statusChanged } from "./reconciliation.js";
 import { failure, pollRequestSchema, success, validContext } from "./rules.js";
 
 /** Inert factory. Injects every effect; a server worker calls dispatchGeneration/pollDue/recover.
@@ -14,6 +14,8 @@ import { failure, pollRequestSchema, success, validContext } from "./rules.js";
  */
 export function createCreativeService(required: Omit<CreativeDependencies, "observer">, optional?: { observer?: ObserverPort }): CreativeService {
   const deps: CreativeDependencies = { ...required, observer: optional?.observer };
+  // The last failed poll, so a fault that repeats on every tick is recorded once.
+  let pollFailure: string | null = null;
   return {
     async ingestVerifiedCompletion(input, options) {
       if (!validContext({ context: input.context }) || input.context.principal.kind !== "service") return failure({ code: "forbidden", message: "Late completion requires a server worker" });
@@ -32,17 +34,27 @@ export function createCreativeService(required: Omit<CreativeDependencies, "obse
     },
     async refreshJob(input, options) {
       if (!validContext({ context: input.context })) return failure({ code: "forbidden", message: "Invalid creative scope" });
+      const before = await deps.repo.get(input, options);
       const outcome = await refreshJob({ deps, ...input }, options);
-      return report({ deps, ...input, operationId: input.generationId, operation: "creative.refreshJob", outcome }, options);
+      const audit = !before.ok || !outcome.ok || statusChanged({ before: before.value, after: outcome.value });
+      return report({ deps, ...input, operationId: input.generationId, operation: "creative.refreshJob", outcome, audit }, options);
     },
     async pollDue(input, options) {
       if (!validContext({ context: input.context })) return failure({ code: "forbidden", message: "Invalid creative scope" });
       const parsed = parseBoundary({ schema: pollRequestSchema, input: input.request });
       if (!parsed.ok) return parsed;
       const outcome = await pollAndReconcile({ deps, context: input.context, request: parsed.value }, options);
-      if (!outcome.ok) return report({ deps, ...input, operationId: input.request.leaseOwner, operation: "creative.pollDue", outcome }, options);
+      if (!outcome.ok) {
+        const failed = input.request.leaseOwner + ":" + outcome.error.code;
+        const audit = failed !== pollFailure;
+        pollFailure = failed;
+        return report({ deps, ...input, operationId: input.request.leaseOwner, operation: "creative.pollDue", outcome, audit }, options);
+      }
+      pollFailure = null;
       const { reconciled, ...stats } = outcome.value;
-      return report({ deps, ...input, operationId: input.request.leaseOwner, operation: "creative.pollDue", outcome: success({ value: stats }), audit: stats.claimed > 0 || reconciled > 0 }, options);
+      // A claimed job that is still pending is not an event; only a finished job or a moved row is.
+      const audit = stats.completed + stats.failed + stats.unknown + reconciled > 0;
+      return report({ deps, ...input, operationId: input.request.leaseOwner, operation: "creative.pollDue", outcome: success({ value: stats }), audit }, options);
     },
     async recover(input, options) {
       if (!validContext({ context: input.context })) return failure({ code: "forbidden", message: "Invalid creative scope" });

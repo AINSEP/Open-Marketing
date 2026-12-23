@@ -33,7 +33,8 @@ it("owns immutable effect-set floors and returns fresh unions without lowering a
   const floors = { "report.metrics.v1": ["read"], "campaign.status.v1": ["read"], "tracking.tag.v1": ["read"], "campaign.validate.v1": ["read"],
     "campaign.deploy": ["write", "ad_spend"], "campaign.activate-exact.v1": ["ad_spend"], "campaign.cut.v1": ["write"],
     "campaign.limit-readback.v1": ["read"], "campaign.activation-evidence.v1": ["read"], "campaign.halt-stop.v1": ["halt_stop"], "brand.extract.v1": ["read", "generation"],
-    "organic.publish.v1": ["publish"], "audience.member.add.v1": ["write"] };
+    "organic.publish.v1": ["publish"], "audience.member.add.v1": ["write"],
+    "lead.forms-list.v1": ["read"], "lead.submissions-read.v1": ["read"] };
   for (const capabilityId of capabilityIdSchema.options) {
     expect(capabilityCatalog[capabilityId].requiredEffects).toEqual(floors[capabilityId]);
     expect(Object.isFrozen(capabilityCatalog[capabilityId])).toBe(true);
@@ -54,6 +55,8 @@ it("types halt handlers separately from the catalog read map", () => {
     "campaign.status.v1": async () => ({ ok: true, value: { observedAt: 1, complete: true, campaigns: [] } }),
     "campaign.validate.v1": async () => ({ ok: true, value: { status: "validated" } }),
     "tracking.tag.v1": async () => ({ ok: true, value: { snippet: "", campaignUrlTemplate: "https://example.test" } }),
+    "lead.forms-list.v1": async () => ({ ok: true, value: { forms: [], complete: true } }),
+    "lead.submissions-read.v1": async () => ({ ok: true, value: { submissions: [] } }),
   };
   const stop: PluginCapability<"campaign.halt-stop.v1"> = async required => ({ ok: true, value: { status: "acknowledged", entityIds: required.input.entityIds } });
   const handlers: ReturnType<PluginCapabilitiesFactory> = { ...reads, "campaign.halt-stop.v1": stop };
@@ -159,12 +162,15 @@ it("rejects malformed budget currency", () => {
     campaigns: [{ vendorCampaignId: "a", status: "active", disapprovalDescriptions: [], currentBudget: { kind: "daily", amountMicros: "1", currency: "usd" } }] }).success).toBe(false);
 });
 
-it("validates exact-plan dry-run boundaries without accepting unsupported vendor results", () => {
+it("validates exact-plan dry-run boundaries, including a check the vendor cannot make", () => {
   const input = { operationId: "op", plan: { name: "fixture" } };
   expect(campaignValidateInputSchema.parse(input)).toEqual(input);
   expect(campaignValidateInputSchema.safeParse({ ...input, admitted: true }).success).toBe(false);
   expect(campaignValidateOutputSchema.parse({ status: "validated" })).toEqual({ status: "validated" });
-  expect(campaignValidateOutputSchema.safeParse({ status: "unsupported" }).success).toBe(false);
+  const unchecked = { status: "unsupported", notValidated: ["campaign", "adset", "creative", "ad"] };
+  expect(campaignValidateOutputSchema.parse(unchecked)).toEqual(unchecked);
+  expect(campaignValidateOutputSchema.safeParse({ status: "unknown" }).success).toBe(false);
+  expect(campaignValidateOutputSchema.safeParse({ ...unchecked, admitted: true }).success).toBe(false);
   const evidence = { pluginDigest: "a".repeat(64), schemaFingerprint: "b".repeat(64), argumentsDigest: "c".repeat(64), status: "validated", evidenceDigest: "d".repeat(64) };
   expect(campaignValidationEvidenceSchema.parse(evidence)).toEqual(evidence);
   expect(campaignValidationEvidenceSchema.safeParse({ ...evidence, evidenceDigest: "not-hex" }).success).toBe(false);

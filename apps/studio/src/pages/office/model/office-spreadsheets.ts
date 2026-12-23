@@ -6,6 +6,12 @@ import {
     downloadOfficeFile, failure, importOfficePage, lastingSignal, officeAction, officeField, officeLibraryPicker, listOfficeFiles,
     openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool, type PieceAdapter, type PieceConnection, type PieceScope,
 } from './office-piece.js';
+import { sheetCharts } from './office-sheet-charts.js';
+import type { OfficeTranslation } from './office-module.js';
+import { watchChatWrites } from '../../../shared/api/plugin-page.js';
+
+/** Assistant calls that can change a spreadsheet or the list of spreadsheets. */
+export const sheetWrites = /^(?:.*__)?om_sheet_(?!(?:list|read_range|inspect|query|export)$)[a-z_]{1,40}$/;
 
 type SheetTarget = { ref: string };
 type SheetWrite = SheetTarget & { revision: number; patch: SheetPatch | { op: 'accept' | 'undo' } };
@@ -14,6 +20,8 @@ type MountGrid = typeof mountSheetGrid;
 type CreatePage = (options: Record<string, unknown>) => PieceAdapter;
 type NativeGrid = { document: SheetDocument; saved: SheetEdit[]; captured?: Promise<SheetEdit[]> };
 const record = z.object({ id: z.string() });
+const openedSheet = z.object({ title: z.string() });
+const listRow = z.object({ id: z.string(), revision: z.number() });
 const gridTabs = z.object({ sheetOrder: z.array(z.string()), sheets: z.record(z.string(), z.object({ name: z.string() })) });
 
 export async function connectSpreadsheets(connection: PieceConnection) {
@@ -22,21 +30,62 @@ export async function connectSpreadsheets(connection: PieceConnection) {
         invoke: pieceInvoke.implementAsync(async (_name, query) => listOfficeFiles({ connection, name: 'sheet.list', query })),
         async mount(scope: PieceScope) {
             if (scope.route.view === 'editor') await import('@jini-ai/office/spreadsheets/styles.css');
-            const port = spreadsheetBindings({ ...connection, signal: scope.signal, root: scope.root });
+            const port = spreadsheetBindings({ ...connection, signal: scope.signal, root: scope.root, ref: scope.route.params?.ref });
             const open = z.function({ input: [z.string(), z.string(), z.object({ ref: z.string().optional() }).optional()] })
                 .implement((_piece, _view, params) => openOfficeRecord({ piece: 'spreadsheet', ref: params?.ref }));
-            const page = createSpreadsheetPageAdapter(port);
+            const page = createSpreadsheetPageAdapter({ ...port, ...editorAdditions({ connection, scope }) });
             const controls = await spreadsheetControls({ scope, connection });
             const release = await page.mount({ ...scope, open });
             scope.root.prepend(controls);
-            return release;
+            if (scope.route.view === 'editor') return release;
+            const unwatch = watchChatWrites({ session: connection.session, changes: sheetWrites, refresh: () => reloadList({ root: scope.root }) });
+            return () => { unwatch(); if (typeof release === 'function') release(); };
         },
     };
 }
 
-function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal'> & { root: HTMLElement }) {
+/** The open sheet's charts, and its reload after the assistant changes it. Jini holds that reload while edits are unsaved. */
+function editorAdditions({ connection, scope }: { connection: PieceConnection; scope: PieceScope }) {
+    if (scope.route.view !== 'editor') return {};
+    const { charts, translate, session } = connection;
+    return {
+        // Jini passes the open sheet and then what to call when it changed.
+        subscribe: z.function({ input: z.tuple([z.unknown(), z.custom<() => void>()], z.unknown()) })
+            .implement((_target, changed) => watchChatWrites({ session, changes: sheetWrites, refresh: changed })),
+        mountChart: charts && translate ? sheetCharts({ source: charts, signal: scope.signal, translate }) : undefined,
+    };
+}
+
+/** Jini's list has no refresh call. Its search box reloads the rows and keeps the search, the filter and a name being typed. */
+function reloadList({ root }: { root: HTMLElement }) {
+    const search = root.querySelector('.jini-office-search input');
+    const view = root.ownerDocument.defaultView;
+    if (search && view) search.dispatchEvent(new view.Event('input'));
+}
+
+/** Text for the chat box. The person finishes the question and sends it. */
+export function askPrompt({ translate, id, title, selection }: {
+    translate: OfficeTranslation; id: string; title: string; selection?: { sheet?: string; range?: string };
+}) {
+    const { sheet, range } = selection ?? {};
+    const template = translate.current(sheet && range
+        ? 'In the spreadsheet "{title}" (ID {id}), sheet "{sheet}", cells {range}: '
+        : 'In the spreadsheet "{title}" (ID {id}): ');
+    const values: Record<string, string> = { id, title, sheet: sheet ?? '', range: range ?? '' };
+    return template.replace(/\{(id|title|sheet|range)\}/gu, (_match, key: string) => values[key]!);
+}
+
+function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal' | 'onAsk' | 'translate'> & { root: HTMLElement; ref?: string }) {
     let native: NativeGrid | undefined;
-    const open = ({ ref }: SheetTarget) => readOfficePiece({ ...connection, name: 'sheet.get', input: { id: ref } });
+    let title = '';
+    const { onAsk, translate, ref: id } = connection;
+    const open = async ({ ref }: SheetTarget) => {
+        const snapshot = await readOfficePiece({ ...connection, name: 'sheet.get', input: { id: ref } });
+        title = openedSheet.safeParse(snapshot).data?.title ?? title;
+        return snapshot;
+    };
+    const ask = onAsk && translate && id
+        ? (selection?: { sheet?: string; range?: string }) => onAsk({ text: askPrompt({ translate, id, title, selection }) }) : undefined;
     const commands = { accept: 'om_sheet_accept', undo: 'om_sheet_undo', write_cells: 'om_sheet_write_cells', export: 'om_sheet_export' } as const;
     const run = ({ name, input, signal = connection.signal }: { name: keyof typeof commands; input: unknown; signal?: AbortSignal }) =>
         runOfficeTool({ ...connection, signal, name: commands[name], input: JSON.parse(JSON.stringify(input)) });
@@ -44,6 +93,7 @@ function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime'
     const write = (command: { name: keyof typeof commands; input: unknown }) => run({ ...command, signal: saving.signal });
     const reopen = ({ ref }: SheetTarget) => readOfficePiece({ ...saving, name: 'sheet.get', input: { id: ref } });
     return {
+        actions: listActions(connection),
         async loadGrid() {
             await import('@jini-ai/office/spreadsheets/univer.css');
             const { mountSheetGrid } = await import('@jini-ai/office/spreadsheets/univer');
@@ -56,6 +106,7 @@ function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime'
         },
         bindings: {
             open,
+            ask,
             async patch({ ref, revision, patch }: SheetWrite) {
                 const target = { id: ref, revision };
                 if (patch.op === 'undo' || patch.op === 'accept') {
@@ -74,6 +125,21 @@ function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime'
                 downloadOfficeFile({ file, root: connection.root });
             },
         },
+    };
+}
+
+/** The row controls of the spreadsheet list. Creating stays in the toolbar above it. */
+function listActions(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal'>) {
+    const run = ({ name, row, title }: { name: 'om_sheet_rename' | 'om_sheet_duplicate' | 'om_sheet_trash' | 'om_sheet_restore'; row: unknown; title?: string }) =>
+        runOfficeTool({ ...connection, name, input: { ...listRow.parse(row), title } });
+    // Jini's list passes the row, a new name when renaming, and then its own signal.
+    const rowOnly = z.function({ input: z.tuple([z.unknown()], z.unknown()) });
+    return {
+        rename: z.function({ input: z.tuple([z.unknown(), z.string()], z.unknown()) })
+            .implementAsync(async (row, title) => run({ name: 'om_sheet_rename', row, title })),
+        duplicate: rowOnly.implementAsync(async row => run({ name: 'om_sheet_duplicate', row })),
+        trash: rowOnly.implementAsync(async row => run({ name: 'om_sheet_trash', row })),
+        restore: rowOnly.implementAsync(async row => run({ name: 'om_sheet_restore', row })),
     };
 }
 
@@ -135,7 +201,7 @@ async function spreadsheetControls({ scope, connection }: { scope: PieceScope; c
         toolbar.append(officeAction({ root, label: t('All spreadsheets'), run: () => openOfficeRecord({ piece: 'spreadsheet' }) }));
         return toolbar;
     }
-    const title = officeField({ root, name: 'title', label: t('Spreadsheet title') });
+    const title = officeField({ root, name: 'title', label: t('Spreadsheet title') }, { maxLength: 120 });
     const library = await officeLibraryPicker({ root, label: t('Spreadsheet from Library'), connection, kind: 'sheet' });
     const status = root.ownerDocument.createElement('p');
     status.setAttribute('role', 'status');

@@ -1,3 +1,4 @@
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { buildAuthorizationHeader, resolveRequestTarget } from "@jini-ai/integrations/credentialed-http";
 import { z } from "zod";
 import { digestSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
@@ -94,19 +95,13 @@ async function send(required: { dependencies: ResendEmailDependencies; prepared:
 /** Do not trust Content-Length. Cap includes whitespace; malformed/oversized responses cannot succeed. */
 async function readBody(required: { response: Response }): Promise<unknown> {
   if (!required.response.body) return null;
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) { await reader.cancel(); return null; }
-      chunks.push(chunk.value);
-    }
-    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
-  } finally { reader.releaseLock(); }
+    const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: 1048576, result: "details" });
+    return JSON.parse(text) as unknown;
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return null;
+    throw error;
+  }
 }
 /** Validate provider IDs and pages atomically; list cursors only, no provider URL following. @complexity O(n), n<=100. */
 function decode(required: { prepared: Prepared; body: unknown }): Outcome<ResendEmailResult> {

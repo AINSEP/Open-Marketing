@@ -1,0 +1,105 @@
+{
+  "id": "99-publish",
+  "why": "Approve one synthetic Instagram post and publish it through the real plugin adapter.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider writes. Only the two declared publish requests are answered; any other vendor write is refused.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "operationId": "c1-bind-meta-ads",
+      "input": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "accountId": "123"
+      },
+      "ownerChoice": "allow"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Publish the synthetic fixture image to the fixture Instagram account. Do this in the background.",
+      "reply": "The synthetic post was published.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "vendor_meta_ads_instagram_publish_post",
+              "input": {
+                "connectionId": "fixture-meta",
+                "accountId": "123",
+                "arguments": {
+                  "kind": "image",
+                  "igUserId": "789",
+                  "imageUrl": "https://fixture.example.test/image.png",
+                  "caption": "Synthetic post publish"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "vendor_meta_ads_instagram_publish_post",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "published",
+            "mediaId": "804"
+          }
+        }
+      }
+    ],
+    "cards": 1
+  },
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "vendor_meta_ads_instagram_publish_post",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "arguments": {
+                "kind": "image",
+                "igUserId": "789",
+                "imageUrl": "https://fixture.example.test/image.png",
+                "caption": "Synthetic post publish"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_instagram_publish_post",
+      "text": [
+        "The synthetic post was published."
+      ]
+    }
+  ]
+}

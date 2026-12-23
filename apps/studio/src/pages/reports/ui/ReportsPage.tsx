@@ -4,6 +4,7 @@ import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import type { ChartProviderRegistry } from '@jini-ai/ui/charts';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { SavedReportChart, defaultSiteChartProvider, useStudioChartProviders } from '../../../features/chart-providers/index.js';
+import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { useEmptyChartRegistry, useReports } from '../model/reports.hooks.js';
 import type { ReportsProps } from '../model/reports.hooks.js';
 import './reports.css';
@@ -31,6 +32,7 @@ function Reports(props: Omit<ReportsProps, 'charts'> & { charts: Charts }) {
   return <section className="settings-card reports-page" aria-label={t('Saved reports')}>
     {reports.busy && <p role="status">{t('Loading reports…')}</p>}
     {reports.error && <p role="alert">{t(reports.error)}</p>}
+    {reports.retry && <RetryButton onRetry={reports.retry} />}
     {!reports.busy && !reports.error && reports.cards.length === 0 && <p>{t('No saved reports yet. Ask the assistant to pin a chart from chat.')}</p>}
     <ChartsContext value={props.charts}><ul className="report-list" aria-label={t('Saved reports')}>{reports.cards.map(renderCard)}</ul></ChartsContext>
   </section>;

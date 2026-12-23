@@ -4,6 +4,7 @@ import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { LeadEntryForm } from './LeadEntryForm.js';
 import { leadConsentCopy } from '../model/lead-entry.js';
 import { useLeads } from '../model/leads.hooks.js';
+import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { ListFilter } from '../../../shared/ui/ListFilter.js';
 import { useListFilter } from '../../../shared/ui/list-filter.hooks.js';
 import type { FilterableItem } from '../../../shared/ui/list-filter.rules.js';
@@ -30,6 +31,7 @@ export function LeadsPage(props: LeadsProps) {
     {!inbox.scoped && <LeadEntryForm busy={inbox.busy} onSubmit={inbox.add} />}
     {inbox.busy && <p role="status">{t("Loading leads…")}</p>}
     {inbox.error && <p role="alert">{inbox.error}</p>}
+    {inbox.retry && <RetryButton onRetry={inbox.retry} />}
     {!inbox.busy && !inbox.error && inbox.rows.length === 0 && <p>{t("No leads yet.")}</p>}
     <ul aria-label={t("Leads")}>{visible.map(renderLead)}</ul>
   </section>;
@@ -54,12 +56,15 @@ function LeadRow(props: LeadRowProps) {
   const label = lead.manual?.name ?? t(sourceKinds[lead.source.kind]);
   const consent = lead.manual && lead.manual.consent !== 'unknown' ? t(leadConsentCopy[lead.manual.consent]) : '';
   const added = lead.createdAt ? new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric' }).format(lead.createdAt) : '';
+  const enquiry = lead.source.kind === 'call' || lead.source.kind === 'booking';
   return <li className="lead-row" data-agent-selection="row" data-agent-selection-id={lead.leadId} {...agentHandle({ handle: 'lead-row-' + agentHandleSegment({ value: lead.leadId }) }, { label, role: 'region' })}>
     <strong className="lead-name">{label}</strong>
     <span className="lead-chips">
+      {lead.manual && enquiry && <span className="lead-chip">{t(sourceKinds[lead.source.kind])}</span>}
       {lead.manual && !lead.tags?.includes(lead.manual.source) && <span className="lead-chip">{lead.manual.source}</span>}
       {props.tagLinks.map(renderTag)}
       {lead.attribution.campaign && <span className="lead-chip lead-chip-campaign">{t('Campaign-attributed')}</span>}
+      {enquiry && !lead.erased && !lead.attribution.campaign && <span className="lead-chip">{t('No ad click found for this contact')}</span>}
       {consent && <span className="lead-chip">{consent}</span>}
     </span>
     <span className="lead-stage">

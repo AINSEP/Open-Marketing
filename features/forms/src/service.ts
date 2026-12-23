@@ -3,7 +3,7 @@ import { idSchema, pageQuerySchema, parseBoundary } from "@open-marketing/contra
 import type { CallContext, ClockPort, IdPort, Outcome, Page, UnitOfWork } from "@open-marketing/contracts";
 import { isHoneypotTripped } from "@jini-ai/cms/forms";
 import type { FormSubmissionRecord } from "@jini-ai/cms/forms";
-import type { FormAcceptancePort, FormDefinitionRepoPort, FormJobsPort, FormPublicationPort, FormReceiptPort, FormSubmissionRepoPort } from "./ports.js";
+import type { FormAcceptancePort, FormDefinitionRepoPort, FormJobsPort, FormPublicationPort, FormReceiptPort, FormSubjectPort, FormSubmissionRepoPort } from "./ports.js";
 import type { FormPublication, FormsService, PublicSubmissionResult } from "./types.js";
 import { publishedFormLimit, boundedJson, checkContext, definitionView, deny, parseBody, parsePublication, parseReceipt, samePublication, submissionDigest, submissionPageSchema, visitTokenSchema } from "./rules.js";
 import { formsBoundary, renderPublication, submitWithJini, unwrap } from "./jini.js";
@@ -24,8 +24,8 @@ function replay(required: { receipt: unknown; digest: string; publicationId: str
 /** Inert service. Publication snapshots append; public writes commit submission/receipt/one job.
  * Acceptance is performed only by the separate worker. Definition factories never start services.
  * O(b + f) bounded validation/render work, fixed submission writes, one bounded list page.
- * @example createFormsService({ definitions, submissions, publications, receipts, unitOfWork, jobs, acceptance, clock, ids, crypto }); */
-export function createFormsService(required: { definitions: FormDefinitionRepoPort; submissions: FormSubmissionRepoPort; publications: FormPublicationPort; receipts: FormReceiptPort; unitOfWork: UnitOfWork; jobs: FormJobsPort; acceptance: FormAcceptancePort; clock: ClockPort; ids: IdPort; crypto: Parameters<typeof submitWithJini>[0]["crypto"] }): FormsService {
+ * @example createFormsService({ definitions, submissions, publications, receipts, subjects, unitOfWork, jobs, acceptance, clock, ids, crypto }); */
+export function createFormsService(required: { definitions: FormDefinitionRepoPort; submissions: FormSubmissionRepoPort; publications: FormPublicationPort; receipts: FormReceiptPort; subjects: Pick<FormSubjectPort, "countAnswers">; unitOfWork: UnitOfWork; jobs: FormJobsPort; acceptance: FormAcceptancePort; clock: ClockPort; ids: IdPort; crypto: Parameters<typeof submitWithJini>[0]["crypto"] }): FormsService {
   return {
     publish(input, optional) { return formsBoundary<FormPublication>({ work: async () => {
       unwrap({ outcome: checkContext(input, optional) });
@@ -80,6 +80,13 @@ export function createFormsService(required: { definitions: FormDefinitionRepoPo
         return { slug, publicationId };
       }) };
     } }); },
+    countSubmissions(input, optional) { return formsBoundary<number>({ work: async () => {
+      unwrap({ outcome: checkContext(input, optional) });
+      unwrap({ outcome: parseBoundary({ schema: idSchema, input: input.publicationId }) });
+      const publication = requirePublication({ context: input.context, publication: unwrap({ outcome: await required.publications.find(input, optional) }) });
+      if (publication.publicationId !== input.publicationId) return deny({ code: "conflict", message: "Publication identity mismatch" });
+      return required.subjects.countAnswers({ context: input.context, formDefinitionId: publication.formDefinitionId }, optional);
+    } }); },
     listSubmissions(input, optional) { return formsBoundary<Page<FormSubmissionRecord>>({ work: async () => {
       unwrap({ outcome: checkContext(input, optional) });
       unwrap({ outcome: parseBoundary({ schema: idSchema, input: input.publicationId }) });
@@ -88,7 +95,7 @@ export function createFormsService(required: { definitions: FormDefinitionRepoPo
       if (publication.publicationId !== input.publicationId) return deny({ code: "conflict", message: "Publication identity mismatch" });
       const result = unwrap({ outcome: parseBoundary({ schema: submissionPageSchema, input: await required.submissions.listByDefinition({ workspaceId: input.context.scope.workspaceId, formDefinitionId: publication.formDefinitionId, limit: page.limit }, { cursor: page.cursor }) }) });
       if (result.items.length > page.limit) return deny({ code: "unavailable", message: "Submission page exceeds limit" });
-      return { ok: true, value: { items: result.items.filter(item => item.workspaceId === input.context.scope.workspaceId && item.formDefinitionId === publication.formDefinitionId && item.data.om_publication === publication.publicationId), cursor: result.nextCursor } };
+      return { ok: true, value: { items: result.items.filter(item => item.workspaceId === input.context.scope.workspaceId && item.formDefinitionId === publication.formDefinitionId && (input.allVersions || item.data.om_publication === publication.publicationId)), cursor: result.nextCursor } };
     } }); },
   };
 }

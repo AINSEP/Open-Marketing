@@ -222,3 +222,22 @@ it("does not raise using drifted or unverified evidence", async () => {
     expect(f.writes()).toEqual([]);
   }
 });
+
+const { daily_budget: _daily, ...unbudgeted } = adSet;
+const lifetimeReads = [activationReads[0], { data: [{ ...unbudgeted, lifetime_budget: "4000" }] }, activationReads[2], account];
+
+it("reads a lifetime budget as such and leaves daily evidence without a budget kind", async () => {
+  const lifetime = await fixture({ responses: lifetimeReads }).capabilities["campaign.activation-evidence.v1"]({ ...call, input: selection });
+  expect(lifetime).toMatchObject({ ok: true, value: { budgetKind: "lifetime", configuredBudget: { minorUnits: 4000, currency: "USD" } } });
+  const daily = await fixture({ responses: activationReads }).capabilities["campaign.activation-evidence.v1"]({ ...call, input: selection });
+  expect(daily.ok && "budgetKind" in daily.value).toBe(false);
+});
+
+it("refuses a daily budget increase on a lifetime campaign", async () => {
+  const evidence = await fixture({ responses: lifetimeReads }).capabilities["campaign.activation-evidence.v1"]({ ...call, input: selection });
+  if (!evidence.ok) throw new Error(evidence.error.message);
+  const f = fixture({ responses: lifetimeReads });
+  const input = { ...activate, maxDailyBudgetMinor: 4000, evidenceDigest: evidence.value.materialDigest, budgetIncrease: { entityId: adSet.id, dailyBudgetMinor: 4500 } };
+  expect(await f.capabilities["campaign.activate-exact.v1"]({ ...call, input })).toMatchObject({ ok: false });
+  expect(f.writes()).toEqual([]);
+});

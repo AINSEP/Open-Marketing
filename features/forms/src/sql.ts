@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { idSchema, parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, Outcome, SqlSession, UnitOfWork } from "@open-marketing/contracts";
-import type { FormPublicationPort, FormReceiptPort, FormSubjectPort } from "./ports.js";
+import type { FormPublicationPort, FormReceiptPort, FormSubjectPort, UnacceptedSubmission, UnacceptedSubmissionPort } from "./ports.js";
 import type { FormPublication, SubmissionReceipt, FormSubjectReceipt } from "./types.js";
 import { publishedFormLimit, formSubjectSchema, checkContext, deny, parsePublication, parseReceipt, samePublication } from "./rules.js";
 import { formsBoundary, unwrap } from "./jini.js";
@@ -30,7 +30,7 @@ async function existingPublication(required: { context: CallContext; publication
 /** Inert SQL adapters; append joins the supplied session, independent reads use the injected unit.
  * O(b) bounded JSON work plus indexed reads/inserts; no retries or migrations.
  * @example const storage = createSqlFormsStorage({ unitOfWork }); */
-export function createSqlFormsStorage(required: { unitOfWork: UnitOfWork }): { publications: FormPublicationPort; receipts: FormReceiptPort; subjects: FormSubjectPort } {
+export function createSqlFormsStorage(required: { unitOfWork: UnitOfWork }): { publications: FormPublicationPort; receipts: FormReceiptPort; subjects: FormSubjectPort; unaccepted: UnacceptedSubmissionPort } {
   const publications: FormPublicationPort = {
     append(input, optional) { return formsBoundary<FormPublication>({ work: async () => {
       unwrap({ outcome: checkContext(input, optional) });
@@ -114,6 +114,22 @@ export function createSqlFormsStorage(required: { unitOfWork: UnitOfWork }): { p
         return { ok: true as const, value: result.rows.map(row => formSubjectSchema.parse(row)) };
       } });
     } }); },
+    answers(input, optional) { return formsBoundary<readonly Readonly<Record<string, unknown>>[]>({ work: async () => {
+      unwrap({ outcome: checkContext(input, optional) });
+      idSchema.parse(input.subjectId);
+      return required.unitOfWork.transaction({ work: async ({ session }) => {
+        const result = await session.query({ text: "SELECT data_json AS data FROM om_form_submissions WHERE workspace_id=$1 AND id IN (SELECT submission_id FROM om_form_subject_receipts WHERE workspace_id=$1 AND subject_id=$2)", values: [input.context.scope.workspaceId, input.subjectId] });
+        return { ok: true as const, value: result.rows.map(row => z.record(z.string(), z.unknown()).parse(JSON.parse(z.string().parse((row as { data: unknown }).data)))) };
+      } });
+    } }); },
+    countAnswers(input, optional) { return formsBoundary<number>({ work: async () => {
+      unwrap({ outcome: checkContext(input, optional) });
+      idSchema.parse(input.formDefinitionId);
+      return required.unitOfWork.transaction({ work: async ({ session }) => {
+        const result = await session.query({ text: "SELECT COUNT(*) AS count FROM om_form_submissions WHERE workspace_id=$1 AND form_definition_id=$2 AND deleted_at IS NULL", values: [input.context.scope.workspaceId, input.formDefinitionId] });
+        return { ok: true as const, value: z.number().int().min(0).parse(result.rows[0]?.count) };
+      } });
+    } }); },
     purgeSubject(input, optional) { return formsBoundary<void>({ work: async () => {
       unwrap({ outcome: checkContext(input, optional) });
       idSchema.parse(input.subjectId);
@@ -123,5 +139,24 @@ export function createSqlFormsStorage(required: { unitOfWork: UnitOfWork }): { p
       } });
     } }); },
   };
-  return { publications, receipts, subjects };
+  const unaccepted: UnacceptedSubmissionPort = {
+    unaccepted(input, optional) { return formsBoundary<readonly UnacceptedSubmission[]>({ work: async () => {
+      unwrap({ outcome: checkContext(input, optional) });
+      const limit = z.number().int().min(1).max(100).parse(input.limit);
+      return required.unitOfWork.transaction({ work: async ({ session }) => {
+        const result = await session.query({ text: "SELECT id AS submissionId, data_json AS data FROM om_form_submissions WHERE workspace_id=$1 AND data_json<>'{}' AND id>$2 AND id NOT IN (SELECT submission_id FROM om_form_subject_receipts WHERE workspace_id=$1) ORDER BY id LIMIT $3", values: [input.context.scope.workspaceId, input.after ?? "", limit] });
+        return { ok: true as const, value: result.rows.map(row => ({ submissionId: idSchema.parse(row.submissionId),
+          answers: z.record(z.string(), z.unknown()).parse(JSON.parse(z.string().parse(row.data))) })) };
+      } });
+    } }); },
+    purgeSubmission(input, optional) { return formsBoundary<void>({ work: async () => {
+      unwrap({ outcome: checkContext(input, optional) });
+      idSchema.parse(input.submissionId);
+      return required.unitOfWork.transaction({ work: async ({ session }) => {
+        await session.query({ text: "UPDATE om_form_submissions SET data_json='{}', source_ip=NULL, deleted_at=COALESCE(deleted_at,submitted_at) WHERE workspace_id=$1 AND id=$2", values: [input.context.scope.workspaceId, input.submissionId] });
+        return { ok: true as const, value: undefined };
+      } });
+    } }); },
+  };
+  return { publications, receipts, subjects, unaccepted };
 }

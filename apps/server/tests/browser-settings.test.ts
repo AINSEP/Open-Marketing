@@ -234,6 +234,28 @@ it('uses Playwright within two seconds while AINSEP is installed but not connect
     } finally { await browser.dispose(); }
 });
 
+it('logs a repeated not-connected reason once, without the address in it', async () => {
+    const written: string[] = [];
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(chunk => { written.push(String(chunk)); return true; });
+    const db = ownerSettingsDb();
+    const owner: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'browser', traceId: 'browser' };
+    const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'No relay at ws://127.0.0.1:9/s3cret', retryable: false } });
+    let time = 0;
+    const create = () => ({ tabs: unavailable, capabilities() {}, stop: unavailable, look: unavailable, act: unavailable, handoff: unavailable, async dispose() {} });
+    const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, clock: { now: () => time }, audit: { record: unavailable },
+        media: { uploadImage: unavailable, readImage: unavailable },
+        plugins: { browserDriver: async ({ pluginId }) => ({ ok: true, value: { revision: 'fixture', create,
+            descriptor: { ...descriptor, settings: { fields: [] } },
+            ...(pluginId === 'ainsep-browser' && { probe: () => 'installed' }) } }) } });
+    const chosen = () => browser.tools.effectiveBackend!({ context: owner, settings: { backendPluginId: 'browser-playwright', stopped: false, sites: {} } });
+    try {
+        await chosen();
+        time = 30_000;
+        await chosen();
+        expect(written).toEqual(['browser.readiness failed: unavailable No relay at ws://[removed]\n']);
+    } finally { stderr.mockRestore(); await browser.dispose(); }
+});
+
 it('rejects non-owner browser ingress as forbidden browser.owner_only', async () => {
     const db = ownerSettingsDb();
     const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });

@@ -6,7 +6,7 @@
       "capabilityId": "campaign.create-paused.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "a989d2f05ca25d0ddfca81a2675744bf78303b9ca22a4538b1f885ac36aa3a61",
+      "schemaFingerprint": "caabea022f5a8db0c2c6499b0cf0fa6bd1b0b5ebf8be4953948207cffa9d05b6",
       "admitted": true,
       "effects": [
         "write"
@@ -16,7 +16,7 @@
       "capabilityId": "campaign.activate-exact.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "7af7d652cf4d194c222aa264abc661b7ec9e8cc38561c080eb9ab811ded2ceaf",
+      "schemaFingerprint": "373ac85cf2d65531d94a69237154063a329d89541ab481e8fc97a23b9a06aec3",
       "admitted": true,
       "effects": [
         "ad_spend"
@@ -26,7 +26,7 @@
       "capabilityId": "campaign.cut.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "7af7d652cf4d194c222aa264abc661b7ec9e8cc38561c080eb9ab811ded2ceaf",
+      "schemaFingerprint": "373ac85cf2d65531d94a69237154063a329d89541ab481e8fc97a23b9a06aec3",
       "admitted": true,
       "effects": [
         "write"
@@ -36,7 +36,7 @@
       "capabilityId": "campaign.stop-only.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "7af7d652cf4d194c222aa264abc661b7ec9e8cc38561c080eb9ab811ded2ceaf",
+      "schemaFingerprint": "373ac85cf2d65531d94a69237154063a329d89541ab481e8fc97a23b9a06aec3",
       "admitted": true,
       "effects": [
         "halt_stop"
@@ -46,7 +46,7 @@
       "capabilityId": "campaign.activation-evidence.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "a5bddfa7ba728d7cd75825d7a450da4621573c41007438d89aedeebf6393bb44",
+      "schemaFingerprint": "d3b9ee99e2a1f29b9df1f841b204abdda2792197520b8dff9de06715fd0c4409",
       "admitted": true,
       "effects": [
         "read"
@@ -133,10 +133,20 @@
       ]
     },
     {
+      "capabilityId": "campaign.validate.v1",
+      "version": 1,
+      "pluginId": "meta-ads",
+      "schemaFingerprint": "a3a316c91e2568d63bb90f9acacdba5660b65a1b2cc7aa48b85f0a1b0635c131",
+      "admitted": true,
+      "effects": [
+        "read"
+      ]
+    },
+    {
       "capabilityId": "report.metrics.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "6c114dece28a02d8d1c1be5a777fb40a3744ffc5d7a5b4a68ab87d7cbc3a06b6",
+      "schemaFingerprint": "a3a316c91e2568d63bb90f9acacdba5660b65a1b2cc7aa48b85f0a1b0635c131",
       "admitted": true,
       "effects": [
         "read"
@@ -146,7 +156,7 @@
       "capabilityId": "campaign.status.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "6c114dece28a02d8d1c1be5a777fb40a3744ffc5d7a5b4a68ab87d7cbc3a06b6",
+      "schemaFingerprint": "a3a316c91e2568d63bb90f9acacdba5660b65a1b2cc7aa48b85f0a1b0635c131",
       "admitted": true,
       "effects": [
         "read"
@@ -156,7 +166,27 @@
       "capabilityId": "tracking.tag.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "6c114dece28a02d8d1c1be5a777fb40a3744ffc5d7a5b4a68ab87d7cbc3a06b6",
+      "schemaFingerprint": "a3a316c91e2568d63bb90f9acacdba5660b65a1b2cc7aa48b85f0a1b0635c131",
+      "admitted": true,
+      "effects": [
+        "read"
+      ]
+    },
+    {
+      "capabilityId": "lead.forms-list.v1",
+      "version": 1,
+      "pluginId": "meta-ads",
+      "schemaFingerprint": "0732efacf34a158333096ec2a16048e522248eab97a921d6ff45934be5fafa52",
+      "admitted": true,
+      "effects": [
+        "read"
+      ]
+    },
+    {
+      "capabilityId": "lead.submissions-read.v1",
+      "version": 1,
+      "pluginId": "meta-ads",
+      "schemaFingerprint": "0732efacf34a158333096ec2a16048e522248eab97a921d6ff45934be5fafa52",
       "admitted": true,
       "effects": [
         "read"

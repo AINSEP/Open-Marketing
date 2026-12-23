@@ -2,7 +2,7 @@
 
 Server-loaded, inert Agent Plugins 1.1.0 package. After addons/assistant integration and host admission, the assistant can read the configured advertiser, create disabled website traffic campaigns/groups/single-video ads, activate or pause one entity, and retrieve account spend. Signup/trial conversions and campaign halt are typed server operations, never agent tools.
 
-**Current state:** implemented against synthetic fixtures; `enabled:false` and every capability `admitted:false`. This package is outside OM workspace globs. Grouped server composition is wired; no authenticated vendor calls, spend, migrations, installs, commits or pushes were performed.
+**Current state:** implemented against synthetic fixtures; every capability in `capabilities.json` is offered. This package is outside OM workspace globs. Grouped server composition is wired; no authenticated vendor calls, spend, migrations, installs, commits or pushes were performed.
 
 ## Operator flow
 
@@ -97,7 +97,7 @@ Architecture audit (static): PASS against V1R1 ownership, public package imports
 
 ## FX-plugins-d2 B1 canonical reads (2026-10-26)
 
-`createCapabilities(hostDeps)` now returns callable `report.metrics.v1` and `campaign.status.v1` handlers using the catalog ABI. Host configuration supplies scope, connection/account IDs and (for reports) verified currency plus IANA timezone. The server's guarded fetch is the sole admission/authority gate; the handler forwards the caller's cancellation/deadline. All declarations remain disabled and unadmitted.
+`createCapabilities(hostDeps)` now returns callable `report.metrics.v1` and `campaign.status.v1` handlers using the catalog ABI. Host configuration supplies scope, connection/account IDs and (for reports) verified currency plus IANA timezone. The server's guarded fetch is the sole admission/authority gate; the handler forwards the caller's cancellation/deadline.
 
 Metrics currently support account grain only: daily spend in exact integer micros, impressions and destination-click fixtures. Unsupported conversions stay absent; supported missing/null values stay null; observed zero stays zero. Days without returned rows are not filled with invented zeros. The older account-total/minor-unit report API remains compatible.
 

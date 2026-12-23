@@ -45,6 +45,20 @@ function fixture(_required: Record<string, never>) {
         advance(input: { now: number }) { now = input.now; } };
 }
 
+// Root: a failed run dropped its cause, leaving only a bare 'unavailable' (bug 5852).
+it('logs why a run failed without logging the prompt', async () => {
+    const { promise: seen, resolve } = Promise.withResolvers<string>();
+    const client: SandboxContextClient = {
+        async load() { return { ok: false, error: { code: 'unavailable', message: 'fixture', retryable: false } }; },
+        async publish() { return { ok: true, value: undefined }; },
+    };
+    const runtime = createSandboxRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'event' }, contextClient: client },
+        { observer: { observe(event) { resolve(event.operation + ' ' + event.outcome); } } });
+    value({ result: await runtime.startRun(run({})) });
+    expect(await seen).toBe('agent.sandbox.run Context unavailable');
+    await runtime.dispose({});
+});
+
 /** ONE control suite runs against the in-memory dispatcher and the real Node HTTP adapter. */
 for (const transport of ['memory', 'http'] as const) describe('sandbox control / ' + transport, () => {
     it('reports actual readiness, admits a scoped run and returns ordered polling events', async () => {

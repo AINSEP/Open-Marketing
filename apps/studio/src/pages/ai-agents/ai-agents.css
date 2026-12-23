@@ -1,5 +1,7 @@
 .ai-agents { display: grid; gap: 1rem; min-width: 0; }
 .ai-agents .jini-local-cli { min-width: 0; }
+/* JINI gap: AgentIcon draws one-colour marks as a mask but ships no style to paint it. */
+.ai-agents .agent-icon-mono { display: block; background-color: currentColor; mask-position: center; mask-repeat: no-repeat; mask-size: contain; }
 .ai-agents-panel { display: grid; gap: 1rem; padding-block-start: 1rem; }
 .ai-agents-panel > .muted { margin: 0; }
 .ai-runtime-list { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }

@@ -1,0 +1,54 @@
+# Timing and logs
+
+Open Marketing records how long pages, requests, database queries, outbound calls, jobs and assistant runs take.
+The Observability page, under System, shows P50, P90, P95 and P99 for each one, and the slowest examples step by step.
+The assistant can answer the same questions with the `om_observability_summary` tool.
+
+## What is recorded
+
+Names, route templates (such as `GET /api/campaigns/:id`), statement kinds and table names, times and outcomes.
+Never request bodies, query values, record ids in labels, tokens, prompts, message text, email addresses or client data.
+
+## On this computer (on by default)
+
+Records go to `observability.sqlite`, beside the app database in the state folder.
+They are kept for 60 days, up to 250 MB. Set `OM_TRACE=off` to stop recording. The file can be deleted while the app is stopped.
+
+Records are written in batches off the request path. If a write fails, the batch is dropped and counted in the file's
+`trace_counters` table; the request is not affected.
+The screen then shows "Problem saving" until a newer record is stored. Reading and sending timings is not itself recorded.
+If the file cannot be read, the screen and the tool say that nothing is being recorded, one warning is logged and
+the file is left as it is.
+
+A database query gets its own record when it takes 50 ms or longer (at most 20 per request); faster ones are counted on their request.
+
+## Sending to a log or trace service
+
+Nothing leaves the computer until you set an endpoint. The standard OpenTelemetry settings are used:
+
+| Setting | Meaning |
+| --- | --- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Base address of an OTLP collector |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Full traces address, if it differs |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Headers such as an access key, `name=value,name=value` |
+| `OTEL_SERVICE_NAME` | Defaults to `open-marketing` |
+
+An exporter that fails logs one warning and never stops the server or a request.
+
+- **AWS:** run the AWS Distro for OpenTelemetry collector (as a sidecar or agent) and point the endpoint at it, for example `http://127.0.0.1:4318`. It forwards to CloudWatch and X-Ray.
+- **Google Cloud:** run the OpenTelemetry collector with the Google Cloud exporter, or use the Ops Agent's OTLP receiver, and point the endpoint at it.
+- **Render:** set the variables on the service to the collector or vendor address you use; Render also collects the log lines below.
+- **Your own server:** run any OTLP collector (with Jaeger, Grafana Tempo or similar behind it) and point the endpoint at it.
+
+Browser spans (page opens, API calls and web vitals) stay in the local store even when export is on, and so do boot spans,
+because the OpenTelemetry port cannot yet send a span with its own start and end time.
+A slow database query is exported, but stamped with the time it was recorded; its duration is in `om.duration_ms`.
+
+These settings work with any address that accepts OTLP over HTTP. A service that needs signed or short-lived
+credentials is reached through a collector, which signs the requests.
+
+## Logs
+
+The server writes one JSON object per line with `time`, `level`, `message`, `traceId`, `spanId`, `operation` and `outcome`.
+Lines go to stdout, where a cloud host's log service picks them up and joins them to traces by `traceId`.
+The desktop app keeps them on stderr, in its local server log.

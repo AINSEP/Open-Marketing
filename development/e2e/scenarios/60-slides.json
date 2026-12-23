@@ -107,7 +107,9 @@
     {"do": "reload"},
     {"do": "visible", "target": {"role": "navigation", "name": "Deck slides"}},
     {"do": "click", "target": {"role": "link", "name": "All decks"}},
-    {"do": "visible", "target": {"css": "a.jini-office-slide-tile:has-text('November results')"}}
+    {"do": "visible", "target": {"css": "a.jini-office-slide-tile:has-text('November results')"}},
+    {"do": "prompt", "text": "Start presenting November results."},
+    {"do": "visible", "target": {"css": ".jini-office-slide-presenter"}}
   ],
   "modelTurns": [
     {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_deck_get", "input": {"id": "{{created.id}}"}}}]},
@@ -127,7 +129,9 @@
       "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_deck_delete", "input": {"id": "{{draft.id}}", "revision": "{{themed.revision}}"}}}]
     },
     {"after": "om_deck_delete", "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_deck_list", "input": {}}}]},
-    {"after": "om_deck_list", "text": ["The PDF is in your Library. November results is the only deck left."]}
+    {"after": "om_deck_list", "text": ["The PDF is in your Library. November results is the only deck left."]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "navigation.open", "input": {"page": "slides", "item": "{{created.id}}", "tab": "present"}}}]},
+    {"after": "navigation.open", "text": ["The presentation has started."]}
   ],
   "expect": {
     "operationReceipts": [

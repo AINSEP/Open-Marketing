@@ -1,6 +1,7 @@
 import { addonZipExtension } from '@open-marketing/contracts';
 /** One OM event/cancellation owner for provider and CLI turns; every tool effect goes through OM. */
 import { runProviderToolTurn } from '@jini-ai/agent-runtime/providers/tool-turn';
+import { createStreamingRedactor, type StreamingRedactor } from '@jini-ai/core/redaction';
 import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { agentPluginUsageLimit, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
 import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliSession, ClockPort, IdPort, Outcome, RunEvent, StartRunRequest, ToolDescriptor, ToolResultPayload } from '@open-marketing/contracts';
@@ -15,6 +16,7 @@ interface ModelRun {
     request: StartRunRequest; events: RunEvent[]; controller: AbortController; signal: AbortSignal;
     usedPlugins: Map<string, AgentPluginUsageItem>;
     reply: { started: boolean; breakBeforeText: boolean };
+    redactor?: StreamingRedactor;
     usage?: { inputTokens?: number; outputTokens?: number; costUsdMicros?: string };
     replaceableEvents: Set<number>;
     terminal: boolean; settled: boolean; bytes: number; savedToolBytes: number; limitReached?: string; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
@@ -22,7 +24,7 @@ interface ModelRun {
 /** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
 export interface CliTurnRunner {
  run(required: { run: StartRunRequest; context: AssistantContext; documents?: readonly RunDocument[]; tools: readonly ToolDescriptor[]; signal: AbortSignal;
-  executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>; onText(required: { text: string }): void;
+  executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>; onText(required: { text: string; exactSecrets?: readonly string[] }): void;
   onTextBoundary(): void; onUsage(required: NonNullable<ModelRun['usage']>): void }): Promise<CliSession | void>;
 }
 export type ExternalDriverTurn = Pick<Parameters<CliTurnRunner['run']>[0], 'tools' | 'signal' | 'executeTool' | 'onText'>
@@ -123,14 +125,45 @@ async function publishEvent({ state, deps, event, tool, bytes }: {
 /** Provider callbacks are synchronous. Only text deltas are forwarded here; errors become fixed
  * terminal codes and tool records come from the validated OM execution seam below.
  */
-function providerEvent(required: { event: ProviderTurnEvent; state: ModelRun; deps: ModelDependencies }): void {
+function providerEvent(required: { event: ProviderTurnEvent; state: ModelRun; deps: ModelDependencies; exactSecrets?: readonly string[] }): void {
     if (!active(required)) return;
     if (required.event.type === 'error') throw new Error('Model provider unavailable');
     if (required.event.type === 'text_delta') {
-        const sanitized = required.event.delta.split(required.state.request.runBearer!).join('[redacted]');
-        const text = separateReplyText({ reply: required.state.reply, text: sanitized });
-        append({ ...required, kind: 'delta', payload: { text } });
+        const text = separateReplyText({ reply: required.state.reply, text: required.event.delta });
+        appendText({ ...required, text: redactReply({ ...required, text }) });
     }
+}
+
+/** One redactor between tool steps, so a secret split across stream pieces is still caught. The
+ * server saves the same pieces. Exact values only: unknown key shapes are not detected here.
+ * Every caller secret is known by its first piece of text, which creates the redactor.
+ */
+function redactReply({ state, text, exactSecrets = [] }: { state: ModelRun; text: string; exactSecrets?: readonly string[] }): string {
+    state.redactor ??= createStreamingRedactor({ policy: 'exact-only', marker: '[redacted]', exactSecrets: [state.request.runBearer, ...exactSecrets] });
+    return state.redactor.push(text);
+}
+
+/** The redactor returns nothing while a piece could still be the start of a secret. */
+function appendText({ state, deps, text }: { state: ModelRun; deps: ModelDependencies; text: string }): void {
+    if (text) append({ state, deps, kind: 'delta', payload: { text } });
+}
+
+/** Releases the text still held before the run's last event. */
+function flushReply(required: { state: ModelRun; deps: ModelDependencies }): void {
+    appendText({ ...required, text: required.state.redactor?.flush() ?? '' });
+}
+
+/** A tool step: held text is released ahead of it, and the next piece starts a new paragraph and redactor. */
+function markTextBoundary(required: { state: ModelRun; deps: ModelDependencies }): void {
+    flushReply(required);
+    required.state.redactor = undefined;
+    required.state.reply.breakBeforeText = required.state.reply.started;
+}
+
+/** A full history must not hide how a failed or cancelled run ended. */
+function flushStoppedReply(required: { state: ModelRun; deps: ModelDependencies }): void {
+    try { flushReply(required); }
+    catch { /* The limit that was reached is already named on the run. */ }
 }
 
 /** Only tool/turn boundaries can break prose. Ordinary streamed chunks concatenate as-is. */
@@ -165,6 +198,7 @@ async function performTurn(required: { state: ModelRun; deps: ModelDependencies 
     await state.publications;
     // Stop may land while the final delta is still publishing; it already owns the terminal slot.
     if (!active(required)) throw new Error('Model run interrupted');
+    flushReply(required);
     state.terminal = true;
     append({ ...required, kind: 'ended', payload: { ...(state.usage ? { usage: state.usage } : {}), ...(cliSession ? { cliSession } : {}) }, terminal: true });
     await state.publications;
@@ -177,7 +211,7 @@ function validContext(required: { context: AssistantContext; run: StartRunReques
 }
 /** Both transports use exactly this OM execution/approval seam. */
 async function callOmTool(required: { call: ProviderToolCall; state: ModelRun; deps: ModelDependencies; signal?: AbortSignal }): Promise<ProviderToolResult> {
- required.state.reply.breakBeforeText = required.state.reply.started;
+ markTextBoundary(required);
  const signal = required.signal ? AbortSignal.any([required.state.signal, required.signal]) : required.state.signal;
  const results: Promise<ProviderToolResult | undefined>[] = [];
  const output = await executeOmTool({ ...required, state: { ...required.state, signal }, isActive: () => !signal.aborted && active(required),
@@ -206,8 +240,8 @@ type Turn = { state: ModelRun; deps: ModelDependencies; context: AssistantContex
 async function performCliTurn(required: Turn): Promise<CliSession | void> {
  if (!required.deps.cli) throw new Error('CLI adapter unavailable');
  const session = await required.deps.cli.run({ run: required.state.request, context: required.context, documents: required.documents, tools: required.state.tools, signal: required.state.signal,
-  executeTool: input => callOmTool({ ...required, ...input }), onUsage: usage => { required.state.usage = usage; }, onText: input => providerEvent({ ...required, event: { type: 'text_delta', delta: input.text } }),
-  onTextBoundary: () => { required.state.reply.breakBeforeText = required.state.reply.started; } });
+  executeTool: input => callOmTool({ ...required, ...input }), onUsage: usage => { required.state.usage = usage; }, onText: input => providerEvent({ ...required, exactSecrets: input.exactSecrets, event: { type: 'text_delta', delta: input.text } }),
+  onTextBoundary: () => markTextBoundary(required) });
  if (!active(required)) throw new Error('CLI run interrupted');
  return session;
 }
@@ -327,6 +361,7 @@ async function executeRun(required: { state: ModelRun; deps: ModelDependencies }
         const payload = { ...runtimeFailure({ error, state: required.state }) as object, ...(required.state.usage ? { usage: required.state.usage } : {}) };
         if (!required.state.terminal) {
             required.state.terminal = true;
+            flushStoppedReply(required);
             append({ ...required, kind: 'error', payload, terminal: true });
         }
         await required.state.publications.catch(() => undefined);
@@ -377,7 +412,9 @@ export function createModelRuntime(required: ModelDependencies): JiniRuntimePort
             const state = runs.get(input.runId);
             if (!state) return failure({ code: 'forbidden' });
             if (state.terminal) return failure({ code: 'conflict' });
-            state.terminal = true; state.controller.abort(); state.releaseDeadline();
+            state.terminal = true;
+            flushStoppedReply({ state, deps: required });
+            state.controller.abort(); state.releaseDeadline();
             append({ state, deps: required, kind: 'cancelled', payload: { ...(state.usage ? { usage: state.usage } : {}) }, terminal: true });
             return { ok: true, value: { runId: input.runId, status: 'cancelled' } };
         },

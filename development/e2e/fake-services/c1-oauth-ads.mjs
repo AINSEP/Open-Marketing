@@ -8,11 +8,13 @@ const providers = [
   { pluginId: 'google-ads', externalId: '1234567890', tokenUrl: 'https://oauth2.googleapis.com/token' },
   { pluginId: 'linkedin-ads', externalId: '123', tokenUrl: 'https://www.linkedin.com/oauth/v2/accessToken' },
 ];
+const gbpLocation = 'accounts/111/locations/222';
+const gbpProviders = [{ pluginId: 'google-business-profile', externalId: gbpLocation, tokenUrl: 'https://oauth2.googleapis.com/token' }];
 const routes = '/api/addons/v1/integrations/oauth';
 const fixtureCode = 'c1-synthetic-authorization-code';
 const fakeClient = { clientId: 'c1-fixture-client', clientSecret: 'c1-fixture-client-secret' };
 
-function configureTokenExchange({ oauth }) {
+function configureTokenExchange({ oauth, providers }) {
   const refuse = oauth.fetchFn;
   /** @param {{ url: string | URL | Request }} required @param {RequestInit} [init] */
   const exchange = ({ url }, init) => {
@@ -52,7 +54,7 @@ async function connect({ origin, ownerToken, provider }) {
   return { ...provider, connectionId: started.output.transactionId };
 }
 
-async function seedOAuth({ state, owner, database }) {
+async function seedOAuth({ state, owner, database, providers }) {
   const { serverUrl } = JSON.parse(await readFile(join(state, 'server.json'), 'utf8'));
   const { token: ownerToken } = JSON.parse(await readFile(owner, 'utf8'));
   const { origin } = loopback({ address: serverUrl });
@@ -64,7 +66,7 @@ async function seedOAuth({ state, owner, database }) {
   seedBindings({ database, accounts });
 }
 
-function configureOAuthSeed({ io }) {
+function configureOAuthSeed({ io, providers }) {
   const state = process.env.OM_STATE_ROOT;
   const { db, owner } = paths({ state });
   const open = io.openSqlite;
@@ -75,11 +77,11 @@ function configureOAuthSeed({ io }) {
     const opened = open({ path });
     if (path === db) {
       database = opened;
-      configureTokenExchange({ oauth: io.oauth });
+      configureTokenExchange({ oauth: io.oauth, providers });
     }
     return opened;
   };
-  io.catalogEvidence = () => seedOAuth({ state, owner, database }).catch(error => {
+  io.catalogEvidence = () => seedOAuth({ state, owner, database, providers }).catch(error => {
     const message = /^Fixture OAuth owner route |^Synthetic OAuth callback |^Fixture authorization /.test(error.message) ? error.message : error.code ?? error.name;
     process.stderr.write('C1 fixture OAuth setup failed (' + message + ')\n');
     throw error;
@@ -165,11 +167,23 @@ async function adFixture({ request }) {
   return googleFixture({ request, url });
 }
 
+/** The one Business Profile write the publish case approves; anything else stays refused. */
+async function businessPublishFixture({ request }) {
+  if (request.method !== 'POST' || request.url !== 'https://mybusiness.googleapis.com/v4/' + gbpLocation + '/localPosts') return;
+  if (request.headers.get('authorization') !== 'Bearer c1-fixture-access-token') return;
+  const body = await request.clone().json();
+  if (body.topicType === 'STANDARD' && body.summary === 'Synthetic Business Profile publish')
+    return Response.json({ name: gbpLocation + '/localPosts/333', state: 'LIVE' });
+}
+
 export function configureOAuthAdCoverage({ io, scenario }) {
-  if (!['70-oauthads', '72-google'].includes(scenario)) return;
-  configureOAuthSeed({ io });
+  const lanes = { '70-oauthads': { providers, answer: adFixture }, '72-google': { providers, answer: adFixture },
+    '98-publish': { providers: gbpProviders, answer: businessPublishFixture } };
+  const lane = lanes[scenario];
+  if (!lane) return;
+  configureOAuthSeed({ io, providers: lane.providers });
   const fallback = io.agentPlugins.fetch;
   /** @type {typeof globalThis.fetch} */
-  const guarded = async (input, init) => await adFixture({ request: new Request(input, init) }) ?? fallback(input, init);
+  const guarded = async (input, init) => await lane.answer({ request: new Request(input, init) }) ?? fallback(input, init);
   io.agentPlugins.fetch = guarded;
 }

@@ -54,10 +54,20 @@ export const alertCandidateSchema = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('ad_disapproved'), dedupKey: idSchema, campaign: campaignKeySchema,
         reasons: z.array(z.string().min(1).max(1000)).max(20) }),
     z.strictObject({ kind: z.literal('pacing'), dedupKey: idSchema, campaign: campaignKeySchema, localDay: z.iso.date(),
-        rules: z.array(z.enum(['today', 'month', 'lifetime'])).min(1).max(2) }),
+        rules: z.array(z.enum(['today', 'month', 'lifetime'])).min(1).max(2),
+        /** Money already spent past the budget, not a projection; only this pauses a campaign. */
+        overspent: z.literal(true).optional() }),
+    z.strictObject({ kind: z.literal('budget_pause'), dedupKey: idSchema, campaign: campaignKeySchema, localDay: z.iso.date(),
+        outcome: z.enum(['paused', 'not_paused']),
+        reason: z.enum(['already_paused', 'ended', 'no_longer_over', 'no_current_figures', 'figures_incomplete', 'other_currency',
+            'status_unavailable', 'pause_unconfirmed']).optional(),
+        campaignName: z.string().min(1).max(200).optional(),
+        spendMicros: micros.optional(), budgetMicros: micros.optional(), currency: currency.optional() }),
     z.strictObject({ kind: z.literal('weekly_report'), dedupKey: idSchema, report: weeklyReportSchema }),
     z.strictObject({ kind: z.literal('new_lead'), dedupKey: idSchema, leadId: idSchema,
         source: leadSourceSchema, replyDraft: z.string().min(1).max(1000) }),
+    z.strictObject({ kind: z.literal('reminder'), dedupKey: idSchema, title: z.string().min(1).max(200),
+        body: z.string().min(1).max(4000), conversationId: idSchema.optional() }),
 ]).refine(candidate => new TextEncoder().encode(JSON.stringify(candidate)).length <= 32768);
 export type AlertCandidate = z.infer<typeof alertCandidateSchema>;
 
@@ -209,7 +219,7 @@ export function lifetimePacingEvidence(required: { campaign: CampaignKey; observ
 function dailyRules(required: { evidence: PacingEvidence; budget: z.infer<typeof dailyBudget> }): ('today' | 'month')[] {
     const { evidence, budget } = required;
     const rules: ('today' | 'month')[] = [];
-    if (comparable({ spend: evidence.today, currency: budget.currency }) && BigInt(evidence.today!.micros) > BigInt(budget.dailyMicros) * 2n) rules.push('today');
+    if (realOverspend({ evidence })) rules.push('today');
     if (Number(evidence.localDay.slice(8)) < 3 || budget.elapsedMonthMicros === null) return rules;
     if (!comparable({ spend: evidence.month, currency: budget.currency })) return rules;
     const month = BigInt(evidence.month!.micros);
@@ -226,6 +236,23 @@ function lifetimeRules(required: { evidence: PacingEvidence; budget: z.infer<typ
     if (budget.elapsedMicros === null || required.now - budget.flightStart < DAY_MS) return [];
     return spent > BigInt(budget.elapsedMicros) ? ['lifetime'] : [];
 }
+/** Whole-budget figures for the evidence's budget kind: today's spend or flight-to-date spend. O(1). */
+export function budgetFigures({ evidence }: { evidence: PacingEvidence }) {
+    const budget = evidence.budget;
+    return budget.kind === 'daily' ? { spend: evidence.today, limitMicros: budget.dailyMicros, currency: budget.currency }
+        : { spend: evidence.lifetime, limitMicros: budget.totalMicros, currency: budget.currency };
+}
+/** Real overspend only, never month pace or linear share. A day may strictly exceed twice the daily
+ * budget (platforms may spend up to that); a lifetime budget may not be exceeded at all. O(1). */
+export function realOverspend({ evidence }: { evidence: PacingEvidence }): boolean {
+    const { spend: spent, limitMicros, currency: budgetCurrency } = budgetFigures({ evidence });
+    if (!comparable({ spend: spent, currency: budgetCurrency })) return false;
+    return BigInt(spent!.micros) > BigInt(limitMicros) * (evidence.budget.kind === 'daily' ? 2n : 1n);
+}
+/** Dedup identity of one campaign's pacing notice and pause job for one account-local day. O(1). */
+export function budgetPauseKey(required: { parts: unknown[] }): string {
+    return fingerprint({ parts: ['budget_pause', ...required.parts] });
+}
 /** One notice per campaign/local day, even when both daily rules fire. O(1). */
 function pacingCandidate(required: { evidence: PacingEvidence; now: number }): AlertCandidate[] {
     const { evidence } = required;
@@ -234,6 +261,7 @@ function pacingCandidate(required: { evidence: PacingEvidence; now: number }): A
         : lifetimeRules({ ...required, budget: evidence.budget });
     if (!rules.length) return [];
     return [{ kind: 'pacing', campaign: evidence.campaign, localDay: evidence.localDay, rules,
+        ...(realOverspend({ evidence }) ? { overspent: true as const } : {}),
         dedupKey: fingerprint({ parts: ['pacing', evidence.campaign, evidence.localDay] }) }];
 }
 /** Explicit rejection observations only; normalize descriptions independently of observation time.

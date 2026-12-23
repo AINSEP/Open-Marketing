@@ -5,6 +5,7 @@ import type { ElectronHostPort, ChildSupervisorPort, ServerChannel } from "../po
 import { createServerSupervisor, type ServerEffects } from "../om-server.js";
 import { createElectronHost, type ElectronEffects } from "../electron-host.js";
 import { createBrowserHost, type BrowserHostEffects } from "../browser-host.js";
+import { requestSignInLink } from "../sign-in-link.js";
 
 const success: Outcome<void> = { ok: true, value: undefined };
 const cancelled: Outcome<void> = { ok: false, error: { code: "cancelled", message: "Desktop startup was stopped", retryable: false } };
@@ -48,13 +49,16 @@ type AttachBrowser = (required: { channel: ServerChannel }) => { close(): void }
 
 export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?: string; attachBrowser?: AttachBrowser } & (
  { mode?: "local-sandbox"; children: ChildSupervisorPort } | { mode: "remote"; children?: ChildSupervisorPort }
-)): { start(): Promise<Outcome<void>>; stop(): Promise<Outcome<void>>; reopen(): Promise<Outcome<void>> } {
+)): { start(): Promise<Outcome<void>>; stop(): Promise<Outcome<void>>; reopen(): Promise<Outcome<void>>;
+ /** A new single-use link for signing in from a browser. Undefined without an owned local server. */
+ signInLink(): Promise<string | undefined> } {
  let starting: Promise<Outcome<void>> | undefined;
  let stopping: Promise<Outcome<void>> | undefined;
  let stopped = false;
  let unsubscribe = () => {};
  let terminal: Outcome<void> | undefined;
  let browser: { close(): void } | undefined;
+ let channel: ServerChannel | undefined;
  const { mode, children } = required;
 
  /** Attempt both owned resources; a failed window close must not leak the server. */
@@ -72,6 +76,7 @@ export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?:
   const ready = await input.children.start({ child: "server" });
   if (!ready.ok) return ready;
   // The in-app browser is driven only by the owned local server, over its IPC channel.
+  channel = ready.value.channel;
   if (ready.value.channel && required.attachBrowser) browser = required.attachBrowser({ channel: ready.value.channel });
   unsubscribe = ready.value.onExit({ listener: outcome => {
    terminal = outcome;
@@ -121,7 +126,8 @@ export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?:
   return closed;
  }
 
- return { start, stop, reopen: () => stopped ? Promise.resolve(cancelled) : required.host.reopen() };
+ const signInLink = async () => stopped || !channel ? undefined : requestSignInLink({ channel });
+ return { start, stop, signInLink, reopen: () => stopped ? Promise.resolve(cancelled) : required.host.reopen() };
 }
 
 /** Remote connections require HTTPS and use the server's sign-in flow. */

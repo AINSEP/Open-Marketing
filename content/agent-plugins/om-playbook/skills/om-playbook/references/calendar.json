@@ -1,19 +1,24 @@
 {
   "id": "calendar",
   "title": "Calendar",
-  "summary": "Events, reminders and scheduled posts in one workspace calendar.",
+  "summary": "Workspace events. Scheduled posts and drafts are kept in their own lists.",
   "status": "available",
-  "explanation": "Open Calendar for workspace events and reminders. List events with om_calendar_list_events and read the current event with om_calendar_get_event before updating or deleting it. Use om_calendar_create_event for a reminder, with a local start time and the IANA zone from workspace context or an ISO time with an offset. Resolve relative dates using the workspace local date. For organic posts, use om_posts_schedule with a connected publisher, the exact account and content, scheduledAt in UTC epoch milliseconds, and the IANA time zone. Organic post schedules and calendar events are separate records. Explain when the requested destination or format has no admitted publisher. Keep the content as a preview and say that nothing was scheduled or published. Use om_posts_list to check schedules and use om_posts_reschedule or om_posts_cancel with the current schedule ID and revision while queued.",
+  "explanation": "Open Calendar for dated workspace events. List events with om_calendar_list_events and read the current event with om_calendar_get_event before updating or deleting it. Set reminders with om_scheduler_create (read om_scheduler_context first), not as calendar events. Use om_calendar_create_event for a dated event, with a local start time and the IANA zone from workspace context or an ISO time with an offset. Resolve relative dates using the workspace local date. For organic posts, use om_posts_schedule with a connected publisher, the exact account and content, scheduledAt in UTC epoch milliseconds, and the IANA time zone. When no publisher is connected, or the post is not ready, save it with om_posts_draft_save; a draft never posts. To queue a draft later, pass its text, media and draftId to om_posts_schedule. Organic post schedules and calendar events are separate records. The Calendar page shows neither drafts nor scheduled posts: list them with om_posts_list and om_posts_draft_list. Explain when the requested destination or format has no admitted publisher. Keep the content as a preview and say that nothing was scheduled or published. Use om_posts_list to check schedules and use om_posts_reschedule or om_posts_cancel with the current schedule ID and revision while queued.",
   "tools": [
     "om_calendar_list_events",
     "om_calendar_get_event",
     "om_calendar_create_event",
     "om_calendar_update_event",
     "om_calendar_delete_event",
+    "om_scheduler_context",
+    "om_scheduler_create",
     "om_posts_schedule",
     "om_posts_list",
     "om_posts_reschedule",
-    "om_posts_cancel"
+    "om_posts_cancel",
+    "om_posts_draft_save",
+    "om_posts_draft_list",
+    "om_posts_draft_delete"
   ],
   "approval": "Deleting a calendar event opens an exact owner approval card. A due organic post opens its own exact approval card and waits for the owner before publishing. Decline an open post card to stop publishing."
 }

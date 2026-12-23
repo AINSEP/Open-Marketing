@@ -35,7 +35,7 @@ import { createFrontendSessions } from '../src/inbound/frontend.js';
 import type { OwnerServices } from '../src/inbound/owner.js';
 import { handleOmRequest } from '../src/inbound/om.js';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
-import { bundledCalendar, bundledOffice, createNodeBootIo } from '../src/composition/serve.js';
+import { bundledCalendar, bundledOffice, bundledScheduler, createNodeBootIo } from '../src/composition/serve.js';
 import { runOmCli, type CliRuntime } from '../src/cli/index.js';
 import { createContactService, createMemoryContactRepo } from '@open-marketing/contacts';
 import type { AddonToolDependencies } from '../src/addon-tools.js';
@@ -1037,7 +1037,8 @@ it('keeps Playbook references in sync with the composed tool catalog and Studio 
         await fs.mkdir(studioRoot);
         await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Playbook fixture</title>');
         const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
-        const io = { ...createNodeBootIo({ projectRoot, studioRoot, ready() {} }), calendar: await bundledCalendar({ projectRoot }), office: await bundledOffice({ projectRoot }) };
+        const io = { ...createNodeBootIo({ projectRoot, studioRoot, ready() {} }), calendar: await bundledCalendar({ projectRoot }), office: await bundledOffice({ projectRoot }),
+            routines: await bundledScheduler({ projectRoot }) };
         server = value({ result: await bootServer({ env: { OM_STATE_ROOT: join(directory, 'state') }, io,
             clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} } }) });
         const bootstrap = await fetch(server.studioUrl, { redirect: 'manual' });
@@ -2531,7 +2532,7 @@ it('updates and restores media without a card, but requires an exact Trash card'
         const input = { assetId: asset.record.id };
         const details = { title: 'Edited', alt: 'Alternative', caption: 'Caption', credit: 'Credit' };
         const update = vi.spyOn(media, 'updateDetails');
-        expect(await f.call({ name: 'om_media_update_details', operationId: 'bad', input: { ...input, details: { title: 'Incomplete' } } })).toMatchObject({ ok: false });
+        expect(await f.call({ name: 'om_media_update_details', operationId: 'bad', input: { ...input, details: {} } })).toMatchObject({ ok: false });
         expect(update).not.toHaveBeenCalled();
         expect(await f.call({ name: 'om_media_update_details', input: { ...input, details } })).toMatchObject({ value: { status: 'completed', output: details } });
         expect(await f.tools.card({ context: owner, operationId: 'om_media_update_details' })).toEqual({ ok: true, value: null });

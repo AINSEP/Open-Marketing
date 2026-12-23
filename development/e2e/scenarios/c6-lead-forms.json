@@ -1,0 +1,72 @@
+{
+  "id": "91-forms",
+  "why": "The assistant can list an ad platform's lead forms and bring their submissions into the lead inbox. A fresh workspace has no linked ad account, so both calls are refused.",
+  "guards": "Nothing leaves this computer and no lead is created without a linked account. No card, post or send.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "List my lead forms and bring the sign-ups into my lead inbox."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_lead_forms_list",
+            "input": {
+              "pluginId": "meta-ads",
+              "connectionId": "not-connected",
+              "accountId": "123"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_lead_forms_import",
+            "input": {
+              "pluginId": "meta-ads",
+              "connectionId": "not-connected",
+              "accountId": "123",
+              "formId": "900"
+            }
+          }
+        }
+      ],
+      "after": "om_lead_forms_list"
+    },
+    {
+      "after": "om_lead_forms_import",
+      "text": [
+        "No ad account is connected yet, so I could not read any lead forms."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_lead_forms_list",
+        "result": {
+          "status": "failed"
+        }
+      },
+      {
+        "name": "om_lead_forms_import",
+        "result": {
+          "status": "failed"
+        }
+      }
+    ]
+  }
+}

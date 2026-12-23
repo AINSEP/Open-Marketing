@@ -21,7 +21,7 @@ type Result = { retry: true; detail?: string } | { retry: false; session?: CliSe
 const cliFailed = { code: 'unavailable', category: 'cli_failed' } as const;
 
 /** Native tool receipts cannot authorize OM effects, but mark an attempt unsafe to replay. */
-function nativeEvent(required: { event: unknown; input: Input; evidence: Evidence; failed: Failed; bridgeToken: string }): void {
+function nativeEvent(required: { event: unknown; input: Input; evidence: Evidence; failed: Failed; secrets: readonly (string | undefined)[] }): void {
  const { evidence, input, failed } = required;
  const envelope = z.object({ kind: z.string(), payload: z.unknown() }).safeParse(required.event);
  if (!envelope.success) return failed({ ...cliFailed, detail: 'The CLI sent an event that Open Marketing could not read.' });
@@ -39,7 +39,12 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
  const text = z.object({ delta: z.string().max(65536) }).safeParse(data.data);
  if (!text.success) return failed({ ...cliFailed, detail: 'The CLI sent a piece of text that is not valid or is longer than 65,536 characters.' });
  evidence.observeText({ text: text.data.delta });
- input.onText({ text: text.data.delta.replaceAll(required.bridgeToken, '[redacted]') });
+ input.onText({ text: text.data.delta, exactSecrets: replySecrets(required) });
+}
+
+/** Short provider values are ordinary words or flags, which must stay readable in a reply. */
+function replySecrets({ secrets }: { secrets: readonly (string | undefined)[] }): string[] {
+ return secrets.filter((secret): secret is string => (secret?.length ?? 0) >= 12);
 }
 
 /** Match Jini's normalized step markers, leaving in-step status and text chunks alone. */
@@ -93,7 +98,7 @@ async function subscribeAttempt(required: Attempt, options: { evidence: Evidence
    const failure = reason({ error: event.payload });
    return required.resume ? options.remember(failure) : options.failed(failure);
   }
-  try { nativeEvent({ ...options, event, input: required.input }); }
+  try { nativeEvent({ ...options, event, input: required.input, secrets: [...required.exactSecrets, options.bridgeToken] }); }
   catch (error) { options.failed(reason({ error })); }
  } });
  if (subscription.kind !== 'ok') throw { ...cliFailed, detail: 'Open Marketing could not follow the CLI output (' + subscription.kind + ').' };

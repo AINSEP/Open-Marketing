@@ -1,6 +1,6 @@
 import { useI18n, useT } from '@jini-ai/ui';
-import { Button } from '@jini-ai/ui-kit/react';
 import type { AppError } from '@open-marketing/contracts';
+import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { useOfficePage } from '../model/office.hooks.js';
 import type { OfficePageProps } from '../model/office.hooks.js';
 import { officeProblemTitle } from '../model/office.js';
@@ -25,6 +25,6 @@ function OfficeProblem({ error, off, piece, retry }: { error: AppError; off: boo
     <p>{officeProblemTitle({ code: error.code, off, piece, t })}</p>
     <p className="om-office__detail"><code>{error.code}</code> {error.message}</p>
     {off && <a href="#/addons/agent-plugins">{t('Open Agent Plugins')}</a>}
-    <Button variant="secondary" onPress={retry}>{t('Try again')}</Button>
+    <RetryButton onRetry={retry} />
   </section>;
 }

@@ -22,10 +22,23 @@ const editForm = getForm.extend({
     fields: fieldEdit.array().min(1).max(20).describe('Every field on the current form, once each.'),
 });
 type Edit = z.infer<typeof editForm>;
-const publishedItems = z.array(z.strictObject({ slug: idSchema, publicationId: idSchema })).max(10);
+const publishedItems = z.array(z.strictObject({ slug: idSchema, publicationId: idSchema, responseCount: z.number().int().min(0) })).max(10);
 
 async function readPublication(input: { settings: FormSettings; context: CallContext; slug: string; signal?: AbortSignal }) {
     return input.settings.publications.findBySlug(input, { signal: input.signal });
+}
+
+/** The list carries each form's answer count, so no answers leave the server just to be counted. */
+async function listForms({ forms, context, signal }: { forms: FormsService; context: CallContext; signal?: AbortSignal }) {
+    const listed = await forms.listPublished({ context }, { signal });
+    if (!listed.ok) return listed;
+    const rows: z.infer<typeof publishedItems> = [];
+    for (const item of listed.value) {
+        const counted = await forms.countSubmissions({ context, publicationId: item.publicationId }, { signal });
+        if (!counted.ok) return counted;
+        rows.push({ ...item, responseCount: counted.value });
+    }
+    return { ok: true as const, value: rows };
 }
 
 /** Keep field identity and consent evidence intact across immutable publication versions. */
@@ -52,10 +65,10 @@ export function formSettingsDefinitions(required: { formSettings?: FormSettings 
 Use when: You need to find a live lead form before inspecting its fields.
 Don't use when: You know the form slug and need its current fields — use om_forms_get instead.
 Arguments: The workspace comes from the current session.
-Returns: Up to ten slug and publicationId pairs. Pass slug to om_forms_get.
+Returns: Up to ten forms with slug, publicationId and responseCount (responses held across all versions). Pass slug to om_forms_get.
 Side effects: None; read-only.
 Fails when: The forms service receives a cancellation (cancelled) or the result exceeds the publication listing bound (unavailable)`, policy: 'read', schema: z.strictObject({}),
-            outputSchema: publishedItems, invoke: ({ context, signal }) => settings.forms.listPublished({ context }, { signal }) }),
+            outputSchema: publishedItems, invoke: ({ context, signal }) => listForms({ forms: settings.forms, context, signal }) }),
             search: { keywords: ['published forms', 'lead form list', 'form slugs'],
                 queries: ['Which enquiry forms are live?', 'Find the signup forms we have published.'] } },
         { ...serviceDefinition({ name: 'om_forms_get', capability: `Read the latest published version of a lead form.

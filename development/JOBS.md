@@ -280,7 +280,7 @@ Proof commands: `corepack pnpm --filter @open-marketing/plugins test`, `typechec
 
 Before writing code, check published @jini-ai/* for an existing implementation and report what you reuse.
 
-Exact write scope: `features/federation/**` only. Public contract: `features/federation/index.ts`, `createFederationHost`, all service methods/types and caller-owned ports in src/types.ts and src/ports.ts. Implement the final index.ts/src contract (accepted §4 plus documented owner decisions); propose further shared changes as NEEDS.
+Exact write scope: `features/federation/**` only. Public contract: `features/federation/index.ts`, the Jini MCP transports, `digestArguments` and the `McpTransportPort` port. The earlier in-package host was removed (unused; the server composition owns admission); propose further shared changes as NEEDS.
 
 Preserved source: No preexisting implementation; complete the typed stubs.
 

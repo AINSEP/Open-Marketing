@@ -309,6 +309,9 @@ it('seeds all three chart plugins enabled, replaces any older shipped build, and
         if (!initial.ok) throw new Error('Expected seeded charts');
         expect(initial.value.items.map(item => item.id).sort()).toEqual(['charts-chartjs', 'charts-echarts', 'charts-recharts']);
         expect(initial.value.items.every(item => item.enabled && item.version === '0.1.0')).toBe(true);
+        // Each chart plugin leads with its own manifest description, not the shared inventory sentence.
+        expect(initial.value.items.map(item => item.description.split('\n')[0]).sort())
+            .toEqual(['Draws charts with Apache ECharts.', 'Draws charts with Chart.js.', 'Draws charts with Recharts.']);
         const { providers } = binding.charts.list({});
         expect(providers.map(provider => provider.id).sort()).toEqual(['plugin.chartjs', 'plugin.echarts', 'plugin.recharts']);
         expect(await binding.listChartProviders({ context })).toEqual({ ok: true, value: { providers } });

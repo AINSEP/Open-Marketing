@@ -1,3 +1,4 @@
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import type { PluginCapabilitiesFactory, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { context, envelope, vendorId, projectStatus, projectMetrics } from "./metrics-status.js";
 import { z } from "zod";
@@ -94,20 +95,13 @@ async function send(required: { dependencies: RedditDependencies; request: Reddi
 /** Stream into a fixed buffer before parsing; Content-Length is never trusted. O(b) time/space. */
 async function readBody(required: { response: Response }): Promise<Outcome<unknown>> {
   if (!required.response.body) return failure({ code: "protocol_mismatch" });
-  const reader = required.response.body.getReader();
-  const bytes = Buffer.alloc(1048576);
-  let length = 0;
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      if (length + chunk.value.byteLength > bytes.length) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      bytes.set(chunk.value, length);
-      length += chunk.value.byteLength;
-    }
-    return decodeJson({ text: bytes.subarray(0, length).toString("utf8") });
+    const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: 1048576, result: "details" });
+    return decodeJson({ text });
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded" });
+    throw error;
   }
-  finally { reader.releaseLock(); }
 }
 /** Malformed bounded JSON is a protocol failure; stream/abort errors reach the I/O wrapper. */
 function decodeJson(required: { text: string }): Outcome<unknown> {

@@ -1,15 +1,17 @@
 import type { OfficeFile } from '@jini-ai/office/export';
-import { bounds, createSheets, createWorkbookPort, readRange, type WorkbookRef, type WorkbookRow, type WorkbookSnapshot } from '@jini-ai/office/spreadsheets';
+import { bounds, createSheets, createWorkbookPort, readRange, type WorkbookRef, type WorkbookSnapshot } from '@jini-ai/office/spreadsheets';
 import { a1Range, sheetName, sheetPatchSchema } from '@jini-ai/office/spreadsheets/tools';
 import { createSqliteUnitOfWork, type OfficeSqliteKernel } from '@jini-ai/office/storage/sqlite';
 import { OfficeError, type RevisionedStore, type RowQuery } from '@jini-ai/office/storage';
-import { idSchema, type CallContext, type IdPort } from '@open-marketing/contracts';
+import { idSchema, type CallContext, type ClockPort, type IdPort } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { serviceDefinition } from '../om-tools/service-definition.js';
 import { scopeKey } from './calendar.js';
 import type { bindServerDatabase } from './database.js';
 import { bindOfficeLibrary } from './office-files.js';
 import { exportNote, officeFileList, officeToolAttempt, pendingNote, suggest } from './office-doc-tools.js';
+import { sheetCatalogTools, sheetFiles, type SheetRow, sheetTitle } from './office-sheet-catalog.js';
+import { datedStore } from './office-store.js';
 
 type Database = Pick<ReturnType<typeof bindServerDatabase>, 'kernel' | 'unit' | 'reads'>;
 const maxRangeCells = 256;
@@ -20,15 +22,16 @@ const sql = z.string().trim().min(1).max(20_000)
     .describe('One read-only SQLite SELECT over the table named sheet. Row 1 holds the column names; quote names with spaces, such as "Spend (USD)".');
 const question = target.extend({ sql, sheet: sheetName.optional() });
 
-export function bindOfficeSheets({ kernel, unit, reads }: Database) {
+export function bindOfficeSheets({ kernel, unit, reads }: Database, { clock }: { clock?: ClockPort } = {}) {
     const transact: OfficeSqliteKernel['transact'] = work => unit.transaction({ work });
-    const initialize = () => unit.transaction({ work: () => createSqliteUnitOfWork<Record<string, WorkbookRow>>({ ...kernel, transact }) });
+    const initialize = () => unit.transaction({ work: () => createSqliteUnitOfWork<Record<string, SheetRow>>({ ...kernel, transact }) });
     let storage: ReturnType<typeof initialize> | undefined;
     let adapters: ReturnType<typeof spreadsheetAdapters> | undefined;
     return async ({ context }: { context: CallContext }) => {
         storage ??= initialize().catch((error: unknown) => { storage = undefined; throw error; });
         adapters ??= spreadsheetAdapters().catch((error: unknown) => { adapters = undefined; throw error; });
-        const store = (await storage).store('sheet:' + scopeKey({ context })) as RevisionedStore<WorkbookRow, WorkbookRef>;
+        const rows = (await storage).store('sheet:' + scopeKey({ context })) as RevisionedStore<SheetRow, WorkbookRef>;
+        const store = datedStore({ store: rows }, { clock });
         const port = createWorkbookPort({
             ...store,
             read: ref => reads.transaction({ work: () => store.read(ref) }),
@@ -36,6 +39,7 @@ export function bindOfficeSheets({ kernel, unit, reads }: Database) {
         const { saved } = await adapters;
         return {
             port,
+            files: sheetFiles({ store }),
             /** Inspect or query the worksheets of a saved workbook. */
             async table({ ref }: { ref: WorkbookRef }) {
                 const snapshot = await port.open({ ref });
@@ -133,13 +137,13 @@ export function officeSheetTools({ sheets, library, ids }: {
     const newRef = () => ids.next({}) as WorkbookRef;
     return [
         define({ name: 'list', capability: 'List saved spreadsheets in the current workspace', policy: 'read',
-            schema: z.strictObject({ after: idSchema.optional() }),
+            schema: z.strictObject({ after: idSchema.optional(), includeTrashed: z.boolean().optional().describe('Also list spreadsheets in Trash.') }),
             work: async ({ sheets, value }) => {
-                const { items, next } = await sheets.list({ after: value.after as WorkbookRef | undefined, limit: 50 });
-                return { items: items.map(({ ref, row, revision }) => ({ id: ref, title: row.title, revision })), ...(next === undefined ? {} : { next }) };
+                const { items, next } = await sheets.list({ after: value.after as WorkbookRef | undefined, limit: 50, includeTrashed: value.includeTrashed });
+                return { items: items.map(({ ref, row, revision, trashed }) => ({ id: ref, title: row.title, revision, trashed })), ...(next === undefined ? {} : { next }) };
             } }),
         define({ name: 'create', capability: 'Create a spreadsheet with a blank worksheet', policy: 'write',
-            schema: z.strictObject({ title: z.string().trim().min(1).max(200) }),
+            schema: z.strictObject({ title: sheetTitle }),
             work: async ({ sheets, value }) => summary({ snapshot: await sheets.port.create({ ref: newRef(), title: value.title }) }) }),
         define({ name: 'read_range', capability: 'Read a page of values and formulas from an A1 spreadsheet range', policy: 'read',
             schema: target.extend({ range: a1Range, sheet: sheetName.optional(), offset: z.number().int().nonnegative().optional(), revision: revision.shape.revision.optional() }),
@@ -177,6 +181,7 @@ export function officeSheetTools({ sheets, library, ids }: {
                 const file = await sheets.port.export({ ref, expectedRevision: value.revision, format: value.format, sheet: value.sheet });
                 return { ...await library.save({ context, signal, file }), ...exportNote(await sheets.port.open({ ref })) };
             } }),
+        ...sheetCatalogTools({ sheets, ids }),
     ];
 }
 

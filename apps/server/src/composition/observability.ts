@@ -1,0 +1,41 @@
+/** One assembly of where timing goes: the local store (on by default), an optional export, or neither. */
+import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { createConsoleLogger } from '@jini-ai/core/primitives';
+import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
+import { createTracker } from '@jini-ai/diagnostics/observability/node';
+import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
+import { createTraceReader, storeBytes } from '../observability/reader.js';
+import { createTiming } from '../observability/timing.js';
+import { createObservabilityService } from '../observability/service.js';
+import { bindOtelTrace } from './otel-trace.js';
+import { bindSqliteTrace, fanOut } from './sqlite-trace.js';
+
+type Input = Omit<Parameters<typeof bindSqliteTrace>[0], 'fanOut'> & { outbound?: OutboundTiming };
+
+/** `tracker` is the caller's own when given (tests); request and job spans then go only there.
+ * @example const observability = await bindObservability({ config, ...io }); */
+export async function bindObservability(required: Input, optional: { tracker?: Tracker } = {}) {
+    const exporter = await bindOtelTrace(required);
+    const others = exporter ? [exporter.port] : [];
+    const trace = await bindSqliteTrace({ ...required, fanOut: others });
+    const port: ObservabilityPort = trace ? fanOut({ local: trace.local.port, others })
+        : others[0] ?? createNoopObservabilityPort({});
+    const tracker = optional.tracker ?? trace?.tracker ?? createTracker({ observability: port });
+    const timing = createTiming({ tracker, port, local: trace?.local });
+    required.outbound?.bind({ port });
+    const reader = trace ? createTraceReader({ now: () => required.clock.now({}),
+        open: () => required.openSqlite({ path: trace.local.path }) }, {
+        warn: ({ error }) => createConsoleLogger({ prefix: '[sqlite trace]' }).warn({ message: 'The local trace log could not be read' }, { error }),
+        fileBytes: () => storeBytes({ path: trace.local.path }),
+        failedAt: trace.local.failedAt,
+        exporting: exporter !== undefined,
+    }) : undefined;
+    const service = createObservabilityService({ timing, now: () => required.clock.now({}) }, { reader, exporting: exporter !== undefined });
+    return { tracker, timing, service, assistant: trace?.assistant, port,
+        async dispose(): Promise<void> {
+            reader?.close();
+            await trace?.dispose();
+            await exporter?.dispose();
+        } };
+}
+export type Observability = Awaited<ReturnType<typeof bindObservability>>;

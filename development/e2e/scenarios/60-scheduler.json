@@ -1,0 +1,255 @@
+{
+  "id": "60-scheduler",
+  "why": "Create, change, pause, resume and cancel schedules through the assistant.",
+  "guards": "Synthetic reminders in a disposable workspace. Nothing is posted, sent or spent.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "tool",
+      "name": "om_scheduler_create",
+      "save": "weekly",
+      "input": {
+        "name": "Weekly review",
+        "schedule": {
+          "kind": "weekly",
+          "weekday": 1,
+          "time": "09:00",
+          "timezone": "UTC"
+        },
+        "job": {
+          "kind": "reminder",
+          "input": {
+            "text": "Review last week"
+          }
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Remind me on January 8, 2027 at 9:00 UTC to send the invoice. Then rename my weekly review to Monday review, pause and resume it, show its history and cancel it.",
+      "decisions": [{
+        "choice": "allow", "exact": true,
+        "card": {
+          "classification": "destructive",
+          "arguments": {"tool": "om_scheduler_cancel", "input": {"id": "{{weekly.saved.id}}"}}
+        }
+      }]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_scheduler_context",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_scheduler_context",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_scheduler_create",
+            "input": {
+              "remind": {
+                "text": "Send the invoice",
+                "at": "2027-01-08T09:00:00Z"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_scheduler_create",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_scheduler_list",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_scheduler_list",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_scheduler_update",
+            "input": {
+              "id": "{{weekly.saved.id}}",
+              "patch": {
+                "name": "Monday review"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_scheduler_update",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_scheduler_pause",
+            "input": {
+              "id": "{{weekly.saved.id}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_scheduler_pause",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_scheduler_resume",
+            "input": {
+              "id": "{{weekly.saved.id}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_scheduler_resume",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_scheduler_history",
+            "input": {
+              "id": "{{weekly.saved.id}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_scheduler_history",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_scheduler_cancel",
+            "input": {
+              "id": "{{weekly.saved.id}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_scheduler_cancel",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_scheduler_list",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_scheduler_list",
+      "text": [
+        "I set the invoice reminder and cancelled the Monday review."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_scheduler_context",
+        "result": {
+          "status": "completed"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_scheduler_create",
+        "result": {
+          "status": "completed"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_scheduler_list",
+        "result": {
+          "status": "completed"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_scheduler_update",
+        "result": {
+          "status": "completed"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_scheduler_pause",
+        "result": {
+          "status": "completed"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_scheduler_resume",
+        "result": {
+          "status": "completed"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_scheduler_history",
+        "result": {
+          "status": "completed"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_scheduler_cancel",
+        "result": {
+          "status": "completed"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "cards": 1,
+    "noPost": true
+  }
+}

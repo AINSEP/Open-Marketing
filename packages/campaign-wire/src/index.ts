@@ -13,13 +13,23 @@ export const campaignAdsSchema = localAd.array().max(20).refine(ads => {
 
 export const campaignRevisionSchema = z.int().nonnegative();
 export const campaignDailySpendCapSchema = moneySchema.refine(value => value.minorUnits > 0);
+/** Display only: no pause, budget or approval rule reads the target. */
+export const campaignTargetCostPerLeadSchema = campaignDailySpendCapSchema;
+/** The offer name as saved. It stays when the brand kit later drops that offer. */
+export const campaignOfferSchema = z.string().trim().min(1).max(2_000);
+const planExtras = {
+  targetCostPerLead: campaignTargetCostPerLeadSchema.describe("Target cost per lead for this campaign, shown beside the actual cost. It never pauses or limits spend."),
+  offer: campaignOfferSchema.describe("Name of the brand kit offer this campaign promotes."),
+};
 const localCampaignFields = { ...launchFields.pick({ name: true, objective: true, schedule: true }).shape,
   ads: campaignAdsSchema.describe("Complete list of ads when replacing campaign creative."), dailySpendCap: campaignDailySpendCapSchema.describe("Daily spend cap of the local paused campaign.") };
 const localState = z.enum(["draft", "paused"]);
 export { campaignMissingItemSchema };
 export const campaignRefSchema = z.strictObject({ campaignId: idSchema.describe("Saved local campaign ID."), expectedRevision: campaignRevisionSchema.describe("Revision from the latest campaign detail, or 0 if absent.") });
 export const duplicateCampaignSchema = z.strictObject({ campaignId: idSchema.describe("ID of the campaign to copy."), name: localCampaignFields.name.optional().describe("Name for the copy. Omit to derive it from the source name.") });
-const patch = z.strictObject({ ...localCampaignFields, dailySpendCap: localCampaignFields.dailySpendCap.nullable().describe("New daily cap for a paused plan, or null to clear it.") }).partial()
+const patch = z.strictObject({ ...localCampaignFields, dailySpendCap: localCampaignFields.dailySpendCap.nullable().describe("New daily cap for a paused plan, or null to clear it."),
+  targetCostPerLead: planExtras.targetCostPerLead.nullable().describe("New target cost per lead, or null to clear it. Omit to keep it."),
+  offer: planExtras.offer.nullable().describe("New offer name, or null to clear it. Omit to keep it.") }).partial()
   .refine(value => Object.keys(value).length > 0, "Change at least one setting").describe("Campaign settings to replace.");
 export const updateCampaignSchema = campaignRefSchema.extend({ patch });
 export const campaignEditReceiptSchema = z.strictObject({ campaignId: idSchema, revision: campaignRevisionSchema, localState });
@@ -40,5 +50,8 @@ export const campaignDetailSchema = campaignSummarySchema.extend({
   revision: campaignRevisionSchema.optional(), missing: campaignMissingItemSchema.array().max(3).optional(),
   countries: z.string().regex(/^[A-Z]{2}$/).array().max(20).optional(), ads: localCampaignFields.ads.optional(),
   targetAccountIds: idSchema.array().max(4).optional(), localState: localState.optional(),
+  targetCostPerLead: planExtras.targetCostPerLead.optional(), offer: planExtras.offer.optional(),
+  /** Ids the ad platform returned for this campaign; used to find its saved results. */
+  vendorReferences: z.string().max(1024).array().max(8).optional(),
 });
 export type CampaignDetail = z.infer<typeof campaignDetailSchema>;

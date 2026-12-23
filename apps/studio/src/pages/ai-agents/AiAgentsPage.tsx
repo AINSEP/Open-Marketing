@@ -1,8 +1,9 @@
-import { AgentDiagnosticRow, LocalCliAgentList, RemixIcon, useT } from '@jini-ai/ui';
+import { AgentDiagnosticRow, AgentIcon, LocalCliAgentList, RemixIcon, useT } from '@jini-ai/ui';
 import { Badge, Select } from '@jini-ai/ui-kit/react';
 import type { ReactNode } from 'react';
 import type { AssistantSettings } from '@open-marketing/contracts';
 import { PageTabs } from '../../shared/ui/PageTabs.js';
+import { RetryButton } from '../../shared/ui/RetryButton.js';
 import { pickerId, type Runtime } from '../../widgets/om-chat/index.js';
 import { useAgentRuntimes, type AgentRuntimeProps } from './ai-agents.hooks.js';
 import { cliDiagnostic, modelStatusLabel, pluginSetupHref, readinessLabel } from './runtime.rules.js';
@@ -11,6 +12,8 @@ import './ai-agents.css';
 const idleTest = { status: 'idle' } as const;
 // Jini requires this callback even when the host contributes no editable environment fields.
 function noEnvironmentFields() {}
+/** Jini ships the CLI brand marks and keeps a letter fallback for ids it has no artwork for. */
+function renderAgentIcon(agent: { id: string }) { return <AgentIcon id={agent.id} size={20} />; }
 
 /** Three tabs: local CLIs, server models, and the installed add-ons the host passes in. */
 export function AgentRuntimes(props: AgentRuntimeProps & { addons: ReactNode }) {
@@ -28,7 +31,7 @@ export function AgentRuntimes(props: AgentRuntimeProps & { addons: ReactNode }) 
             reasoningByAgentId: page.reasoning ? { [page.selectedId]: page.reasoning } : {} }}
           scopeLabel={t('Runs on the agent host.')} agentHandle="ai-agents-cli"
           onSelect={page.select} onModelChange={page.changeModel} onReasoningChange={page.changeReasoning}
-          cliEnvFields={[]} onEnvChange={noEnvironmentFields} agentTest={idleTest} onRescan={page.rescan} />}
+          cliEnvFields={[]} onEnvChange={noEnvironmentFields} agentTest={idleTest} onRescan={page.rescan} renderAgentIcon={renderAgentIcon} />}
         {unknown.length > 0 && <ul className="ai-runtime-list">{unknown}</ul>}
         {start}
       </div> },
@@ -45,7 +48,7 @@ export function AgentRuntimes(props: AgentRuntimeProps & { addons: ReactNode }) 
 function StartChat({ page }: { page: ReturnType<typeof useAgentRuntimes> }) {
   const t = useT();
   return <div className="ai-agents-actions">
-    {page.error && <p role="alert" className="error-notice">{page.error}</p>}
+    {page.error && <><p role="alert" className="error-notice">{page.error}</p><RetryButton onRetry={page.start} /></>}
     <button type="button" data-agent-element="ai-agents-start-chat" disabled={page.disabled} onClick={page.start}>{t('Start chat')}</button>
   </div>;
 }

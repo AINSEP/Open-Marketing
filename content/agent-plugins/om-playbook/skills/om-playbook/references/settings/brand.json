@@ -1,0 +1,9 @@
+{
+  "id": "brand",
+  "title": "Brand",
+  "summary": "Business name, offers, logo, colours, fonts and voice used in creative work.",
+  "status": "available",
+  "explanation": "Brand, under Create in the menu, holds the brand profile. Read the current draft and confirmed kit with om_brand_get. Save a complete profile as a new draft with om_brand_save_draft, then confirm that revision with om_brand_confirm once the owner agrees it is right. Write briefs and copy from om_brand_confirmed only.",
+  "tools": ["om_brand_get", "om_brand_save_draft", "om_brand_confirm", "om_brand_confirmed"],
+  "approval": "Saving a draft leaves the confirmed profile unchanged. Server policy decides whether a change needs an owner card."
+}

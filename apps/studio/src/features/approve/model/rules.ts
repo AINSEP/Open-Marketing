@@ -32,15 +32,40 @@ const groupedLaunchSchema = z.object({ tool: z.literal('om_campaign_deploy_pause
   campaign: neutralCampaignLaunchSchema,
   review: z.string().max(4096).optional(),
   calls: z.array(z.unknown()).min(1).max(4).optional(), validation: z.array(campaignValidationEvidenceSchema).max(4).default([]),
-  destinationReviews: z.array(z.object({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema,
+  destinationReviews: z.array(z.object({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema.optional(), lifetimeBudget: moneySchema.optional(),
     ages: z.object({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
+    gender: z.enum(['female', 'male']).optional(), interests: z.array(z.string().min(1).max(200)).min(1).max(10).optional(),
+    specialCategory: z.enum(['housing', 'employment', 'financial_services', 'politics']).optional(),
     geography: z.string().min(1).max(1400) }).nullable()).max(4).default([]) });
-export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly connection: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly geography?: string; readonly validation?: string }
+export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly connection: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly gender?: string; readonly interests?: string; readonly specialCategory?: string; readonly geography?: string; readonly validation?: string }
 
 function scheduleDates({ window, timezone, locale }: { window: { start: number; end: number }; timezone: string; locale: string }) {
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: timezone });
   return date.format(window.start) + ' → ' + date.format(window.end) + ' · ' + timezone;
 }
+
+const specialCategoryText = { housing: 'Special ad category: housing', employment: 'Special ad category: jobs',
+  financial_services: 'Special ad category: financial products and services', politics: 'Special ad category: elections and social issues' } as const;
+
+function audienceLabels({ review, t }: { review: { gender?: 'female' | 'male'; interests?: string[]; specialCategory?: keyof typeof specialCategoryText } | null | undefined; t: ReturnType<typeof useApprovalText> }) {
+  return {
+    specialCategory: review?.specialCategory ? t(specialCategoryText[review.specialCategory]) : undefined,
+    gender: review?.gender ? t(review.gender === 'female' ? 'Women only' : 'Men only') : undefined,
+    interests: review?.interests ? t('Interests: {interests}', { interests: review.interests.join(', ') }) : undefined,
+  };
+}
+
+/** A lifetime budget is one total, so it is never shown with a per-day figure. */
+function budgetLabel({ review, target, locale, t }: { review: { dailyBudget?: Amount; lifetimeBudget?: Amount } | null | undefined;
+  target: { dailyBudget?: Amount; lifetimeBudget?: Amount; expectedExposure: Amount }; locale: string; t: ReturnType<typeof useApprovalText> }) {
+  const lifetime = review?.lifetimeBudget ?? target.lifetimeBudget;
+  if (lifetime) return t('Lifetime budget: {budget} (total for the whole flight)', { budget: summaryMoney({ money: lifetime, locale, t }) });
+  return t('Daily budget: {budget} · Nominal flight estimate: {exposure}', {
+    budget: summaryMoney({ money: (review?.dailyBudget ?? target.dailyBudget)!, locale, t }),
+    exposure: summaryMoney({ money: target.expectedExposure, locale, t }),
+  });
+}
+type Amount = { currency: string; minorUnits: number };
 
 function expiryDate({ epoch, locale }: { epoch: number; locale: string }) {
   if (epoch > 8640000000000000) return String(epoch);
@@ -68,12 +93,10 @@ export function useLaunchSummary(required: { card: unknown; compact?: boolean })
       const review = destinationReviews[index];
       return { key: String(index), vendor: humanizeSkillCategory(target.pluginId), account: t('Account {account}', { account: target.accountId }),
         connection: humanizeSkillCategory(target.connectionId),
-        budgetText: t('Daily budget: {budget} · Nominal flight estimate: {exposure}', {
-          budget: summaryMoney({ money: review?.dailyBudget ?? target.dailyBudget, locale, t }),
-          exposure: summaryMoney({ money: target.expectedExposure, locale, t }),
-        }),
+        budgetText: budgetLabel({ review, target, locale, t }),
         state: t(review?.state === 'draft' ? 'Draft · non-serving' : review?.state === 'paused' ? 'Paused · non-serving' : 'Paused or draft · non-serving'),
         ages: review?.ages ? t('Ages {ages}', { ages: numbers.format(review.ages.min) + '–' + numbers.format(review.ages.max) }) : undefined,
+        ...audienceLabels({ review, t }),
         geography: review?.geography ? t('Geography: {geography}', { geography: review.geography }) : undefined,
         validation: validationLabel({ evidence: validation[index], compact: required.compact, t }) };
     }),
@@ -111,7 +134,7 @@ export function useActivationSummary({ card }: { card: unknown }) {
     campaign: input.campaignId, deployment: input.deploymentOperationId, account: provider + ' ' + activation.connectionId + ' / ' + activation.accountId,
   }), schedule: scheduleDates({ window: coverage, timezone: activation.timezone, locale }),
     expires: expiryDate({ epoch: checked.value.expiresAt, locale }),
-    budget: t('Configured daily budget: {budget}', { budget: money(activation.configuredBudget) })
+    budget: t(activation.budgetKind === 'lifetime' ? 'Lifetime budget: {budget} (total for the whole flight)' : 'Configured daily budget: {budget}', { budget: money(activation.configuredBudget) })
       + (input.budgetIncrease ? ' → ' + money(input.budgetIncrease.dailyBudget) : ''),
     spendCap: input.budgetIncrease && money(input.budgetIncrease.spendCap),
     ceilings: t('Maximum billed per day: {daily} · Maximum billed for flight: {flight}', { daily: money(activation.dailyCeiling), flight: money(activation.flightCeiling) }),

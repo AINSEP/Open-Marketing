@@ -9,19 +9,21 @@ import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.
 import { AgentRuntimes } from "../../pages/ai-agents/index.js";
 import { PlannedPage } from "../../pages/planned/index.js";
 import { CalendarPage } from "../../pages/calendar/index.js";
+import { AutomationsPage } from "../../pages/automations/index.js";
 import { OfficePage, useOfficeSaveNotice } from "../../pages/office/index.js";
 import { AudiencePage } from "../../pages/audience/index.js";
 import { ReportsPage } from "../../pages/reports/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
 import { BrandMark, type PageSection } from "../../shared/ui/index.js";
-import { useOperationReview, useShell } from "./Shell.hooks.js";
+import { alertChatOpener, useOperationReview, useShell } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { TopBar } from "./TopBar.js";
 import { useToggleSlot } from "./TopBar.hooks.js";
 import { LocalAccessSettings } from './LocalAccessSettings.js';
 import { Events } from "./Events.js";
-import { FormsSettings } from '../../pages/workspace-settings/index.js';
+import { BudgetAlertSettings, FormsSettings } from '../../pages/workspace-settings/index.js';
+import { ObservabilityPage } from '../../pages/observability/index.js';
 import { AppearancePicker } from "./AppearancePicker.js";
 import { ChartProviderPicker } from './ChartProviderPicker.js';
 import { useChartProviderPreference } from '../../features/chart-providers/index.js';
@@ -56,17 +58,20 @@ export function Shell(props: ShellProps) {
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
         {shell.target === "appearance" && <AppearancePicker appearance={shell.appearance} />}
         <DedicatedSettings shell={shell} host={props} />
+        {shell.target === "observability" && props.api.observability && <ObservabilityPage api={props.api} runtime={props.runtime} />}
         {shell.target === "browser" && <BrowserPage api={props.api} runtime={props.runtime} handoffOperationId={shell.handoffOperationId} />}
         {shell.target === "playground" && <Playground onOpenAssistant={shell.focusAssistant} onPrompt={shell.openPrompt} />}
         {shell.target === "settings" && shell.settingsReady && <ShellSettings shell={shell} host={props} chartPreference={chartPreference} />}
         {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={props.api} runtime={props.runtime} />} results={<><MeasurePage api={props.api} runtime={props.runtime} storage={props.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />}</>} />}
-        {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
+        {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime}
+          openChat={alertChatOpener({ session: props.session, focus: shell.focusAssistant })} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
         {shell.marketplaceTarget && <MarketplacePage target={shell.marketplaceTarget} />}
         {shell.plannedTarget && <PlannedPage target={shell.plannedTarget} />}
         {shell.target === "/audience" && <AudiencePage api={props.api} runtime={props.runtime} />}
         {shell.target === "/reports" && <ReportsPage api={props.api} runtime={props.runtime} charts={props.charts} siteProvider={chartPreference.provider} />}
         {shell.target === "/calendar" && <CalendarPage api={props.api} runtime={props.runtime} session={props.session} host={props.calendar} revision={props.addonRevision ?? props.reconnectVersion} />}
-        {(shell.target === "/docs" || shell.target === "/spreadsheets") && <OfficePage piece={shell.target === "/docs" ? "docs" : "spreadsheet"} api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
+        {shell.target === "/automations" && <AutomationsPage api={props.api} runtime={props.runtime} session={props.session} host={props.scheduler} revision={props.addonRevision ?? props.reconnectVersion} />}
+        {(shell.target === "/docs" || shell.target === "/spreadsheets") && <OfficePage piece={shell.target === "/docs" ? "docs" : "spreadsheet"} chartHost={props.charts?.host} siteProvider={chartPreference.provider} onAsk={shell.openPrompt} api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
         {shell.target === "/pdf" && <OfficePage piece="pdf" api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
         {shell.target === "/slides" && <OfficePage api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
         <WorkspaceRoute shell={shell} host={props} />
@@ -111,6 +116,9 @@ function ShellSettings({ shell, host, chartPreference }: {
   }];
   if (host.charts) contributions.push({
     id: 'chart-renderer', label: t('Chart renderer'), content: <ChartProviderPicker charts={host.charts} preference={chartPreference} />,
+  });
+  if (host.api.budgetAlerts) contributions.push({
+    id: 'budget-alerts', label: t('Budget alerts'), content: <BudgetAlertSettings api={host.api} runtime={host.runtime} />,
   });
   if (shell.allowanceTab) contributions.push({ id: 'allowance', label: t('Allowance'), content: allowance });
   return <SettingsSections language={<WorkspaceLanguage {...host.language} />} contributions={contributions}

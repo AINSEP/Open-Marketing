@@ -12,11 +12,17 @@ export const marketplaceNavigationTargetSchema = z.enum(["/marketplace/creators"
 export type MarketplaceNavigationTarget = z.infer<typeof marketplaceNavigationTargetSchema>;
 /** Every page a user can open; assistant navigation accepts exactly this set (one schema, no second list). */
 /** Pages the sidebar shows before they open: each renders a layout sketch and a Soon note. */
-export const plannedNavigationTargetSchema = z.enum(["/connect", "/inbox", "/automations"]);
+export const plannedNavigationTargetSchema = z.enum(["/connect", "/inbox"]);
 export type PlannedNavigationTarget = z.infer<typeof plannedNavigationTargetSchema>;
 
-export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents"), z.literal("/calendar"), z.literal("/slides"), z.literal("/docs"), z.literal("/spreadsheets"), z.literal("/pdf"), z.literal("/audience"), z.literal("/reports"), z.enum(["/settings/forms", "/settings/brand", "/settings/messaging"])]);
+export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("observability"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents"), z.literal("/calendar"), z.literal("/automations"), z.literal("/slides"), z.literal("/docs"), z.literal("/spreadsheets"), z.literal("/pdf"), z.literal("/audience"), z.literal("/reports"), z.enum(["/settings/forms", "/settings/brand", "/settings/messaging"])]);
 export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
+/** The Scheduler agent plugin's trusted fragment, shown as the Automations page. */
+export const schedulerPageSchema = z.strictObject({
+  html: z.string().max(1_048_576),
+  assets: z.array(z.string().regex(/^\/api\/addons\/v1\/scheduler-assets\/[A-Za-z0-9_./-]{1,300}$/).refine(path => !path.split("/").includes(".."), "Asset paths stay inside the plugin")).max(32),
+});
+export type SchedulerPage = z.infer<typeof schedulerPageSchema>;
 /** The Calendar agent plugin's trusted fragment: inert HTML plus the asset URLs the server will serve for it. */
 export const calendarPageSchema = z.strictObject({
   html: z.string().max(1_048_576),
@@ -33,7 +39,7 @@ export const officePageSchema = z.strictObject({
 export type OfficePage = z.infer<typeof officePageSchema>;
 /** One read from an Office page, including local preview bytes. Saved edits run through the Office tools. */
 export const officeCommandSchema = z.strictObject({
-  name: z.enum(["deck.get", "deck.list", "deck.open", "deck.present", "deck.save", "deck.preview", "deck.capture", "deck.image", "deck.chart", "deck.export", "doc.list", "doc.get", "sheet.list", "sheet.get", "pdf.read", "pdf.inspect", "pdf.preview", "pdf.viewerAsset", "office.library"]),
+  name: z.enum(["deck.get", "deck.list", "deck.open", "deck.present", "deck.save", "deck.preview", "deck.capture", "deck.image", "deck.chart", "deck.export", "doc.list", "doc.get", "sheet.list", "sheet.get", "pdf.read", "pdf.inspect", "pdf.preview", "pdf.viewerAsset", "pdf.find", "office.library"]),
   input: z.record(z.string(), z.unknown()),
 });
 export type OfficeCommand = z.infer<typeof officeCommandSchema>;
@@ -354,3 +360,4 @@ export const toolOperationSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("unknown"), operationId: idSchema, error: appErrorSchema }),
 ]);
 export type ToolOperation = z.infer<typeof toolOperationSchema>;
+export * from './budget-alerts.js';

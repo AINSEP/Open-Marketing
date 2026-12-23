@@ -25,12 +25,21 @@ export async function catalog({ ctx }) {
   assert.equal(off.length, 0, 'Bundled packages are disabled (' + off.join(', ') + ')');
 }
 
-async function gear({ page }) {
+async function connectedChat({ page }) {
   // The connected snapshot hydrates the transcript and can remount the menu.
   // The sidebar label is hidden when the rail is collapsed (narrow viewports), so wait for the state, not the visible text.
   await page.locator('#studio-sidebar[data-connection-state="connected"]').waitFor({ state: 'attached' });
   await openChat({ page });
+}
+
+async function gear({ page }) {
+  await connectedChat({ page });
   await page.getByRole('button', { name: 'Chat settings' }).click();
+}
+
+/** The API keys button in the chat header. @param {{ page: import('playwright-core').Page }} required */
+export function keysOpener({ page }) {
+  return page.locator('#om-chat').getByRole('button', { name: 'API keys', exact: true });
 }
 
 export async function showSettings({ page }) {
@@ -75,8 +84,8 @@ export async function watch({ page }) {
 
 /** @param {{ page: import('playwright-core').Page }} required */
 export async function keysDialog({ page }) {
-  const settings = await showSettings({ page });
-  await settings.getByRole('button', { name: 'API keys' }).click();
+  await connectedChat({ page });
+  await keysOpener({ page }).click();
   const modal = page.getByRole('dialog', { name: 'API keys' });
   await modal.getByRole('heading', { name: 'OpenAI', exact: true }).waitFor();
   return modal;
@@ -95,12 +104,12 @@ export async function apiKeys({ ctx }) {
   await page.keyboard.press('Tab');
   assert(await modal.evaluate(element => element.contains(document.activeElement)), 'API keys dialog leaked keyboard focus');
   await modal.getByRole('button', { name: 'Close API keys' }).click();
-  await page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'API keys' }).click();
+  await keysOpener({ page }).click();
   await form.getByText('Saved', { exact: true }).waitFor();
   assert.equal(await input.inputValue(), '', 'Saved key populated the dialog');
   await input.fill('sk-e2e-unsaved-fixture');
   await modal.getByRole('button', { name: 'Close API keys' }).click();
-  await page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'API keys' }).click();
+  await keysOpener({ page }).click();
   await form.getByText('Saved', { exact: true }).waitFor();
   assert.equal(await input.inputValue(), '', 'Closing the dialog retained an unsaved secret');
   assert(!(await page.content()).includes(secret), 'Saved secret leaked into the page');

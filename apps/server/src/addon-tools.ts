@@ -260,9 +260,15 @@ export async function loadAddonToolSources(required: { context: CallContext; dep
                 const metadata = addonSkillMetadata.safeParse(skill);
                 return metadata.success ? [metadata.data] : [];
             });
-            const description = [sourceKinds[addon.kind] + ': ' + addon.name + ' (' + addon.id + ')',
+            // Search indexes only the text before the first section heading, so the add-on's own words go first.
+            const lead = [sourceKinds[addon.kind] + ': ' + addon.name + ' (' + addon.id + ')', addon.description,
                 skills.length ? 'Pass the skill name in input.skill. For an agent plugin, pass input.file to read one references/ file (.md or .json) that the instructions name. Skills: ' + skills.map(skill => skill.name).join(', ') : '',
-                ...skills.map(skill => skill.description), addon.description].filter(Boolean).join('\n').slice(0, 4096);
+                ...skills.map(skill => skill.description)].filter(Boolean).join('\n');
+            const sections = '\nUse when: The task involves this add-on and you need its instructions before acting.'
+                + '\nReturns: The add-on’s instructions, or the one reference file you asked for.'
+                // Named so that no two add-on tools end with the same sentence.
+                + `\nFails when: ${addon.name} is switched off or its instructions cannot be read.`;
+            const description = lead.slice(0, 4096 - sections.length) + sections;
             const parsed = parseBoundary({ schema: addonToolSourceSchema, input: { id: sourceName({ addon }), name: sourceName({ addon }),
                 kind: addon.kind, addonId: addon.id, description,
                 revision: addon.revision, effects: ['read'], inputSchema: z.toJSONSchema(addonGuidanceInput, { io: 'input' }) } });

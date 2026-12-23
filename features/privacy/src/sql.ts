@@ -3,7 +3,7 @@ import { epochSchema, idSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, Outcome, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { PrivacyRepoPort } from "./ports.js";
 import type { ErasurePhase, ErasureRequest } from "./types.js";
-import { boundary, checkCreate, checkTransition, failure, parseRequest, sameRecord, validateInput } from "./validation.js";
+import { boundary, checkCreate, checkTransition, failure, parseRequest, sameRecord, unfinishedPage, validateInput, validateList } from "./validation.js";
 
 type Stored = { request: ErasureRequest; version: number };
 type Input = { context: CallContext; request: ErasureRequest };
@@ -39,7 +39,24 @@ export function createSqlPrivacyRepo(required: { unitOfWork: UnitOfWork }): Priv
       if (!parsed.ok) return parsed;
       return boundary({ work: () => required.unitOfWork.transaction({ work: ({ session }) => updateRequest({ session, context: input.context, request: parsed.value, expectedPhase: input.expectedPhase, options }) }) });
     },
+    async listUnfinished(input, options) {
+      const invalid = validateList({ ...input, options });
+      if (invalid) return invalid;
+      return boundary({ work: () => required.unitOfWork.transaction({ work: ({ session }) => listRequests({ session, ...input }) }) });
+    },
   };
+}
+const listedSchema = z.strictObject({ request_id: idSchema, payload: z.string().max(256 * 1024) });
+const listedStatusSchema = z.object({ status: z.string() });
+/** Status lives in the JSON payload, so completed rows are dropped after the page is read. */
+async function listRequests(required: { session: SqlSession; context: CallContext; limit: number; afterRequestId?: string }): Promise<Outcome<{ requestIds: string[]; next?: string }>> {
+  const { context, session, limit } = required;
+  const result = await session.query({ text: "SELECT request_id, payload FROM privacy_request WHERE owner_id=$1 AND workspace_id=$2 AND request_id>$3 ORDER BY request_id LIMIT $4",
+    values: [context.scope.ownerId, context.scope.workspaceId, required.afterRequestId ?? "", limit] });
+  const rows = z.array(listedSchema).safeParse(result.rows);
+  if (!rows.success) return failure({ code: "unavailable", message: "Invalid stored erasure row" });
+  return { ok: true, value: unfinishedPage({ limit, rows: rows.data.map(row => ({ requestId: row.request_id,
+    status: listedStatusSchema.parse(JSON.parse(row.payload)).status })) }) };
 }
 function validateWrite(required: Input & { options?: CallOptions }): Outcome<ErasureRequest> {
   return validateInput({ context: required.context, id: required.request?.requestId, options: required.options }) ?? parseRequest(required);

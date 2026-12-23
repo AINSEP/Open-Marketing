@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { AdSpendCap } from "../index.js";
-import { capDecision } from "../src/ad-spend-cap.js";
+import { adSpendCapView, capDecision } from "../src/ad-spend-cap.js";
 
 const DAY_MS = 86_400_000;
 const NOW = Date.parse("2026-12-03T00:00:00Z");
@@ -83,4 +83,33 @@ it("uses the bound owner calendar when partitioning a half-open spend window", (
   allowed: false, period: "monthly", remaining: 6001, needed: 6002,
   message: "Workspace monthly ad-spend cap: 60.01 USD left on 2026-12; this needs 60.02 USD",
  });
+});
+
+it("limits a Monday-to-Sunday week only when a weekly cap is set", () => {
+ const candidate = exposure({ amount: 6000 });
+ const monday = Date.parse("2026-11-30T00:00:00Z");
+ const reservations = [exposure({ amount: 8000, start: monday, end: monday + DAY_MS })];
+ const input = { ...base, reservations, candidate };
+ const limits = cap({ daily: 8000, monthly: 100000 });
+ const weekly = ({ minorUnits }: { minorUnits: number }) => ({ ...limits, weekly: { minorUnits, currency: "USD" } });
+ expect(capDecision({ ...input, cap: limits })).toEqual({ allowed: true });
+ expect(capDecision({ ...input, cap: weekly({ minorUnits: 14000 }) })).toEqual({ allowed: true });
+ expect(capDecision({ ...input, cap: weekly({ minorUnits: 13999 }) })).toEqual({ allowed: false, period: "weekly", remaining: 5999, needed: 6000,
+  message: "Workspace weekly ad-spend cap: 59.99 USD left on the week of 2026-11-30; this needs 60.00 USD" });
+});
+
+it("ignores last month's part of the week when no weekly cap is set", () => {
+ const euros = exposure({ amount: 100, start: Date.parse("2026-11-30T00:00:00Z"), end: Date.parse("2026-12-01T00:00:00Z") });
+ const reservations = [{ ...euros, amount: { ...euros.amount, currency: "EUR" } }];
+ const limits = cap({ daily: 8000, monthly: 100000 });
+ const view = { ...base, now: NOW, reservations, cap: limits };
+ expect(adSpendCapView(view)).toMatchObject({ ok: true, value: { usedToday: { minorUnits: 0 }, usedThisMonth: { minorUnits: 0 } } });
+ expect(adSpendCapView({ ...view, cap: { ...limits, weekly: { minorUnits: 100, currency: "USD" } } }).ok).toBe(false);
+});
+
+it("counts a lifetime budget in full against the daily cap and says why", () => {
+ const candidate = { ...exposure({ amount: 6001 }), dailyCeiling: { minorUnits: 6001, currency: "USD" }, lifetimeBudget: true as const };
+ const input = { ...base, cap: cap({ daily: 6000, monthly: 20000 }), candidate };
+ expect(capDecision(input)).toMatchObject({ allowed: false, period: "daily", needed: 6001,
+  message: expect.stringContaining("A lifetime budget can be spent in one day, so it counts in full against the daily cap. Raise the cap or use a daily budget.") });
 });

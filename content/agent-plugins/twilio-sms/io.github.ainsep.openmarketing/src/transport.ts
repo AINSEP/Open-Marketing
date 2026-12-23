@@ -1,3 +1,4 @@
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { buildAuthorizationHeader, resolveRequestTarget } from "@jini-ai/integrations/credentialed-http";
 import { epochSchema, parseBoundary } from "@open-marketing/contracts";
 import type { AppError, CallOptions, Outcome } from "@open-marketing/contracts";
@@ -118,20 +119,10 @@ function httpFailure(required: { status: number; invocation: TwilioInvocation })
 /** Enforce bytes before JSON parsing, independent of Content-Length. @complexity O(b), b<=64KiB. */
 export async function readBody(required: { response: Response }): Promise<Outcome<unknown>> {
   if (!required.response.body) return failure({ code: "protocol_mismatch" });
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 65536) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      chunks.push(chunk.value);
-    }
-    return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown };
-  } catch { return failure({ code: "protocol_mismatch" }); }
-  finally { reader.releaseLock(); }
+    const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: 65536, result: "details" });
+    return { ok: true, value: JSON.parse(text) as unknown };
+  } catch (error) { return failure({ code: error instanceof ResponseLimitExceededError ? "limit_exceeded" : "protocol_mismatch" }); }
 }
 
 /** Context IDs and outcome only; host owns durable pre-egress audit. @complexity O(1). */

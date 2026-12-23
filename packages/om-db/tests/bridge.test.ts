@@ -419,7 +419,7 @@ it('reports only an allowlisted underlying error class', async () => {
     const events: unknown[] = [];
     try {
         await expect(withTransaction({ pool: fixture.pool as PgPool, work: tx => tx.query({ text: 'SELECT * FROM nonexistent_secret_table' }) }, { observer: event => events.push(event) })).rejects.toMatchObject({ code: 'transaction_failed' });
-        expect(events).toContainEqual({ operation: 'query', status: 'failed', errorClass: 'SqliteError' });
+        expect(events).toContainEqual({ operation: 'query', status: 'failed', errorClass: 'SqliteError.SQLITE_ERROR' });
         expect(JSON.stringify(events)).not.toContain('nonexistent_secret_table');
     } finally { fixture.close(); }
 });

@@ -9,5 +9,9 @@ export const manualLeadProfileSchema = z.strictObject({
 export const manualLeadAddSchema = manualLeadProfileSchema.extend({
   email: z.email().trim().max(320).optional().describe('Contact’s email address. Provide email or phone.'),
   phone: z.string().trim().min(4).max(128).optional().describe('National or international number. Provide phone or email.'),
-}).refine(value => value.email !== undefined || value.phone !== undefined, "Enter an email or a phone number.");
+  kind: z.enum(['manual', 'call', 'booking']).optional().describe('Use call for a phone enquiry or booking for a booking enquiry. Defaults to manual.'),
+  enquiredAt: z.iso.datetime({ offset: true }).optional()
+    .describe('When the call or booking happened, with its time zone, for example 2026-05-04T14:30:00+02:00. Only for call or booking. Defaults to now.'),
+}).refine(value => value.email !== undefined || value.phone !== undefined, "Enter an email or a phone number.")
+  .refine(value => value.enquiredAt === undefined || value.kind === 'call' || value.kind === 'booking', { message: "An enquiry time needs a call or a booking.", path: ['enquiredAt'] });
 export type ManualLeadAdd = z.infer<typeof manualLeadAddSchema>;

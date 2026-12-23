@@ -162,7 +162,7 @@ function errorMessage({ error }: { error: unknown }): string {
 }
 
 const fileQuery = z.strictObject({ search: z.string().trim().max(240).default(''), trash: z.boolean().default(false) });
-type SavedFile = { ref: string; row: { title: string }; revision: number; trashed: boolean };
+type SavedFile = { ref: string; row: { title: string; updatedAt?: number }; revision: number; trashed: boolean };
 
 /** Answer the file lists on the Docs and Spreadsheets pages. */
 export async function officeFileList({ value, list }: { value: unknown;
@@ -171,7 +171,8 @@ export async function officeFileList({ value, list }: { value: unknown;
     const wanted = search.toLocaleLowerCase();
     const { items } = await list({ includeTrashed: trash });
     return { items: items.filter(({ row, trashed }) => trashed === trash && row.title.toLocaleLowerCase().includes(wanted))
-        .slice(0, 500).map(({ ref, row, revision, trashed }) => ({ id: ref, title: row.title, revision, trashed })) };
+        .slice(0, 500).map(({ ref, row, revision, trashed }) => ({ id: ref, title: row.title, revision, trashed,
+            ...(row.updatedAt === undefined ? {} : { updatedAt: row.updatedAt }) })) };
 }
 
 export function readOfficeDocument({ documents, command }: { documents: ReturnType<typeof bindOfficeDocuments>;
@@ -185,8 +186,8 @@ export function readOfficeDocument({ documents, command }: { documents: ReturnTy
 }
 
 export function readOfficeLibrary({ context, value, listLibrary }: { context: CallContext; value: unknown; listLibrary: ReturnType<typeof listOfficeLibrary> }) {
-    const input = z.strictObject({ kind: z.enum(['word', 'sheet', 'pdf']), cursor: idSchema.optional() });
-    const patterns = { word: /\.docx?$/iu, sheet: /\.(csv|tsv|xlsx)$/iu, pdf: /\.pdf$/iu };
+    const input = z.strictObject({ kind: z.enum(['word', 'sheet', 'pdf', 'slides', 'image']), cursor: idSchema.optional() });
+    const patterns = { word: /\.docx?$/iu, sheet: /\.(csv|tsv|xlsx)$/iu, pdf: /\.pdf$/iu, slides: /\.pptx$/iu, image: 'image' as const };
     return officeToolAttempt({ work: () => {
         const { kind, cursor } = input.parse(value);
         return listLibrary({ context, pattern: patterns[kind], cursor });

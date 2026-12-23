@@ -60,10 +60,12 @@ it('searches the Docs page list by name and keeps Trash apart', async () => {
         for (const title of ['Launch brief', 'Media plan', 'Old brief']) await docs.create({ title, markdown: '' });
         await docs.trash({ ref: 'old-brief' as DocRef, expectedRevision: 1 });
         const list = (value: { search?: string; trash?: boolean }) => readOfficeDocument({ documents, command: { id: 'doc.list', context, value } });
-        const brief = { id: 'brief', title: 'Launch brief', revision: 1, trashed: false };
-        expect(await list({})).toEqual({ ok: true, value: { items: [brief, { id: 'plan', title: 'Media plan', revision: 1, trashed: false }] } });
+        // The page shows when each document last changed.
+        const updatedAt = expect.any(Number);
+        const brief = { id: 'brief', title: 'Launch brief', revision: 1, trashed: false, updatedAt };
+        expect(await list({})).toEqual({ ok: true, value: { items: [brief, { id: 'plan', title: 'Media plan', revision: 1, trashed: false, updatedAt }] } });
         expect(await list({ search: 'BRIEF' })).toEqual({ ok: true, value: { items: [brief] } });
-        expect(await list({ trash: true })).toEqual({ ok: true, value: { items: [{ id: 'old-brief', title: 'Old brief', revision: 2, trashed: true }] } });
+        expect(await list({ trash: true })).toEqual({ ok: true, value: { items: [{ id: 'old-brief', title: 'Old brief', revision: 2, trashed: true, updatedAt }] } });
     } finally {
         native.close();
     }

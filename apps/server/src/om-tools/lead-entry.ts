@@ -12,16 +12,19 @@ export function leadEntryDefinitions({ leadEntry }: { leadEntry?: LeadEntry }) {
     if (!leadEntry) return [];
     return [
         { ...serviceDefinition({ name: 'om_leads_add', capability: `Add one person to the lead inbox by hand.
-Use when: You have the person's name and email or phone number to record as a new enquiry.
+Use when: You have the person's name and email or phone number to record as a new enquiry, phone call or booking.
 Don't use when: You have an attached spreadsheet of leads — use om_leads_import instead.
-Arguments: Enter the original source and declared consent. Use unknown unless the contact's consent is known.
+Arguments: Enter the original source and declared consent. Use unknown unless the contact's consent is known. For a phone call or booking
+set kind, and set enquiredAt with its time zone unless it happened just now. Such a lead is linked to a campaign only when the same
+email or phone belongs to someone who clicked an ad through to a tracked page in the 30 days before that time. A caller who never
+visited a tracked page can't be linked to a campaign, so don't promise it.
 Returns: The new lead with leadId and revision. Use leadId to read it, change its stage or add tags. The lead has no tags until you call om_leads_tag_add once for each tag.
 Side effects: Stores a lead and its identity locally. Declared consent conveys no authority to send or share.
-Fails when: The contact already has a lead (conflict), processing is blocked (forbidden), or identity is invalid (invalid_input)`,
+Fails when: The contact already has a lead (conflict), processing is blocked (forbidden), the enquiry time is in the future (invalid_input), or identity is invalid (invalid_input)`,
             policy: 'write', schema: manualLeadAddSchema, invoke: ({ context, value, operationId, signal }) => operationId
                 ? leadEntry.add({ context, row: value, sourceId: JSON.stringify(['lead-add', operationId]) }, { signal })
                 : Promise.resolve(localFailure({ code: 'invalid_input', message: 'Lead operation ID is required.' })) }),
-            search: { keywords: ['new enquiry', 'add prospect', 'manual lead'],
+            search: { keywords: ['new enquiry', 'add prospect', 'manual lead', 'phone call', 'booking'],
                 queries: ['Put this new enquiry in the lead inbox.', 'Can you add this person as a lead?'] } },
         { ...serviceDefinition({ name: 'om_leads_import', capability: `Import leads from a workspace CSV, TSV or XLSX spreadsheet.
 Use when: You have lead rows or a workspace file with name, source and email or phone columns.

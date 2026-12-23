@@ -70,6 +70,7 @@ const tabChecks = {
   activity: ({ scope }) => exact({ scope, text: 'Your jobs, approvals, and outcomes will appear here.' }).waitFor(),
   localAccess: ({ scope }) => scope.getByRole('radio', { name: /^Open:/, checked: true }).waitFor(),
   chartRenderer: ({ scope }) => scope.getByRole('combobox', { name: 'Chart renderer', exact: true }).waitFor(),
+  budgetAlerts: ({ scope }) => scope.getByRole('region', { name: 'Pause campaigns on budget alerts', exact: true }).waitFor(),
   allowance: ({ scope }) => scope.getByRole('heading', { name: 'Paid sending', exact: true }).waitFor(),
   language: ({ scope }) => scope.locator('[data-agent-element="settings-language-option-en"][aria-checked=true]').waitFor(),
   async developer({ scope }) {
@@ -81,11 +82,12 @@ const tabChecks = {
     await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
     await scope.getByRole('list').first().waitFor();
   },
-  async noSkills({ scope, canvas }) {
-    await scope.getByRole('heading', { name: 'No skills installed', exact: true }).waitFor();
+  // Skills that come with agent plugins are listed outside the tabs, and they replace the empty message.
+  async builtInSkills({ scope, canvas }) {
+    await canvas.getByRole('region', { name: 'Built in', exact: true }).getByRole('listitem').first().waitFor();
+    assert.equal(await canvas.getByRole('heading', { name: 'No skills installed', exact: true }).count(), 0);
     assert.equal(await scope.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
-    await scope.getByRole('button', { name: 'Add a skill', exact: true }).click();
-    await canvas.getByRole('tab', { name: 'Add', selected: true }).waitFor();
+    await mountTab({ scope: canvas, id: 'add' });
   },
   add: ({ scope }) => notEnabled({ target: scope.getByRole('button', { name: 'Install', exact: true }), label: 'Unstaged install' }),
   advanced: ({ scope }) => scope.getByRole('button', { name: 'Refresh mail providers', exact: true }).waitFor(),
@@ -144,7 +146,7 @@ const plannedNote = async ({ scope }) => {
   await scope.getByRole('note').filter({ hasText: /^Soon This page is not open yet\.$/ }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 1, 'Planned page lost its layout sketch');
 };
-for (const route of ['/inbox', '/automations']) routeChecks[route] = plannedNote;
+routeChecks['/inbox'] = plannedNote;
 // Audience and Reports are open pages: their own list or empty state, never a planned sketch.
 routeChecks['/audience'] = async ({ scope }) => {
   await scope.getByRole('search').waitFor();
@@ -154,10 +156,25 @@ routeChecks['/reports'] = async ({ scope }) => {
   await scope.getByRole('region', { name: 'Saved reports' }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Reports fell back to a planned sketch');
 };
+// Observability is recording, and each view it switches to settles on its table or its empty note.
+routeChecks.observability = async ({ scope }) => {
+  const settled = () => scope.getByRole('table').or(scope.getByText('Nothing has been timed in this range yet.', { exact: true })).first().waitFor();
+  await settled();
+  const requests = scope.getByRole('button', { name: 'Requests', exact: true });
+  await requests.click();
+  await requests.and(scope.locator('[aria-pressed="true"]')).waitFor();
+  await settled();
+  assert.equal(await scope.getByText('Timings are not being recorded right now.').count(), 0, 'Observability is not recording');
+};
 // Calendar is the Calendar agent plugin's own page: its mounted fragment, or a note that sends the owner to Agent Plugins.
 routeChecks['/calendar'] = async ({ scope }) => {
   await scope.locator('section.jini-calendar, .om-calendar__problem').first().waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Calendar fell back to a planned sketch');
+};
+// Automations is the Scheduler agent plugin's own page, or the same kind of note.
+routeChecks['/automations'] = async ({ scope }) => {
+  await scope.locator('section.jini-scheduler, .om-automations__problem').first().waitFor();
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Automations fell back to a planned sketch');
 };
 // Slides is Jini Office's own page. A problem note is a failure here: Office is on by default, so its gallery must mount.
 routeChecks['/slides'] = async ({ scope }) => {

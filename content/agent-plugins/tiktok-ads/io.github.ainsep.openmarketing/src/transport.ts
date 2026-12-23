@@ -1,4 +1,4 @@
-import { createDeadlineSignal } from "@jini-ai/platform/fetch-with-timeout";
+import { createDeadlineSignal, readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { z } from "zod";
 import { callContextSchema, idSchema, parseBoundary, parseExactIntegerJson, serviceContextSchema } from "@open-marketing/contracts";
 import type { CallOptions, ObserverPort, Outcome, PluginCapabilityDependencies } from "@open-marketing/contracts";
@@ -122,24 +122,14 @@ function checkFence(required: { input: TikTokEgressRequest; signal: AbortSignal 
  */
 async function readBody(required: { response: Response }): Promise<Outcome<unknown>> {
   if (!required.response.body) return failure({ code: "protocol_mismatch", message: "TikTok response is empty" });
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      size += chunk.value.byteLength;
-      if (size > maxBytes) {
-        await reader.cancel();
-        return failure({ code: "limit_exceeded", message: "TikTok response exceeds 1 MiB" });
-      }
-      chunks.push(chunk.value);
-    }
-    const parsed = parseExactIntegerJson({ text: new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)) });
+    const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: maxBytes, strictUtf8: true, result: "details" });
+    const parsed = parseExactIntegerJson({ text });
     return parsed.ok ? parsed : failure({ code: "protocol_mismatch", message: "TikTok response is incomplete or invalid JSON" });
-  } catch { return failure({ code: "protocol_mismatch", message: "TikTok response is incomplete or invalid JSON" }); }
-  finally { reader.releaseLock(); }
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded", message: "TikTok response exceeds 1 MiB" });
+    return failure({ code: "protocol_mismatch", message: "TikTok response is incomplete or invalid JSON" });
+  }
 }
 
 /** Shared GET edge for existing reads and canonical handlers. Caller owns the invocation deadline.

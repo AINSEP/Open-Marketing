@@ -5,6 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, 
 import { mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { performance } from "node:perf_hooks";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claimSingleInstanceLock } from "@jini-ai/desktop-host";
 import { createElectronShellPort } from "@jini-ai/desktop-host/electron";
@@ -42,7 +43,7 @@ const pickFolder: NonNullable<ElectronEffects['pickFolder']> = ({ window }) => c
 }).openFolderDialog({});
 
 /** Local-only log under the app's logs path; created on first use because getPath("logs") needs no ready event. */
-const log = createDesktopLog({
+const logTarget = {
  directory: app.getPath("logs"),
  now: () => new Date(),
  files: {
@@ -52,7 +53,9 @@ const log = createDesktopLog({
   rename: ({ from, to }) => { renameSync(from, to); },
   remove: ({ path }) => { rmSync(path, { force: true }); },
  },
-});
+} satisfies Parameters<typeof createDesktopLog>[0];
+const log = createDesktopLog(logTarget);
+const serverLog = createDesktopLog(logTarget, { name: "server" });
 
 const openLogFolder = () => { void shell.openPath(app.getPath("logs")); };
 
@@ -154,10 +157,20 @@ const studioDevUrl = !app.isPackaged && process.env.OM_STUDIO_DEV_URL ? process.
 const studioDevServer = () => studioDevUrl ? { OM_STUDIO_DEV_URL: studioDevUrl } : {};
 const serverDevLoader = studioDevUrl && process.env.OM_DEV_SERVER_LOADER;
 
-/** Only source launches forward the opt-in trace configuration to the local server. */
+/** Source launches may opt into a full trace. Every other launch keeps the local metadata log. */
 function localTraceEnvironment() {
  const { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV } = process.env;
- if (app.isPackaged || !OM_TRACE_PATH) return {};
+ if (app.isPackaged || !OM_TRACE_PATH) {
+  // A full or read-only disk must not stop the app from starting.
+  try {
+   const directory = app.getPath("logs");
+   mkdirSync(directory, { recursive: true, mode: 0o700 });
+   return { OM_TRACE_PATH: join(directory, "trace.sqlite"), OM_TRACE_CAPTURE: "metadata" };
+  } catch {
+   log.error({ message: "The local trace log folder could not be created; starting without it" });
+   return {};
+  }
+ }
  return { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV: studioDevUrl ? 'development' : NODE_ENV };
 }
 
@@ -217,6 +230,11 @@ async function start(): Promise<void> {
   checkForUpdates: () => { void updates?.checkNow(); },
   openExternal: ({ url }) => { void shell.openExternal(url); },
   openLogsFolder: openLogFolder,
+  ...(process.env.OM_MODE === "remote" ? {} : { openInBrowser: () => {
+   void desktop?.signInLink().then(url => url ? shell.openExternal(url) : undefined)
+    // The error may quote the link, so it is not logged.
+    .catch(() => log.error({ message: "could not open the sign-in link" }));
+  } }),
  } })));
  const env = app.isPackaged ? { ...process.env, ...packagedEnv({ resourcesPath: process.resourcesPath, home: app.getPath("home") }, { platform: process.platform }) } : process.env;
  const composed = composeDesktop({
@@ -235,6 +253,7 @@ async function start(): Promise<void> {
    schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); },
    now: () => performance.now(),
    log: ({ message }) => log.error({ message }),
+   logServer: ({ line }) => serverLog.info({ message: line }),
   },
   electron: {
    pickFolder,

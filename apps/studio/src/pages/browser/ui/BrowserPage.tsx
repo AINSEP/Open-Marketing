@@ -5,6 +5,7 @@ import { useId } from 'react';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { browserCompanion, type BrowserCompanion } from '../../../shared/ui/browser-onboarding.rules.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
+import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { useBrowserPage } from '../model/browser.hooks.js';
 import type { BrowserFieldRow, BrowserPageModel, BrowserPageProps, BrowserPostingAccountRow, BrowserSiteRow, BrowserTabRow } from '../model/browser.hooks.js';
 import './browser.css';
@@ -20,6 +21,7 @@ function BrowserContent(props: BrowserPageProps) {
   return <div className="om-browser">
     <StatusCard page={page} />
     {page.error && <p role="alert" className="error-notice">{page.error}</p>}
+    {page.retry && <RetryButton onRetry={page.retry} />}
     {companion && <CompanionCard {...companion} />}
     {page.ready && <TabsCard page={page} />}
     {page.postingAccounts.length > 0 && <PostingAccountsCard rows={page.postingAccounts} />}

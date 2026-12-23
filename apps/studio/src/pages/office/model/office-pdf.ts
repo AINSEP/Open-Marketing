@@ -3,13 +3,13 @@ import { z } from 'zod';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 import { pdfUiSlots } from '../ui/PdfUiSlots.js';
 import { officePageAsset } from './office-assets.js';
+import { librarySignals, listLibraryFiles, uploadLibraryFiles } from './office-library.js';
 import {
-    downloadOfficeFile, failure, openOfficeRecord, readOfficePiece, requireValue, runOfficeTool,
+    downloadOfficeFile, failure, openOfficeRecord, readOfficePiece, runOfficeTool,
     type PieceAdapter, type PieceConnection, type PieceScope,
 } from './office-piece.js';
 
 const pdfResult = z.object({ libraryId: z.string(), name: z.string(), path: z.string() });
-const pdfList = z.object({ items: z.array(z.object({ id: z.string(), name: z.string(), created: z.string() })), cursor: z.string().nullable() });
 const target = z.object({ id: z.string() });
 /** Chat calls that can add, rename or remove a Library PDF. Page edits always save a new file. */
 export const pdfListWrites = /^(?:.*__)?om_(?:pdf_(?!(?:list|inspect|extract|find_text)$)[a-z_]{1,40}|media_(?!(?:list|evidence)$)[a-z_]{1,40}|(?:doc|sheet|deck)_export)$/;
@@ -28,7 +28,7 @@ export async function connectPdf(connection: PieceConnection) {
         invoke: async () => undefined,
         async mount(scope: PieceScope) {
             await import('@jini-ai/office/pdf/styles.css');
-            const changed = signals();
+            const changed = librarySignals();
             const ports = pdfPorts({ ...connection, signal: scope.signal, scope, changed });
             const page = await loadPdfPage(ports);
             const open = z.function({ input: [z.string(), z.string(), z.object({ id: z.string().optional(), ref: z.string().optional() }).optional()] })
@@ -40,8 +40,8 @@ export async function connectPdf(connection: PieceConnection) {
     };
 }
 
-function pdfPorts({ changed, ...connection }: PieceConnection & { scope: PieceScope; changed: ReturnType<typeof signals> }) {
-    const viewChanged = signals();
+function pdfPorts({ changed, ...connection }: PieceConnection & { scope: PieceScope; changed: ReturnType<typeof librarySignals> }) {
+    const viewChanged = librarySignals();
     const state = { current: initialPdfView };
     const counts = pdfPageCounts({
         inspect: ({ id }) => readOfficePiece({ ...connection, name: 'pdf.inspect', input: { id } }),
@@ -65,18 +65,12 @@ async function pdfViewer({ bridge }: { bridge: PdfBridge }) {
     return createBrowserPdf({ createWorker: () => new Worker(), loadAsset: bridge.loadAsset });
 }
 
-function signals() {
-    const listeners = new Set<() => void>();
-    return { listen: ({ listener }: { listener(): void }) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-        emit: () => { for (const listener of listeners) listener(); } };
-}
-
 function unavailable() {
     return Promise.reject(failure({ code: 'missing-capability', message: 'This PDF action has no workspace-safe Jini binding in Open Marketing.' }));
 }
 
 function pdfBridge({ connection, changed, viewChanged, state, counts }: { connection: PieceConnection & { scope: PieceScope };
-    changed: ReturnType<typeof signals>; viewChanged: ReturnType<typeof signals>; state: { current: PdfViewState }; counts: ReturnType<typeof pdfPageCounts> }): PdfBridge {
+    changed: ReturnType<typeof librarySignals>; viewChanged: ReturnType<typeof librarySignals>; state: { current: PdfViewState }; counts: ReturnType<typeof pdfPageCounts> }): PdfBridge {
     return {
         open: async ({ id }) => openOfficeRecord({ piece: 'pdf', ref: id }),
         list: async () => counts.fill({ files: await libraryPdfs(connection) }),
@@ -97,10 +91,11 @@ function pdfBridge({ connection, changed, viewChanged, state, counts }: { connec
             viewChanged.emit();
             return state.current;
         },
-        find: unavailable,
+        find: async input => await readOfficePiece({ ...connection, name: 'pdf.find', input: { id: input.id, query: input.query, pages: input.pages } }) as Awaited<ReturnType<PdfBridge['find']>>,
         import: async () => [],
-        share: unavailable,
-        rename: unavailable,
+        // Required by Jini's port. PdfUiSlots leaves the share toggle out: the assistant already reads every Library PDF.
+        share: async () => undefined,
+        rename: input => renamePdf({ connection, changed, ...input }),
         save: unavailable,
         startSigning: unavailable,
         signing: { state: async () => ({ draft: { revision: 0, fields: [], appearances: {} }, saved: null }),
@@ -110,6 +105,28 @@ function pdfBridge({ connection, changed, viewChanged, state, counts }: { connec
 
 function nextPdfView({ previous, changes }: { previous: PdfViewState; changes: PdfViewChanges }) {
     return { ...previous, ...changes, pageNavigation: previous.pageNavigation + (changes.page === undefined ? 0 : 1) };
+}
+
+const renamedMedia = z.object({ createdAt: z.string() });
+
+/** The Library refuses these as a document title, in words that do not say which part of the name is wrong. */
+function documentTitle({ name }: { name: string }) {
+    const title = name.trim().replace(/\.pdf$/iu, '').trim();
+    if (!title) throw failure({ code: 'invalid-data', message: 'Enter a name for this PDF.' });
+    if (title.length > 240 || /[\\/\p{Cc}]/u.test(title)) {
+        throw failure({ code: 'invalid-data', message: "PDF names can't include / or \\ and can be at most 240 characters." });
+    }
+    return title;
+}
+
+/** Sends the title alone: the Library keeps the fields left out, and no lookup can miss a PDF that is in no folder. */
+export async function renamePdf({ connection, changed, id, name }: {
+    connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal'>; changed: { emit(): void }; id: string; name: string;
+}) {
+    const title = documentTitle({ name });
+    const saved = renamedMedia.parse(await runOfficeTool({ ...connection, name: 'om_media_update_details', input: { assetId: id, details: { title } } }));
+    changed.emit();
+    return { id, name: title + '.pdf', created: saved.createdAt, status: 'local' as const, pages: null, signing: { fields: 0, pending: 0 } };
 }
 
 const pageCount = z.object({ pageCount: z.number().int().positive() });
@@ -144,14 +161,8 @@ export function pdfPageCounts({ inspect, counted, signal }: {
 }
 
 async function libraryPdfs(connection: PieceConnection): Promise<Awaited<ReturnType<PdfBridge['list']>>> {
-    const files: Awaited<ReturnType<PdfBridge['list']>> = [];
-    let cursor: string | undefined;
-    do {
-        const listing = pdfList.parse(await readOfficePiece({ ...connection, name: 'office.library', input: { kind: 'pdf', cursor } }));
-        for (const item of listing.items) files.push({ ...item, status: 'local', pages: null, signing: { fields: 0, pending: 0 } });
-        cursor = listing.cursor ?? undefined;
-    } while (cursor && !connection.signal.aborted);
-    return files;
+    const files = await listLibraryFiles({ connection, kind: 'pdf' });
+    return files.map(item => ({ ...item, status: 'local' as const, pages: null, signing: { fields: 0, pending: 0 } }));
 }
 
 export function pdfPageTool({ command, input }: { command: string; input: unknown }) {
@@ -163,13 +174,10 @@ export function pdfPageTool({ command, input }: { command: string; input: unknow
     return undefined;
 }
 
-function pdfToolTransport({ connection, bridge, changed }: { connection: PieceConnection & { scope: PieceScope }; bridge: PdfBridge; changed: ReturnType<typeof signals> }) {
+function pdfToolTransport({ connection, bridge, changed }: { connection: PieceConnection & { scope: PieceScope }; bridge: PdfBridge; changed: ReturnType<typeof librarySignals> }) {
     const run = ({ name, input }: Pick<Parameters<typeof runOfficeTool>[0], 'name' | 'input'>) => runOfficeTool({ ...connection, name, input });
     const receive = async ({ files }: { files: File[] }) => {
-        const upload = connection.api.attachments?.upload;
-        if (!upload) throw failure({ code: 'missing-capability', message: 'This Studio has no Library upload connection.' });
-        const refs = [];
-        for (const file of files) refs.push(requireValue({ result: await upload({ file, signal: connection.signal }) }));
+        const refs = await uploadLibraryFiles({ connection, files });
         changed.emit();
         return refs;
     };

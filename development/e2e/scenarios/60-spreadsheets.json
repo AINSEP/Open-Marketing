@@ -1,6 +1,6 @@
 {
   "id": "60-spreadsheets",
-  "why": "Keep a channel budget, undo a wrong figure, total it and save the total, suggest a new figure and accept it, export it to Excel, open that file as a new spreadsheet, then open it on the Spreadsheets page.",
+  "why": "Keep a channel budget, undo a wrong figure, total it and save the total, suggest a new figure and accept it, export it to Excel, open that file as a new spreadsheet, then rename, copy, trash and restore the budget, and open the Excel copy on the Spreadsheets page.",
   "guards": "Only synthetic budget figures in this disposable workspace are written. The Excel file is saved to the local Library.",
   "surfaces": ["web"],
   "live": false,
@@ -11,7 +11,9 @@
     {"do": "tool", "name": "om_sheet_undo", "save": "undone", "input": {"id": "{{budget.id}}", "revision": "{{mistake.revision}}"}}
   ],
   "steps": [
-    {"do": "prompt", "text": "Check and total the Q1 channel budget, save the total as a CSV, suggest 900 for Social and accept that, then give me an Excel copy and open that copy as its own spreadsheet."},
+    {"do": "prompt", "text": "Check and total the Q1 channel budget, save the total as a CSV, suggest 900 for Social and accept that, then give me an Excel copy and open that copy as its own spreadsheet. Then rename the original to Q1 channel budget final, make a copy of it, move the original to Trash and bring it back.", "decisions": [
+      {"choice": "allow", "exact": true, "labels": ["Move this spreadsheet to Trash?", "Q1 channel budget final"], "card": {"classification": "destructive", "arguments": {"tool": "om_sheet_trash", "input": {"id": "{{budget.id}}", "revision": 7}}}}
+    ]},
     {"do": "navigate", "route": "/spreadsheets"},
     {"do": "click", "target": {"css": "button.jini-office-file-title:has-text('Q1 channel budget.xlsx')"}},
     {"do": "visible", "target": {"css": "section.jini-office-spreadsheets h2[data-title]:has-text('Q1 channel budget.xlsx')"}},
@@ -63,7 +65,24 @@
       "after": "om_sheet_import",
       "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_sheet_read_range", "input": {"id": "{{result.om_sheet_import.id}}", "range": "A1:B3"}}}]
     },
-    {"after": "om_sheet_read_range", "text": ["The Excel copy is in your Library and open as a new spreadsheet. It includes the accepted figure of 900 for Social."]}
+    {
+      "after": "om_sheet_read_range",
+      "resultIncludes": ["Social"],
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_sheet_rename", "input": {"id": "{{budget.id}}", "revision": 6, "title": "Q1 channel budget final"}}}]
+    },
+    {
+      "after": "om_sheet_rename",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_sheet_duplicate", "input": {"id": "{{budget.id}}", "revision": 7}}}]
+    },
+    {
+      "after": "om_sheet_duplicate",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_sheet_trash", "input": {"id": "{{budget.id}}", "revision": 7}}}]
+    },
+    {
+      "after": "om_sheet_trash",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_sheet_restore", "input": {"id": "{{budget.id}}", "revision": "{{result.om_sheet_trash.revision}}"}}}]
+    },
+    {"after": "om_sheet_restore", "text": ["The Excel copy is in your Library and open as a new spreadsheet. It includes the accepted figure of 900 for Social. The original is renamed, copied and back from Trash."]}
   ],
   "expect": {
     "operationReceipts": [
@@ -87,9 +106,13 @@
         "receipt": {"status": "completed"}
       },
       {"name": "om_sheet_import", "result": {"status": "completed", "output": {"title": "Q1 channel budget.xlsx", "revision": 1}}},
-      {"name": "om_sheet_read_range", "result": {"status": "completed", "output": {"revision": 1, "values": [["Channel", "Spend (USD)"], ["Search", 1200], ["Social", 900]]}}}
+      {"name": "om_sheet_read_range", "result": {"status": "completed", "output": {"revision": 1, "values": [["Channel", "Spend (USD)"], ["Search", 1200], ["Social", 900]]}}},
+      {"name": "om_sheet_rename", "result": {"status": "completed", "output": {"id": "{{budget.id}}", "title": "Q1 channel budget final", "revision": 7}}},
+      {"name": "om_sheet_duplicate", "result": {"status": "completed", "output": {"title": "Q1 channel budget final copy", "revision": 1}}},
+      {"name": "om_sheet_trash", "result": {"status": "completed", "output": {"id": "{{budget.id}}"}}, "receipt": {"status": "completed"}},
+      {"name": "om_sheet_restore", "result": {"status": "completed", "output": {"id": "{{budget.id}}", "trashed": false}}}
     ],
-    "cards": 0,
+    "cards": 1,
     "noPost": true
   }
 }

@@ -1,8 +1,18 @@
 {
   "id": "automations",
   "title": "Automations",
-  "status": "not built yet",
-  "explanation": "Explain that saved routines cannot be created from this page. Do not claim an automation was enabled or will run.",
-  "tools": [],
-  "approval": "There are no actions on this page. Existing tools elsewhere retain their own server policy."
+  "summary": "Reminders and scheduled work, once or repeating.",
+  "status": "available",
+  "explanation": "Open Automations to see saved schedules. Read om_scheduler_context for the job types, then use om_scheduler_create: remind for a reminder that appears in the app when due, or an agent-run job with a self-contained prompt and notifyWhen for work to be done on a schedule. Use om_scheduler_list and om_scheduler_history to check schedules and past runs, and om_scheduler_update, om_scheduler_pause or om_scheduler_resume to change them. Do not say something is scheduled until om_scheduler_create succeeds.",
+  "tools": [
+    "om_scheduler_context",
+    "om_scheduler_create",
+    "om_scheduler_list",
+    "om_scheduler_history",
+    "om_scheduler_update",
+    "om_scheduler_pause",
+    "om_scheduler_resume",
+    "om_scheduler_cancel"
+  ],
+  "approval": "Deleting a schedule opens an owner approval card. Pausing does not. Anything a scheduled run needs approval for waits, and is reported as not done if nobody answers."
 }

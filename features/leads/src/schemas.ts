@@ -12,7 +12,7 @@ export const leadAttributionSchema = z.strictObject({ campaign: campaignKeySchem
 export const leadSchema = z.strictObject({ scope: scopeSchema, leadId: opaqueId, subjectId: opaqueId.nullable(), source: leadSourceSchema, occurredAt: epochSchema, createdAt: epochSchema, attribution: leadAttributionSchema, stage: leadStageSchema, revision: epochSchema.min(1), lastEventId: opaqueId, erased: z.boolean(), manual: manualLeadProfileSchema.optional(), tags: leadTagsSchema.optional() })
   .refine(value => value.erased === (value.subjectId === null))
   .refine(value => !value.tags || !value.erased)
-  .refine(value => !value.manual || (!value.erased && value.source.kind === "manual"))
+  .refine(value => !value.manual || (!value.erased && value.source.kind !== "form"))
   .refine(value => validAttribution({ attribution: value.attribution, occurredAt: value.occurredAt }));
 /** ID-only append evidence; no addresses, notes, form answers or provider payloads. */
 export const leadStageEventSchema = z.strictObject({ scope: scopeSchema, eventId: opaqueId, leadId: opaqueId, revision: epochSchema.min(1), from: leadStageSchema.nullable(), to: leadStageSchema, retractsEventId: opaqueId.nullable(), at: epochSchema, actor: principalSchema, correlationId: idSchema, traceId: idSchema, runId: idSchema.optional() });

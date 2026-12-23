@@ -24,7 +24,7 @@ function MediaLibraryContent(props: MediaLibraryProps) {
   const [sortTarget, setSortTarget] = useState<HTMLDivElement | null>(null);
   const refresh = t('Refresh');
   const refreshAttrs = { title: refresh, 'data-agent-element': 'media-refresh' };
-  return <section ref={review.root} className="media-library" aria-label={t('Media library')} onLoadStartCapture={attachVideoPoster}>
+  const toolbar = <>
     <div className="media-toolbar">
       <div className="media-search" data-has-query={Boolean(search)}>
         <span className="media-search-icon" aria-hidden="true"><RemixIcon name="search-line" size={16} /></span>
@@ -43,6 +43,8 @@ function MediaLibraryContent(props: MediaLibraryProps) {
       </div>}
     </div>
     {upload.available && <UploadFeedback upload={upload} />}
+  </>;
+  return <section ref={review.root} className="media-library" aria-label={t('Media library')} onLoadStartCapture={attachVideoPoster}>
     {review.error && <p role="alert">{t(review.error)}</p>}
     {batch.notice && <p role="alert">{batch.notice}</p>}
     {review.card && <section className="canvas-card">
@@ -53,7 +55,7 @@ function MediaLibraryContent(props: MediaLibraryProps) {
     </section>}
     <AdminKitProvider kit={mediaAdminKit}>
       <MediaProvider admin={admin}>
-        <PageTabs page="media-library" tabs={[
+        <PageTabs page="media-library" toolbar={toolbar} tabs={[
           { id: 'library', label: t('Library'), icon: <RemixIcon name="image-line" />, content:
             <><MediaBatchSelection batch={batch} /><MediaPanel status="active" rows={rows} search={search} permissions={libraryPermissions} sortTarget={sortTarget} upload={upload} /></> },
           { id: 'trash', label: t('Trash'), icon: <RemixIcon name="delete-bin-line" />, content:

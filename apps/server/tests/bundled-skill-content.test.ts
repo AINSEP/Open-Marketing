@@ -32,6 +32,11 @@ it('keeps a campaign-level match from being reported as proof about one ad', () 
   expect(results).toContain('If the requested ad-to-lead link is unverified, leave the stage unchanged and say which link is missing.');
 });
 
+it('keeps posts and spend on the tools that show an approval card', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  expect(skill).toContain('Use Open Marketing’s own tools for anything that posts, sends, submits or spends');
+});
+
 const bundledDirectories = readdirSync(bundledRoot, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
 const localPlugins = bundledDirectories.filter(name => existsSync(new URL(name + '/plugin.json', bundledRoot)));
 const registryPlugins = bundledDirectories.filter(name => existsSync(new URL(name + '/package-source.json', bundledRoot)));
@@ -164,4 +169,31 @@ it('teaches reproducible CSV analysis through the bundled Playbook', () => {
   expect(skill).toMatch(/call `om_sheet_inspect` for the column names and types, then `om_sheet_query`/);
   expect(skill).toMatch(/show the recipe or SQL in the answer/);
   expect(skill).toMatch(/If a script is needed, say so in the answer and explain the method/);
+});
+
+it('offers the locally saved campaigns when there is no ad data, before asking for a report', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const vague = skill.slice(skill.indexOf('## When a request is vague'), skill.indexOf('## Anything that posts, sends or spends'));
+  expect(vague).toContain('do not start by asking for an exported report. Call `om_campaigns_list` once and offer the campaigns');
+});
+
+it('turns a web address into an unconfirmed brand kit draft', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const brand = skill.slice(skill.indexOf('## Briefs and copy use the brand kit'), skill.indexOf('## Finish on the result'));
+  expect(brand).toContain('`om_web_fetch_page`');
+  expect(brand).toContain('save with `om_brand_save_draft`');
+  expect(brand).toContain('Call `om_brand_confirm` only after the owner approves it.');
+});
+
+it('keeps swipe and competitor gap notes to what the owner supplied', () => {
+  const skill = read({ path: 'om-playbook/skills/creative-test-plan/SKILL.md' });
+  const notes = skill.slice(skill.indexOf('## Swipe notes and competitor gaps'), skill.indexOf('## Method'));
+  expect(notes).toContain('Use only what was supplied; do not scrape');
+  expect(notes).toContain('`om_memory_save`');
+});
+
+it('keeps a Google negative keyword proposal with its query evidence for review', () => {
+  const skill = read({ path: 'google-ads/skills/google-ads/SKILL.md' });
+  expect(skill).toContain('save it with `om_memory_save`: campaign, ad group, date range');
+  expect(skill).toContain('marked as proposed and not');
 });

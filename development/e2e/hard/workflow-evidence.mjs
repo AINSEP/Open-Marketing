@@ -111,15 +111,18 @@ function verifyDeployment({ ctx }) {
   const posts = ctx.sites.contacts.filter(({ method }) => method === 'POST');
   // Status updates on an existing entity are the owner's pause and the halt stop, never a create or activation.
   const stops = posts.filter(({ path }) => /\/\d+$/.test(path));
-  const traffic = posts.filter(({ path }) => !/\/\d+$/.test(path));
+  // A validate-only POST asks the platform to check the fields and creates nothing, so it is counted apart.
+  const checks = posts.filter(({ validateOnly }) => validateOnly);
+  const traffic = posts.filter(({ path, validateOnly }) => !validateOnly && !/\/\d+$/.test(path));
   assert(stops.length === 2 && stops.every(({ path, accepted }) => path.endsWith('/903') && accepted), 'Expected the hand pause and the halt stop to pause only campaign 903');
-  ctx.observations.deployment = { campaigns, traffic };
+  ctx.observations.deployment = { campaigns, checks, traffic };
   assert(campaigns.length === 3 && campaigns[2].creativeDigest === ctx.values.imageDigest &&
     campaigns[2].ads[0]?.creativeId === ctx.values.winner.path, 'Next-week draft did not preserve the click winner');
   assert.equal(first.cards.filter(({ arguments: args }) => args.tool === 'om_campaign_deploy_paused').length, 1,
     'Expected one exact paused deployment review');
   assert.deepEqual(traffic.map(({ path }) => path.split('/').at(-1)), ['adimages', 'adcreatives', 'campaigns', 'adsets', 'ads'],
     'Expected exactly one upload and one of each paused creation, with no retry or activation');
+  assert.deepEqual(checks.map(({ path }) => path.split('/').at(-1)), ['campaigns'], 'Expected one validate-only campaign check');
   assert(traffic.every(({ accepted }) => accepted) && traffic.at(-1).lost, 'Fixture did not commit the paused hierarchy and lose the final acknowledgement');
   const deployment = first.calls.find(({ name }) => name === 'om_campaign_deploy_paused');
   assert.equal(deployment?.receipt?.status, 'unknown', 'Lost acknowledgement must not be reported as acknowledged');

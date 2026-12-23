@@ -11,12 +11,14 @@ import { runSpanAttributes } from './work-trace.js';
 const operation = 'server.assistant.run';
 const deltaPayload = z.object({ text: z.string() });
 
-interface TraceRun {
+export interface TraceRun {
     runId: string; context: CallContext; conversationId: string; prompt: string; bearer: string;
 }
 interface Dependencies {
     sink: AiTraceSink; observability: ObservabilityPort; reporter: ErrorReporter; clock: ClockPort;
     exactSecrets: string[]; onFailure(required: { error: unknown }): void;
+    /** Record error codes without their message text, which can repeat what the person typed. */
+    codesOnly?: boolean;
 }
 
 function traceToolRequest({ payload }: { payload: RunEvent['payload'] }) {
@@ -34,10 +36,10 @@ function traceToolResult({ payload }: { payload: RunEvent['payload'] }) {
 }
 
 /** The reason a tool call failed, for the errors store. Refusals and interruptions are not faults. */
-function failedToolCall({ kind, payload }: RunEvent): Error | undefined {
+function failedToolCall({ kind, payload }: RunEvent, { codesOnly = false }: { codesOnly?: boolean }): Error | undefined {
     if (kind !== 'tool_result') return;
     const result = toolResultPayloadSchema.safeParse(payload).data?.result;
-    if (result?.status === 'failed') return new Error(result.error.code + ': ' + result.error.message);
+    if (result?.status === 'failed') return new Error(codesOnly ? result.error.code : result.error.code + ': ' + result.error.message);
 }
 
 /** Use the server's validated run events so the sandbox never needs filesystem access. */
@@ -131,13 +133,13 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
         incident({ kind, payload }: RunEvent) {
             if (kind !== 'error') return;
             return incidentId ??= required.reporter.record({
-                error: new Error(terminalFailure({ payload })?.detail ?? 'Assistant run interrupted'), step: 'Run assistant', operation, tracker,
+                error: new Error(required.codesOnly ? 'Assistant run failed' : terminalFailure({ payload })?.detail ?? 'Assistant run interrupted'), step: 'Run assistant', operation, tracker,
             }, { exactSecrets }).errorId;
         },
         observe(event: RunEvent) {
             const signal = assistantSignal(event);
             if (signal) open().observe(signal);
-            const failed = failedToolCall(event);
+            const failed = failedToolCall(event, required);
             if (failed) required.reporter.record({ error: failed, step: 'Call tool', operation: 'om.tools.invoke', tracker }, { exactSecrets });
             const outcome = runOutcome(event);
             if (!outcome) return;

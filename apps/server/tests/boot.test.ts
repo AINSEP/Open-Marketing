@@ -141,7 +141,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(native.pragma('journal_mode', { simple: true })).toBe('wal');
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
-        expect(migrationManifest.slice(-14)).toEqual([
+        expect(migrationManifest.slice(-16)).toEqual([
             { version: 28, feature: 'measure', local: 5, path: 'features/measure/migrations/0005_measurement_grants.sql' },
             { version: 29, feature: 'measure', local: 6, path: 'features/measure/migrations/0006_metrics_partition.sql' },
             { version: 30, feature: 'server', local: 7, path: 'apps/server/migrations/0007_workspace_account_identity.sql' },
@@ -156,6 +156,8 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
             { version: 39, feature: 'server', local: 13, path: 'apps/server/migrations/0013_reports_audience.sql' },
             { version: 40, feature: 'server', local: 14, path: 'apps/server/migrations/0014_assistant_event_log.sql' },
             { version: 41, feature: 'server', local: 15, path: 'apps/server/migrations/0015_hosted_connectors.sql' },
+            { version: 42, feature: 'server', local: 16, path: 'apps/server/migrations/0016_post_drafts.sql' },
+            { version: 43, feature: 'leads', local: 4, path: 'features/leads/migrations/0004_enquiry_profile.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
         expect(native.prepare('SELECT id FROM om_connector_vault_migrations').all()).toEqual([{ id: '0000_secrets_vault_schema' }]);
@@ -181,12 +183,13 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         const owner = await readLocalOwner({ fs, stateRoot: fixture.stateRoot });
         if (!owner.ok) throw new Error(owner.error.message);
         expect((await fetch(origin + '/api/status', { headers: { cookie } })).status).toBe(200);
-        expect(records).toEqual([{ name: 'server.http.owner',
-            options: { attributes: { 'user.id': owner.value.ownerId, 'http.method': 'GET' } },
-            outcome: { outcome: 'responded', failed: false, attributes: { 'http.status_code': 200 } } }]);
+        // Every request is timed under its route template, the sign-in page and assets included.
+        expect(records).toContainEqual({ name: 'http GET /api/status',
+            options: { attributes: { 'om.label': 'GET /api/status', 'http.method': 'GET' } },
+            outcome: { outcome: 'responded', failed: false, attributes: { 'http.status_code': 200, 'om.db.count': expect.any(Number), 'om.db.ms': expect.any(Number) } } });
+        expect(records.map(record => record.name)).toEqual(expect.arrayContaining(['http GET /health', 'http GET /bootstrap', 'http GET /:studioAsset']));
         const recorded = JSON.stringify(records);
         expect(recorded).not.toContain(owner.value.token);
-        expect(recorded).not.toContain('/api/status');
         expect(recorded).not.toContain(cookie);
         const catalog = await fetch(origin + '/api/addons/v1/packages?kind=agent-plugin&limit=100', { headers: { cookie } });
         expect(catalog.status).toBe(200);
@@ -324,7 +327,9 @@ it('shows sign-in recovery in a second browser without issuing an owner cookie',
             expect(recovery.headers.get('set-cookie')).toBeNull();
             const body = await recovery.text();
             expect(body).toContain('Get a new sign-in link');
-            expect(body).toContain('npm run desktop:dev -- --browser --no-open');
+            expect(body).toContain('press <kbd>Enter</kbd>');
+            expect(body).toContain('run the same start command again.');
+            expect(body).not.toContain('desktop:dev');
             expect(body).toContain('var(--jini-text)');
             expect(body).not.toContain(new URL(studioUrl).searchParams.get('token'));
         }
@@ -371,6 +376,18 @@ it('does not read static traversal, sensitive files or symlinks outside built st
             expect(response.status).toBeGreaterThanOrEqual(400);
             expect(JSON.stringify(response.body)).not.toContain('private fixture data');
         }
+    } finally { await fixture.close(); }
+});
+
+// Root: the single-page fallback decided by file extension only (bug 8036).
+it('opens a page address containing a dot and never serves the page for bare /api', async () => {
+    const fixture = await createFixture({});
+    try {
+        const studioRoot = await fs.realpath(fixture.studioRoot);
+        const get = ({ path }: { path: string }) => serveStudioAsset({ request: { method: 'GET', path, headers: { accept: 'text/html,*/*' } }, fs, studioRoot });
+        expect((await get({ path: '/campaigns/spring.sale' })).status).toBe(200);
+        expect((await get({ path: '/api' })).status).toBe(404);
+        expect((await get({ path: '/assets/missing.js' })).status).toBe(404);
     } finally { await fixture.close(); }
 });
 
@@ -427,6 +444,8 @@ it('bind/readiness failures close SQLite and never publish another readiness lin
         const failedReady = await fixture.start({ env: { OM_STATE_ROOT: join(fixture.directory, 'failed-ready') }, io: { ready() { throw new Error('Injected stdout failure'); } } });
         expect(failedReady.ok).toBe(false);
         expect(fixture.handles[2].open).toBe(false);
+        // Only the running server's timing database stays open.
+        expect(fixture.sidecars.filter(handle => handle.open)).toHaveLength(1);
         expect(fixture.ready).toHaveLength(1);
         expect((await fetch(new URL('/health', first.value.studioUrl))).status).toBe(200);
     } finally { await fixture.close(); }
@@ -1085,6 +1104,6 @@ it('publishes lead-form edits as a new version and refuses edits to a stale publ
         expect(edited.value.output.publicationId).not.toBe(prior.publicationId);
         const stale = await call({ name: 'om_forms_edit', input });
         expect(stale).toMatchObject({ ok: false, error: { code: 'conflict' } });
-        expect(await call({ name: 'om_forms_list', input: {} })).toEqual({ ok: true, value: { status: 'completed', output: [{ slug: 'lead', publicationId: edited.value.output.publicationId }] } });
+        expect(await call({ name: 'om_forms_list', input: {} })).toEqual({ ok: true, value: { status: 'completed', output: [{ slug: 'lead', publicationId: edited.value.output.publicationId, responseCount: expect.any(Number) }] } });
     } finally { await f.close(); }
 });

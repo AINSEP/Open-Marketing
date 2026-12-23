@@ -1,0 +1,32 @@
+/* Theme tokens only, so light, dark and glass follow the app's theme. */
+.observability-page { display:grid; gap:var(--jini-space-3, 12px); min-width:0 }
+.observability-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3, 12px) }
+.observability-toolbar h4 { margin:0 }
+.observability-choices { display:flex; flex-wrap:wrap; gap:var(--jini-space-1, 4px) }
+.observability-choices button, .observability-slowest button { border:var(--jini-border-width, 1px) solid var(--jini-border); border-radius:var(--jini-radius-pill, 999px); background:transparent; color:var(--jini-text); padding:var(--jini-space-1, 4px) var(--jini-space-3, 12px); cursor:pointer }
+.observability-choices button[aria-pressed="true"], .observability-slowest button[aria-pressed="true"] { background:var(--jini-accent-soft); border-color:var(--jini-accent) }
+.observability-help, .observability-kind { color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
+.observability-kind { display:block }
+.observability-failed { color:var(--jini-danger); margin-inline-start:var(--jini-space-2, 8px) }
+.observability-status { display:flex; flex-wrap:wrap; gap:var(--jini-space-2, 8px) var(--jini-space-3, 12px); margin:0; font-size:var(--jini-font-size-sm) }
+.observability-status div { display:flex; gap:var(--jini-space-1, 4px) }
+.observability-status dt { color:var(--jini-text-muted) }
+.observability-status dd { margin:0 }
+.observability-scroll { overflow-x:auto }
+.observability-table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
+.observability-table th, .observability-table td { padding:var(--jini-space-2, 8px); text-align:end; border-bottom:var(--jini-border-width, 1px) solid var(--jini-border); white-space:nowrap }
+.observability-table tr > th:first-child, .observability-table td[colspan] { text-align:start; white-space:normal }
+.observability-table button { display:inline-flex; align-items:center; gap:var(--jini-space-1, 4px); border:0; background:transparent; color:var(--jini-text); font:inherit; padding:0; cursor:pointer; text-align:start }
+.observability-table th[aria-sort="descending"] button { color:var(--jini-accent-strong) }
+.observability-detail { display:grid; gap:var(--jini-space-3, 12px) }
+.observability-detail h4 { margin:0 }
+.observability-slowest { display:flex; flex-wrap:wrap; gap:var(--jini-space-2, 8px); margin:0; padding:0; list-style:none }
+.observability-slowest button { display:inline-flex; gap:var(--jini-space-2, 8px) }
+.observability-waterfall { display:grid; gap:var(--jini-space-1, 4px); margin:0; padding:0; list-style:none }
+.observability-waterfall li { display:grid; grid-template-columns:minmax(10rem, 1fr) 2fr minmax(5rem, auto); align-items:center; gap:var(--jini-space-2, 8px) }
+.observability-step-name { min-width:0; overflow-wrap:anywhere; padding-inline-start:calc(var(--observability-depth) * var(--jini-space-3, 12px)) }
+/* Time always runs left to right, also in right-to-left languages. */
+.observability-track { position:relative; direction:ltr; height:var(--jini-space-3, 12px); background:var(--jini-surface); border-radius:var(--jini-radius-sm) }
+.observability-track span { position:absolute; inset-block:0; left:var(--observability-left); width:var(--observability-width); min-width:2px; background:var(--jini-accent); border-radius:var(--jini-radius-sm) }
+.observability-waterfall li[data-failed="true"] .observability-track span { background:var(--jini-danger) }
+.observability-step-time { text-align:end }

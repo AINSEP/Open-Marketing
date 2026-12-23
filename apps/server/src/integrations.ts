@@ -47,6 +47,10 @@ export interface Integrations {
     /** Owner-only declared-field replacement/clear; responses contain only configured status. */
     setPluginSecret(required: { context: CallContext; request: unknown }, optional?: CallOptions): Promise<Outcome<PluginSecretStatus>>;
     pluginSecretStatus(required: { context: CallContext; pluginId: string }, optional?: CallOptions): Promise<Outcome<PluginSecretStatus>>;
+    /** Owner-only sealed value for a host feature, stored like a plugin secret; null clears it. */
+    setHostSecret(required: { context: CallContext; id: string; value: string | null }, optional?: CallOptions): Promise<Outcome<PluginSecretStatus>>;
+    /** Server-only read of that value; null when none is saved. Never return it to a caller. */
+    hostSecret(required: { context: CallContext; id: string }, optional?: CallOptions): Promise<Outcome<string | null>>;
     setOAuthClient(required: { context: CallContext; request: unknown }, optional?: CallOptions): Promise<Outcome<z.infer<typeof oauthClientStatusSchema>>>;
     startOAuth(required: { context: CallContext; request: z.infer<typeof oauthStartSchema> }, optional?: CallOptions): Promise<Outcome<z.infer<typeof oauthChallengeSchema>>>;
     completeOAuth(required: { context: CallContext; response: unknown }, optional?: CallOptions): Promise<Outcome<IntegrationSummary>>;
@@ -77,6 +81,13 @@ export function createIntegrations(required: IntegrationDependencies): Integrati
             if (input.context.principal.kind !== 'owner' || input.context.principal.ownerId !== input.context.scope.ownerId) return integrationFailure({ code: 'forbidden' });
             return credentialPluginSecretStatus({ ...required, pluginId: parsed.value.pluginId,
                 context: { ...input.context, principal: { kind: 'service', serviceId: 'plugin-secret-status' } } }, options);
+        } }, options),
+        setHostSecret: (input, options) => integrationBoundary({ dependencies: required, context: input.context, operation: 'integrations.host-secret.set',
+            run: () => setCredentialPluginSecret({ ...required, context: input.context, request: { pluginId: input.id, values: input.value === null ? null : { value: input.value } } }, options) }, options),
+        hostSecret: (input, options) => integrationBoundary({ dependencies: required, context: input.context, operation: 'integrations.host-secret.read', run: async () => {
+            const read = await readCredentialPluginSecrets({ ...required, pluginId: input.id, secretFields: ['value'],
+                context: { ...input.context, principal: { kind: 'service', serviceId: 'host-secret' } } }, options);
+            return read.ok ? { ok: true as const, value: read.value?.value ?? null } : read;
         } }, options),
         setOAuthClient: (input, options) => integrationBoundary({ dependencies: required, context: input.context, operation: 'integrations.oauth.client.set', run: async () => {
             const parsed = parseBoundary({ schema: oauthClientSetSchema, input: input.request });
@@ -111,6 +122,8 @@ export function createIntegrations(required: IntegrationDependencies): Integrati
             const completed = await required.service.completeConnect({ callback: { ...parsed.value, redirectUri } }, options);
             if (!completed.ok) return completed;
             const activated = await required.connected?.({ context: input.context, pluginId: completed.value.pluginId });
+            // Drops a cached "discovery unavailable" and its cooldown, so the next lookup asks with the new sign-in.
+            required.connectionChanged?.({ context: input.context, pluginId: completed.value.pluginId });
             if (activated && !activated.ok) return activated;
             return publicSummary({ summary: completed.value });
         } }, options),

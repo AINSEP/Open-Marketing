@@ -7,6 +7,7 @@ import { leadEvidenceDefinitions } from './lead-evidence.js';
 import { serviceDefinition } from './service-definition.js';
 import { publicationSchema, type FormsService } from '@open-marketing/forms';
 import type { PrivacyService } from '@open-marketing/privacy';
+import { describeErasure } from './erasure-status.js';
 import { stageSchema as leadStageInputSchema, getSchema as leadGetInputSchema, listSchema as leadListInputSchema, historySchema as leadHistoryInputSchema, type LeadsService } from '@open-marketing/leads';
 
 const identifierInput = z.strictObject({ kind: z.enum(['email', 'phone', 'external_customer_id', 'fbclid', 'fbc', 'fbp', 'gclid', 'gbraid', 'wbraid']).describe('The kind of identifier supplied in raw.'), raw: z.string().min(1).max(2048).describe('The original email, phone number, external ID or click identifier.') });
@@ -118,13 +119,13 @@ Fails when: The requested form cannot be found (unavailable) or its loaded publi
             invoke: ({ context, value, signal }) => service.renderHostedForm({ context, ...value }, { signal }) }),
             search: { keywords: ['check signup form', 'preview', 'what it looks like'],
                 queries: ['What does the published signup form look like?', 'Can I preview that form?'] } },
-        { ...serviceDefinition({ name: 'om_forms_submissions', capability: `Read the recorded responses for one form publication.
+        { ...serviceDefinition({ name: 'om_forms_submissions', capability: `Read the recorded responses for one form.
 Use when: You want to see which answers were submitted to an existing hosted form.
 Don't use when: You only want to inspect the form layout — use om_forms_preview instead.
-Arguments: Pass publicationId returned by the form lookup and the previous cursor for later pages.
+Arguments: Pass publicationId returned by the form lookup and the previous cursor for later pages. Each edit of a form gets a new publicationId; set allVersions to also read the answers sent before the latest edit.
 Returns: A response page with items containing submission IDs, answers and submission time. Continue with cursor even if an intermediate page is empty.
 Side effects: None; read-only.
-Fails when: The publication is missing or the response page exceeds its bound (unavailable), or the stored publication ID differs (conflict)`, policy: 'read', schema: z.strictObject({ publicationId: idSchema.describe('Exact form publication whose responses you want.'), page: pageQuerySchema.describe('Pagination for the form responses.') }),
+Fails when: The publication is missing or the response page exceeds its bound (unavailable), or the stored publication ID differs (conflict)`, policy: 'read', schema: z.strictObject({ publicationId: idSchema.describe('Exact form publication whose responses you want.'), allVersions: z.boolean().optional().describe('Include answers sent to earlier versions of the same form.'), page: pageQuerySchema.describe('Pagination for the form responses.') }),
             invoke: ({ context, value, signal }) => service.listSubmissions({ context, ...value }, { signal }) }),
             search: { keywords: ['form entries', 'answers', 'submissions'],
                 queries: ['Who filled in my form?', 'Show me the responses to the signup form.'] } },
@@ -141,7 +142,7 @@ Use when: A verified contact has asked for their data to be removed.
 Don't use when: An erasure request is already recorded and you only need an update — use om_privacy_status instead.
 Arguments: Resolve the contact with om_contacts_resolve and use its subjectId.
 Returns: An erasure request with requestId, phase and status. Use requestId to follow progress.
-Side effects: Blocks processing and records a pending request. Erasure runs separately through the privacy service.
+Side effects: Blocks processing, records the request and queues the erasure, which runs in the background. It is not finished when this call returns, and stays unfinished while past alerts or scheduled reminders still name the person. Form submissions sent later are not turned into contacts or leads, and what was typed is erased when it carries the person\'s email or phone.
 Fails when: The subject identifier is invalid (invalid_input) or erasure participants or storage are unavailable (unavailable)`, policy: 'destructive', schema: z.strictObject({ subjectId: idSchema.describe('Contact subject ID returned by contact lookup.') }),
             invoke: ({ context, value, signal }) => service.requestErasure({ context, ...value }, { signal }) }),
             search: { keywords: ['forget me', 'erase data', 'privacy deletion'],
@@ -150,10 +151,13 @@ Fails when: The subject identifier is invalid (invalid_input) or erasure partici
 Use when: You have a privacy request ID and need its phase, completion status or participant progress.
 Don't use when: You need to start a new erasure — use om_privacy_request_erasure instead.
 Arguments: Use the requestId returned when erasure was requested.
-Returns: The saved erasure record. Use status and phase to tell whether processing has finished.
+Returns: The saved erasure record and a summary of what has been removed, what is still waiting and why. Only status complete means the erasure has finished.
 Side effects: None; read-only.
 Fails when: The request ID is malformed (invalid_input) or no matching erasure request can be loaded (unavailable)`, policy: 'read', schema: z.strictObject({ requestId: idSchema.describe('Request ID returned when starting an erasure.') }),
-            invoke: ({ context, value, signal }) => service.status({ context, ...value }, { signal }) }),
+            async invoke({ context, value, signal }) {
+                const found = await service.status({ context, ...value }, { signal });
+                return found.ok ? { ok: true, value: { ...found.value, summary: describeErasure({ request: found.value }) } } : found;
+            } }),
             search: { keywords: ['erasure progress', 'deletion status', 'privacy'],
                 queries: ['Has that data deletion gone through?', 'Where is my erasure request up to?'] } },
     ];
@@ -168,7 +172,7 @@ export function leadDefinitions(required: { leads?: LeadsService }) {
         { ...serviceDefinition({ name: 'om_leads_list', capability: `List leads in the workspace inbox.
 Use when: You want to browse saved enquiries or filter by tag, source, stage, lead ID or name.
 Don't use when: You need verified campaign attribution — use om_leads_verified_list instead.
-Arguments: Tag and manual Source are separate filters. Carry the returned cursor into the next page request.
+Arguments: Tag and manual Source are separate filters. For one contact's leads and tags, pass query.subjectId from om_contacts_resolve. Carry the returned cursor into the next page request.
 Returns: A page of lead records in items. Use leadId and revision to work with a specific lead.
 Side effects: None; read-only.
 Fails when: Lead filters or pagination arguments fail validation (invalid_input)`, policy: 'read', schema: leadListInputSchema.omit({ context: true }),

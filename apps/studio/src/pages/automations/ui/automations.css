@@ -1,0 +1,15 @@
+.om-automations { display: grid; gap: var(--jini-space-4, 16px) }
+.om-automations__problem { display: grid; gap: var(--jini-space-2, 8px); max-width: 640px }
+/* The page title already names this page, and the plugin's section pads itself. */
+.om-automations__plugin .jini-scheduler { max-width: none; margin: 0; padding: 0; color: var(--jini-text) }
+.om-automations__plugin .jini-scheduler > header h2 { visibility: hidden }
+/* Run limits and auto-pay have no effect here: every spend still asks on its own card. */
+.om-automations__plugin .jini-scheduler details { display: none }
+.om-automations__plugin .jini-scheduler li { border-color: var(--jini-panel-border) }
+.om-automations__plugin .jini-scheduler :is(form, aside) {
+  background: var(--jini-bg); border: var(--jini-border-width, 1px) solid var(--jini-panel-border); border-radius: var(--jini-radius-sm);
+}
+.om-automations__plugin .jini-scheduler :is(button, input, textarea, select) {
+  background: var(--jini-bg); color: var(--jini-text);
+  border: var(--jini-border-width, 1px) solid var(--jini-panel-border); border-radius: var(--jini-radius-sm);
+}

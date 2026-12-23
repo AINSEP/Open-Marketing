@@ -65,6 +65,8 @@
 /* Content sits on the page under the divider; no outlined panel. */
 .om-tabpanel { padding: var(--jini-space-5) 0 0; min-width: 0; border: 0; border-radius: 0; background: none; }
 .om-tabpanel[hidden] { display: none; }
+.om-tabs-toolbar { display: grid; gap: var(--jini-space-3); padding-top: var(--jini-space-4); }
+.om-tabs:has(> .om-tabs-toolbar) > .om-tabpanel { padding-top: var(--jini-space-4); }
 .om-tabs .om-tab:focus-visible {
   outline: 2px solid var(--jini-primary);
   outline-offset: -3px;

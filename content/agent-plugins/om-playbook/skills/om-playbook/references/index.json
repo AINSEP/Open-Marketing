@@ -26,7 +26,10 @@
     "docs": "docs",
     "slides": "slides",
     "spreadsheets": "spreadsheets",
-    "pdf": "pdf"
+    "pdf": "pdf",
+    "brand": "settings/brand",
+    "forms-settings": "settings/forms",
+    "messaging": "settings/messaging"
   },
   "notGuideTopics": [
     "addons/agent-plugins",
@@ -41,6 +44,7 @@
     "marketplace/freelancers",
     "marketplace/plugins",
     "marketplace/sponsorships",
+    "observability",
     "plugins"
   ]
 }

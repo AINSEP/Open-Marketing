@@ -22,6 +22,7 @@ export function AudiencePage(props: AudienceProps) {
         <option value="">{t('Everyone')}</option>{audience.segments.map(renderSegment)}
       </select></label>
     </form>
+    <SaveSegment onSave={audience.onSaveSegment} busy={audience.busy} />
     <Status audience={audience} />
     {audience.actions && <SegmentActions actions={audience.actions} busy={audience.busy} />}
     {empty && <p>{t('No people match.')}</p>}
@@ -92,6 +93,25 @@ function Detail({ detail, busy, heading }: DetailHeading & { detail: NonNullable
 function TagItem({ item }: { item: NonNullable<Audience['detail']>['tags'][number] }) {
   const t = useT();
   return <li className="audience-tag">{item.tag}<IconButton variant="ghost" className="om-icon-button" label={t('Remove tag {tag}', { tag: item.tag })} onPress={item.onRemove}><RemixIcon name="close-line" size={16} /></IconButton></li>;
+}
+
+/** The search text in use becomes part of the saved rules, together with whatever is filled in here. */
+function SaveSegment({ onSave, busy }: { onSave: Audience['onSaveSegment']; busy: boolean }) {
+  const t = useT();
+  return <details className="audience-save-segment">
+    <summary>{t('Save segment')}</summary>
+    <form className="audience-filters" onSubmit={onSave} aria-label={t('Save segment')}>
+      <label>{t('Segment name')} <input className="jini-input" name="name" maxLength={120} required /></label>
+      <label>{t('Stage')} <select className="jini-input" name="stage">
+        <option value="">{t('Any stage')}</option>
+        <option value="new">{t('New')}</option><option value="qualified">{t('Qualified')}</option><option value="won">{t('Won')}</option>
+        <option value="disqualified">{t('Disqualified')}</option><option value="spam">{t('Spam')}</option>
+      </select></label>
+      <label>{t('Tag')} <input className="jini-input" name="tag" maxLength={64} /></label>
+      <label>{t('Added within days')} <input className="jini-input" name="days" type="number" min={1} max={365} /></label>
+      <button type="submit" disabled={busy}>{t('Save segment')}</button>
+    </form>
+  </details>;
 }
 
 function SegmentActions({ actions, busy }: { actions: NonNullable<Audience['actions']>; busy: boolean }) {

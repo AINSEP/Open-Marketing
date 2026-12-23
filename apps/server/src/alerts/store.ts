@@ -1,9 +1,10 @@
 /** Durable server-local notices and acknowledgements; all SQL is scoped and append-only. */
 import { z } from 'zod';
 import { approverRefSchema, callContextSchema, epochSchema, idSchema, pageQuerySchema, parseBoundary, principalSchema } from '@open-marketing/contracts';
-import type { ApproverRef, CallContext, ClockPort, IdPort, Outcome, Page, PageQuery, UnitOfWork } from '@open-marketing/contracts';
+import type { ApproverRef, CallContext, ClockPort, IdPort, Outcome, Page, PageQuery, SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { alertFailure, alertCandidateSchema, type AlertCandidate } from './rules.js';
 import { ALERT_EMAIL_DEFINITION_DIGEST, enqueueAlertEmail } from './email.js';
+import { enqueueBudgetPause } from './budget-pause-job.js';
 
 const acknowledgementActor = z.union([approverRefSchema, principalSchema.options[1]]);
 export const alertNoticeSchema = z.strictObject({ noticeId: idSchema, createdAt: epochSchema, candidate: alertCandidateSchema,
@@ -78,7 +79,29 @@ export async function listAlerts(required: { context: CallContext; query: PageQu
         } });
     } catch { return alertFailure({ code: 'unavailable', message: 'Alert listing unavailable' }); }
 }
+/** One candidate inside the caller's transaction: 1 when its notice is new, 0 when the key is already held. */
+async function appendOne(required: { clock: ClockPort; ids: IdPort; context: CallContext; candidate: AlertCandidate; now: number; session: SqlSession },
+    { email }: { email?: { senderConnectionId: string } }): Promise<Outcome<0 | 1>> {
+    const { context, candidate, now, session } = required;
+    // Queued before the dedup check: an earlier projection notice may already hold today's key.
+    if (candidate.kind === 'pacing' && candidate.overspent) {
+        const pause = await enqueueBudgetPause({ ...required, unit: session,
+            payload: { campaign: candidate.campaign, localDay: candidate.localDay } });
+        if (!pause.ok) return pause;
+    }
+    const noticeId = idSchema.parse(required.ids.next({}));
+    const row = await session.query({ text: `INSERT INTO server_alert_notice
+        (owner_id,workspace_id,notice_id,dedup_key,created_at,candidate) VALUES ($1,$2,$3,$4,$5,$6)
+        ON CONFLICT (owner_id,workspace_id,dedup_key) DO NOTHING RETURNING notice_id`,
+        values: [context.scope.ownerId, context.scope.workspaceId, noticeId, candidate.dedupKey, now, JSON.stringify(candidate)] });
+    if (!row.rows.length) return { ok: true, value: 0 };
+    if (!email) return { ok: true, value: 1 };
+    const queued = await enqueueAlertEmail({ ...required, noticeId, unit: session,
+        definitionDigest: ALERT_EMAIL_DEFINITION_DIGEST, senderConnectionId: email.senderConnectionId });
+    return queued.ok ? { ok: true, value: 1 } : queued;
+}
 /** Append once, retaining dedup identity after acknowledgement. A supplied session joins its root.
+ * A real overspend also queues that campaign's pause job here, in the same transaction.
  * Returns inserted count, invalid_input or unavailable; any failed batch rolls back.
  * Bound emails enqueue in the SAME transaction; any failed enqueue rolls the entire batch back.
  * @example appendAlerts({ context, candidates, unit, clock, ids }, { email: { senderConnectionId } })
@@ -93,17 +116,9 @@ export async function appendAlerts(required: { context: CallContext; candidates:
         return await required.unit.transaction({ work: async ({ session }): Promise<Outcome<number>> => {
             let inserted = 0;
             for (const candidate of candidates) {
-                const noticeId = idSchema.parse(required.ids.next({}));
-                const row = await session.query({ text: `INSERT INTO server_alert_notice
-                    (owner_id,workspace_id,notice_id,dedup_key,created_at,candidate) VALUES ($1,$2,$3,$4,$5,$6)
-                    ON CONFLICT (owner_id,workspace_id,dedup_key) DO NOTHING RETURNING notice_id`,
-                    values: [context.scope.ownerId, context.scope.workspaceId, noticeId, candidate.dedupKey, now, JSON.stringify(candidate)] });
-                if (!row.rows.length) continue;
-                inserted++;
-                if (!email) continue;
-                const queued = await enqueueAlertEmail({ ...required, context, noticeId, unit: session,
-                    definitionDigest: ALERT_EMAIL_DEFINITION_DIGEST, senderConnectionId: email.senderConnectionId });
-                if (!queued.ok) return queued;
+                const added = await appendOne({ clock: required.clock, ids: required.ids, context, candidate, now, session }, { email });
+                if (!added.ok) return added;
+                inserted += added.value;
             }
             return { ok: true, value: inserted };
         } });

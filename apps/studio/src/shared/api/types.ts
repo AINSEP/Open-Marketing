@@ -5,7 +5,7 @@ import type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStat
 import type { LocalAccess, Locale, ConversionSettingsStatus, A2uiSurfacePayload, SurfaceAcknowledgement, StudioContribution, StudioScreen, ToolCall, ToolResult, MailProviderSettings } from '@open-marketing/contracts';
 import type { AgentPluginsPayload, ChatAttachmentRef, MediaDetails, MediaItem, MediaPage, AssistantSettings, AssistantSettingsStatus, Conversation, ConversationList, ConversationSummary, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, CancellationReceipt, ChatMessage, ConfirmationCard, NavigationResult, Outcome, ApprovalResponse, RunEvent, NavigationAction, Money, ClockPort, IdPort, CaptureEvent } from "@open-marketing/contracts";
 import type { StudioPages } from "./snapshot-pages.js";
-import type { BrowserBackendForm, BrowserBackendList, BrowserOwnerState, CalendarPage, OfficePage, OfficeReply } from '@open-marketing/contracts';
+import type { BrowserBackendForm, BrowserBackendList, BrowserOwnerState, CalendarPage, OfficePage, OfficeReply, SchedulerPage } from '@open-marketing/contracts';
 import type { ZodType } from 'zod';
 import type { ProjectionRevisions } from './projections.js';
 /** Owner browser commands mapped to catalog settings and handoff operations. */
@@ -80,6 +80,8 @@ export interface StudioApiPort {
   browserState?(required: { signal?: AbortSignal }): Promise<Outcome<BrowserOwnerState>>;
   /** The Calendar agent plugin's trusted fragment; a failure means it is not installed, not switched on, or unreachable. */
   calendarPage?(required: { signal?: AbortSignal }): Promise<Outcome<CalendarPage>>;
+  /** The Scheduler agent plugin's trusted fragment; failures mean the same as for the Calendar page. */
+  schedulerPage?(required: { signal?: AbortSignal }): Promise<Outcome<SchedulerPage>>;
   /** The Office agent plugin's trusted fragment; failures mean the same as for the Calendar page. */
   officePage?(required: { signal?: AbortSignal }): Promise<Outcome<OfficePage>>;
   /** One read of the Slides page, run as the signed-in user. Edits run the om_deck_* tools. */
@@ -97,6 +99,17 @@ export interface StudioApiPort {
   acknowledgeAlert?(required: { noticeId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ status: 'acknowledged' }>>;
   acknowledgeSurface?(required: { result: SurfaceAcknowledgement; trace?: StudioTrace }): Promise<Outcome<{ status: 'recorded' }>>;
 
+  /** Owner budget-alert settings; the notification link is write-only. */
+  readonly budgetAlerts?: {
+    read(required: { signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').BudgetAlertSettings>>;
+    setSwitch(required: { request: { pauseOnAlert: boolean }; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').BudgetAlertSettings>>;
+    setLink(required: { request: import('@open-marketing/contracts').BudgetAlertLink; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').BudgetAlertSettings>>;
+  };
+  /** Read-only timings recorded on this computer. */
+  readonly observability?: {
+    summary(required: { window: import('@open-marketing/contracts').ObservabilityWindow; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').ObservabilitySummary>>;
+    trace(required: { traceId: string; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').TraceDetail>>;
+  };
   /** Owner upload/connection forms use this surface; plaintext never enters chat. */
   readonly addons?: {
     conversionSettings(required: { pluginId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<ConversionSettingsStatus>>;

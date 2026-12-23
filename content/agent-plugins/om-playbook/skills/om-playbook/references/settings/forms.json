@@ -1,0 +1,9 @@
+{
+  "id": "forms-settings",
+  "title": "Forms",
+  "summary": "The questions visitors see on published lead forms.",
+  "status": "available",
+  "explanation": "Forms, under Audience in the menu, lists published lead forms and lets the owner change their questions. Read them with om_forms_list and om_forms_get and change labels and required fields with om_forms_edit. Publishing updates what visitors see; past answers stay as they were.",
+  "tools": ["om_forms_list", "om_forms_get", "om_forms_edit"],
+  "approval": "Publishing a change uses the server's exact approval."
+}

@@ -1,25 +1,6 @@
-import { useState } from 'react';
 import { z } from 'zod';
+import { describeError, useLibraryAction } from './office-library.hooks.js';
 import type { PieceScope } from './office-piece.js';
-
-function describeError({ error }: { error: unknown }) {
-    return error instanceof Error ? error.message : String(error);
-}
-
-function useLibraryAction() {
-    const [busy, setBusy] = useState(false);
-    const [status, setStatus] = useState('');
-    const [error, setError] = useState('');
-    const run = async ({ work }: { work(): Promise<string | void> }) => {
-        setBusy(true);
-        setError('');
-        setStatus('');
-        try { setStatus(await work() ?? ''); }
-        catch (reason) { setError(describeError({ error: reason })); }
-        finally { setBusy(false); }
-    };
-    return { busy, status, error, run };
-}
 
 const noop = () => undefined;
 const emptyAttributes = () => ({});

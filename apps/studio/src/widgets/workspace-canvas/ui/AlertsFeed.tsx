@@ -32,6 +32,9 @@ function AlertCard({ row }: { row: AlertRowProps }): ReactElement {
   return <article aria-label={row.title} tabIndex={0} data-agent-selection="row" data-agent-selection-id={row.noticeId} {...agentHandle({ handle: 'alert-row-' + id }, { label: row.title, role: 'region' })}>
     <h3>{row.title}</h3><p>{row.createdAt}</p>
     {row.lead && <div><p>{row.lead.source.kind}</p><blockquote>{row.lead.replyDraft}</blockquote></div>}
+    {row.pause && <div><p>{row.pause.campaign}</p><p>{row.pause.text}</p></div>}
+    {row.reminder && <div><p>{row.reminder.title}</p>{row.reminder.body !== row.reminder.title && <p>{row.reminder.body}</p>}</div>}
+    {row.onOpenChat && <p><button type="button" data-agent-element={'alert-chat-' + id} data-agent-role="button" onClick={row.onOpenChat}>{t("Open chat")}</button></p>}
     {row.weekly && <WeeklyReport report={row.weekly} />}
     <p>{row.onAcknowledge ? <button type="button" data-agent-element={'alert-acknowledge-' + id} data-agent-role="button" onClick={row.onAcknowledge} disabled={row.busy}>{t("Acknowledge")}</button>
       : row.acknowledged ? t("Acknowledged") : t("Awaiting acknowledgement")}</p>

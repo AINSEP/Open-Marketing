@@ -29,6 +29,23 @@ export function privacyRepoSuite(required: { name: string; create: () => { repo:
       }
       expect(await fixture.repo.get({ context, requestId: "request" })).toEqual({ ok: true, value: initialRequest({}) });
     });
+    it("pages unfinished request IDs in this scope, leaving out completed ones", async () => {
+      for (const requestId of ["b", "a", "c"]) await fixture.repo.create({ context, request: initialRequest({ requestId, subjectId: `subject-${requestId}` }) });
+      const other = { ...context, scope: { ...context.scope, workspaceId: "other" } };
+      await fixture.repo.create({ context: other, request: initialRequest({ scope: other.scope, requestId: "d" }) });
+      let current = initialRequest({ requestId: "b", subjectId: "subject-b" });
+      for (const [phase, next] of [["plan", "externalRemoval"], ["externalRemoval", "purgeLocal"], ["purgeLocal", "attest"], ["attest", null]] as const) {
+        current = { ...current, participants: current.participants.map(entry => entry.phase === phase ? { ...entry, status: "complete" } : entry), status: next ? "pending" : "complete" };
+        valueOf({ outcome: await fixture.repo.save({ context, request: current }) });
+        if (!next) break;
+        current = { ...current, phase: next, participants: [...current.participants, { participantId: "contacts", phase: next, status: "pending", removedCount: 0 }] };
+        valueOf({ outcome: await fixture.repo.save({ context, request: current }) });
+      }
+      const first = valueOf({ outcome: await fixture.repo.listUnfinished({ context, limit: 2 }) });
+      expect(first).toEqual({ requestIds: ["a"], next: "b" });
+      expect(valueOf({ outcome: await fixture.repo.listUnfinished({ context, limit: 2, afterRequestId: "b" }) })).toEqual({ requestIds: ["c"] });
+      expect(await fixture.repo.listUnfinished({ context, limit: 0 })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    });
     it("accepts identical create/save replay and rejects conflicting create and missing save", async () => {
       const request = initialRequest({});
       expect(await fixture.repo.create({ context, request })).toEqual({ ok: true, value: request });

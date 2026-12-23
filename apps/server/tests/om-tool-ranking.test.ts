@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { ToolMetadata } from '@jini-ai/core';
 import { META_TOOLS } from '@jini-ai/mcp';
 import type { CallContext } from '@open-marketing/contracts';
 import { expect, it } from 'vitest';
@@ -75,6 +76,57 @@ const queries = [
     ["What tables are in the app and how are they connected?", "om_data_describe"],
 ] as const;
 
+type Surface = ReturnType<typeof bindOmCommandSurface>;
+
+const rankingCall: CallContext = {
+    scope: { ownerId: 'owner', workspaceId: 'workspace' },
+    principal: { kind: 'owner', ownerId: 'owner' },
+    runId: 'run', traceId: 'trace', correlationId: 'correlation',
+};
+
+function searchTopThree({ surface, query }: { surface: Surface; query: string }) {
+    const context = { callContext: rankingCall, operationId: 'ranking' };
+    return surface.call({ name: META_TOOLS.search, input: { query, limit: 3 } }, { context });
+}
+
+function hitIds({ reply }: { reply: Awaited<ReturnType<Surface['call']>> }) {
+    const [block] = reply.content;
+    if (block?.type !== 'text') throw new Error('Expected text search results');
+    return (JSON.parse(block.text) as { id: string }[]).map(({ id }) => id);
+}
+
+async function expectIntendedInTopThree({ surface }: { surface: Surface }) {
+    let passed = 0;
+    for (const [query, expected] of queries) {
+        const reply = await searchTopThree({ surface, query });
+        expect(reply.isError).not.toBe(true);
+        const hits = hitIds({ reply });
+        expect.soft(hits, query).toContain(expected);
+        if (hits.includes(expected)) passed++;
+    }
+    console.info(`Top three: ${passed}/${queries.length}`);
+}
+
+/** Every command's own declared example requests must find it in the first three results. */
+async function declaredExampleMisses({ surface, commands }: { surface: Surface; commands: readonly SurfaceCommand[] }) {
+    const misses: string[] = [];
+    for (const { id, metadata } of commands) {
+        for (const query of (metadata as ToolMetadata | undefined)?.search?.queries ?? []) {
+            const hits = hitIds({ reply: await searchTopThree({ surface, query }) });
+            if (!hits.includes(id)) misses.push(`${id} for ${JSON.stringify(query)}: ${hits.join(', ')}`);
+        }
+    }
+    return misses;
+}
+
+/** Jini seals plugin snapshot directories. Make their contents removable before cleanup. */
+async function removeSealedRoot({ root }: { root: string }) {
+    const entries = await readdir(root, { recursive: true, withFileTypes: true });
+    await Promise.all(entries.filter(entry => entry.isDirectory()).map(entry =>
+        chmod(join(entry.parentPath, entry.name), 0o700)));
+    await rm(root, { recursive: true, force: true });
+}
+
 it('ranks the intended built-in commands in the top three of the boot catalog', async () => {
     const root = await mkdtemp(join(tmpdir(), 'om-command-ranking-'));
     const studioRoot = join(root, 'studio');
@@ -92,34 +144,15 @@ it('ranks the intended built-in commands in the top three of the boot catalog', 
         if (!running.ok) throw new Error(running.error.message);
         expect(commands.some(({ id }) => id.startsWith('vendor_'))).toBe(true);
         expect(commands.map(({ id }) => id)).toEqual(expect.arrayContaining(queries.map(([, id]) => id)));
-        const callContext: CallContext = {
-            scope: { ownerId: 'owner', workspaceId: 'workspace' },
-            principal: { kind: 'owner', ownerId: 'owner' },
-            runId: 'run', traceId: 'trace', correlationId: 'correlation',
-        };
-        const context = { callContext, operationId: 'ranking' };
         const surface = bindOmCommandSurface({
             commands,
             dispatch() { throw new Error('Discovery must not dispatch'); },
         });
-        let passed = 0;
-        for (const [query, expected] of queries) {
-            const reply = await surface.call({ name: META_TOOLS.search, input: { query, limit: 3 } }, { context });
-            const [block] = reply.content;
-            expect(reply.isError).not.toBe(true);
-            if (block?.type !== 'text') throw new Error('Expected text search results');
-            const hits = (JSON.parse(block.text) as { id: string }[]).map(({ id }) => id);
-            expect.soft(hits, query).toContain(expected);
-            if (hits.includes(expected)) passed++;
-        }
-        console.info(`Top three: ${passed}/${queries.length}`);
+        await expectIntendedInTopThree({ surface });
+        expect.soft(await declaredExampleMisses({ surface, commands })).toEqual([]);
     } finally {
         if (running.ok) await running.value.stop({});
-        // Jini seals plugin snapshot directories. Make their contents removable before cleanup.
-        const entries = await readdir(root, { recursive: true, withFileTypes: true });
-        await Promise.all(entries.filter(entry => entry.isDirectory()).map(entry =>
-            chmod(join(entry.parentPath, entry.name), 0o700)));
-        await rm(root, { recursive: true, force: true });
+        await removeSealedRoot({ root });
     }
 }, 120000);
 

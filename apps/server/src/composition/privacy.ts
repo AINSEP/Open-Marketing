@@ -9,7 +9,9 @@ import type { bindIdentity } from './identity.js';
 import { localFailure } from './local-auth.js';
 import { formRetryPolicy } from './forms.js';
 import { bindErasurePhasePlan } from './privacy-plan.js';
+import { queueErasure } from './privacy-jobs.js';
 import type { createSubjectLane } from './subject-lane.js';
+import { eraseScheduledMentions, type ScheduleErasurePort } from './privacy-schedules.js';
 
 type Identity = ReturnType<typeof bindIdentity>;
 type PhaseInput = Parameters<ErasureParticipantPort['run']>[0];
@@ -46,16 +48,23 @@ function localParticipant(required: { id: string; identity: Identity; purge: (in
 /** Registry lifetime belongs to the sole server root. Durable suppression blocks before phases;
  * contacts retains HMAC tombstones and privacy retains their IDs/key versions/purpose/topic/reason.
  * No external removal is claimed beyond this fixed local sandbox's data inventory.
- * @example bindPrivacy({ unit, identity, subjects, measure, clock, ids, observer, subjectLane });
- * @complexity Seven participants, bounded lineage/digest scans; no cross-feature SQL. */
+ * @example bindPrivacy({ unit, identity, subjects, measure, clock, ids, observer, subjectLane }, { schedules });
+ * @complexity Eight participants, bounded lineage/digest scans; no cross-feature SQL. */
 export function bindPrivacy(required: {
     unit: UnitOfWork; identity: Identity; subjects: FormSubjectPort; measure: MeasurePrivacyPort;
     clock: ClockPort; ids: IdPort; observer: ObserverPort;
     subjectLane: ReturnType<typeof createSubjectLane>;
-}) {
+}, optional: { schedules?: ScheduleErasurePort } = {}) {
     const participants = createErasureParticipantRegistry({});
     const plan = bindErasurePhasePlan({ clock: required.clock });
     const leadsRepo = createSqlLeadsRepo({ unitOfWork: required.unit });
+    /** Requests whose schedules check last failed. It runs first on every pass, and what it searches
+     * with (identifiers, and names from form answers and leads) is kept until it succeeds. */
+    const unchecked = new Set<string>();
+    const afterCheck = (participant: ErasureParticipantPort): ErasureParticipantPort => ({ id: participant.id, async run(input, options) {
+        if (input.phase === 'purgeLocal' && unchecked.has(input.requestId)) return { ok: true, value: { complete: false, removedCount: 0 } };
+        return participant.run(input, options);
+    } });
     const contacts = phaseParticipant({ id: 'contacts', phase: 'purgeLocal', async run(input) {
         const result = await required.identity.contactsRepo.purgeIdentifiers({ context: input.context, subjectId: input.subjectId });
         return result.ok ? { ok: true, value: { complete: true, removedCount: 0 } } : result;
@@ -69,11 +78,19 @@ export function bindPrivacy(required: {
         // Cancellation commits with the processing block before any erasure phase.
         return { ok: true, value: { complete: true, removedCount: 0 } };
     } };
-    const inventory = [contacts, policy, jobs,
-        localParticipant({ id: 'forms', identity: required.identity, purge: input => required.subjects.purgeSubject(input) }),
+    const schedules = phaseParticipant({ id: 'schedules', phase: 'purgeLocal', async run(input) {
+        const subjects = await subjectIds({ identity: required.identity, input });
+        if (!subjects.ok) return subjects;
+        const check = await eraseScheduledMentions({ context: input.context, subjectId: input.subjectId, subjectIds: subjects.value,
+            contacts: required.identity.contactsRepo, leads: leadsRepo, subjects: required.subjects, unit: required.unit }, optional);
+        if (check === 'unchecked') unchecked.add(input.requestId); else unchecked.delete(input.requestId);
+        return { ok: true, value: { complete: check === 'clear', removedCount: 0 } };
+    } });
+    const inventory = [schedules, afterCheck(contacts), policy, jobs,
+        afterCheck(localParticipant({ id: 'forms', identity: required.identity, purge: input => required.subjects.purgeSubject(input) })),
         localParticipant({ id: 'web-events', identity: required.identity, purge: input => required.identity.webRepo.purgeSubject(input) }),
         localParticipant({ id: 'measure', identity: required.identity, purge: input => required.measure.purgeSubject(input) }),
-        localParticipant({ id: 'leads', identity: required.identity, purge: input => leadsRepo.purgeSubject(input) }),
+        afterCheck(localParticipant({ id: 'leads', identity: required.identity, purge: input => leadsRepo.purgeSubject(input) })),
     ];
     for (const participant of inventory) {
         const result = participants.register({ participant });
@@ -100,7 +117,13 @@ export function bindPrivacy(required: {
     }
     const root = service(required);
     const privacy: PrivacyService = { ...root, requestErasure: (input, options) => required.subjectLane.run({ ...input, subjectIds: [input.subjectId], work: () =>
-        required.unit.transaction({ work: ({ session }) => service({ unit: session }).requestErasure(input, options) }) }, options),
+        required.unit.transaction({ work: async ({ session }) => {
+            const recorded = await service({ unit: session }).requestErasure(input, options);
+            if (!recorded.ok) return recorded;
+            // Same transaction, so a crash keeps both or neither, and a refused enqueue records nothing.
+            const queued = await queueErasure({ unit: session, clock: required.clock, ids: required.ids, context: input.context, requestId: recorded.value.requestId }, options);
+            return queued.ok ? recorded : queued;
+        } }) }, options),
         async advance(input, options) {
             const request = await root.status(input, options);
             return request.ok ? required.subjectLane.run({ context: input.context, subjectIds: [request.value.subjectId], work: () => root.advance(input, options) }, options) : request;

@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { hasTerminal, signInOnRequest, forwardStopSignals } from './signin-on-enter.mjs';
 
 const root = process.cwd();
 const stampFile = join(root, '.tmp/desktop-build-stamp');
@@ -87,17 +88,23 @@ const env = { ...process.env,
     OM_DEV_SERVER_LOADER: serverDevLoader,
     OM_STATE_ROOT: process.env.OM_STATE_ROOT ?? join(homedir(), '.open-marketing') };
 
-/** Run only the local server on the desktop app's port and open Studio in the default browser. Ctrl+C stops it. */
+/** Run only the local server on the desktop app's port and open Studio in the default browser. Enter (or SIGUSR2) gives a new sign-in link; Ctrl+C or SIGTERM stops it. */
 function serveInBrowser() {
     const serverArgs = serverDevLoader ? ['--import', serverDevLoader, env.OM_SERVER_ENTRY] : [env.OM_SERVER_ENTRY];
-    const server = spawn(process.execPath, serverArgs, { cwd: root, stdio: ['ignore', 'pipe', 'inherit'],
-        env: { ...env, OM_MODE: 'local-sandbox', OM_HOST: '127.0.0.1', OM_PORT: process.env.OM_PORT ?? '43120' } });
+    const server = spawn(process.execPath, serverArgs, { cwd: root, stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
+        env: { ...env, OM_SIGNIN_CHANNEL: 'launcher', OM_MODE: 'local-sandbox', OM_HOST: '127.0.0.1', OM_PORT: process.env.OM_PORT ?? '43120' } });
+    const noOpen = process.argv.includes('--no-open');
+    const open = ({ url }) => spawnSync(process.platform === 'darwin' ? 'open' : 'xdg-open', [url]);
+    const enter = hasTerminal({ input: process.stdin, pid: process.pid });
+    signInOnRequest({ input: enter ? process.stdin : undefined, signals: process, server, open, print: console.log, noOpen });
+    forwardStopSignals({ signals: process, server });
     server.stdout.on('data', chunk => {
         const ready = String(chunk).match(/^OM_READY (.+)$/m);
         if (!ready) return process.stdout.write(chunk);
         const { studioUrl } = JSON.parse(ready[1]);
         console.log('Open Marketing is running at ' + studioUrl + ' (Ctrl+C stops it)');
-        if (!process.argv.includes('--no-open')) spawnSync(process.platform === 'darwin' ? 'open' : 'xdg-open', [studioUrl]);
+        if (enter) console.log('Press Enter for a new sign-in link.');
+        if (!noOpen) open({ url: studioUrl });
     });
     return new Promise(resolve => server.on('exit', code => resolve(code ?? 1)));
 }

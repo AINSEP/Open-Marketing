@@ -128,6 +128,21 @@ it('keeps the server error text and code when the plugin is installed but its pa
   expect(calendarHost.importModule).not.toHaveBeenCalled();
 });
 
+it('says a slow server is slow and reads the page again on Try again', async () => {
+  const { runtime } = testRuntime();
+  const calendarPage = vi.fn<() => Promise<Outcome<CalendarPageData>>>()
+    .mockResolvedValueOnce({ ok: false, error: { code: 'expired', message: 'Server response unavailable', retryable: true } })
+    .mockResolvedValue({ ok: false, error: { code: 'protocol_mismatch', message: 'Second read', retryable: false } });
+  const calendarHost: StudioCalendarHost = { render: () => undefined, loadStylesheet: vi.fn(), importModule: vi.fn() };
+  render(createElement(CalendarPage, { runtime, api: { ...createSampleStudioApi({ runtime }), calendarPage }, session: fakeChat().chat, host: calendarHost }));
+  const note = await screen.findByRole('note');
+  expect(note.textContent).toContain('The calendar is taking longer than usual.');
+  expect(within(note).queryByRole('link', { name: 'Open Agent Plugins' })).toBeNull();
+  await userEvent.setup().click(within(note).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(screen.getByRole('note').textContent).toContain('Second read'));
+  expect(calendarPage).toHaveBeenCalledTimes(2);
+});
+
 it('loads plugin assets by absolute URL so the dev server cannot add a query the asset route refuses', async () => {
   const { runtime } = testRuntime();
   const importModule = vi.fn(async () => ({ mountCalendar: () => undefined }));

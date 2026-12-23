@@ -87,6 +87,18 @@ it('removes a saved posting account from its channel in Browser settings', async
   }) }));
 });
 
+it('reads the page again on Try again after a failed state read', async () => {
+  const { runtime } = testRuntime();
+  const browserState = vi.fn<NonNullable<StudioApiPort['browserState']>>()
+    .mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Fixture', retryable: true } })
+    .mockResolvedValue({ ok: true, value: { settings: { backendPluginId: null, sites: {}, stopped: false }, tabs: [] } });
+  render(createElement(BrowserPage, { runtime, api: { ...createSampleStudioApi({ runtime }), browserState } }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('No tabs open.')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(browserState).toHaveBeenCalledTimes(2);
+});
+
 it('shows the effective backend while backend discovery is still pending', async () => {
   const { runtime } = testRuntime();
   const sample = createSampleStudioApi({ runtime });

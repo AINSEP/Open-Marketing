@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { expect, it, vi } from 'vitest';
@@ -69,8 +69,9 @@ async function fixture(optional: { calls?: readonly ScriptCall[]; pluginFetch?: 
     const pluginFetch = optional.pluginFetch ?? refuse;
     // Adapt the platform fetch signature at the host port.
     const fetchPlugin: typeof fetch = (url, init) => pluginFetch({ url, init });
-    const boot = ({ path, mode = 'test' }: { path?: string; mode?: string }) => bootServer({
-        env: { NODE_ENV: mode, OM_STATE_ROOT: stateRoot, OM_TRACE_PATH: path, OM_TRACE_SCENARIO: 'trace-test', OM_TRACE_COMMIT: 'fixture-commit' },
+    const boot = ({ path, mode = 'test', capture }: { path?: string; mode?: string; capture?: string }) => bootServer({
+        env: { NODE_ENV: mode, OM_STATE_ROOT: stateRoot, OM_TRACE_PATH: path, OM_TRACE_SCENARIO: 'trace-test', OM_TRACE_COMMIT: 'fixture-commit',
+            OM_TRACE_CAPTURE: capture },
         io: { ...io, addonEffects: optional.calls ? bundledFixtureAddons({ io, pluginIds: ['openai', 'meta-ads'] }) : io.addonEffects, openSqlite, modelUpstream: scriptedUpstream(optional),
             agentPlugins: { ...io.agentPlugins!, fetch: fetchPlugin },
             addonFederation: { exchange: { send: refuse }, openStdio: refuse } },
@@ -177,13 +178,36 @@ it('ignores the trace destination in production', async () => {
         const response = await fetch(new URL('/api/status', server.studioUrl), { headers: { authorization: 'Bearer ' + owner.token } });
         expect(response.ok).toBe(true);
         expect(await server.stop({})).toEqual({ ok: true, value: undefined });
-        expect(f.openSqlite).toHaveBeenCalledTimes(1);
+        // The app's own database and the always-on timing records; never the requested trace destination.
+        expect(f.openSqlite.mock.calls.map(([input]) => basename(input.path))).toEqual(['om.sqlite', 'observability.sqlite']);
         await expect(fs.stat(path)).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
         if (boot.ok) await boot.value.stop({});
         await removeStateRoot({ path: f.directory });
     }
 });
+
+it('keeps names and codes, never message text, in the always-on log', async () => {
+    const f = await fixture();
+    const path = join(f.directory, 'trace.sqlite');
+    const boot = await f.boot({ path, mode: 'production', capture: 'metadata' });
+    try {
+        const server = value({ result: boot });
+        await runScript({ studioUrl: server.studioUrl, stateRoot: f.stateRoot, observed: f.observed });
+        expect(await server.stop({})).toEqual({ ok: true, value: undefined });
+        const db = new Database(path, { readonly: true, fileMustExist: true });
+        try {
+            expect(db.prepare('SELECT name FROM tool_calls').all()).toEqual([{ name: 'om_workspace_current' }]);
+            const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[];
+            const everything = JSON.stringify(tables.map(({ name }) => db.prepare('SELECT * FROM "' + name + '"').all()));
+            expect(everything).not.toContain('Trace this scripted turn');
+            expect(everything).not.toContain('sealed-fixture-key');
+        } finally { db.close(); }
+    } finally {
+        if (boot.ok) await boot.value.stop({});
+        await removeStateRoot({ path: f.directory });
+    }
+}, 60000);
 
 const traceIdentity = { 'om.correlation_id': 'fixture-correlation', 'om.trace_id': 'fixture-trace' };
 const personal = 'unconsented.person@example.test';
@@ -250,14 +274,14 @@ function assertCorrelatedSpans({ path, runId, ownerToken }: { path: string; runI
     try {
         const rows = db.prepare('SELECT name, trace_id, span_id, parent_span_id, outcome, attributes FROM spans ORDER BY rowid').all() as SpanRow[];
         const run = db.prepare('SELECT trace_id FROM runs WHERE run_id=?').get(runId) as { trace_id: string };
-        const spans = rows.filter(row => row.trace_id === run.trace_id && !row.name.startsWith('server.http.'));
+        const spans = rows.filter(row => row.trace_id === run.trace_id && !row.name.startsWith('http ') && !row.name.startsWith('server.boot') && row.name !== 'db.query');
         expect(spans.map(row => [row.name, row.outcome])).toEqual([
             ['server.assistant.run', 'succeeded'], ['server.tool.approval', 'completed'], ['server.tool.call', 'completed'],
             ['server.tool.call', 'completed'], ['server.plugin.call', 'completed'],
         ]);
         expect(spans.map(row => JSON.parse(row.attributes))).toEqual(spans.map(() => ({ ...traceIdentity, 'om.run_id': runId })));
         const ingress = rows.find(row => row.span_id === spans[0].parent_span_id);
-        expect(ingress).toMatchObject({ name: 'server.http.owner', trace_id: run.trace_id });
+        expect(ingress).toMatchObject({ name: expect.stringMatching(/^http POST /), trace_id: run.trace_id });
         expect(spans.map(row => row.parent_span_id)).toEqual([ingress?.span_id, spans[0].span_id, spans[0].span_id, spans[0].span_id, spans[3].span_id]);
         const attributes = JSON.stringify(rows.map(row => JSON.parse(row.attributes)));
         for (const value of [personal, secret, rawVendor, pluginToken, ownerToken]) expect(attributes).not.toContain(value);

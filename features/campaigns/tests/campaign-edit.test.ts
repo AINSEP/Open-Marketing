@@ -64,3 +64,19 @@ it("deletes an unsent campaign", async () => {
   expect(await service.deleteLocal({ context, campaignId, expectedRevision: 0 })).toMatchObject({ ok: true, value: { campaignId } });
   expect(await read()).toBeNull();
 });
+
+const targetCostPerLead = { currency: "USD", minorUnits: 1500 };
+
+it("keeps the offer and cost target until they are cleared with null", async () => {
+  const { service, campaignId, read } = await savedCampaign({ localState: "paused" });
+  const edit = { context, campaignId };
+  expect((await read())?.offer).toBeUndefined();
+  expect(await service.updateLocal({ ...edit, expectedRevision: 0, patch: { offer: "Starter kit", targetCostPerLead } })).toMatchObject({ ok: true });
+  expect(await service.updateLocal({ ...edit, expectedRevision: 1, patch: { name: "Summer" } })).toMatchObject({ ok: true });
+  expect(await read()).toMatchObject({ offer: "Starter kit", targetCostPerLead });
+  const copy = value({ outcome: await service.duplicateLocal({ context, campaignId, operationId: "goal-copy" }) });
+  expect(await service.getLocal({ context, campaignId: copy.campaignId })).toMatchObject({ ok: true, value: { offer: "Starter kit", targetCostPerLead } });
+  expect(await service.updateLocal({ ...edit, expectedRevision: 2, patch: { offer: null, targetCostPerLead: null } })).toMatchObject({ ok: true });
+  expect((await read())?.offer).toBeUndefined();
+  expect((await read())?.targetCostPerLead).toBeUndefined();
+});

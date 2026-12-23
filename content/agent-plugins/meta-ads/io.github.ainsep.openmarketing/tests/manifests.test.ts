@@ -41,7 +41,7 @@ describe("actual packaged Meta manifests and evidence", () => {
     const extension = manifest.extensions["io.github.ainsep.openmarketing"];
     expect(extension.enabled).toBe(true); expect(extension.admitted).toBe(true);
     const envelopes = extension.capabilities.map(value => capabilityEnvelopeSchema.parse({ ...(value as object), pluginDigest }));
-    expect(envelopes).toHaveLength(18);
+    expect(envelopes).toHaveLength(21);
     expect(envelopes.every(value => value.admitted && value.pluginId === "meta-ads")).toBe(true);
     expect(new Set(envelopes.map(value => value.capabilityId)).size).toBe(envelopes.length);
   });
@@ -54,7 +54,7 @@ describe("actual packaged Meta manifests and evidence", () => {
       ["instagram.accounts.v1", ["read"]], ["instagram.publish-post.v1", ["publish"]],
       ["instagram.post-status.v1", ["read"]], ["instagram.media-insights.v1", ["read"]],
     ]);
-    expect(envelopes.filter(value => !value.capabilityId.startsWith("instagram."))).toHaveLength(14);
+    expect(envelopes.filter(value => !value.capabilityId.startsWith("instagram."))).toHaveLength(17);
     const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/instagram.ts", root))).digest("hex");
     expect(envelopes.filter(value => value.capabilityId.startsWith("instagram.")).every(value => value.schemaFingerprint === fingerprint)).toBe(true);
   });
@@ -70,12 +70,18 @@ describe("actual packaged Meta manifests and evidence", () => {
       capabilityId, version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: true, effects,
     })));
   });
-  it("declares the three frozen read capabilities with matching source fingerprints", () => {
+  it("declares the dry run and the three frozen read capabilities with matching source fingerprints", () => {
     const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/read-capabilities.ts", root))).digest("hex");
-    const ids = ["report.metrics.v1", "campaign.status.v1", "tracking.tag.v1"];
+    const ids = ["campaign.validate.v1", "report.metrics.v1", "campaign.status.v1", "tracking.tag.v1"];
     const declarations = manifest.extensions["io.github.ainsep.openmarketing"].capabilities;
     const reads = declarations.filter(value => ids.includes((value as { capabilityId: string }).capabilityId));
     expect(reads).toEqual(ids.map(capabilityId => ({ capabilityId, version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: true, effects: ["read"] })));
+  });
+  it("declares both lead form reads bound to their handler source", () => {
+    const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/lead-forms.ts", root))).digest("hex");
+    const declarations = manifest.extensions["io.github.ainsep.openmarketing"].capabilities;
+    expect(declarations.filter(value => (value as { capabilityId: string }).capabilityId.startsWith("lead."))).toEqual(
+      ["lead.forms-list.v1", "lead.submissions-read.v1"].map(capabilityId => ({ capabilityId, version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: true, effects: ["read"] })));
   });
   it("declares audience membership as one admitted write bound to its handler source", () => {
     const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/audiences.ts", root))).digest("hex");

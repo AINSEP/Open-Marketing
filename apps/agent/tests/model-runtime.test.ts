@@ -752,3 +752,63 @@ it('does not attribute an instruction result that arrives after cancellation', a
         expect(f.upstreamRequests).toHaveLength(1);
     } finally { release.resolve(); await f.dispose(); }
 });
+
+/** The server saves the text of these delta events, so they are both the live and the saved reply. */
+function savedReply(required: { events: readonly RunEvent[] }): string {
+    return required.events.flatMap(event => event.kind === 'delta' ? [(event.payload as { text: string }).text] : []).join('');
+}
+
+async function replyFrom(required: { pieces: string[] }): Promise<{ saved: string; events: RunEvent[] }> {
+    const f = await fixture({ transport: 'memory' });
+    const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id' }, client: f.client,
+        adapters: { ...f.adapters, async anthropic(input) {
+            for (const delta of required.pieces) input.onEvent({ type: 'text_delta', delta });
+            return { stopReason: 'stop', toolTurns: 0 };
+        } } });
+    try {
+        value({ result: await runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        return { saved: savedReply({ events: f.published }), events: f.published };
+    } finally { await runtime.dispose({}); await f.dispose(); }
+}
+
+it.each([
+    ['two', ['Key: ' + bearer.slice(0, 7), bearer.slice(7) + ' done.']],
+    ['three', ['Key: ' + bearer.slice(0, 3), bearer.slice(3, 20), bearer.slice(20) + ' done.']],
+])('redacts a run token split across %s streamed pieces', async (_count, pieces) => {
+    const reply = await replyFrom({ pieces });
+    expect(reply.saved).toBe('Key: [redacted] done.');
+    expect(JSON.stringify(reply.events)).not.toContain(bearer.slice(0, 7));
+});
+
+it('releases text that only began like the run token before the reply ends', async () => {
+    const reply = await replyFrom({ pieces: ['Press ', bearer.slice(0, 3)] });
+    expect(reply.saved).toBe('Press ' + bearer.slice(0, 3));
+    expect(reply.events.at(-1)?.kind).toBe('ended');
+});
+
+it('saves ordinary streamed text unchanged', async () => {
+    const reply = await replyFrom({ pieces: ['Your run ', 'is ready ', 'for review.'] });
+    expect(reply.saved).toBe('Your run is ready for review.');
+});
+
+it('keeps the held text of a cancelled run ahead of its cancelled event', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const streamed = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id' }, client: f.client,
+        adapters: { ...f.adapters, async anthropic(input) {
+            input.onEvent({ type: 'text_delta', delta: 'Press ' + bearer.slice(0, 3) });
+            streamed.resolve();
+            await release.promise;
+            return { stopReason: 'stop', toolTurns: 0 };
+        } } });
+    try {
+        value({ result: await runtime.startRun(run({})) });
+        await streamed.promise;
+        value({ result: await runtime.cancelRun({ protocolVersion: 1, runId: 'run', reason: 'owner' }) });
+        const events = value({ result: await runtime.events({ runId: 'run', after: 0, limit: 100 }) });
+        expect(savedReply({ events })).toBe('Press ' + bearer.slice(0, 3));
+        expect(events.at(-1)?.kind).toBe('cancelled');
+    } finally { release.resolve(); await runtime.dispose({}); await f.dispose(); }
+});

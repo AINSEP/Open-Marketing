@@ -11,6 +11,7 @@ import type { AddonPackageAdapter } from './addons.js';
 import { addonFailure } from './addons.js';
 import { addonToolEffectsSchema } from '@open-marketing/contracts';
 import { dirname } from 'node:path';
+import { z } from 'zod';
 import type { ChartAssets } from './inbound/chart-assets.js';
 
 // Match only Jini 0.7.4's leading validation reason; none of its input values reach the response.
@@ -49,6 +50,15 @@ export interface ExecutablePluginHostDependencies {
     coreDeps: Omit<CapabilityScopedSdkCoreDeps, 'contributions'>;
 }
 
+const declaredDescription = z.object({ description: z.string().trim().min(1).max(200) });
+
+/** The plugin's own one-line description; a package without one keeps the inventory lead. The preview
+ * has already validated the manifest. */
+function descriptionLead({ files }: { files: ReadonlyMap<string, Uint8Array> }): string {
+    const declared = declaredDescription.safeParse(JSON.parse(new TextDecoder().decode(files.get('jini.plugin.json'))));
+    return declared.success ? declared.data.description.replace(/\s+/g, ' ') : 'Inspect the published server-tool inventory for this installed site plugin.';
+}
+
 /** Installation never imports code. Enable uses fresh discovery and Jini's shared claim owner.
  * Browser assets and server code use the same verified snapshot.
  * @example const packages = createExecutablePluginHost({ host, installDir, activations, registry, ...effects });
@@ -71,7 +81,7 @@ export function createExecutablePluginHost(required: ExecutablePluginHostDepende
             tierPolicy: required.tierPolicy, repo: required.activations, conflicts };
         const request = { archive: new Uint8Array([0]), deps, replace: options.replace }; // The reader retains validated files.
         const preview = await previewSitePluginInstall(request).catch(error => refuseExecutableInstall({ error }));
-        return { summary: { id: preview.id, kind: 'plugin', name: preview.name, description: `Inspect the published server-tool inventory for this installed site plugin.
+        return { summary: { id: preview.id, kind: 'plugin', name: preview.name, description: `${descriptionLead({ files: input.files })}
 Use when: You need to see which server commands and input schemas the enabled plugin makes available.
 Don't use when: You need the providers Studio can use to draw charts — use om_chart_providers_list instead.
 Arguments: Call with no arguments to inspect this plugin. The guide's skill and reference inputs have no effect on the site plugin inventory.

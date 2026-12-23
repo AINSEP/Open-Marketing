@@ -316,3 +316,28 @@ it('P10 ignores a previous kindâ€™s pending inventory and presents the new kindâ
   expect(screen.getByRole('heading', { name: 'No skills installed' }).textContent).toBe('No skills installed');
   expect(screen.queryByRole('listitem', { name: addOn.name })).toBeNull();
 });
+
+it('lists the skills that come with agent plugins, built in and added', async () => {
+  const plugin = { kind: 'agent-plugin' as const, description: 'Fixture', version: '1.0', revision: '1', enabled: true };
+  const list: List = async ({ query }) => ({ ok: true, value: { cursor: null, items: query.kind === 'skill' ? [] : [
+    { ...plugin, id: 'om-playbook', name: 'Playbook', builtIn: true, skills: ['om-playbook'] },
+    { ...plugin, id: 'added-pack', name: 'Added pack', skills: ['added-skill'] },
+  ] } });
+  render(createElement(SkillsPage, { ...fixture({ list }) }));
+  expect(within(await screen.findByRole('region', { name: 'Built in' })).getByText('om-playbook')).toBeTruthy();
+  expect(within(screen.getByRole('region', { name: 'From agent plugins' })).getByText('added-skill')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'No skills installed' })).toBeNull();
+});
+
+it('P5 filters by account type and gives every agent plugin without a logo the same monogram tile', async () => {
+  const ads: AddonSummary = { id: 'search-ads', kind: 'agent-plugin', name: 'Search Ads', description: '', version: '1', revision: '1', enabled: true, accountKinds: ['ad'] };
+  const social: AddonSummary = { ...ads, id: 'social-posts', name: 'Social Posts', accountKinds: ['social'] };
+  const list: List = async () => ({ ok: true, value: { items: [ads, social], cursor: null } });
+  render(createElement(PackagePage, { ...fixture({ list }), kind: 'agent-plugin' }));
+  const row = await screen.findByRole('listitem', { name: 'Search Ads' });
+  expect(row.querySelector('.package-logo .plugin-logo')?.textContent).toBe('SA');
+  expect(row.querySelector('.package-glyph')).toBeNull();
+  await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Kind' }), 'social');
+  expect(screen.queryByRole('listitem', { name: 'Search Ads' })).toBeNull();
+  expect(screen.queryByRole('listitem', { name: 'Social Posts' })).not.toBeNull();
+});

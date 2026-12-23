@@ -11,6 +11,7 @@ import { frontendRouteKeys } from '../src/inbound/frontend.js';
 import { integrationRoutes } from '../src/inbound/integrations.js';
 import { mediaActions } from '../src/inbound/media.js';
 import { providerRoutes } from '../src/inbound/provider-settings.js';
+import { budgetAlertRoutes } from '../src/inbound/budget-alerts.js';
 import { publicRouteKeys } from '../src/inbound/public.js';
 import { destructiveRoutes, routeDispositions, routeVariants } from '../src/inbound/route-parity.js';
 import { oauthCallbackPath } from '../src/integration-oauth-contracts.js';
@@ -21,8 +22,8 @@ const baseline = JSON.parse(readFileSync(new URL('../../../development/parity-ba
 const modelKeys = Object.values(modelProtocols).map(protocol => 'POST /api/agent/v1/model/:providerId' + protocol.inboundSuffix.replace('{model}', ':model'));
 type RouteSource = { file: string; source?: string; constants?: Readonly<Record<string, string>>; map?: string };
 const sourceFiles: RouteSource[] = [
-    { file: 'composition/local-auth.ts' }, { file: 'inbound/chart-assets.ts' }, { file: 'inbound/calendar-page.ts' }, { file: 'inbound/office-page.ts' },
-    { file: 'inbound/public.ts' },
+    { file: 'composition/local-auth.ts' }, { file: 'inbound/chart-assets.ts' }, { file: 'inbound/calendar-page.ts' }, { file: 'inbound/office-page.ts' }, { file: 'inbound/scheduler-page.ts' },
+    { file: 'inbound/public.ts' }, { file: 'inbound/observability.ts' },
     { file: 'inbound/messaging-webhooks.ts' }, { file: 'inbound/om.ts' },
     { file: 'inbound/frontend.ts', constants: Object.fromEntries(frontendRouteKeys.map((route, index) => ['frontendRouteKeys[' + index + ']', route])) },
     { file: 'inbound/sandbox-proxy.ts', constants: { sandboxProxyPath } },
@@ -30,6 +31,7 @@ const sourceFiles: RouteSource[] = [
     { file: 'inbound/addons.ts', constants: qualifiedRoutes({ name: 'addonRoutes', routes: addonRoutes }) },
     { file: 'inbound/integrations.ts', constants: qualifiedRoutes({ name: 'integrationRoutes', routes: integrationRoutes }) },
     { file: 'inbound/provider-settings.ts', constants: qualifiedRoutes({ name: 'providerRoutes', routes: providerRoutes }) },
+    { file: 'inbound/budget-alerts.ts', constants: qualifiedRoutes({ name: 'budgetAlertRoutes', routes: budgetAlertRoutes }) },
     { file: 'inbound/media.ts', constants: qualifiedRoutes({ name: 'mediaActions', routes: mediaActions, prefix: '/api/media/:id/' }) },
 ];
 

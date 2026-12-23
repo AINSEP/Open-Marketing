@@ -1,3 +1,4 @@
+import { observabilitySummarySchema, observabilityWindowSchema, traceDetailSchema, traceIdSchema } from '@open-marketing/contracts';
 import { createHash } from 'node:crypto';
 import { chartProviderCursorSchema, chartProviderPageSchema, idSchema, pageQuerySchema, memorySnapshotSchema, parseBoundary, recentEventsSchema, workspaceLanguageSchema, type Locale, type Outcome, type CallContext, type ChartProviderList } from '@open-marketing/contracts';
 import { z } from 'zod';
@@ -23,6 +24,9 @@ Fails when: Unexpected arguments are supplied to this zero-input lookup (invalid
                 queries: ['Which workspace am I in?', 'What\'s the name of this workspace?'] } },
     ];
 }
+
+const observabilityToolInput = z.strictObject({ window: observabilityWindowSchema.optional().describe('How far back to summarize: 1h, 24h (default) or 7d.'),
+    traceId: traceIdSchema.optional().describe('Trace ID of one slow example, to see that request step by step.') });
 
 /** The owner routes and tools share the same scoped language binding and boot-local buffer. */
 export function workspaceSettingsDefinitions({ services }: { services: OwnerServices }) {
@@ -64,6 +68,22 @@ Fails when: The local memory diagnostics view is unavailable (unavailable) or it
             } }),
             search: { keywords: ['slow', 'RAM', 'CPU', 'memory usage'],
                 queries: ['Why is this app using so much memory?', 'How much CPU is the assistant using?'] } },
+        { ...serviceDefinition({ name: 'om_observability_summary', capability: `Show how long pages, requests, database queries and jobs took.
+Use when: Someone says a page or action is slow, or asks for response times, percentiles or failures.
+Don't use when: You need current memory or CPU readings — use om_diagnostics_memory_get instead.
+Arguments: window is 1h, 24h (default) or 7d. Pass traceId from a slow example to see that one request step by step.
+Returns: Groups with count, failures, p50Ms, p90Ms, p95Ms, p99Ms and slowest trace ids, slowest p95 first; or one trace's spans.
+Side effects: None; read-only.
+Fails when: The timing records are not available (unavailable)`, policy: 'read', schema: observabilityToolInput,
+            invoke: async ({ value }) => {
+                if (!services.observability) return localFailure({ message: 'Timing records unavailable' });
+                if (value.traceId) return parseBoundary({ schema: traceDetailSchema, input: services.observability.trace({ traceId: value.traceId }) });
+                const summary = await services.observability.summary({ window: value.window ?? '24h' });
+                // The tool answer stays small enough to read; the screen shows every group.
+                return parseBoundary({ schema: observabilitySummarySchema, input: { ...summary, groups: summary.groups.slice(0, 50) } });
+            } }),
+            search: { keywords: ['slow', 'performance', 'response time', 'latency', 'p95', 'trace'],
+                queries: ['Why is this page so slow?', 'How long do my pages take to load?'] } },
         { ...serviceDefinition({ name: 'om_dev_events_list', capability: `Show recent local developer events.
 Use when: You want to see what just happened in the app or check recent diagnostic events.
 Don't use when: You need current memory or CPU readings — use om_diagnostics_memory_get instead.

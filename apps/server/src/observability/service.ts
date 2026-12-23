@@ -1,0 +1,22 @@
+/** What the owner API and the assistant tool read, and where the browser's spans are recorded. */
+import type { BrowserSpanBatch, BrowserSpanReceipt, ObservabilitySummary, ObservabilityWindow, TraceDetail } from '@open-marketing/contracts';
+import type { TraceReader } from './reader.js';
+import type { Timing } from './timing.js';
+
+export interface ObservabilityService {
+    summary(required: { window: ObservabilityWindow }): Promise<ObservabilitySummary>;
+    trace(required: { traceId: string }): TraceDetail;
+    record(required: BrowserSpanBatch): BrowserSpanReceipt;
+}
+
+/** With no local store the answers say `recording: false` and carry nothing. */
+export function createObservabilityService(required: { timing: Timing; now: () => number }, optional: { reader?: TraceReader; exporting?: boolean } = {}): ObservabilityService {
+    const { reader, exporting = false } = optional;
+    return {
+        summary: async ({ window }) => reader ? reader.summary({ window })
+            : { window, from: required.now(), to: required.now(), recording: false, truncated: false, groups: [],
+                status: { lastRecordAt: null, records: 0, fileBytes: null, saveFailed: false, exporting } },
+        trace: ({ traceId }) => reader ? reader.trace({ traceId }) : { traceId, truncated: false, spans: [] },
+        record: ({ spans }) => ({ accepted: required.timing.browser({ spans }) }),
+    };
+}

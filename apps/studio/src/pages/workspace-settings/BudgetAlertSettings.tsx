@@ -1,0 +1,30 @@
+import { Button, Checkbox, Notice, Spinner } from '@jini-ai/ui-kit/react';
+import { SecretInput } from '@jini-ai/ui/react-kit';
+import { useT } from '@jini-ai/ui';
+import { RetryButton } from '../../shared/ui/RetryButton.js';
+import { useBudgetAlertSettings } from './budget-alert-settings.hooks.js';
+import type { SettingsHost } from './forms-settings.hooks.js';
+
+export function BudgetAlertSettings(props: SettingsHost) {
+  const t = useT();
+  const form = useBudgetAlertSettings(props);
+  if (form.loadFailed) return <><Notice tone="danger">{t('Could not load budget alert settings.')}</Notice><RetryButton onRetry={form.retry} /></>;
+  if (!form.settings) return <Spinner label={t('Loading budget alert settings…')} />;
+  return <section className="settings-card" aria-label={t('Pause campaigns on budget alerts')}>
+    <Checkbox label={t('Pause campaigns on budget alerts')} checked={form.settings.pauseOnAlert} onCheckedChange={form.changeSwitch} />
+    <p>{t('A campaign is paused only after it has spent past its budget: more than twice its daily budget today, or more than its total budget. If you turn it back on the same day, it stays on.')}</p>
+    <div className="credential-field" data-agent-private="true">
+      <label htmlFor="budget-alert-link">{t('Notification link')}</label>
+      <SecretInput id="budget-alert-link" className="jini-input" label={t('Notification link')} value={form.link} onChange={form.changeLink}
+        maxLength={2048} spellCheck={false} autoComplete="new-password" data-private="true" disabled={form.busy}
+        toggleLabels={{ show: t('Show link'), hide: t('Hide link') }} />
+      <span className="muted">{t('Get a message when a campaign is paused. Only Slack and Discord webhook links work.')}</span>
+    </div>
+    <Button onPress={form.saveLink} disabled={!form.canSave}>{t('Save link')}</Button>
+    {form.settings.linkConfigured && <>
+      <p>{t('A link is saved.')}</p>
+      <Button variant="secondary" onPress={form.removeLink} disabled={form.busy}>{t('Remove link')}</Button>
+    </>}
+    {form.error && <Notice tone="danger">{t(form.error)}</Notice>}
+  </section>;
+}

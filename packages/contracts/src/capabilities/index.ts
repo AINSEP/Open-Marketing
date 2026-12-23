@@ -1,3 +1,4 @@
+import { declaredLeadConsentSchema } from "../api/manual-lead.js";
 import { z } from "zod";
 import { isLoopbackHostname } from "@jini-ai/core/net";
 import { campaignKeySchema, digestSchema, epochSchema, idSchema, moneySchema, parseBoundary, scopeSchema, timeWindowSchema } from "../values/index.js";
@@ -5,7 +6,8 @@ import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, Servic
 import { metricBatchSchema, metricDaysSchema, metricGrainSchema, metricValuesSchema } from "../metrics/index.js";
 export const effectCategorySchema = z.enum(["read", "write", "destructive", "ad_spend", "generation", "halt_stop", "conversion", "post", "publish", "send"]);
 export type EffectCategory = z.infer<typeof effectCategorySchema>;
-export const moneyExposureSchema = z.strictObject({ amount: moneySchema.describe("Total exposure for the reviewed window."), window: timeWindowSchema.describe("Time window covered by the exposure."), dailyCeiling: moneySchema.optional().describe("Maximum exposure on any one day, when supplied.") })
+export const moneyExposureSchema = z.strictObject({ amount: moneySchema.describe("Total exposure for the reviewed window."), window: timeWindowSchema.describe("Time window covered by the exposure."), dailyCeiling: moneySchema.optional().describe("Maximum exposure on any one day, when supplied."),
+  lifetimeBudget: z.literal(true).optional().describe("Set when the reviewed budget is one total that may be spent on any day.") })
   .refine(value => !value.dailyCeiling || (value.dailyCeiling.minorUnits > 0 && value.dailyCeiling.currency === value.amount.currency));
 export type MoneyExposure = z.infer<typeof moneyExposureSchema>;
 export const dailyLimitRequirementSchema = z.strictObject({ amount: moneySchema.describe("Required daily limit amount."), timezone: idSchema.describe("Provider account time zone for this limit."), semantics: z.enum(["hard_limit", "average_budget", "maximum_billed"]).describe("How the provider interprets or enforces this limit."), evidenceId: idSchema.describe("Verified evidence identifier for this limit.") });
@@ -66,14 +68,29 @@ export type TrackingTagOutput = z.infer<typeof trackingTagOutputSchema>;
 /** Vendor dry run of one exact deployment plan; the plugin owns the plan schema. */
 export const campaignValidateInputSchema = z.strictObject({ operationId: idSchema, plan: z.record(z.string(), z.unknown()) });
 /** Vendor rejection/uncertainty is a failed Outcome, never a status. */
-export const campaignValidateOutputSchema = z.strictObject({ status: z.literal("validated") });
+const campaignLevelSchema = z.enum(["campaign", "adset", "creative", "ad"]);
+/** A vendor may check only some levels; `unsupported` means nothing could be checked. */
+export const campaignValidateOutputSchema = z.strictObject({ status: z.enum(["validated", "unsupported"]),
+  validated: z.array(campaignLevelSchema).max(4).optional(), notValidated: z.array(campaignLevelSchema).max(4).optional() });
 export type CampaignValidateOutput = z.infer<typeof campaignValidateOutputSchema>;
 /** Card evidence; argumentsDigest equals the constituent envelope.argumentsDigest that dispatch rechecks. */
 export const campaignValidationEvidenceSchema = z.strictObject({ pluginDigest: digestSchema, schemaFingerprint: digestSchema,
   argumentsDigest: digestSchema, status: z.enum(["validated", "unsupported"]), evidenceDigest: digestSchema });
 export type CampaignValidationEvidence = z.infer<typeof campaignValidationEvidenceSchema>;
+const vendorText = z.string().min(1).max(500);
+export const leadFormsListOutputSchema = z.strictObject({
+  forms: z.array(z.strictObject({ formId: idSchema, formName: vendorText, pageId: idSchema, pageName: vendorText, status: vendorText.optional() })).max(2500),
+  complete: z.boolean(),
+});
+export const leadSubmissionsInputSchema = z.strictObject({ formId: idSchema.describe('Lead form ID from the form list.'),
+  after: z.string().min(1).max(2048).optional().describe('nextCursor from the previous page.') });
+export const leadSubmissionsOutputSchema = z.strictObject({
+  submissions: z.array(z.strictObject({ submissionId: idSchema, submittedAt: epochSchema, consent: declaredLeadConsentSchema,
+    name: z.string().max(500).optional(), email: z.string().max(500).optional(), phone: z.string().max(500).optional() })).max(100),
+  nextCursor: z.string().min(1).max(2048).optional(),
+});
 export const capabilityIdSchema = z.enum(["report.metrics.v1", "campaign.status.v1", "tracking.tag.v1", "campaign.validate.v1", "campaign.deploy",
-  "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1", "campaign.limit-readback.v1", "campaign.activation-evidence.v1", "brand.extract.v1", "organic.publish.v1", "audience.member.add.v1"]);
+  "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1", "campaign.limit-readback.v1", "campaign.activation-evidence.v1", "brand.extract.v1", "organic.publish.v1", "audience.member.add.v1", "lead.forms-list.v1", "lead.submissions-read.v1"]);
 export type CapabilityId = z.infer<typeof capabilityIdSchema>;
 const readFloor = Object.freeze(["read"] as const);
 const configuredStatus = z.enum(["active", "paused", "other"]);
@@ -89,7 +106,7 @@ const activationEvidence = z.strictObject({ accountId: idSchema, campaignId: idS
   dailyCeiling: moneySchema.extend({ minorUnits: positiveMinor }), flightCeiling: moneySchema.extend({ minorUnits: positiveMinor }),
   accountLimit: z.strictObject({ scope: z.literal("account"), semantics: z.literal("resettable_cumulative"),
     cap: moneySchema.extend({ minorUnits: positiveMinor }), room: moneySchema, observedAt: epochSchema }),
-  materialDigest: digestSchema }).refine(evidence => {
+  budgetKind: z.literal("lifetime").optional(), materialDigest: digestSchema }).refine(evidence => {
     const { entities, campaignId } = evidence;
     const parents = new Map(entities.map(entity => [entity.entityId, entity.kind]));
     const root = entities.find(entity => entity.entityId === campaignId);
@@ -124,6 +141,8 @@ export const capabilityCatalog = Object.freeze({
   "organic.publish.v1": Object.freeze({ requiredEffects: Object.freeze(["publish"] as const),
     input: z.strictObject({ text: z.string().max(10000).refine(v => v.trim().length > 0).describe('Exact text of the organic post.'), languageCode: z.string().regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/).optional().describe('Optional language tag for the post.') }),
     output: z.strictObject({ status: z.enum(["published", "processing", "rejected", "unknown"]), postId: idSchema.optional(), url: z.url({ protocol: /^https$/ }).max(2048).optional() }) }),
+  "lead.forms-list.v1": Object.freeze({ requiredEffects: readFloor, input: z.strictObject({}), output: leadFormsListOutputSchema }),
+  "lead.submissions-read.v1": Object.freeze({ requiredEffects: readFloor, input: leadSubmissionsInputSchema, output: leadSubmissionsOutputSchema }),
   "audience.member.add.v1": Object.freeze({ requiredEffects: Object.freeze(["write"] as const),
     input: z.strictObject({ audienceId: idSchema, emailSha256: z.string().regex(/^[a-f0-9]{64}$/) }),
     output: z.strictObject({ audienceId: idSchema, status: z.enum(["accepted", "unknown"]) }) }),

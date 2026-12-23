@@ -582,6 +582,7 @@ it.each(['GET', 'POST'] as const)('returns 404 for removed developer-token %s wi
 
 it.each([false, true])('completes Meta on O1, rejects replay and uses broker reconnect without refresh (non-expiring=%s)', async nonExpiring => {
     const f = fixture({}); let now = 1000; let sequence = 0; let exchanges = 0;
+    const changed: string[] = [];
     const fetchFn = vi.fn(async () => { throw new Error('Unexpected standard OAuth request'); });
     const pluginId = 'meta-ads'; const client = { clientId: '12345', clientSecret: 'fixture-meta-secret', configId: '999' };
     const io = { ...createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)), studioRoot: '/fixture', ready() {} }),
@@ -592,6 +593,7 @@ it.each([false, true])('completes Meta on O1, rejects replay and uses broker rec
         const integrations = bindServerIntegrations({ db: f.dependencies.db, clock: { now: () => now }, ids: { next: () => 'meta-' + ++sequence },
             agentPluginState: async () => ({ enabled: true, bundled: false, admitted: true, revision: 'fixture', entryUrl: 'file:///fixture/oauth.mjs', metadata: {} }),
             observer: f.dependencies.observer, stateRoot: '/fixture', providers, readCredentialCards: readInstalledFixtureCards, redirectUri: () => 'http://127.0.0.1:43120' + oauthCallbackPath,
+            connectionChanged: input => { changed.push(input.pluginId); },
             io: { ...io, agentPlugins: { ...io.agentPlugins!, moduleDigest: async () => 'a'.repeat(64), loadModule: async () => ({
                 createOAuthExchange: (dependencies: Pick<PluginCapabilityDependencies, 'fetch' | 'clock'>) => ({ async exchange(_input: Record<string, unknown>, options?: CallOptions) {
                     for (const path of ['/first', '/second', '/third']) await dependencies.fetch(new URL(path, tokenEndpoint), { signal: options?.signal });
@@ -617,6 +619,8 @@ it.each([false, true])('completes Meta on O1, rejects replay and uses broker rec
         const callback = await handleOAuthBrowserCallback({ context: owner, integrations, request: { method: 'GET', path: oauthCallbackPath, query } });
         expect(callback.status).toBe(200);
         expect(await integrations.completeOAuth({ context: owner, response: query })).toMatchObject({ ok: false });
+        // Only the sign-in that succeeded tells the add-on tools to look again.
+        expect(changed).toEqual([pluginId]);
         expect(await integrations.access({ context: host, pluginId, connectionId: challenge.transactionId })).toMatchObject({ ok: true, value: { accessToken: 'fixture-meta-long', scopes: [...scopes, 'email'] } });
         now = 10000000000;
         const used = await integrations.access({ context: host, pluginId, connectionId: challenge.transactionId });

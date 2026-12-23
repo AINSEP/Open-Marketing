@@ -235,6 +235,40 @@ for (const real of [false, true]) describe(real ? "real bounded Graph fetch" : "
       else error({ outcome: result, code: "limit_exceeded" });
     }
   });
+  // campaign-deployment.ts puts no budget on the campaign; the one paused ad set it creates holds it.
+  const deployedCampaign = { id: "201", account_id: binding.accountId, effective_status: "ACTIVE" };
+  const deployedAdset = { id: "301", account_id: binding.accountId, campaign_id: "201", effective_status: "ACTIVE", daily_budget: "1000", lifetime_budget: "0",
+    start_time: "2026-11-01T00:00:00-0700", end_time: "2026-11-30T23:00:00-0800", is_budget_schedule_enabled: false };
+  const lifetimeAdset = { ...deployedAdset, daily_budget: "0", lifetime_budget: "30000" };
+  const flight = { start: Date.parse("2026-11-01T07:00:00Z"), end: Date.parse("2026-12-01T07:00:00Z") };
+  const budgetOfAdsets = async ({ adsets }: { adsets: unknown }) => {
+    const fixture = harness({ real, respond: input => input.edge === "" ? metadata : input.edge === "/campaigns" ? { data: [deployedCampaign] }
+      : input.edge === "/adsets" ? adsets : { data: [] } });
+    const result = value({ outcome: await fixture.reads["campaign.status.v1"]({ context, connection, input: { vendorCampaignIds: ["201"] } }) });
+    expect(result.campaigns[0].status).toBe("active");
+    return result.campaigns[0].currentBudget;
+  };
+  it("takes an ad-set budget when the campaign has none, summing ad sets that are switched on", async () => {
+    expect(await budgetOfAdsets({ adsets: { data: [deployedAdset] } })).toEqual({ kind: "daily", amountMicros: "10000000", currency: "USD" });
+    expect(await budgetOfAdsets({ adsets: { data: [deployedAdset, { ...deployedAdset, id: "302", daily_budget: "500", effective_status: "WITH_ISSUES" }] } }))
+      .toEqual({ kind: "daily", amountMicros: "15000000", currency: "USD" });
+    expect(await budgetOfAdsets({ adsets: { data: [lifetimeAdset, { ...lifetimeAdset, id: "302" }] } })).toEqual({ kind: "lifetime", amountMicros: "600000000", currency: "USD", flight });
+  });
+  it("leaves the ad-set total unknown rather than partial", async () => {
+    const second = { ...deployedAdset, id: "302" };
+    for (const data of [[], [deployedAdset, { ...second, effective_status: "PAUSED" }], [deployedAdset, { ...second, effective_status: "ARCHIVED" }],
+      [deployedAdset, { ...second, daily_budget: "0", lifetime_budget: "30000" }], [lifetimeAdset, { ...lifetimeAdset, id: "302", end_time: "2026-12-15T23:00:00-0800" }],
+      [{ ...deployedAdset, is_budget_schedule_enabled: true }], [deployedAdset, { ...second, daily_budget: "0" }], [deployedAdset, { ...second, daily_budget: "many" }]]) {
+      expect(await budgetOfAdsets({ adsets: { data } })).toBeUndefined();
+    }
+    expect(await budgetOfAdsets({ adsets: { data: [deployedAdset], paging: { next: "https://fixture.test/ignored", cursors: { after: "same" } } } })).toBeUndefined();
+  });
+  it("rejects foreign and duplicate budget ad sets", async () => {
+    for (const [data, code] of [[[{ ...deployedAdset, account_id: "999" }], "forbidden"], [[{ ...deployedAdset, campaign_id: "999" }], "forbidden"], [[deployedAdset, deployedAdset], "invalid_input"]] as const) {
+      const fixture = harness({ real, respond: input => input.edge === "" ? metadata : input.edge === "/campaigns" ? { data: [deployedCampaign] } : input.edge === "/adsets" ? { data } : { data: [] } });
+      error({ outcome: await fixture.reads["campaign.status.v1"]({ context, connection, input: { vendorCampaignIds: ["201"] } }), code });
+    }
+  });
   it("preserves campaign states, unknown enums and absent feedback", async () => {
     for (const [vendor, expected] of [["ACTIVE", "active"], ["PAUSED", "paused"], ["ARCHIVED", "ended"], ["PENDING_REVIEW", "pending"], ["DISAPPROVED", "disapproved"], ["FUTURE_ENUM", "unknown"]]) {
       const fixture = harness({ real, respond: input => input.edge === "" ? metadata : ({ data: input.edge === "/campaigns" ? [{ id: "201", account_id: binding.accountId, effective_status: vendor }] : [] }) });
@@ -352,7 +386,7 @@ it("canonical factory is inert, exposes catalog keys and binds shared credential
   const reads = factory(dependencies);
   expect(accesses).toBe(0); expect(fixture.urls).toEqual([]);
   expect(Object.keys(reads).sort()).toEqual(["audience.member.add.v1", "campaign.activate-exact.v1", "campaign.activation-evidence.v1", "campaign.cut.v1", "campaign.halt-stop.v1",
-    "campaign.status.v1", "report.metrics.v1", "tracking.tag.v1"]);
+    "campaign.status.v1", "campaign.validate.v1", "lead.forms-list.v1", "lead.submissions-read.v1", "report.metrics.v1", "tracking.tag.v1"]);
   const controller = new AbortController();
   const report = reads["report.metrics.v1"]!;
   const batch = value({ outcome: await report({ context, connection, input: { grain: "account", days } }, { signal: controller.signal }) });

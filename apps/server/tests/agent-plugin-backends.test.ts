@@ -1498,7 +1498,9 @@ it('enabled Yandex retains owner status and deployment descriptors', async () =>
         expect(definitions.find(tool => tool.name === 'vendor_yandex_direct_campaign_status_v1')).toMatchObject({ effects: ['read'] });
         const deploy = definitions.find(tool => tool.name === 'vendor_yandex_direct_campaign_deploy_paused')!;
         expect(deploy).toMatchObject({ effects: ['write'],
-            inputSchema: { properties: { arguments: { properties: { plan: { properties: { campaign: expect.any(Object) } } } } } } });
+            // A plan too deep to fingerprint is published under $defs and referenced.
+            inputSchema: { $defs: { deploymentPlan: { properties: { campaign: expect.any(Object) } } },
+                properties: { arguments: { properties: { plan: { $ref: '#/$defs/deploymentPlan' } } } } } });
         expect(deploy.parse({ input: { operationId: 'draft', connectionId: 'connection', accountId: '123', arguments: { plan: {} } } })).toMatchObject({ ok: false });
         expect(definitions.some(tool => tool.name === 'vendor_yandex_direct_report_metrics_v1')).toBe(false);
         expect(f.calls).toEqual([]);

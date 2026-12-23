@@ -28,6 +28,13 @@ it('flags a workbook sheet that continues', () => {
     expect(outcome.ok && outcome.value.guidance).toContain('spreadsheet_query');
 });
 
+// Root: a workbook past the reader's limits was refused with no next step, and the model retried the same read (bug 7774).
+it('points a file refused as too large at spreadsheet_query', () => {
+    const outcome = runFileResult({ result: { ok: false, code: 'too_large', message: 'Too large.' }, attachmentId });
+    expect(!outcome.ok && outcome.error.code).toBe('limit_exceeded');
+    expect(!outcome.ok && outcome.error.message).toContain(`spreadsheet_query (search_tools "spreadsheet query") with jiniAttachmentId "attachment:${attachmentId}"`);
+});
+
 it('tells the model to aggregate spreadsheets instead of paging them', async () => {
     const definition = runAttachmentDefinition({ read: async () => ({ ok: true, value: { ...csv({}), untrusted: true } }) as never });
     expect(definition.description).toContain('use spreadsheet_query');

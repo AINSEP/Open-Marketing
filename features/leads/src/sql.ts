@@ -72,7 +72,8 @@ async function listLeads({ session, input }: { session: SqlSession; input: z.inf
   return { ok: true as const, value: { items: rows.slice(0, page.limit), cursor: rows.length > page.limit ? rows[page.limit - 1].leadId : null } };
 }
 
-const cohortWindow = "owner_id=$1 AND workspace_id=$2 AND created_at>=$3 AND created_at<$4 AND stage<>'spam'";
+// A hand-entered lead is the owner's own note, not evidence an enquiry arrived, so it is in no verified count.
+const cohortWindow = "owner_id=$1 AND workspace_id=$2 AND created_at>=$3 AND created_at<$4 AND stage<>'spam' AND source_kind<>'manual'";
 /** Two aggregate reads in one transaction snapshot; only <=5,001 group rows cross the boundary.
  * Overflow fails without truncation; malformed counts throw into run's redacted unavailable path.
  * No created_at index: the scan stays inside SQL. */

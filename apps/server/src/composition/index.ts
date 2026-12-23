@@ -19,11 +19,14 @@ import { bindSandboxCreative } from './creative.js';
 import { createFederationGenerationHost, type FederationGenerationHost } from './addon-federation-generation.js';
 import type { SandboxImageRenderer } from './creative-sandbox.js';
 import { bindAccountTool } from './account-binding.js';
-import { createNoopTracker } from '@jini-ai/diagnostics/observability';
 import { createWorkTrace } from './work-trace.js';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import { serverFailureSecrets } from '../failure-detail.js';
-import { bindSqliteTrace, traceConfiguration } from './sqlite-trace.js';
+import { traceConfiguration } from './sqlite-trace.js';
+import { bindObservability, type Observability } from './observability.js';
+import { createBootPhases } from '../observability/timing.js';
+import { timeDatabase } from '../observability/database-timing.js';
+import type { OutboundTiming } from '../observability/outbound.js';
 import { createRecentEvents } from '../recent-events.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
 import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
@@ -33,6 +36,7 @@ import { bindServerAddons, type AddonEffects, type SyncAddonOAuth } from './addo
 import { readAddonCatalog } from '../addon-tools.js';
 import type { Addons } from '../addons.js';
 import { createSqlToolOperationStore } from '../tool-operations.js';
+import type { WebReader } from './web-reader.js';
 import { buildOmToolDefinitions, createOmTools, runCancelDefinition, runCancelToolName, savedResultsDefinition, savedResultsToolName } from '../om-tools.js';
 import { withProjectionInvalidation } from '../om-tools/projection-invalidation.js';
 import { runOmSiteGuide, siteGuideDefinition } from '../site-guide.js';
@@ -75,16 +79,20 @@ import { handleProviderSettingsRequest } from '../inbound/provider-settings.js';
 import { resolveAlertSender } from '../alerts/index.js';
 import type { AlertMailPort, ProviderReaders } from '../alerts/index.js';
 import { bindManualLeads } from './manual-leads.js';
+import { bindPostDrafts } from './post-drafts.js';
 import { bindOrganicSchedules } from './organic-schedules.js';
 import { createNoteStore, type NoteStoreFilesystemPort } from '@jini-ai/memory';
 import { bindLocalImport } from './local-import.js';
 import type { GuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { bindLeadImport } from './lead-import.js';
+import { bindLeadForms } from './lead-forms.js';
 import { bindForms, seedSandboxForm } from './forms.js';
 import { bindReporting } from './reporting.js';
 import { bindSavedReports } from './saved-reports.js';
 import { bindAudience } from './audience-segments.js';
 import { bindAlerts } from './alerts.js';
+import { bindBudgetPause } from './budget-pause.js';
+import { handleBudgetAlertsRequest } from '../inbound/budget-alerts.js';
 import { bindIdentity, createVisitTokens, localKey, observedCampaignMembership } from './identity.js';
 import { bindTracking } from './tracking.js';
 import { createSqlContactRepo } from '@open-marketing/contacts';
@@ -103,6 +111,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { createConsentFileRecords, createNodeConsentFiles } from '@jini-ai/cookie-consent/node';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import type Database from 'better-sqlite3';
+import { openRoutines } from './routines.js';
+import { createSchedulerPage, handleSchedulerPageRequest, type SchedulerPageReader } from '../inbound/scheduler-page.js';
+import { schedulerPluginId } from './scheduler-package.js';
+import type { SchedulerPlugin } from './scheduler.js';
 import { bindCalendarTools, calendarPluginId, type CalendarPlugin } from './calendar.js';
 import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader } from '../inbound/calendar-page.js';
 import { bindOffice } from './office.js';
@@ -126,6 +138,7 @@ import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { createSqliteDataSchemaReader } from './data-schema.js';
 import { createSqlCollectionsHost } from '../collections/sql.js';
 import type { StudioAssetSource } from './studio-dev.js';
+import { withRouteFaults } from './route-faults.js';
 import { createLocalAuth, crossSiteSignInLanding, localApprover, localFailure, ownerSignInRequired, parseLocalEnvironment, provisionLocalOwner, readLocalEndpoint, readLocalFile, writeLocalEndpoint, type LocalFilesystem } from './local-auth.js';
 
 /** Retain the inert grant-authenticated shell; boot supplies its concrete HTTP dispatcher.
@@ -143,6 +156,8 @@ export function createServerApp(required: { listener: HttpListenerPort; grants: 
  * ready is the only OM_READY sink and is called after migrations, assets and listener are ready.
  */
 export interface ServerBootIo extends HttpEffects {
+    /** Times outbound requests once the trace store is open. */
+    readonly outbound?: OutboundTiming;
     readonly fs: LocalFilesystem;
     readonly importFiles?: GuardedReaderFilesystem;
     readonly memoryFiles?: NoteStoreFilesystemPort;
@@ -171,8 +186,12 @@ export interface ServerBootIo extends HttpEffects {
      * serve.ts supplies it when the installed @jini-ai/agent-plugins ships the calendar. Trust is not
      * supplied here: tools and page both follow the add-on catalog's verdict for the bundled package. */
     readonly calendar?: { plugin: CalendarPlugin; page?: Omit<CalendarPageReader, 'findVerdict'> };
+    /** The Jini Scheduler plugin; serve.ts supplies it when OM bundles it. */
+    readonly routines?: { plugin: SchedulerPlugin; page?: Omit<SchedulerPageReader, 'findVerdict'> };
     /** Page readers for the bundled Jini Office plugin; `openCapture` replaces Google Chrome for slide export in tests. */
     readonly office?: BundledOffice;
+    /** Public web search and page reading for assistant runs; serve.ts supplies it. */
+    readonly web?: WebReader;
     readonly connectorRegistryFetch?: RegistryFetch;
     readonly oauth?: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     readonly loadCredentialMaster?: (required: { configuration: KeyringConfiguration; masterHex?: string }) => Promise<Outcome<Uint8Array>>;
@@ -180,8 +199,11 @@ export interface ServerBootIo extends HttpEffects {
     readonly studioAsset?: StudioAssetSource;
 }
 /** Explicit owned lifecycle returned after successful boot. stop is idempotent and closes SQLite last. */
-export interface BootedServer { readonly studioUrl: string; stop(required: Record<string, never>): Promise<Outcome<void>> }
-interface BootResources { trace?: Awaited<ReturnType<typeof bindSqliteTrace>>; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
+export interface BootedServer { readonly studioUrl: string;
+    /** For the process that started the server only. Never log or store the returned link. */
+    renewSignInLink(required: Record<string, never>): string;
+    stop(required: Record<string, never>): Promise<Outcome<void>> }
+interface BootResources { routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }): void {
@@ -215,12 +237,15 @@ async function disposeService(required: { service?: Pick<OmTools, 'dispose'>; me
 
 /** Close admission, revoke/reap the agent, stop workers, and close SQLite last. */
 async function closeResources(required: { resources: BootResources }): Promise<Outcome<void>> {
+    // Stop first so no new scheduled work starts while the rest shuts down.
+    const routines = await stopService({ service: required.resources.routines, message: 'Scheduler cleanup failed' });
     const tools = disposeService({ service: required.resources.tools, message: 'Tool cleanup failed' });
     const frontend = await disposeService({ service: required.resources.frontend, message: 'Frontend cleanup failed' });
     let result = await stopService({ service: required.resources.app, message: 'Server transport cleanup failed' });
     const agent = await stopService({ service: required.resources.agent, message: 'Sandbox agent cleanup failed' });
     const toolResult = await tools;
     if (!toolResult.ok) result = toolResult;
+    if (!routines.ok) result = routines;
     if (!frontend.ok) result = frontend;
     if (!agent.ok) result = agent;
     const workers = await stopService({ service: required.resources.workers, message: 'Worker cleanup failed' });
@@ -244,7 +269,6 @@ function stopResources(required: { resources: BootResources }): Promise<Outcome<
 
 type BootRequestInput = {
     connectorRoutes: ReturnType<typeof composeBootConnectors>['routes'];
-    tracker: Tracker;
     providerSettings?: ProviderReaders;
     request: HttpRequest; auth: ReturnType<typeof createLocalAuth>; localAccess: LocalAccessSettings; listener: NodeHttpListener;
     fs: LocalFilesystem; studioRoot: string; studioAsset?: StudioAssetSource; context: CallContext; services: OwnerServices; integrations: Integrations; ids: IdPort; agent: ReturnType<typeof createLocalAgent>; clock: ClockPort; observer: ObserverPort; model: { credentials: ModelCredentials; upstream: ModelUpstream; exactSecrets?: readonly string[]; usage?: Parameters<typeof handleModelRequest>[0]['usage'] }; publicServices: Omit<Parameters<typeof handlePublicRequest>[0], 'request' | 'context'>;
@@ -254,18 +278,6 @@ type BootRequestInput = {
 function consentReceiptStore(required: { stateRoot: string }) {
     return createConsentFileRecords({ directory: join(required.stateRoot, 'consent-receipts'),
         files: createNodeConsentFiles({ atomicWrite: (input, options) => writeJsonFileAtomicAsync(input, options) }) });
-}
-
-/** Trace one HTTP handler using only trusted owner identity, method and response status.
- * Returns the original response; application errors propagate to the listener's existing 503 boundary.
- * @complexity O(1) instrumentation time/space around one handler invocation; no request data retained.
- */
-function tracedHttp(required: { tracker: Tracker; name: string; userId: string; method: string; run: () => Promise<HttpResponse> }): Promise<HttpResponse> {
-    return required.tracker.trace({ name: required.name, run: async span => {
-        const response = await required.run();
-        span.setOutcome({ outcome: 'responded', failed: response.status >= 500, attributes: { 'http.status_code': response.status } });
-        return response;
-    } }, { attributes: { 'user.id': required.userId, 'http.method': required.method } });
 }
 
 /** Authenticate before bodies and derive owner scope locally. Studio configuration is supplied
@@ -290,9 +302,7 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
     const session = required.auth.sessionResponse({ request: required.request, origin });
     if (session) return session;
     if (required.request.path.startsWith('/api/agent/v1/model/')) return handleModelRequest({ request: required.request, grants: required.agent.grants, clock: required.clock, observer: required.observer, trace: required.agent.modelTrace, ...required.model });
-    if (required.request.path.startsWith('/api/agent/')) return tracedHttp({ tracker: required.tracker, name: 'server.http.agent',
-        userId: required.context.scope.ownerId, method: required.request.method,
-        run: () => handleOmRequest({ request: required.request, grants: required.agent.grants, callbacks: required.agent.callbacks, clock: required.clock, tools: required.services.tools, ids: required.ids }) });
+    if (required.request.path.startsWith('/api/agent/')) return handleOmRequest({ request: required.request, grants: required.agent.grants, callbacks: required.agent.callbacks, clock: required.clock, tools: required.services.tools, ids: required.ids });
     return handleAuthenticatedBootRequest({ ...required, origin });
 }
 
@@ -310,8 +320,7 @@ async function handleAuthenticatedBootRequest(required: BootRequestInput & { ori
     if (!required.request.path.startsWith('/api/')) return configuredStudioAsset(required);
     const context = ownerContext({ request: required.request, context: required.context, ids: required.ids });
     return required.connectorRoutes.action({ request: required.request, context, tools: required.services.tools })
-        ?? tracedHttp({ tracker: required.tracker, name: 'server.http.owner', userId: context.scope.ownerId, method: required.request.method,
-        run: () => handleOwnerApi({ request: required.request, context, services: required.services, integrations: required.integrations, providerSettings: required.providerSettings }) });
+        ?? handleOwnerApi({ request: required.request, context, services: required.services, integrations: required.integrations, providerSettings: required.providerSettings });
 }
 
 function handleExternalMcp(required: Pick<BootRequestInput, 'request' | 'services' | 'context' | 'ids'>): Promise<HttpResponse> {
@@ -349,6 +358,8 @@ function handleOwnerApi(required: {
         if (!required.providerSettings) return Promise.resolve({ status: 503, body: localFailure({ message: 'Provider settings unavailable' }) });
         return handleProviderSettingsRequest({ ...required.providerSettings, request: required.request, context: required.context });
     }
+    if (required.request.path.startsWith('/api/addons/v1/budget-alerts'))
+        return handleBudgetAlertsRequest({ request: required.request, context: required.context, settings: required.services.budgetAlerts });
     if (required.request.path.startsWith('/api/addons/v1/integrations')) return handleIntegrationRequest(required);
     return handleOwnerRequest(required);
 }
@@ -406,39 +417,41 @@ export async function bootServer(required: {
     const { appDb, toolFaults, trace } = config.value;
     const resources: BootResources = {};
     let context: CallContext | undefined;
-    let phase = 'local credentials';
+    const phases = createBootPhases();
+    let phase = phases.enter({ name: 'local credentials' });
     try {
         const credentials = await provisionLocalOwner({ fs: required.io.fs, stateRoot: config.value.stateRoot, ids: required.ids, randomToken: required.io.randomToken });
         if (!credentials.ok) return credentials;
         context = { scope: { ownerId: credentials.value.ownerId, workspaceId: credentials.value.workspaceId },
             principal: { kind: 'owner', ownerId: credentials.value.ownerId }, correlationId: required.ids.next({}), traceId: required.ids.next({}) };
-        phase = 'studio assets';
+        phase = phases.enter({ name: 'studio assets' });
         const assets = await prepareStudioAssets({ fs: required.io.fs, studioRoot: required.io.studioRoot });
         if (!assets.ok) return assets;
-        phase = 'SQLite migrations';
+        phase = phases.enter({ name: 'SQLite migrations' });
         resources.native = openSqliteConnection({ filePath: appDb,
             open: ({ filePath }) => required.io.openSqlite({ path: filePath }) });
+        timeDatabase({ native: resources.native, sink: input => resources.trace?.timing.query(input) });
         const database = bindServerDatabase({ native: resources.native, context, observer: required.observer });
         await migrateBootConnectorDatabase({ database, clock: required.clock,
             readSql: async ({ path }) => (await readLocalFile({ fs: required.io.fs,
                 path: join(required.io.projectRoot, path), maxBytes: 1048576 })).toString('utf8') });
         await provisionWorkspace({ database: database.workspace, scope: context.scope });
         observeBoot({ ...required, context, operation: 'server.boot.database', outcome: 'ready' });
-        phase = 'local access settings';
+        phase = phases.enter({ name: 'local access settings' });
         const sealFile = localAccessSealFile({ fs: required.io.fs, stateRoot: config.value.stateRoot, randomToken: required.io.randomToken,
             write: input => writeJsonFileAtomicAsync(input, { mode: 0o600, refuseSymlink: true, verifyOwnerOnly: true }) });
         const localAccess = await bindLocalAccessSettings({ db: database.workspace, scope: context.scope, ownerKey: credentials.value.token, sealFile });
-        phase = 'HTTP listener';
+        phase = phases.enter({ name: 'HTTP listener' });
         const preferredPort = await previousHttpPort({ ...config.value, fs: required.io.fs });
         const listener = createNodeHttpListener({ ...config.value, preferredPort, effects: required.io, ids: required.ids, observer: required.observer });
         const bootstrapToken = required.io.randomToken({});
         const studioToken = required.io.randomToken({});
         const mcpToken = required.io.randomToken({});
         const auth = createLocalAuth({ mode: localAccess.mode, clock: required.clock, bootstrapToken, studioToken, mcpToken });
-        phase = 'SQLite trace provider';
-        resources.trace = await bindSqliteTrace({ config: trace, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
-            openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env });
-        phase = 'HTTP listener';
+        phase = phases.enter({ name: 'SQLite trace provider' });
+        resources.trace = await bindObservability({ config: trace, outbound: required.io.outbound, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
+            openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env }, { tracker: optional.tracker });
+        phase = phases.enter({ name: 'HTTP listener' });
         const safetyDb: SafetySqlDatabase = database.unit;
         const testSpendBudget = readTestSpendBudget(required);
         const testSelfApproval = testSpendBudget !== undefined;
@@ -466,7 +479,7 @@ export async function bootServer(required: {
             readCredentialCards: async (input, options) => resources.addons?.readCredentialCards(input, options) ?? localFailure({ message: 'Connection cards unavailable' }),
             readCredentialAsset: async input => resources.addons?.readCredentialAsset(input) ?? localFailure({ message: 'Connection asset unavailable' }),
             redirectUri: () => { const origin = listener.origin({}); return origin ? origin + oauthCallbackPath : null; } });
-        const tracker = resources.trace?.tracker ?? optional.tracker ?? createNoopTracker({});
+        const { tracker, timing } = resources.trace;
         const services: OwnerServices & OmFeatureServices = {
             contributions: composeStudioContributions(),
             recentEvents: resources.recentEvents = createRecentEvents({}),
@@ -496,7 +509,9 @@ export async function bootServer(required: {
         await seedSandboxForm({ binding: forms, context, clock: required.clock, ids: required.ids });
         const measureDb: MeasureSqlDatabase = database.workspace;
         const measure = createSqlMeasureRepo({ database: measureDb, jobs: { async enqueue() { return localFailure({ code: 'forbidden', message: 'Conversions denied in local sandbox' }); } } }, { observer: required.observer });
-        resources.privacy = bindPrivacy({ unit: database.unit, identity, subjects: forms.subjects, measure, clock: required.clock, ids: required.ids, observer: required.observer, subjectLane });
+        resources.privacy = bindPrivacy({ unit: database.unit, identity, subjects: forms.subjects, measure, clock: required.clock, ids: required.ids, observer: required.observer, subjectLane },
+            // The scheduler opens later in boot; erasure asks for it when it runs.
+            { schedules: async input => await resources.routines?.erase(input) ?? { left: 0 } });
         const publicServices: BootRequestInput['publicServices'] = { forms, identity, visits, clock: required.clock, observer: required.observer, campaigns: services.campaigns, publicOrigin: config.value.publicOrigin,
             consent: { store: consentReceiptStore({ stateRoot: config.value.stateRoot }), ids: () => required.ids.next({}),
                 limiter: createConsentLimiter({ clock: required.clock }) },
@@ -505,7 +520,7 @@ export async function bootServer(required: {
         const audit = bindCatalogAudit({ unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         const media = bindCatalogMedia({ db: campaignDb, context, clock: required.clock, ids: required.ids, observer: required.observer, audit,
             effects: createCatalogMediaEffects({ stateRoot: config.value.stateRoot, clock: required.clock }, { httpPorts: required.io.mediaHttpPorts }) });
-        const office = bootOffice({ office: required.io.office, addons: resources.addons, native: resources.native, database, ids: required.ids, media, observer: required.observer });
+        const office = bootOffice({ office: required.io.office, addons: resources.addons, native: resources.native, database, ids: required.ids, clock: required.clock, media, observer: required.observer });
         services.handleOfficeRequest = office?.handleRequest;
         const sharing = bindMediaSharing({ ...required, plugins: sharePlugins, db: campaignDb, unit: database.unit, media, integrations, addons: resources.addons });
         federationGeneration = createFederationGenerationHost({ safetyRepo: services.safety, confirmations: resources.confirmations, clock: required.clock, ids: required.ids,
@@ -538,13 +553,14 @@ export async function bootServer(required: {
         readWorkspaceDocument = persistence.readWorkspaceDocument;
         bindWorkspaceFileServices({ ...required, services, stateRoot: config.value.stateRoot, runScope: persistence.localImportScope });
         services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
+        services.observability = resources.trace.service;
         const manualLeads = bindManualLeads({ ...required, language: services.ownerLanguage, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
         services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, readLocalImport: services.readLocalImport, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
-        phase = 'assistant recovery';
+        phase = phases.enter({ name: 'assistant recovery' });
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
-        const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch }) };
+        const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch: required.io.outbound?.wrap({ fetch }) ?? fetch }) };
         const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: required.io.schedule },
             clock: { nowMs: () => required.clock.now({}) }, idGenerator: { newId: () => required.ids.next({}) }, defaultChannel: 'mcp-ui' }, { idleTtlMs: ownerQuestionMs, maxLifetimeMs: ownerQuestionMs });
         resources.frontend = createFrontendSessions({ surfaceExchanges, storedCharts: eventReads, observer: required.observer, clock: required.clock, ids: required.ids, schedule: required.io.schedule, randomToken: required.io.randomToken,
@@ -593,16 +609,21 @@ export async function bootServer(required: {
         Object.assign(services, { safety: { ...services.safety, halt: halt.halt, resume: halt.safety.resumeAccount },
             accountLabel: bindAccountLabel({ bindings: catalogScope.accountBindings, host: pluginBackends, ids: required.ids }), campaignPause: halt.pause });
         const ownerSettings = bootOwnerSettings({ addons: resources.addons, unit: database.unit, timezone: config.value.timezone, ownerEmail: config.value.ownerEmail, pluginBackends });
-        const alerts = bindAlerts({ unit: database.unit, clock: required.clock, ids: required.ids, confirmations: resources.confirmations, approver: services.approver!,
+        const alertDependencies = { unit: database.unit, clock: required.clock, ids: required.ids, confirmations: resources.confirmations, approver: services.approver!,
             accountBindings: catalogScope.accountBindings, db: campaignDb, reporting, host: pluginBackends, schedule: required.io.schedule, observer: required.observer,
-            intervalMs: required.io.alertEvaluationIntervalMs });
+            intervalMs: required.io.alertEvaluationIntervalMs };
+        const alerts = bindAlerts(alertDependencies);
         services.alerts = alerts;
+        const budgetPause = bindBudgetPause({ ...alertDependencies, integrations, campaigns: services.campaigns, deployedCampaign: halt.stopTargets,
+            pause: pluginBackends?.pauseCampaign });
+        services.budgetAlerts = budgetPause;
         const organicSchedules = bindOrganicSchedules({ ...required, unit: database.unit, owner: context,
             definitions: input => pluginBackends?.definitions(input) ?? Promise.resolve({ ok: true as const, value: [] }),
             dispatch: input => resources.tools!.dispatch(input), operation: input => resources.tools!.operation(input) });
         services.organicSchedules = organicSchedules;
-        resources.workers = createFormWorkers({ organicSchedules, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule });
-        phase = 'alert seeding';
+        services.postDrafts = bindPostDrafts({ unit: database.unit, clock: required.clock });
+        resources.workers = createFormWorkers({ privacy: resources.privacy.privacy, organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule, jobSpan: timing.job });
+        phase = phases.enter({ name: 'alert seeding' });
         await alerts.seed({ context });
         const authorize: Parameters<typeof createOmTools>[0]['authorize'] = input => input.context.principal.kind === 'owner'
                 ? scopedOwnerAuthority({ context: input.context, expected: context! })
@@ -617,6 +638,10 @@ export async function bootServer(required: {
             loadCredentialMaster: required.io.loadCredentialMaster, registryFetch: required.io.connectorRegistryFetch,
             federation: resources.addons?.federation, deliverAuthUrl: resources.frontend.connectorSignIn });
         connectorFederation = connectors.federation;
+        resources.routines = await openBootRoutines({ bundled: required.io.routines, stateRoot: config.value.stateRoot,
+            fs: required.io.fs, openSqlite: required.io.openSqlite, context, unit: database.unit, runs: resources.agent.owner, clock: required.clock, ids: required.ids, observer: required.observer, timeZone: config.value.timezone, jobSpan: timing.job });
+        const routines = bootRoutines({ routines: resources.routines, addons: resources.addons, reader: required.io.routines?.page, observer: required.observer });
+        services.handleSchedulerRequest = routines?.handleRequest;
         const definitions: Parameters<typeof createOmTools>[0]['definitions'] = async input => {
                 const connector = connectors.definitions.find(tool => tool.name === input.name);
                 if (connector) return { ok: true, value: [connector] };
@@ -643,6 +668,7 @@ export async function bootServer(required: {
                     { operation: 'tool.catalog.federation', source: resources.addons?.federation },
                     { operation: 'tool.catalog.calendar', source: calendar },
                     { operation: 'tool.catalog.office', source: office },
+                    { operation: 'tool.catalog.routines', source: routines },
                 ], input, observer: required.observer });
                 if (extra.some(tool => tool.name === savedResultsToolName))
                     return localFailure({ code: 'conflict', message: 'Tool catalog contains the reserved saved-results name' });
@@ -650,44 +676,50 @@ export async function bootServer(required: {
                 return { ok: true, value };
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
+        services.leadForms = bindLeadForms({ host: pluginBackends, manual: services.leadEntry! });
         resources.tools = createOmTools({ store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }), clock: required.clock, observer: required.observer,
-            confirmations: resources.confirmations, testSelfApproval, authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
-        phase = 'tool recovery';
+            confirmations: resources.confirmations, testSelfApproval, isScheduledRun: input => !!resources.routines?.isScheduledRun(input), authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
+        phase = phases.enter({ name: 'tool recovery' });
         await restoreTools({ tools: resources.tools, context });
-        phase = 'HTTP listener';
+        phase = phases.enter({ name: 'HTTP listener' });
         services.tools = resources.tools;
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
         const agent = resources.agent;
         const bootContext = context;
-        resources.app = createServerApp({ listener, handle: request => handleBootRequest({ request, auth, listener, localAccess, connectorRoutes: connectors.routes, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
-            studioRoot: assets.value, studioAsset: required.io.studioAsset, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer, tracker }) });
-        const runtime = await startBootRuntime({ app: resources.app, listener, agent, resources, setPhase: input => { phase = input.phase; } });
+        const serve = withRouteFaults({ faults: toolFaults, handle: request => handleBootRequest({ request, auth, listener, localAccess, connectorRoutes: connectors.routes, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
+            studioRoot: assets.value, studioAsset: required.io.studioAsset, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer }) });
+        resources.app = createServerApp({ listener, handle: request => timing.request({ request, run: async () => serve(request) }) });
+        const runtime = await startBootRuntime({ app: resources.app, listener, agent, resources, setPhase: input => { phase = phases.enter({ name: input.phase }); } });
         if (!runtime.ok) { await stopResources({ resources }); return runtime; }
         const origin = runtime.value;
         await syncInstalledOAuthProviders({ context, addons: resources.addons, observer: required.observer }, { providers });
         await provisionMediaShareClients({ context, integrations, clients: sharePlugins?.clients });
-        phase = 'creative recovery';
+        phase = phases.enter({ name: 'creative recovery' });
         await recoverBootCreative({ creative: services.creative, context, observer: required.observer });
         const workersStarted = resources.workers.start({});
         if (!workersStarted.ok) { await stopResources({ resources }); return workersStarted; }
-        phase = 'readiness';
+        resources.routines?.start();
+        phase = phases.enter({ name: 'readiness' });
         await writeLocalEndpoint({ fs: required.io.fs, stateRoot: config.value.stateRoot, serverUrl: origin });
         if (required.io.catalogEvidence) await required.io.catalogEvidence(await projectToolCatalog({ context, definitions }));
         const studioUrl = auth.studioUrl({ origin });
         required.io.ready({ studioUrl });
+        timing.boot({ phases: phases.finish() });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
-        return { ok: true, value: { studioUrl, stop: () => stopResources({ resources }) } };
+        return { ok: true, value: { studioUrl, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),
+            stop: () => stopResources({ resources }) } };
     } catch (error) {
         return failedBoot({ resources, context, observer: required.observer, phase, cause: error });
     }
 }
 
 /** An automatically selected port can be reused when the same workspace restarts. */
-function bindWorkspaceFileServices(required: { io: Pick<ServerBootIo, 'memoryFiles' | 'importFiles'>; stateRoot: string;
+function bindWorkspaceFileServices(required: { io: Pick<ServerBootIo, 'memoryFiles' | 'importFiles' | 'web'>; stateRoot: string;
     clock: ClockPort; ids: IdPort; services: OmFeatureServices; runScope: Parameters<typeof bindLocalImport>[0]['runScope'] }): void {
     const { io, stateRoot, services, runScope } = required;
     if (io.memoryFiles) services.workspaceMemory = { stateRoot, notes: createNoteStore({ validTypes: ['fact'], defaultType: 'fact' },
         { filesystem: io.memoryFiles, now: () => required.clock.now({}), ids: () => required.ids.next({}) }) };
+    services.web = io.web;
     if (io.importFiles) services.readLocalImport = bindLocalImport({ stateRoot, filesystem: io.importFiles, runScope });
 }
 
@@ -768,7 +800,7 @@ async function restoreTools(required: { tools: OmTools; context: CallContext }):
 
 /** Add-ons are optional when the boot IO supplies no add-on effects. */
 async function startBootAddons(required: { resources: BootResources }): Promise<Outcome<unknown>> {
-    return (await required.resources.addons?.start()) ?? { ok: true, value: undefined };
+    return (await required.resources.addons?.start({ deferSessions: true })) ?? { ok: true, value: undefined };
 }
 
 /** Failed startup releases acquired resources before reporting its phase; diagnostics are optional. */
@@ -1000,7 +1032,7 @@ function bindBootHalt(required: { services: OwnerServices; audit: Parameters<typ
     const jobs = bindAgentPluginJobs(required);
     return { ...bindAgentPluginHaltJobs({ ...required, safety,
         targets: input => required.pluginBackends ? buildHaltTargets({ ...ports, ...input }) : Promise.resolve({ ok: true, value: [] }),
-        stop: input => required.pluginBackends?.haltStop(input) ?? unavailable() }), safety,
+        stop: input => required.pluginBackends?.haltStop(input) ?? unavailable() }), safety, stopTargets: jobs.campaignStopTargets,
         // A hand pause reuses the same deployment evidence and connection list as the halt targets.
         pause: (input: { context: CallContext; campaignId: string; operationId: string }, optional?: CallOptions) => pauseSentCampaign({ ...input,
             listConnections: ports.listConnections, deployedCampaign: (read, options) => jobs.campaignStopTargets({ context: read.context, campaignId: read.campaignId }, options),
@@ -1119,15 +1151,15 @@ interface BundledOffice { readonly page: Omit<PluginPageReader, 'findVerdict'>; 
 /** Bind Jini Office when serve.ts supplies it. Like the Calendar, its tools, page and commands appear
  * only while the add-on is on and the add-on catalog trusts the bundled package.
  * @complexity O(slide tools) once at boot; one trusted-package lookup per catalog or page request. */
-function bootOffice(required: { office?: BundledOffice; addons: BootResources['addons']; native: Database.Database; database: ReturnType<typeof bindServerDatabase>; ids: IdPort; media: ReturnType<typeof bindCatalogMedia>; observer: ObserverPort }) {
+function bootOffice(required: { office?: BundledOffice; addons: BootResources['addons']; native: Database.Database; database: ReturnType<typeof bindServerDatabase>; ids: IdPort; clock: ClockPort; media: ReturnType<typeof bindCatalogMedia>; observer: ObserverPort }) {
     const { addons, office: bundled } = required;
     if (!bundled || !addons) return undefined;
     const openCapture = bundled.openCapture ?? openChromeCapture({ env: process.env, platform: process.platform });
     const office = bindOffice({ db: required.native, unit: required.database.unit, ids: required.ids, files: bindOfficeFiles({ media: required.media, openCapture }) });
-    const documents = bindOfficeDocuments({ ...required.database, ids: required.ids });
+    const documents = bindOfficeDocuments({ ...required.database, ids: required.ids }, { clock: required.clock });
     const documentTools = officeDocumentTools({ documents, files: bindOfficeDocumentFiles({ media: required.media, env: process.env, platform: process.platform }) });
     const library = bindOfficeLibrary(required);
-    const sheets = bindOfficeSheets(required.database);
+    const sheets = bindOfficeSheets(required.database, { clock: required.clock });
     const sheetTools = officeSheetTools({ sheets, library, ids: required.ids });
     const listLibrary = listOfficeLibrary(required);
     const pdfLibrary = { ...library, listPdfs: (input: { context: CallContext; cursor?: string }) => listLibrary({ ...input, pattern: /\.pdf$/iu }) };
@@ -1136,8 +1168,29 @@ function bootOffice(required: { office?: BundledOffice; addons: BootResources['a
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId: officePluginId });
     const page = createPluginPage({ reader: { ...bundled.page, findVerdict }, entryPath: officeEntryPath, assetPrefix: officeAssetPrefix });
     return {
-        definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await findVerdict(input) ? [...office.definitions, ...documentTools, ...sheetTools, ...pdfTools] : [] }),
+        definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await addons.findTrustedToolPage({ context: input.context, pluginId: officePluginId })
+            ? [...office.definitions, ...documentTools, ...sheetTools, ...pdfTools] : [] }),
         handleRequest: (input: { request: HttpRequest; context: CallContext }) => handleOfficePageRequest({ ...input, page, findVerdict, run: command => runOfficeCommand({ command, office, documents, sheets, pdfReads, listLibrary }), observer: required.observer }),
+    };
+}
+
+/** No scheduler unless serve.ts supplies the bundled plugin. */
+async function openBootRoutines({ bundled, ...input }: Omit<Parameters<typeof openRoutines>[0], 'plugin'> & { bundled: ServerBootIo['routines'] }) {
+    return bundled && openRoutines({ ...input, plugin: bundled.plugin });
+}
+
+/** The scheduler's tools and page show only while the add-on catalog trusts the bundled package; saved schedules still fire.
+ * @complexity One trusted-package lookup per page request; catalog requests reuse it until a package changes. */
+function bootRoutines(required: { routines: BootResources['routines']; addons: BootResources['addons']; reader: Omit<SchedulerPageReader, 'findVerdict'> | undefined; observer: ObserverPort }) {
+    const { routines, addons, reader } = required;
+    if (!routines || !addons) return undefined;
+    const pluginId = schedulerPluginId;
+    if (!routines.tools.ok) addons.markCatalogFailed({ pluginId });
+    const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId });
+    const page = reader && createSchedulerPage({ reader: { ...reader, findVerdict } });
+    return {
+        definitions: async (input: { context: CallContext }) => await addons.findTrustedToolPage({ context: input.context, pluginId }) ? routines.tools : { ok: true as const, value: [] },
+        handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleSchedulerPageRequest({ ...input, page, observer: required.observer }) : undefined,
     };
 }
 
@@ -1145,7 +1198,7 @@ function bootOffice(required: { office?: BundledOffice; addons: BootResources['a
  * source with its own failure status.
  * Tools and page appear only while the add-on catalog trusts the bundled Calendar package (switched on,
  * active, shipped digest), so turning the add-on off removes both on the next request.
- * @complexity O(calendar tools) once at boot; one trusted-package lookup per catalog or page request. */
+ * @complexity O(calendar tools) once at boot; one trusted-package lookup per page request, reused by the catalog. */
 function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: BootResources['addons']; native: Database.Database; unit: UnitOfWork; timeZone: string; observer: ObserverPort }) {
     const addons = required.addons;
     if (!required.calendar || !addons) return undefined;
@@ -1156,7 +1209,7 @@ function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: Bo
     const reader = required.calendar.page;
     const page = reader ? createCalendarPage({ reader: { ...reader, findVerdict }, timeZone: required.timeZone }) : undefined;
     return {
-        definitions: async (input: { context: CallContext }) => await findVerdict(input) ? tools : { ok: true as const, value: [] },
+        definitions: async (input: { context: CallContext }) => await addons.findTrustedToolPage({ context: input.context, pluginId }) ? tools : { ok: true as const, value: [] },
         handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleCalendarPageRequest({ ...input, calendar: page, observer: required.observer }) : undefined,
     };
 }

@@ -1,5 +1,5 @@
 import type { ApproverContext, ApproverRef, Outcome, CallContext, CallOptions, ConfirmationCard, ApprovalResponse, EffectEnvelope, GenerationAllowanceSettings, GenerationCostQuote, GenerationApprovalRequirement, HaltStopRequest, ServiceContext, Page, PageQuery, Money } from "@open-marketing/contracts";
-import type { EffectRequest, FrozenDispatchRequest, DispatchPermit, HaltReceipt, ResumeAccount, ResumeReceipt, FrozenGenerationRequest, PlatformLimitEvidence, ActivationLimitEvidence, SafetySnapshot, DispatchAdmission, GenerationReservation, GenerationSettlement, AdSpendCap, AdSpendCapSettings, AdSpendCapView, CutMandate } from "./types.js";
+import type { EffectRequest, FrozenDispatchRequest, DispatchPermit, HaltReceipt, ResumeAccount, ResumeReceipt, FrozenGenerationRequest, PlatformLimitEvidence, ActivationLimitEvidence, SafetySnapshot, DispatchAdmission, GenerationReservation, GenerationSettlement, AdSpendCap, AdSpendCapSettings, AdSpendCapRemoval, AdSpendCapView, CutMandate } from "./types.js";
 /** The host binds timezone validation and owner-local reservation boundaries. */
 export interface SafetyCalendarPort {
  isValidTimezone(required: { timezone: string }): boolean;
@@ -19,7 +19,7 @@ export interface SafetyRepoPort {
  listCutMandates(required: { context: CallContext }, optional?: CallOptions): Promise<Outcome<readonly CutMandate[]>>;
  useCutMandate(required: { context: CallContext; connectionId: string; accountId: string; operationId: string }, optional?: CallOptions): Promise<Outcome<void>>;
  getAdSpendCap(required: { context: CallContext }, optional?: CallOptions): Promise<Outcome<AdSpendCapView | null>>;
- setAdSpendCap(required: { context: CallContext; settings: AdSpendCapSettings }, optional?: CallOptions): Promise<Outcome<AdSpendCap>>;
+ setAdSpendCap(required: { context: CallContext; settings: AdSpendCapSettings | AdSpendCapRemoval }, optional?: CallOptions): Promise<Outcome<AdSpendCap | null>>;
  assessAdSpend(required: { context: CallContext; exposure: NonNullable<EffectEnvelope["moneyExposure"]>; activation?: { request: EffectRequest; admission: DispatchAdmission } }, optional?: CallOptions): Promise<Outcome<void>>;
  getGenerationAllowance(required: { context: CallContext }, optional?: CallOptions): Promise<Outcome<GenerationAllowanceSettings>>;
  setGenerationAllowance(required: { context: CallContext; settings: GenerationAllowanceSettings }, optional?: CallOptions): Promise<Outcome<GenerationAllowanceSettings>>;
@@ -38,7 +38,7 @@ export interface ConfirmationExchangePort {
  /** Scoped card reads expose pending, unexpired cards only; get retains exact answered cards. */
  list(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<ConfirmationCard>>>;
  get(required: { context: CallContext; cardId: string; includeDecision?: boolean }, optional?: CallOptions): Promise<Outcome<ConfirmationCard | null>>;
- present(required: { context: CallContext; request: EffectRequest; policyRevision?: number; classification?: ConfirmationCard["classification"] }, optional?: CallOptions): Promise<Outcome<ConfirmationCard>>;
+ present(required: { context: CallContext; request: EffectRequest; policyRevision?: number; classification?: ConfirmationCard["classification"]; ttlMs?: number }, optional?: CallOptions): Promise<Outcome<ConfirmationCard>>;
  /** Trusted callers resolve team membership and settings for each answer. Success includes answer audit. */
  confirm(required: { context: CallContext; response: ApprovalResponse; approver: ApproverRef; team?: ApproverContext }, optional?: CallOptions): Promise<Outcome<void>>;
  verify(required: { context: CallContext; request: FrozenDispatchRequest; classification: ConfirmationCard["classification"] }, optional?: CallOptions): Promise<Outcome<void>>;

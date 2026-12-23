@@ -331,10 +331,11 @@ function readiness(required: AssistantChoices & { settings: AssistantSettings })
  const selection = selectedModel({ settings: required.settings, providers: available });
  const items = listed.ok ? listed.value.items : [];
  const runtimes = modelRuntimes({ providers, listed });
- const configured = { settings: required.settings, models: modelChoices({ declaration: selection.ok ? selection.value.declaration : undefined }), runtimes: [...runtimes, ...cli.runtimes] };
+ const configured = { settings: required.settings, models: modelChoices({ declaration: selection.ok ? selection.value.declaration : available.find(provider => provider.id === required.settings.provider)?.declaration }), runtimes: [...runtimes, ...cli.runtimes] };
  if (required.settings.mode === 'cli') return cliReadiness({ configured, catalog: cli });
  if (required.settings.mode === 'sandbox') return { ok: true, value: { ...configured, ready: true, status: 'sandbox' } };
- if (!selection.ok) return selection.error.code === 'invalid_input' ? selection : { ok: true, value: { ...configured, ready: false, status: 'unavailable' } };
+ // A saved model or effort the provider has since dropped must still load, so the user can pick another.
+ if (!selection.ok) return { ok: true, value: { ...configured, ready: false, status: 'unavailable' } };
  if (!listed.ok || listed.value.cursor !== null) return { ok: true, value: { ...configured, ready: false, status: 'unavailable' } };
  return { ok: true, value: { ...configured, ...connectionReadiness({ settings: configured.settings, provider: selection.value.provider, items }) } };
 }

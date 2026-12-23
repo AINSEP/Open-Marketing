@@ -12,8 +12,10 @@ import { stopScopeMatches, transmitStop } from "./stop.ts";
 import { validateCampaignDeployment } from "./hosted.ts";
 
 type ReadBinding = Dependencies["binding"];
-type ReadId = Exclude<CallableCapabilityId, "campaign.validate.v1">;
-type Reads = { [K in CallableCapabilityId]: PluginCapability<K> } & { "campaign.halt-stop.v1": PluginCapability<"campaign.halt-stop.v1"> };
+/** Google serves no lead forms; every other callable capability must have a handler. */
+type ServedId = Exclude<CallableCapabilityId, "lead.forms-list.v1" | "lead.submissions-read.v1">;
+type ReadId = Exclude<ServedId, "campaign.validate.v1">;
+type Reads = { [K in ServedId]: PluginCapability<K> } & { "campaign.halt-stop.v1": PluginCapability<"campaign.halt-stop.v1"> };
 const connectionSchema = campaignKeySchema.pick({ accountId: true }).extend({ connectionId: idSchema });
 
 /** Canonical server ABI; validate configuration and bind existing adapters per call for cancellation.

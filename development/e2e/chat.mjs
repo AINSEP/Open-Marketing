@@ -128,7 +128,7 @@ async function observeRun({ ctx, runId, decisions, approvalInCanvas }) {
   const presentation = [];
   return until({ label: 'chat terminal state', timeout: ctx.live || ctx.externalDriver ? 300_000 : 60_000, async check() {
     const runs = runRecords({ db: ctx.files.db });
-    if (ctx.live) assertTurnBudget({ runs });
+    if (ctx.live) assertTurnBudget({ runs, limit: ctx.scenario.long?.turns });
     const run = runs.find(({ id }) => id === runId);
     for (const card of run?.cards ?? []) {
       if (handled.has(card.cardId)) continue;

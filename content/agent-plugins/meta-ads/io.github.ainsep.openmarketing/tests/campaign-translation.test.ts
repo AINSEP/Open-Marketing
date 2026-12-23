@@ -376,6 +376,19 @@ it("binds CTA, linked identity, objective and pixel into the reviewed plan diges
   expect(new Set(digests).size).toBe(cases.length);
 });
 
+it("excludes the named custom audiences and says so in the review", async () => {
+  const { candidate } = liveFixture({ options: { excludedAudienceIds: "902,901,902" } });
+  expect(await translateCampaign(candidate)).toMatchObject({ ok: true,
+    value: { adset: { targeting: { excluded_custom_audiences: [{ id: "901" }, { id: "902" }] } } },
+    review: { geography: expect.stringContaining("; excluding custom audiences 901, 902") },
+  });
+});
+it.each(["", "abc", "901,", "1,2,3,4,5,6,7,8,9,10,11"])("rejects a malformed excluded audience list before reading Meta: %s", async excludedAudienceIds => {
+  const { candidate, reads } = liveFixture({ options: { excludedAudienceIds } });
+  expect(await translateCampaign(candidate)).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+  expect(reads).toEqual([]);
+});
+
 it("freezes each reviewed image and destination in a multi-ad plan", async () => {
   const { candidate } = liveFixture();
   const otherBytes = Uint8Array.of(0xff, 0xd8, 0xff, 2);
@@ -391,4 +404,81 @@ it("freezes each reviewed image and destination in a multi-ad plan", async () =>
       { assetId: "other-image", digest: otherDigest, destinationUrl: other.destinationUrl, headline: "Other" },
     ] },
   });
+});
+
+it("targets one gender and the exact-named interests, and says so in the review", async () => {
+  const requests: URL[] = [];
+  const result = await translateCampaign({ ...input,
+    campaign: { ...campaign, audience: { countries: ["US"], gender: "female", interests: ["yoga", "Running"] } },
+    dependencies: { ...dependencies, async fetch(url) {
+      const parsed = new URL(String(url));
+      requests.push(parsed);
+      return Response.json({ data: parsed.searchParams.get("q") === "yoga"
+        ? [{ id: "900", name: "Yoga" }, { id: "901", name: "Yoga pants" }]
+        : [{ id: "800", name: "Running" }] });
+    } },
+  });
+  expect(result).toMatchObject({ ok: true,
+    value: { adset: { targeting: { genders: [2], flexible_spec: [{ interests: [{ id: "800" }, { id: "900" }] }] } } },
+    review: { gender: "female", interests: ["Running", "Yoga"] } });
+  expect(requests.map(url => url.searchParams.get("type"))).toEqual(["adinterest", "adinterest"]);
+});
+it.each([
+  { data: [{ id: "901", name: "Yoga pants" }], message: 'Meta has no interest named "Yoga". Closest: Yoga pants. Use one exactly.' },
+  { data: [{ id: "900", name: "Yoga" }, { id: "902", name: "yoga" }], message: 'Meta interest "Yoga" is ambiguous: several interests have that name' },
+])("refuses an interest it cannot resolve exactly: $message", async ({ data, message }) => {
+  expect(await translateCampaign({ ...input,
+    campaign: { ...campaign, audience: { countries: ["US"], interests: ["Yoga"] } },
+    dependencies: { ...dependencies, fetch: async () => Response.json({ data }) },
+  })).toMatchObject({ ok: false, error: { code: "invalid_input", message } });
+});
+
+it("translates a lifetime budget into the ad set total and no daily figure", async () => {
+  const { dailyBudget, ...rest } = target;
+  const translated = await translateCampaign({ ...input, target: { ...rest, lifetimeBudget: dailyBudget } });
+  expect(translated).toMatchObject({ ok: true, review: { lifetimeBudget: dailyBudget } });
+  if (!translated.ok) throw new Error("Expected translated fixture");
+  expect(translated.value.adset).toMatchObject({ lifetimeBudgetMinor: 4321 });
+  expect(translated.value.adset.dailyBudgetMinor).toBeUndefined();
+});
+
+const housing = (audience: CampaignTranslationInput["campaign"]["audience"]) => ({ ...input, campaign: { ...campaign, specialCategory: "housing" as const, audience } });
+it("declares the category with its countries and sends 18-65 whatever the account default is", async () => {
+  const candidate = housing({ countries: ["US", "CA"] });
+  const result = await translateCampaign({ ...candidate, resolved: { ...resolved, ageMin: 21, ageMax: 60 } });
+  expect(result).toMatchObject({ ok: true, value: {
+    campaign: { specialAdCategories: ["HOUSING"], specialAdCategoryCountry: ["CA", "US"] },
+    adset: { targeting: { age_min: 18, age_max: 65 } },
+  }, review: { specialCategory: "housing" } });
+});
+it("leaves a campaign without a category exactly as before", async () => {
+  const result = await translateCampaign({ ...input, resolved: { ...resolved, ageMin: 21 } });
+  if (!result.ok) throw new Error("Expected a plan");
+  expect(result.value.campaign).toStrictEqual({ kind: "create-campaign", name: "Traffic", objective: "OUTCOME_TRAFFIC", specialAdCategories: [] });
+  expect(result.value.adset.targeting).toStrictEqual({ countries: ["US"], age_min: 21, age_max: 65 });
+  expect(result.review).not.toHaveProperty("specialCategory");
+});
+it.each([
+  { audience: { countries: ["US"], ageRange: { min: 25, max: 65 } }, message: "Remove the age range" },
+  { audience: { countries: ["US"], gender: "female" as const }, message: "Remove the gender" },
+  { audience: { countries: ["US"], interests: ["yoga"] }, message: "Remove the interests" },
+  { audience: { countries: ["US"], localTargeting: { kind: "postal" as const, codes: ["94304"] } }, message: "Remove the postal codes" },
+  { audience: { countries: ["US"], localTargeting: { kind: "radius" as const, latitude: 0, longitude: 0, radiusKm: 24 } }, message: "at least 25 km" },
+  { audience: { countries: ["FR"], localTargeting: { kind: "radius" as const, latitude: 0, longitude: 0, radiusKm: 14 } }, message: "at least 15 km" },
+])("refuses restricted targeting and says what to change: $message", async ({ audience, message }) => {
+  expect(await translateCampaign(housing(audience))).toMatchObject({ ok: false, error: { code: "invalid_input", message: expect.stringContaining(message) } });
+});
+it("refuses political ads in the European Union and for an existing creative", async () => {
+  const political = ({ countries }: { countries: string[] }) => ({ ...input, campaign: { ...campaign, specialCategory: "politics" as const, audience: { countries } } });
+  expect(await translateCampaign(political({ countries: ["DE"] }))).toMatchObject({ ok: false, error: { message: expect.stringContaining("European Union") } });
+  expect(await translateCampaign(political({ countries: ["US"] }))).toMatchObject({ ok: false });
+});
+it.each([
+  { subtype: "CUSTOM", expected: { ok: true } },
+  { subtype: "LOOKALIKE", expected: { ok: false, error: { message: expect.stringContaining("Remove 555 from excludedAudienceIds") } } },
+])("excludes a $subtype audience from a housing campaign only when Meta allows it", async ({ subtype, expected }) => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ id: "555", subtype }));
+  const candidate = housing({ countries: ["US"] });
+  expect(await translateCampaign({ ...candidate, target: { ...target, options: { excludedAudienceIds: "555" } }, dependencies: { ...dependencies, fetch } })).toMatchObject(expected);
+  expect(new URL(String(fetch.mock.calls[0][0])).pathname).toBe("/v26.0/555");
 });

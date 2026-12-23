@@ -218,8 +218,9 @@ it.each(['agent', 'owner'] as const)('Higgsfield %s-first discovery recovers aft
     f.controls.saved = 'oauth-completed';
     cooldown.abort();
     const list = { query: 'job_status', limit: 5 };
+    // The retry runs behind the request that starts it, so its commands arrive on a later lookup.
+    await vi.waitFor(async () => expect(value({ result: await f.tools.list({ ...list, context }) }).items).toHaveLength(1));
     const firstResult = value({ result: await f.tools.list({ ...list, context }) }).items;
-    expect(firstResult).toHaveLength(1);
     expect(value({ result: await f.tools.list({ ...list, context: first === 'agent' ? f.context : f.agent }) }).items).toEqual(firstResult);
     const name = firstResult[0].name;
     const call = { name, operationId: 'job-status', input: { operationId: 'job-status', arguments: { jobId: 'fixture-job' } } };
@@ -643,6 +644,8 @@ it('isolates unreachable MCP discovery and retries on demand past the former att
       cooldown.abort();
       cooldown = new AbortController();
       expect(await sessions.definitions({ context: f.context })).toMatchObject({ ok: true });
+      // Other work also reports to the observer, so wait on the discovery failures alone.
+      await vi.waitFor(() => expect(observe.mock.calls.filter(([event]) => event.operation === 'tool.catalog.mcp-discovery')).toHaveLength(attempts));
       expect(failures).toBe(attempts);
     }
   } finally {
@@ -652,6 +655,24 @@ it('isolates unreachable MCP discovery and retries on demand past the former att
     await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
   }
 });
+
+it('does not hold the tool list for a hanging connection and shows its tools once it recovers', async () => {
+  const f = federationFixture();
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const sessions = bindAddonFederationSessions({ context: f.context, observer: { observe() {} }, pluginState: admittedReadFixtureState,
+    effects: { ...f.effects, exchange: { async send(input, options) { await gate; return f.effects.exchange.send(input, options); } } },
+    integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-token' } }; } },
+    jobs: { dispatch: input => input.execute({ jobId: 'job' }), checkpoint: unusedJob, history: unusedJob } });
+  await sessions.reload({ context: f.context, connection: f.connection });
+  try {
+    const waiting = value({ result: await sessions.definitions({ context: f.context }) });
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0].unavailableReason).toContain('discovery unavailable');
+    release();
+    await vi.waitFor(async () => expect(value({ result: await sessions.definitions({ context: f.context }) })[0].unavailableReason).toBeUndefined());
+  } finally { await sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
+}, 10000);
 
 it.each([{ effects: ['read'], policy: 'read' }, { effects: ['ad_spend'], policy: 'spend' }, { effects: ['write'], policy: 'write' }])('uses admitted per-tool policy $effects rather than remote annotations', async ({ effects, policy }) => {
   const f = federationFixture();
@@ -758,6 +779,8 @@ it('enabled hosted tools recover after cold discovery using the saved connection
     expect(access).toHaveBeenCalledTimes(1);
     expect(f.calls).toHaveLength(0);
     cooldown.abort();
+    await discover();
+    await vi.waitFor(async () => expect(value({ result: await discover() })[0].unavailableReason).toBeUndefined());
     const [one, two] = await Promise.all([discover(), discover()]);
     expect(value({ result: one })[0]).toMatchObject({ policy: 'read' });
     expect(value({ result: one })[0].unavailableReason).toBeUndefined();

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { callContextSchema, digestSchema, epochSchema, idSchema, parseExactIntegerJson, scopeSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, ClockPort, EffectEnvelope, ObserverPort, Outcome } from "@open-marketing/contracts";
 import { decodeList, encodeCommand, failure, loginSchema, providerId, vendorId, yandexDirectCommandSchema } from "./commands.js";
@@ -177,19 +178,13 @@ function httpFailure(required: { status: number }): Outcome<never> {
  * @complexity O(b) time/space, b<=1MiB; no JSON parsing until bounded. */
 export async function readBody(required: { response: Response }): Promise<Outcome<string>> {
   if (!required.response.body) return failure({ code: "protocol_mismatch" });
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      chunks.push(chunk.value);
-    }
-    return { ok: true, value: new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)) };
-  } finally { reader.releaseLock(); }
+    const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: 1048576, strictUtf8: true, result: "details" });
+    return { ok: true, value: text };
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded" });
+    throw error;
+  }
 }
 /** Entity envelopes and TSV are distinct; HTTP 200 vendor errors are never success.
  * @complexity O(b+n*m) bounded validation; no partial data or provider links escape. */

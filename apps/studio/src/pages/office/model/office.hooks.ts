@@ -6,9 +6,13 @@ import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 import type { PluginPageChat } from '../../../shared/api/plugin-page.js';
 import { currentRoute } from '../../../shared/ui/route-location.js';
 import type { OfficePiece } from './office-piece.js';
+import type { SheetChartSource } from './office-sheet-charts.js';
+import { defaultSiteChartProvider, type StudioChartHost } from '../../../features/chart-providers/index.js';
 import { mountOfficePiece } from './office-mount.js';
 import { officePageAsset } from './office-assets.js';
+import type { OfficeTranslation } from './office-module.js';
 import { mountSlidesPage } from './browser.js';
+import { openImportedFiles, slidesLibrary, slidesNotice } from './office-slides-library.js';
 import type { MountedOffice, OnSaveFailed, StudioOfficeHost } from './browser.js';
 import { deckDeletion, deckWrites, saveFailureText, officeBroken, officeFailure, officeInvoke, officeRoute, officeUnavailable, type OfficeSaveFailure, type OfficeView } from './office.js';
 
@@ -20,18 +24,28 @@ export interface OfficePageProps {
     readonly host?: StudioOfficeHost;
     /** Changes when add-ons change, so switching the plugin on reopens the page without a reload. */
     readonly revision?: number;
+    /** Chart plugins and the person's chart renderer choice, for charts in a spreadsheet. */
+    readonly chartHost?: StudioChartHost;
+    readonly siteProvider?: string;
+    /** Puts text in the chat box and opens the chat. Keep it stable or wrap it: it must not reopen the page. */
+    readonly onAsk?: (input: { text: string }) => void;
     readonly locale?: string;
     /** Reports edits that failed to save after the owner left the page. Keep it stable: a new function reopens the page. */
     readonly onSaveFailed?: OnSaveFailed;
 }
-type OpenInput = Omit<OfficePageProps, 'revision'> & { container: HTMLElement; signal: AbortSignal; release: (() => void)[] };
+type OpenInput = Omit<OfficePageProps, 'revision'> & { container: HTMLElement; signal: AbortSignal; release: (() => void)[]; translate: OfficeTranslation; charts?: SheetChartSource };
 
 /** Mount the plugin fragment once per page visit. Jini's page follows the deck address in the URL by itself. */
 export function useOfficePage(props: OfficePageProps) {
     const container = useRef<HTMLDivElement>(null);
     const [view, setView] = useState<OfficeView>({ kind: 'loading' });
-    const { api, runtime, session, host, revision, locale, piece, onSaveFailed } = props;
+    const { api, runtime, session, host, revision, locale, piece, onSaveFailed, chartHost, siteProvider } = props;
+    const ask = useRef(props.onAsk);
+    ask.current = props.onAsk;
     const [attempt, setAttempt] = useState(0);
+    const t = useT();
+    const translate = useRef(t);
+    translate.current = t;
     const address = useSyncExternalStore(piece ? watchOfficeAddress : ignoreOfficeAddress, piece ? currentRoute : emptyOfficeAddress);
     useEffect(() => {
         const element = container.current;
@@ -40,7 +54,9 @@ export function useOfficePage(props: OfficePageProps) {
         const release: (() => void)[] = [];
         let mounted: MountedOffice | undefined;
         setView({ kind: 'loading' });
-        void openOffice({ api, runtime, session, locale, host, piece, onSaveFailed, container: element, signal: controller.signal, release })
+        void openOffice({ api, runtime, session, locale, host, piece, onSaveFailed, container: element, signal: controller.signal, release, translate,
+            charts: chartHost ? { host: chartHost, siteProvider: siteProvider || defaultSiteChartProvider } : undefined,
+            onAsk: ask.current && (input => ask.current?.(input)) })
             .catch((error: unknown) => officeBroken({ message: error instanceof Error ? error.message : String(error) }))
             .then(result => {
                 if (controller.signal.aborted) { if (result.ok) result.value.destroy(); return; }
@@ -49,7 +65,7 @@ export function useOfficePage(props: OfficePageProps) {
                 setView({ kind: 'ready' });
             });
         return () => { controller.abort(); mounted?.destroy(); for (const remove of release) remove(); element.replaceChildren(); };
-    }, [api, runtime, session, host, revision, locale, piece, address, onSaveFailed, attempt]);
+    }, [api, runtime, session, host, revision, locale, piece, address, onSaveFailed, chartHost, siteProvider, attempt]);
     return { container, view, retry: () => setAttempt(count => count + 1) };
 }
 
@@ -89,7 +105,10 @@ async function openOffice(input: OpenInput): Promise<Outcome<MountedOffice>> {
     for (const path of assets.filter(asset => asset.endsWith('.css'))) input.release.push(await host.loadStylesheet({ path, signal }));
     const root = host.render({ container: input.container, html });
     if (!root) return officeBroken({ message: 'The Office fragment has no Office section' });
+    input.release.push(openImportedFiles({ root }));
     const mounted = await mountSlidesPage({
+        files: slidesLibrary({ connection: { api, signal, session }, translate: input.translate,
+            report: slidesNotice({ container: input.container }) }),
         host, assets, entry, slides, root, locale: input.locale, onSaveFailed: input.onSaveFailed, route: officeRoute({ hash: currentRoute() }),
         invoke: officeInvoke({ api, runtime, officeCommand: api.officeCommand, signal }),
         deleteDeck: deckDeletion({ api, runtime, signal }),

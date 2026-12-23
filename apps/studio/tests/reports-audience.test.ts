@@ -46,6 +46,15 @@ it('opens Audience and Reports as real pages from the sidebar', async () => {
   } finally { host.dispose(); }
 });
 
+it('offers Try again only when the report list could not be read', async () => {
+  let reads = 0;
+  const f = setup({ outputs: { om_reports_list: () => (reads += 1) > 1 ? { items: [report], cursor: null } : {} } });
+  render(createElement(ReportsPage, { api: f.api, runtime: f.runtime }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('heading', { name: 'Spend by campaign' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});
+
 it('lists pinned charts with Jini’s table fallback, refreshes from ad data, exports CSV, and deletes through the approval runner', async () => {
   const refreshed = { ...report, revision: 2, refreshedAt: Date.UTC(2026, 11, 16, 12), spec: { ...report.spec, data: [{ campaign: 'Fall', spend: 30 }] } };
   const f = setup({ outputs: { om_reports_list: () => ({ items: [report], cursor: null }), om_reports_get: () => refreshed,
@@ -123,6 +132,30 @@ it('lists leads and lead-less contacts in one table, searches, filters by segmen
     expect(f.run).toHaveBeenCalledWith(expect.objectContaining({ name: 'om_audience_segment_send',
       input: { segmentId: 'seg', pluginId: 'example-ads', connectionId: 'conn', accountId: 'acct', audienceId: 'aud' } }));
     expect(f.tool).not.toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_audience_segment_send' }) }));
+  } finally { f.toolOperations.dispose(); }
+});
+
+it('saves a segment from the filled-in filters and chooses it', async () => {
+  const f = setup({ outputs: {
+    om_leads_list: () => ({ items: [], cursor: null }),
+    om_contacts_list: () => ({ items: [], cursor: null }),
+    om_audience_segments_list: () => ({ items: [], cursor: null }),
+    om_audience_segment_members: () => ({ items: [], truncated: false }),
+    om_audience_segment_save: input => ({ segmentId: 'new-seg', revision: 1, name: String(input.name), rules: input.rules }),
+  } });
+  try {
+    render(createElement(AudiencePage, { api: f.api, runtime: f.runtime }));
+    const form = await screen.findByRole('form', { name: 'Save segment' });
+    fireEvent.change(within(form).getByLabelText('Segment name'), { target: { value: 'Recent wins' } });
+    fireEvent.change(within(form).getByLabelText('Stage'), { target: { value: 'won' } });
+    fireEvent.change(within(form).getByLabelText('Added within days'), { target: { value: '30' } });
+    const button = within(form).getByRole('button', { name: 'Save segment' }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(f.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_audience_segment_save',
+      input: { name: 'Recent wins', rules: { stage: 'won', createdWithinDays: 30 } } }) })));
+    await waitFor(() => expect(f.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_audience_segment_members',
+      input: { segmentId: 'new-seg', limit: 500 } }) })));
   } finally { f.toolOperations.dispose(); }
 });
 

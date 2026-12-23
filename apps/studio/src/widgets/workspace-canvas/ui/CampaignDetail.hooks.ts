@@ -6,7 +6,7 @@ import { idSchema, type MediaItem } from '@open-marketing/contracts';
 import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
 import type { StudioApiPort, StudioRow, StudioRuntime } from '../../../shared/api/index.js';
-import { campaignHref, campaignsHref, editFields, objectives, updateInput, type EditFields } from './CampaignDetail.rules.js';
+import { campaignHref, campaignsHref, editFields, objectives, updateInput, validTarget, type EditFields } from './CampaignDetail.rules.js';
 import { knownCallToAction } from './ad-preview.rules.js';
 import { currentRoute, goToRoute } from '../../../shared/ui/route-location.js';
 
@@ -83,6 +83,7 @@ export function useCampaignDetail({ row, api, runtime, refresh, startEditing }: 
     event.preventDefault();
     if (!editor || !isDirty || busy) return;
     if (editor.row.revision !== row.revision) { setNotice(stale); return; }
+    if (!validTarget(editor)) { setNotice('Check the target cost per lead before saving.'); return; }
     const input = updateInput(editor);
     if (!input) { setNotice('Check the name, dates, daily limit and links before saving.'); return; }
     void command({ name: 'om_campaign_update', input });

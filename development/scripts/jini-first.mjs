@@ -6,6 +6,7 @@
 // 2. A pull request body must carry a "Jini check:" line saying what Jini already offers for the change.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { checkRepoGates } from './repo-gates.mjs';
 
 const coreRoots = ['apps', 'features', 'packages'];
 const skipDirs = new Set(['node_modules', 'dist', 'build', 'coverage', 'tests', '__tests__', 'fixtures', '.vite']);
@@ -135,7 +136,7 @@ export function checkJiniFirst({ root = process.cwd(), body = process.env.OM_PR_
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   if (process.argv.includes('--print')) { console.log(JSON.stringify(scanCore({ root: process.cwd() }), null, 1)); process.exit(0); }
-  const errors = checkJiniFirst();
+  const errors = [...checkJiniFirst(), ...checkRepoGates()];
   for (const error of errors) console.error(`jini-first: ${error}`);
   if (errors.length) process.exit(1);
   console.log('jini-first: ok');

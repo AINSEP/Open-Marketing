@@ -11,6 +11,11 @@ import type { OmFeatureServices } from './feature-services.js';
 import type { CallContext } from '@open-marketing/contracts';
 import { serviceDefinition, scopedReadContext, workspaceItemReview } from './service-definition.js';
 
+/** The wrapped save form names the local state `state`; the service calls it `localState`. */
+function localSettings({ value: { state, ...settings } }: { value: Extract<z.infer<typeof saveCampaignLocallySchema>, { campaign: unknown }> }) {
+    return { ...settings, ...(state ? { localState: state } : {}) };
+}
+
 export function campaignReadDefinitions({ services }: { services: OwnerServices }) {
     const id = z.strictObject({ id: resourceId.describe('Saved campaign ID from the campaign list.') });
     return [
@@ -52,13 +57,13 @@ export function campaignDefinitions(required: { campaignWorkflow?: CampaignServi
         capability: `Save a campaign plan locally without sending it to an ad platform.
 Use when: You want to keep a draft or save new ads as paused for later work.
 Don't use when: You explicitly want to create the campaign on an ad platform and keep it paused — use om_campaign_deploy_paused instead.
-Arguments: A bare campaign saves a draft. To save it as paused, pass state paused with campaign and an optional dailySpendCap. Use owned Media IDs and their digest for images. Include ad copy in each ad's headline, primaryText, description and callToAction.
+Arguments: A bare campaign saves a draft. To save it as paused, pass state paused with campaign and an optional dailySpendCap. To keep a target cost per lead or a brand offer, pass campaign with targetCostPerLead or offer (the offer name from om_brand_confirmed), with or without state. Use owned Media IDs and their digest for images. Include ad copy in each ad's headline, primaryText, description and callToAction. Each target takes exactly one of dailyBudget or lifetimeBudget (Meta only). A lifetime budget can be spent in one day, so it counts in full against the spend cap.
 Returns: The local campaign record with campaignId, campaign data and revision when available. Read it before making further edits.
 Side effects: Stores the plan in the workspace. Nothing is sent to the ad platform and no budget is spent.
 Fails when: A plan or target is invalid (invalid_input), the plan is already saved, or a supplied image has changed (conflict)`,
         policy: 'write', sideEffects: 'local-record', schema: saveCampaignLocallySchema,
-        invoke: ({ context, value, signal }) => service.saveLocal({ context, ...('state' in value
-            ? { campaign: value.campaign, localState: value.state, dailySpendCap: value.dailySpendCap }
+        invoke: ({ context, value, signal }) => service.saveLocal({ context, ...('campaign' in value
+            ? localSettings({ value })
             : { campaign: value }) }, { signal }) }),
         search: { keywords: ['keep draft', 'new campaign', 'save ad', 'paused'],
             queries: ['Keep this new ad as a draft.', 'Can you save this campaign for later?'] } };
@@ -67,11 +72,12 @@ Fails when: A plan or target is invalid (invalid_input), the plan is already sav
             if (!addons) return { ok: true, value: undefined };
             const campaign = parseBoundary({ schema: saveCampaignLocallySchema, input });
             if (!campaign.ok) return campaign;
-            if ('state' in campaign.value) return { ok: true, value: undefined };
+            if ('campaign' in campaign.value && campaign.value.state) return { ok: true, value: undefined };
+            const { targets } = 'campaign' in campaign.value ? campaign.value.campaign : campaign.value;
             const catalog = await readAddonCatalog({ context: scopedReadContext({ context }), addons, kind: 'agent-plugin' }, { signal });
             if (!catalog.ok) return catalog;
             const pluginIds = new Set(catalog.value.filter(addon => addon.kind === 'agent-plugin').map(addon => addon.id));
-            if (campaign.value.targets.some(target => !pluginIds.has(target.pluginId))) return localFailure({ code: 'invalid_input',
+            if (targets.some(target => !pluginIds.has(target.pluginId))) return localFailure({ code: 'invalid_input',
                 message: 'Unknown targets.pluginId. Choose an installed agent plugin ID from addons_list. Put the saved connection ID from integrations_list in targets.connectionId.' });
             return { ok: true, value: undefined };
         } },
@@ -129,7 +135,7 @@ function campaignEditDefinitions({ service }: { service: CampaignService }): OmT
         { ...serviceDefinition({ name: 'om_campaign_update', capability: `Edit the saved name, creative, timing or budget of an unsent campaign.
 Use when: You want to change an existing local draft or paused plan while keeping the same campaign ID.
 Don't use when: The campaign was already sent and you need a modifiable copy — use om_campaign_duplicate instead.
-Arguments: Read campaignId and revision first. patch.ads replaces all ads, so include each ad to keep with its image, URL and copy. A daily cap requires a local paused plan.
+Arguments: Read campaignId and revision first. patch.ads replaces all ads, so include each ad to keep with its image, URL and copy. A daily cap requires a local paused plan. patch.targetCostPerLead and patch.offer keep their saved values when left out; pass null to clear one. The target is shown beside actual cost per lead and never pauses or limits spend.
 Returns: A receipt with campaignId, revision and localState. Use its revision for subsequent edits.
 Side effects: Changes the local campaign plan. No ad platform update or spend is triggered.
 Fails when: The campaign was sent or changed (conflict), or the patch requests a daily cap on a non-paused draft (invalid_input)`,

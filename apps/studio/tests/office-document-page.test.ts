@@ -105,5 +105,10 @@ it('passes the list search on and moves files to Trash and back', async () => {
             await invoke('doc_trash', { id: 'brief', revision: 3, trashed }, { signal });
             expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ name, input: { id: 'brief', revision: 3 } }));
         }
+        await invoke('doc_rename', { id: 'brief', revision: 3, title: 'Plan' }, { signal });
+        expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'om_doc_rename', input: { id: 'brief', revision: 3, title: 'Plan' } }));
+        officeCommand.mockResolvedValueOnce({ ok: true, value: { kind: 'value', value: file as never } });
+        await invoke('doc_duplicate', { id: 'brief', revision: 3 }, { signal });
+        expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'om_doc_duplicate', input: { id: 'brief', title: 'Brief copy' } }));
     } finally { toolOperations.dispose(); }
 });

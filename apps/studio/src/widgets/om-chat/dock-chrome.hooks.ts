@@ -102,7 +102,7 @@ export function useDockFab({ panelRef, open, storage, onToggle }: {
 /** Only one modal owns focus at a time. Return to Settings only when it launched Keys. */
 export function useDockDialogs({ open, panelRef, setupRequest }: { open: boolean; panelRef: RefObject<HTMLElement | null>; setupRequest?: number }) {
   const dialog = useChatSettingsDialog({});
-  const [keysSource, setKeysSource] = useState<'dashboard' | 'settings' | null>(null);
+  const [keysSource, setKeysSource] = useState<'dashboard' | 'header' | null>(null);
   const restore = useRef(false);
   const restoreGear = useRef(false);
   const keyButton = useRef<HTMLButtonElement>(null);
@@ -121,26 +121,25 @@ export function useDockDialogs({ open, panelRef, setupRequest }: { open: boolean
     dialog.close();
   }, [open, dialog.close]);
   useEffect(() => {
-    if (dialog.open && restore.current) {
-      restore.current = false;
-      keyButton.current?.focus();
-    }
     if (!dialog.open && restoreGear.current) {
       restoreGear.current = false;
       panelRef.current?.querySelector<HTMLButtonElement>('.jini-assistant-dock-icon-button')?.focus();
     }
   }, [dialog.open, panelRef]);
+  useEffect(() => {
+    if (keysSource || !restore.current) return;
+    restore.current = false;
+    keyButton.current?.focus();
+  }, [keysSource]);
   const showSettings = () => dialog.show({});
   const closeSettings = () => {
     restoreGear.current = true;
     dialog.close();
   };
-  const showKeys = () => { dialog.close(); setKeysSource('settings'); };
+  const showKeys = () => { dialog.close(); setKeysSource('header'); };
   const closeKeys = () => {
+    restore.current = keysSource === 'header';
     setKeysSource(null);
-    if (keysSource !== 'settings') return;
-    restore.current = true;
-    showSettings();
   };
   return { settings: { ...dialog, show: showSettings, close: closeSettings },
     keys: { open: keysSource !== null, ref: keyButton, show: showKeys, close: closeKeys, leave: () => setKeysSource(null) } };

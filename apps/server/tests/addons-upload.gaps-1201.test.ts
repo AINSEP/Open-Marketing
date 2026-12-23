@@ -92,8 +92,10 @@ function catalog(required: { binding: typeof fixture.binding }) {
     return required.binding.addons.list({ context, query: { limit: 100 } });
 }
 
-const invalidZip = { status: 400, body: { ok: false,
-    error: { code: 'invalid_input', message: expect.stringContaining('valid ZIP'), retryable: false } } };
+const refused = ({ message }: { message: string }) => ({ status: 400, body: { ok: false,
+    error: { code: 'invalid_input', message: expect.stringContaining(message), retryable: false } } });
+/** The archive reader itself rejects unsafe names before our own checks see them. */
+const invalidZip = refused({ message: 'Could not read the ZIP.' });
 const emptyCatalog = { ok: true, value: { items: [] } };
 
 it('replays a byte-identical ZIP without changing the enabled plugin', async () => {
@@ -146,7 +148,7 @@ it('rejects a ZIP symlink even when its target is inside the package', async () 
     const files: Zippable = { ...pluginFiles({}),
         'entry-link.mjs': [Buffer.from(entryPath), { os: 3, attrs: (0o120777 << 16) >>> 0 }],
     };
-    expect(await install({ upload: zipUpload({ files }) })).toMatchObject(invalidZip);
+    expect(await install({ upload: zipUpload({ files }) })).toMatchObject(refused({ message: 'contains a link or special file' }));
     expect(await catalog(fixture)).toMatchObject(emptyCatalog);
     expect(await fs.readdir(fixture.root)).toEqual([]);
 });

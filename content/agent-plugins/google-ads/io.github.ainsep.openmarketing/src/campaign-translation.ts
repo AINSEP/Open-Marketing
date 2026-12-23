@@ -53,7 +53,7 @@ export function translateCampaign(required: CampaignTranslationInput): Outcome<S
   const resolved = parsed.value;
   const binding = resolved.binding;
   if (binding.customerId !== target.accountId || binding.connectionId !== target.connectionId) return failure({ code: "conflict", message: "Google target differs from account binding" });
-  if (target.dailyBudget.currency !== binding.currency || campaign.schedule.timezone !== binding.timezone) return failure({ code: "conflict", message: "Google currency or timezone differs from account" });
+  if (target.dailyBudget?.currency !== binding.currency || campaign.schedule.timezone !== binding.timezone) return failure({ code: "conflict", message: "Google currency or timezone differs from account" });
   if (resolved.creativeId !== campaign.ads[0].creativeId || resolved.creativeDigest !== campaign.creativeDigest) return failure({ code: "conflict", message: "Google creative resolution differs from intent" });
   if (campaign.objective === "traffic") return translateSearch({ campaign, target, resolved, bidding: { cpcBidMicros: resolved.cpcBidMicros } });
   const evidence = conversionGoalEvidence({ goals: resolved.conversionGoals, timezone: binding.timezone });
@@ -67,17 +67,19 @@ export function translateCampaign(required: CampaignTranslationInput): Outcome<S
  */
 function translateSearch(required: CampaignTranslationInput & { resolved: Resolved; bidding: Pick<SearchPlan, "objective" | "cpcBidMicros" | "conversionGoalDigest"> }): Outcome<SearchPlan> {
   const { campaign, target, resolved } = required;
-  if (new Intl.NumberFormat("en", { style: "currency", currency: target.dailyBudget.currency }).resolvedOptions().maximumFractionDigits !== resolved.currencyExponent) return failure({ code: "invalid_input", message: "Google currency exponent differs from account currency units" });
+  const budget = target.dailyBudget;
+  if (!budget) return failure({ code: "invalid_input", message: "Google Ads campaigns use a daily budget" });
+  if (new Intl.NumberFormat("en", { style: "currency", currency: budget.currency }).resolvedOptions().maximumFractionDigits !== resolved.currencyExponent) return failure({ code: "invalid_input", message: "Google currency exponent differs from account currency units" });
   const geography = translateGeography({ audience: campaign.audience, resolved });
   if (!geography.ok) return geography;
   const ads = additionalAds({ campaign, resolved });
   if (!ads.ok) return ads;
   const terms = campaign.audience.searchTerms;
   if (!terms?.length) return failure({ code: "invalid_input", message: "Google Search requires explicit search terms" });
-  if (!Number.isSafeInteger(target.dailyBudget.minorUnits) || target.dailyBudget.minorUnits <= 0) return failure({ code: "invalid_input", message: "Google daily budget must be positive minor units" });
+  if (!Number.isSafeInteger(budget.minorUnits) || budget.minorUnits <= 0) return failure({ code: "invalid_input", message: "Google daily budget must be positive minor units" });
   const plan = parse<SearchPlan>({ schema: planSchema, input: {
-    name: campaign.name, currency: target.dailyBudget.currency,
-    averageDailyBudgetMicros: (BigInt(target.dailyBudget.minorUnits) * 10n ** BigInt(6 - resolved.currencyExponent)).toString(),
+    name: campaign.name, currency: budget.currency,
+    averageDailyBudgetMicros: (BigInt(budget.minorUnits) * 10n ** BigInt(6 - resolved.currencyExponent)).toString(),
     ...required.bidding,
     startsAt: campaign.schedule.window.start, endsAt: campaign.schedule.window.end,
     ...geography.value, keywords: terms.map(text => ({ text, matchType: "EXACT" })),

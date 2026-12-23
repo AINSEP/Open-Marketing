@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { visitCoverage } from './coverage.mjs';
 import { inspectDom } from './visual-dom.mjs';
-import { keysDialog } from './journeys.mjs';
+import { keysDialog, keysOpener, showSettings } from './journeys.mjs';
 
 const settling = /^(?:Loading|Checking)(?: (?:your |the )?.+)?(?:…|\.{3})?$/i;
 
@@ -67,9 +67,9 @@ async function dialogReachability({ page }) {
   const box = await save.boundingBox();
   assert(box && box.y + box.height <= 770 && box.x + box.width <= 1026, 'Save is outside the narrow viewport');
   await keys.getByRole('button', { name: 'Close API keys' }).click();
-  const settings = page.getByRole('dialog', { name: 'Chat settings' });
   const focused = page.locator(':focus');
-  await settings.getByRole('button', { name: 'API keys', exact: true }).and(focused).waitFor();
+  await keysOpener({ page }).and(focused).waitFor();
+  await showSettings({ page });
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Chat settings', exact: true }).and(focused).waitFor();
 }

@@ -1,15 +1,17 @@
 import { realpath } from 'node:fs/promises';
 import { readPluginPackageFiles } from '@jini-ai/plugins/host/node';
 import { createPackageInspection, type PackageDirectory } from '../addon-package-files.js';
+import { createDeferredSessions } from './addon-sessions.js';
 /** Independent add-on composition; boot integration is sequenced by the Coordinator. */
 import * as fs from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { buffer } from 'node:stream/consumers';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
-import { AgentPluginHostIncompatibleError, AgentPluginInstallError, AgentPluginUpdateError, createAgentPluginLayout, createAgentPluginLifecycle, isAgentPluginName, PackagePathViolation, parseAgentPluginManifest, planAgentPluginUpdate } from '@jini-ai/agent-plugins/lifecycle';
+import { AgentPluginHostIncompatibleError, AgentPluginInstallError, AgentPluginUpdateError, createAgentPluginLayout, createAgentPluginLifecycle, describeAgentPluginCompatibility, isAgentPluginName, PackagePathViolation, parseAgentPluginManifest, planAgentPluginUpdate } from '@jini-ai/agent-plugins/lifecycle';
 import type { AgentPluginLayout, AgentPluginLifecycleRequired, InstalledAgentPlugin } from '@jini-ai/agent-plugins/lifecycle';
 import { createNodeAgentPluginEffects } from '@jini-ai/node-adapters/agent-plugins';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
@@ -26,7 +28,7 @@ import { addonSummarySchema, addonToolEffectsSchema, boundedJsonSchema, capabili
 import { createSqlAddonRepository } from '../addons.js';
 import { guidanceFile } from '../addon-tools.js';
 import { withConversionSettings } from '../integrations.js';
-import { createPluginService, addonBoundary, addonFailure } from '@open-marketing/plugins';
+import { createPluginService, createReadCache, addonBoundary, addonFailure } from '@open-marketing/plugins';
 import type { AddonDependencies, PluginAuditPort } from '@open-marketing/plugins';
 import type { AddonDescription, AddonPackageAdapter, PreparedAddon } from '@open-marketing/plugins';
 import { addonAgentArchiveReader, decodeAddonUpload } from '../addon-upload.js';
@@ -92,6 +94,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     const registry = createPluginContributionRegistry({});
     const charts = createChartAssets({});
     const externalMcp = createExternalMcpStore(required);
+    const deferred = createDeferredSessions({ failed: () => reportRestore({ operation: 'addons.agent-plugin.restore', outcome: 'connect_failed' }) });
     const layout = createAgentPluginLayout({ root: join(root, 'agent-plugins') });
     const world = layout.forWorkspace({ workspaceId: scopeId });
     // The service's workspace mutation guard gives one update ownership of the Jini callback.
@@ -161,6 +164,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     const service = createPluginService({ repo: scopedRepo, packages, ids: { next: () => required.effects.ids.newId() }, observer: required.observer, audit: required.audit, runningJobs: required.runningJobs,
         decodeUpload: (input, options) => decodeAddonUpload({ ...input, archiveReader: required.effects.archiveReader }, options) });
     const builtInCharts = new Set<string>();
+    /** Every tool call lists the catalog; an installed revision's declarations are read once. */
+    const catalogDisplays = createReadCache<Awaited<ReturnType<typeof agentCatalogDisplay>>>({ limit: 500 });
     const failedCatalogs = new Set<string>();
     let bundledDefaults: ReadonlyMap<string, BundledDefault> = new Map();
     const addons: InspectableAddons = { ...service, list: listWithOrigin,
@@ -169,11 +174,15 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         uninstall: (input, options) => publishChange({ context: input.context, result: service.uninstall(input, options) }),
         packageFiles: createPackageInspection({ packageDirectory, realpath, readFiles: readPluginPackageFiles }) };
     async function publishChange<T extends { id: string }>({ context, result }: { context: CallContext; result: Promise<Outcome<T>> }): Promise<Outcome<T>> {
-        const completed = await result;
+        dropPackageReads();
+        const completed = await result.finally(dropPackageReads);
         if (completed.ok) required.changed?.({ context, pluginId: completed.value.id });
         return completed;
     }
     let pageCheck: Promise<Awaited<ReturnType<typeof lifecycle.findTrustedPluginPackages>>> | undefined;
+    /** Verdicts the tool catalog reuses between changes. Pages and their files never read these. */
+    const toolVerdicts = new Map<string, object>();
+    let packageGeneration = 0;
     return { addons, packageDirectory, externalMcp, registry, charts, discoverAgentPlugins, readCredentialCards,
         markCatalogFailed({ pluginId }: { pluginId: string }) { failedCatalogs.add(pluginId); },
         /** Optional installed OAuth metadata, including disabled packages; bounded to 16 KiB. */
@@ -213,6 +222,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             if (!(await repo.readAgentPlugin(input))?.enabled) return undefined;
             return trustedPage(input);
         },
+        findTrustedToolPage,
         // Coordinator selects this only after the existing owner cookie/origin authentication.
         async handleChartRequest(input: { request: HttpRequest; context: CallContext }) {
             try { assertScope(input); }
@@ -225,8 +235,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             catch { return addonFailure({ code: 'forbidden' }); }
             return { ok: true, value: charts.list({}) };
         } }),
-        start: () => addonBoundary({ context: required.context, dependencies: required, operation: 'addons.start', run: async () => {
+        /** deferSessions returns before saved MCP sessions connect, so dozens of them cannot outlast the host's boot deadline. */
+        start: (options?: { deferSessions?: boolean }) => addonBoundary({ context: required.context, dependencies: required, operation: 'addons.start', run: async () => {
             let step = 'update reconcile';
+            dropPackageReads();
             try {
                 await lifecycle.reconcileAgentPluginUpdates({ workspaceId: scopeId });
                 step = 'chart seeding';
@@ -235,7 +247,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 bundledDefaults = await seedBundledAgentPlugins({ lifecycle, layout, workspaceId: scopeId, effects: required.effects,
                     sourceRoot: join(required.projectRoot, 'content', 'agent-plugins') });
                 step = 'Agent Plugin restore';
-                await restoreAgentPlugins({ bundled: bundledDefaults });
+                await restoreAgentPlugins({ bundled: bundledDefaults, deferSessions: options?.deferSessions === true });
                 step = 'add-on restore';
                 for (const addon of await repo.list({ context: required.context })) {
                     if (addon.kind !== 'agent-plugin') await restore({ addon });
@@ -243,9 +255,11 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             } catch (error) {
                 return addonFailure({ code: 'unavailable', message: addonStartFailure({ step, cause: error }) });
             }
+            deferred.run({});
             return { ok: true, value: undefined };
         } }),
         dispose: () => addonBoundary({ context: required.context, dependencies: required, operation: 'addons.dispose', run: async () => {
+            await deferred.stop({});
             charts.dispose({});
             for (const contributions of registry.list({})) registry.detach({ pluginId: contributions.pluginId });
             return externalMcp.dispose({ context: required.context });
@@ -326,7 +340,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             const items = await Promise.all(page.value.items.map(async ({ admitted: _legacyAdmission, ...row }) => {
                 const summary = isBuiltIn(row) ? { ...row, builtIn: true } : row;
                 if (row.kind !== 'agent-plugin') return summary;
-                const display = await agentCatalogDisplay({ pluginId: row.id, catalog: row }).catch(() => undefined);
+                const display = await catalogDisplays.read({ key: JSON.stringify([row.id, row.revision]),
+                    build: () => agentCatalogDisplay({ pluginId: row.id, catalog: row }) }).catch(() => undefined);
                 return { ...summary, hasCredentialCards: display?.hasCredentialCards ?? false,
                     ...(row.enabled && (!display || failedCatalogs.has(row.id) || required.hasFederationCatalogFailure?.({ pluginId: row.id })) ? { catalogFailed: true as const } : {}),
                     ...(display?.accountKinds.length ? { accountKinds: display.accountKinds } : {}) };
@@ -358,14 +373,11 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const sourceDir = join(required.projectRoot, 'content', 'plugins', input.id, bundledChartVersion);
         const entries = await bundledSourceEntries({ effects, path: sourceDir });
         if (!entries.length) return;
-        // readBundledPath refuses any file whose realpath differs from its joined path, so join onto the
+        // readBundledUpload refuses any declared path whose realpath differs from its joined path, so join onto the
         // canonical root: an install under a link or a Windows 8.3 name (C:\Users\RUNNER~1) is not a link inside the package.
         const canonicalDir = await effects.filesystem.realpath(sourceDir);
-        const scan: BundledScan = { files: new Map(), bytes: 0, entries: 0 };
-        for (const path of ['jini.plugin.json', 'client/provider.js', 'client/styles.css', 'server/index.mjs', 'NOTICE']) {
-            await readBundledPath({ effects, sourceDir: canonicalDir, path, scan });
-        }
-        const upload = { kind: 'files' as const, files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) };
+        const upload = await readBundledUpload({ effects, lifecycle, sourceDir: canonicalDir,
+            paths: ['jini.plugin.json', 'client/provider.js', 'client/styles.css', 'server/index.mjs', 'NOTICE'] });
         const previous = input.previous;
         if (!previous) {
             const addon = checked({ result: await addons.install({ context, request: { kind: 'plugin', upload } }) });
@@ -507,6 +519,32 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return verdicts.flatMap(verdict => 'trusted' in verdict && verdict.trusted.pluginId === input.pluginId ? [verdict.trusted] : [])[0];
     }
 
+    function dropPackageReads(): void {
+        catalogDisplays.clear();
+        toolVerdicts.clear();
+        pageCheck = undefined;
+        packageGeneration += 1;
+    }
+
+    /** Whether a bundled page's tools are listed; asked on every tool call, so a trusted verdict is kept per
+     * catalog revision until a package changes. Refusals are not kept, and the catalog switch and Jini's
+     * activation record are still read each time. */
+    async function findTrustedToolPage(input: { context: CallContext; pluginId: string }): Promise<object | undefined> {
+        assertScope(input);
+        const row = await repo.readAgentPlugin(input);
+        if (!row?.enabled) return undefined;
+        const key = JSON.stringify([row.id, row.revision]);
+        const kept = toolVerdicts.get(key);
+        if (kept) {
+            const activation = await lifecycle.resolveAgentPluginActivation({ workspaceRoot: world.root, pluginId: input.pluginId });
+            return activation.verdict === 'active' ? kept : undefined;
+        }
+        const generation = packageGeneration;
+        const found = await trustedPage(input);
+        if (found && generation === packageGeneration) toolVerdicts.set(key, found);
+        return found;
+    }
+
     /** Catalog visibility uses the same validated manifest as the connection panel. */
     async function agentCatalogDisplay(input: CatalogPackageLookup) {
         const plugin = await declarationPackage(input);
@@ -528,7 +566,11 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const extensions = z.object({ extensions: z.record(z.string(), z.unknown()).default({}) }).parse(manifest).extensions;
         const metadata = z.record(z.string(), z.unknown()).catch({}).parse(extensions['io.github.ainsep.openmarketing']);
         const capabilities = input.plugin.files.includes(capabilityPath)
-            ? await readCapabilityEntries({ plugin: input.plugin }).catch(() => []) : [];
+            ? await readCapabilityEntries({ plugin: input.plugin }).catch(error => {
+                // An invalid declaration declares nothing. A failed disk read is not an answer and must not be kept.
+                if ((error as NodeJS.ErrnoException).code) throw error;
+                return [];
+            }) : [];
         return { manifest, metadata, capabilities };
     }
 
@@ -651,7 +693,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             if (catalog?.revision !== expectedRevision || matching.length !== 1 || matching[0].archiveDigest !== current.archiveDigest)
                 refuseAgentInstall({ error });
             if (published) await publishAgentAndSyncOAuth({ context, addon: { ...previous, enabled: false }, connections });
-            await restoreAgent({ addon: previous, plugin: matching[0] });
+            const activations = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
+            await restoreAgent({ addon: previous, plugin: matching[0], installed, activations, deferSessions: false });
             refuseAgentInstall({ error });
         } finally { publishUpdate = undefined; }
     }
@@ -696,6 +739,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             },
             async setEnabled(input) {
                 const pluginId = input.addon.id;
+                await deferred.claim({ pluginId });
                 if (!input.enabled) checked({ result: await externalMcp.setPluginEnabled({ context: input.context, pluginId, enabled: false }) });
                 const connections = input.enabled ? await installedRoster({ plugin: await credentialPackage({ pluginId, catalog: input.addon }) }) : [];
                 if (input.enabled) await publishAgent({ ...input, addon: { ...input.addon, enabled: false }, connections });
@@ -706,6 +750,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 }
             },
             async remove(input) {
+                await deferred.claim({ pluginId: input.addon.id });
                 await lifecycle.uninstallAgentPlugin({ layout, workspaceId: scopeId, pluginId: input.addon.id });
                 checked({ result: await externalMcp.removePlugin({ context: input.context, pluginId: input.addon.id }) });
             },
@@ -784,7 +829,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         };
     }
 
-    async function restoreAgentPlugins(input: { bundled: ReadonlyMap<string, BundledDefault> }): Promise<void> {
+    async function restoreAgentPlugins(input: { bundled: ReadonlyMap<string, BundledDefault>; deferSessions: boolean }): Promise<void> {
         const { context, effects } = required;
         const installed = await lifecycle.listInstalledPlugins({ workspaceRoot: world.root });
         const activation = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
@@ -798,7 +843,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const legacyDisabled = await legacyDisabledAddons({ context, pluginIds: legacy, readChoices: required.readChoices }) ?? new Set<string>();
         for (const plugin of installed) await restoreBundledSummary({ plugin, bundled: input.bundled.get(plugin.pluginId),
             record: activation.plugins[plugin.pluginId], catalog, legacyDisabled });
-        for (const addon of catalog.values()) await restoreAgent({ addon, plugin: findCredentialPackage({ row: addon, installed }) });
+        for (const addon of catalog.values()) await restoreAgent({ addon, plugin: findCredentialPackage({ row: addon, installed }), installed,
+            activations: activation, deferSessions: input.deferSessions });
         const directories = await bundledSourceEntries({ effects, path: world.root });
         const unlisted = directories.filter(entry => entry.isDirectory() && isAgentPluginName({ value: entry.name }) && !catalog.has(entry.name));
         for (const { name: pluginId } of unlisted) {
@@ -811,7 +857,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
 
     /** Advance only the digest shipped by this host and retain documented owner disables. */
     async function restoreBundledSummary(input: { plugin: InstalledAgentPlugin; bundled: BundledDefault | undefined;
-        record: Awaited<ReturnType<AgentPluginLifecycle['readAgentPluginActivations']>>['plugins'][string] | undefined;
+        record: AgentPluginActivations['plugins'][string] | undefined;
         catalog: Map<string, AddonSummary>; legacyDisabled: ReadonlySet<string> }): Promise<void> {
         const { plugin, bundled, record, catalog } = input;
         if (record?.origin !== 'bundled' || bundled?.archiveDigest !== plugin.archiveDigest) return;
@@ -826,7 +872,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     }
 
     /** Isolate a package declaration or session failure. SQL and workspace activation errors propagate. */
-    async function restoreAgent(input: { addon: AddonSummary; plugin: InstalledAgentPlugin | undefined }): Promise<void> {
+    async function restoreAgent(input: { addon: AddonSummary; plugin: InstalledAgentPlugin | undefined; installed: readonly InstalledAgentPlugin[];
+        activations: AgentPluginActivations; deferSessions: boolean }): Promise<void> {
         const { addon, plugin } = input;
         const { context } = required;
         const activation = await lifecycle.resolveAgentPluginActivation({ workspaceRoot: world.root, pluginId: addon.id });
@@ -838,7 +885,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         checked({ result: await externalMcp.setPluginEnabled({ context, pluginId: addon.id, enabled: false }) });
         await publishAgent({ context, addon, connections });
         try {
-            if (addon.enabled || activation.verdict === 'active')
+            if (needsActivationWrite({ addon, active: activation.verdict === 'active', installed: input.installed, activations: input.activations }))
                 await lifecycle.setAgentPluginEnabled({ workspaceId: scopeId, pluginId: addon.id, enabled: addon.enabled, actor: 'system:restore' });
         } catch (error) {
             if (!(error instanceof AgentPluginHostIncompatibleError)) throw error;
@@ -846,9 +893,30 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             return;
         }
         if (!addon.enabled) return;
-        const enabled = await externalMcp.setPluginEnabled({ context, pluginId: addon.id, enabled: true });
-        if (!enabled.ok && enabled.error.message === mcpSessionUnavailable) await quarantineAgent({ addon });
+        if (!input.deferSessions) return connectAgent({ addon });
+        deferred.add({ pluginId: addon.id, connect: async () => {
+            await connectAgent({ addon });
+            required.changed?.({ context, pluginId: addon.id });
+        } });
+    }
+
+    async function connectAgent(input: { addon: AddonSummary }): Promise<void> {
+        const enabled = await externalMcp.setPluginEnabled({ context: required.context, pluginId: input.addon.id, enabled: true });
+        if (!enabled.ok && enabled.error.message === mcpSessionUnavailable) await quarantineAgent(input);
         else checked({ result: enabled });
+    }
+
+    /** Jini's switch re-indexes every installed package, so boot uses it only when something differs: the
+     * record disagrees with the catalog, or an enabled plugin no longer fits this host. The package list is
+     * the one read for this start; the host check does not depend on other plugins' records. */
+    function needsActivationWrite(input: { addon: AddonSummary; active: boolean; installed: readonly InstalledAgentPlugin[];
+        activations: AgentPluginActivations }): boolean {
+        const { addon, activations } = input;
+        if (addon.enabled !== input.active) return true;
+        if (!addon.enabled) return false;
+        const installed = [...input.installed];
+        const revisions = installed.filter(plugin => plugin.pluginId === addon.id);
+        return !revisions.length || revisions.some(plugin => !describeAgentPluginCompatibility({ plugin, installed, activations }).hostOk);
     }
 
     async function quarantineAgent(input: { addon: AddonSummary }): Promise<void> {
@@ -868,7 +936,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         reportRestore({ operation: 'addons.agent-plugin.restore', outcome: input.outcome });
     }
 
-    function reportRestore(input: { operation: 'addons.agent-plugin.restore' | 'addons.restore'; outcome: 'uncataloged_package' | 'package_disabled' }): void {
+    function reportRestore(input: { operation: 'addons.agent-plugin.restore' | 'addons.restore'; outcome: 'uncataloged_package' | 'package_disabled' | 'connect_failed' }): void {
         const { correlationId, traceId, runId } = required.context;
         try { required.observer.observe({ operation: input.operation, outcome: input.outcome, correlationId, traceId, runId }); }
         catch { /* Observation cannot change boot admission. */ }
@@ -887,6 +955,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
 }
 
 type AgentPluginLifecycle = ReturnType<typeof createAgentPluginLifecycle>;
+type AgentPluginActivations = Awaited<ReturnType<AgentPluginLifecycle['readAgentPluginActivations']>>;
 const agentDowngrade = { code: 'conflict', message: 'Choose a newer plugin version. Downgrades are refused.' } as const;
 const capabilityPath = 'io.github.ainsep.openmarketing/capabilities.json';
 const capabilityEntries = z.array(z.union([idSchema, capabilityEnvelopeSchema.partial({ pluginDigest: true })]));
@@ -920,7 +989,6 @@ function refuseAgentInstall(required: { error: unknown }): never {
         throw addonFailure(agentDowngrade).error;
     throw required.error;
 }
-type BundledScan = { files: Map<string, Uint8Array>; bytes: number; entries: number };
 type RegistryStdio = { sourceDir: string; entry: string };
 type BundledDefault = { archiveDigest: string; enabled: boolean; registryStdio?: RegistryStdio };
 const bundledExtensionSchema = z.object({ capabilities: z.union([
@@ -932,8 +1000,11 @@ const packageSourceSchema = z.strictObject({ registryPackage: z.string().max(128
     pages: z.array(z.string().min(1).max(128)).min(1).max(8).optional(),
     stdioEntry: z.string().min(1).max(128).regex(/\/[^/]+\.cjs$/).optional() });
 const bundledArtifacts = new Set(['node_modules', 'dist', 'build', '.git', '.cache', '.turbo', '.vite', 'coverage']);
+// The packer counts directory depth from a root of zero, so 15 admits files 16 segments deep.
+const bundledLimits = { maxEntries: 8192, maxDepth: 15, maxFiles: 2048, maxFileBytes: 16_777_216, maxTotalBytes: 33_554_432,
+    maxArchiveBytes: 33_554_432 };
 
-/** Removable host workaround for Jini 0.4.6's whole-tree packing and extraction-before-dedup.
+/** Removable host workaround for Jini's extraction-before-dedup.
  * Retains Jini migration, activation and digest-ledger ownership. An unchanged snapshot is indexed
  * before the installer is called, so restart performs no staging extraction or snapshot copying.
  * Errors reach addons.start's typed boundary. Operator choices are preserved.
@@ -950,7 +1021,7 @@ async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecyc
     const sources = entries.filter(entry => entry.isDirectory() && !isBundledArtifact({ name: entry.name })).map(entry => join(required.sourceRoot, entry.name));
     const seeded: ({ pluginId: string } & BundledDefault)[] = [];
     for (const sourceDir of sources) {
-        const source = await readBundledPackage({ effects: required.effects, sourceDir });
+        const source = await readBundledPackage({ effects: required.effects, lifecycle: required.lifecycle, sourceDir });
         if (!source) continue;
         const archive = Buffer.from(source.revision, 'hex');
         const archiveDigest = createHash('sha256').update(archive).digest('hex');
@@ -989,7 +1060,7 @@ async function hasAgentPackageDigest(required: { effects: AddonEffects; lifecycl
  * The host also reads capabilities.json for admission, even when no manifest binding names it.
  * LICENSE/NOTICE accompany redistributed package bytes. The existing upload decoder owns hashing.
  */
-async function readBundledPackage(required: { effects: AddonEffects; sourceDir: string }) {
+async function readBundledPackage(required: { effects: AddonEffects; lifecycle: AgentPluginLifecycle; sourceDir: string }) {
     const localSource = await required.effects.filesystem.realpath(required.sourceDir);
     const localEntries = await required.effects.filesystem.readdir(localSource, { withFileTypes: true });
     const declaration = localEntries.find(entry => entry.name === 'package-source.json');
@@ -1019,10 +1090,8 @@ async function readBundledPackage(required: { effects: AddonEffects; sourceDir: 
         ...pages,
         ...(stdioEntry ? [dirname(stdioEntry)] : []),
     ]);
-    const scan: BundledScan = { files: new Map(), bytes: 0, entries: 0 };
-    for (const path of paths) await readBundledPath({ ...required, sourceDir, path, scan });
-    const decoded = checked({ result: await decodeAddonUpload({ archiveReader: required.effects.archiveReader, upload: { kind: 'files',
-        files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) } }) });
+    const upload = await readBundledUpload({ ...required, sourceDir, paths: [...paths] });
+    const decoded = checked({ result: await decodeAddonUpload({ archiveReader: required.effects.archiveReader, upload }) });
     return { ...decoded, pluginId: manifest.manifest.name, enabled: true,
         registryStdio: registry?.stdioRuntime };
 }
@@ -1056,25 +1125,27 @@ function bundledPaths(required: { paths: readonly string[] }): string[] {
     });
 }
 
-/** Read selected files with Jini's no-follow bounded reader; skip caches inside skill trees.
- * Links and special files fail closed. Directory depth, entries, files and retained bytes are capped.
+/** Snapshot the declared files and directories with Jini's bounded packer; links and special files fail closed.
+ * The packer silently omits a declared path that is missing or sits behind a link, so each is resolved first.
+ * Dependency, build and cache entries are skipped below a declared path, never when declared themselves.
  */
-async function readBundledPath(required: { effects: AddonEffects; sourceDir: string; path: string; scan: BundledScan }): Promise<void> {
-    validateSkillPath({ filePath: required.path });
-    if (++required.scan.entries > 8192 || required.path.split('/').length > 16) throw new RangeError('Bundled plugin traversal cap');
-    const path = join(required.sourceDir, required.path);
-    if (await required.effects.filesystem.realpath(path) !== path) throw new Error('Bundled plugin link refused');
-    const stat = await required.effects.skillFilesystem.lstat({ path });
-    if (stat.kind === 'directory') {
-        await readBundledDirectory(required);
-        return;
+async function readBundledUpload(required: { effects: AddonEffects; lifecycle: AgentPluginLifecycle; sourceDir: string; paths: readonly string[] }) {
+    for (const path of required.paths) {
+        validateSkillPath({ filePath: path });
+        const absolute = join(required.sourceDir, path);
+        if (await required.effects.filesystem.realpath(absolute) !== absolute) throw new Error('Bundled plugin link refused');
     }
-    if (stat.kind !== 'file') throw new Error('Bundled plugin special file refused');
-    if (required.scan.files.has(required.path)) return;
-    if (required.scan.files.size >= 2048) throw new RangeError('Bundled plugin file cap');
-    const bytes = await required.effects.skillFilesystem.readFile({ path, maxBytes: Math.min(16777216, 33554432 - required.scan.bytes) });
-    required.scan.bytes += bytes.byteLength;
-    required.scan.files.set(required.path, bytes);
+    const packed = await required.lifecycle.packAgentPluginDirectory({ sourceDir: required.sourceDir }, { allowPaths: required.paths,
+        excludeNames: [...bundledArtifacts], includeTests: true, limits: bundledLimits, symlinkPolicy: 'reject', specialFilePolicy: 'reject',
+        digestEncoding: 'canonical-files-v1' });
+    const declared = new Set(required.paths);
+    const files: { path: string; base64: string }[] = [];
+    for await (const entry of packed.archiveReader!.entries({ archive: packed.bytes })) {
+        // Compiler caches are filtered here: the packer's suffix filter would also drop a declared one, changing the digest.
+        if (entry.kind !== 'file' || (entry.entryPath.endsWith('.tsbuildinfo') && !declared.has(entry.entryPath))) continue;
+        files.push({ path: entry.entryPath, base64: (await buffer(entry.openReadStream({}))).toString('base64') });
+    }
+    return { kind: 'files' as const, files };
 }
 
 /** Names the add-on start step and the error's class and errno code, so a boot that fails on another machine says
@@ -1085,15 +1156,6 @@ export function addonStartFailure(required: { step: string; cause: unknown }): s
     const code = (required.cause as { code?: unknown } | null)?.code;
     const errno = typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,40}$/.test(code) ? ' ' + code : '';
     return `Add-on startup failed during ${required.step} (${name}${errno})`;
-}
-
-/** Filter before traversal so dependency/build trees are never read or copied. */
-async function readBundledDirectory(required: { effects: AddonEffects; sourceDir: string; path: string; scan: BundledScan }): Promise<void> {
-    const entries = await required.effects.filesystem.readdir(join(required.sourceDir, required.path), { withFileTypes: true });
-    if (entries.length + required.scan.entries > 8192) throw new RangeError('Bundled plugin entry cap');
-    for (const entry of entries) {
-        if (!isBundledArtifact({ name: entry.name })) await readBundledPath({ ...required, path: required.path + '/' + entry.name });
-    }
 }
 
 function isBundledArtifact(required: { name: string }): boolean {
@@ -1121,7 +1183,8 @@ function actorId(required: { context: CallContext }): string {
 }
 function agentSummary(required: { plugin: InstalledAgentPlugin; enabled: boolean; revision: string }): AddonSummary {
     return addonSummarySchema.parse({ id: required.plugin.pluginId, kind: 'agent-plugin', name: required.plugin.displayName ?? required.plugin.pluginId,
-        description: required.plugin.description ?? '', version: required.plugin.version ?? '1', enabled: required.enabled, revision: required.revision });
+        description: required.plugin.description ?? '', version: required.plugin.version ?? '1', enabled: required.enabled, revision: required.revision,
+        skills: required.plugin.skills.slice(0, 100).map(skill => skill.name) });
 }
 
 /** Bound metadata traversal preserves declared ad_spend; missing/unknown declarations remain write. */

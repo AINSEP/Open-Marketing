@@ -235,14 +235,17 @@
           "output": [
             {
               "slug": "c3-bike-enquiries",
-              "publicationId": "c3-bike-enquiries-v1"
+              "publicationId": "c3-bike-enquiries-v1",
+              "responseCount": 0
             },
             {
               "slug": "fixture-enquiries",
-              "publicationId": "fixture-enquiries-v1"
+              "publicationId": "fixture-enquiries-v1",
+              "responseCount": 1
             },
             {
-              "slug": "lead"
+              "slug": "lead",
+              "responseCount": 0
             }
           ]
         }

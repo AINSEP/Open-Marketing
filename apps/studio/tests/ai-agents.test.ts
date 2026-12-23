@@ -125,20 +125,30 @@ it('keeps a changed model tentative until starting a chat with it', async () => 
   expect(setSettings).toHaveBeenCalledOnce();
 });
 
+/** A role query over the whole shell costs close to a second on a busy machine; select fixed elements directly. */
+function element({ selector }: { selector: string }) {
+  const found = document.querySelector<HTMLElement>(selector);
+  if (!found) throw new Error(`Missing element ${selector}`);
+  return found;
+}
+
 it('preserves the current draft when the settings write is rejected', async () => {
   const { session, setSettings } = mount({ failSave: true });
-  fireEvent.click(screen.getByRole('link', { name: 'Chat' }));
-  const draft = within(await screen.findByRole('complementary', { name: 'Assistant' })).getByRole('textbox');
+  fireEvent.click(element({ selector: 'a[aria-label="Chat"]' }));
+  const draft = within(await waitFor(() => element({ selector: '#om-chat:not([hidden])' }))).getByRole('textbox');
   fireEvent.change(draft, { target: { value: 'Keep this draft' } });
-  fireEvent.click(screen.getByRole('link', { name: 'AI Agents' }));
+  fireEvent.click(element({ selector: 'a[aria-label="AI Agents"]' }));
   fireEvent.click(await screen.findByText('Codex CLI', { exact: true }));
   const before = session.getSnapshot().transcriptVersion;
-  fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
+  fireEvent.click(element({ selector: '[data-agent-element="ai-agents-start-chat"]' }));
   expect(await screen.findByText('Assistant selection could not be saved.')).toBeDefined();
   expect(setSettings).toHaveBeenCalledTimes(1);
   expect(session.getSnapshot().transcriptVersion).toBe(before);
   expect(currentRoute().split('?')[0]).toBe('#/ai-agents');
-  fireEvent.click(screen.getByRole('link', { name: 'Chat' }));
+  // Both runtime tabs stay mounted and each has its own retry; a person sees only the open tab's.
+  fireEvent.click(within(element({ selector: '.ai-agents .om-tabpanel:not([hidden]) .ai-agents-actions' })).getByText('Try again'));
+  await waitFor(() => expect(setSettings).toHaveBeenCalledTimes(2));
+  fireEvent.click(element({ selector: 'a[aria-label="Chat"]' }));
   expect(draft).toHaveProperty('value', 'Keep this draft');
 });
 
@@ -204,3 +214,12 @@ it.each(['Codex CLI', 'Fixture provider'])('shares the installed catalog and dis
   fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
   expect(screen.queryByRole('menuitem', { name: /Fixture skill/ })).toBeNull();
 }, 20000);
+
+it('shows each CLI brand mark instead of its first letter', async () => {
+  mount();
+  await screen.findByRole('heading', { name: 'AI Agents', level: 1 });
+  for (const id of ['codex', 'claude']) {
+    const card = await screen.findByTestId(`jini-agent-select-${id}`);
+    expect(card.querySelector('.jini-agent-card-icon .agent-icon:not(.agent-icon-fallback)')).not.toBeNull();
+  }
+});

@@ -28,7 +28,7 @@ type Snapshot = { leads: AudienceLead[]; contacts: z.infer<typeof contactPage>['
 type Filters = { query: string; segmentId: string };
 
 type ToolInput = Parameters<NonNullable<StudioApiPort['tool']>>[0]['call']['input'];
-type AudienceToolName = 'om_leads_list' | 'om_contacts_list' | 'om_audience_segments_list' | 'om_audience_segment_members' | 'om_leads_tag_add' | 'om_leads_tag_remove';
+type AudienceToolName = 'om_leads_list' | 'om_contacts_list' | 'om_audience_segments_list' | 'om_audience_segment_members' | 'om_leads_tag_add' | 'om_leads_tag_remove' | 'om_audience_segment_save';
 async function call<T>(required: AudienceProps & { name: AudienceToolName; input: ToolInput; schema: z.ZodType<T>; signal: AbortSignal }): Promise<T | null> {
   const result = await required.api.tool?.({ call: { name: required.name, operationId: required.runtime.ids.next({}), input: required.input }, signal: required.signal }).catch(() => null);
   if (!result?.ok || result.value.status !== 'completed') return null;
@@ -60,6 +60,13 @@ export function audienceRows(required: { snapshot: Snapshot; filtered: boolean }
 
 function field({ form, name }: { form: HTMLFormElement; name: string }): string {
   return String(new FormData(form).get(name) ?? '').trim();
+}
+/** Only the filters that were filled in; the current search text is one of them. */
+function segmentRules({ form, query }: { form: HTMLFormElement; query: string }) {
+  const stage = field({ form, name: 'stage' });
+  const tag = field({ form, name: 'tag' });
+  const days = field({ form, name: 'days' });
+  return { ...(query ? { query } : {}), ...(stage ? { stage } : {}), ...(tag ? { tags: [tag] } : {}), ...(days ? { createdWithinDays: Number(days) } : {}) };
 }
 const stageCopy = { new: 'New', qualified: 'Qualified', won: 'Won', disqualified: 'Disqualified', spam: 'Spam' } as const;
 
@@ -146,6 +153,20 @@ export function useAudience(required: AudienceProps) {
     if (!result.ok) { setError('Could not send this segment.'); return; }
     setNotice({ accepted: result.value.accepted, skipped: result.value.not_permitted + result.value.no_email + result.value.failed + result.value.unknown });
   }
+  async function saveSegment({ event }: { event: FormEvent<HTMLFormElement> }) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const controller = active.current;
+    if (busy || !controller) return;
+    setBusy(true); setError('');
+    const saved = await call({ api, runtime, name: 'om_audience_segment_save', input: { name: field({ form, name: 'name' }), rules: segmentRules({ form, query: filters.query }) },
+      schema: segmentSchema, signal: controller.signal });
+    if (controller.signal.aborted) return;
+    if (!saved) { setBusy(false); setError('Could not save this segment. Add at least one filter.'); return; }
+    form.reset();
+    // Choosing the new segment reloads the list with it.
+    setFilters(current => ({ ...current, segmentId: saved.segmentId }));
+  }
   async function removeSegment({ segment }: { segment: Segment }) {
     const result = await operation.run({ name: 'om_audience_segment_delete', input: { segmentId: segment.segmentId, revision: segment.revision }, schema: deletedSegment });
     if (!result.ok) { setError('Could not delete this segment.'); return; }
@@ -160,5 +181,6 @@ export function useAudience(required: AudienceProps) {
     onAddTag: (event: FormEvent<HTMLFormElement>) => addTag({ event, lead }) };
   const actions = segment && { name: segment.name, onSend: (event: FormEvent<HTMLFormElement>) => void send({ event, segment }), onDelete: () => void removeSegment({ segment }) };
   return { rows: rows.map(row => rowView({ row, select: setSelected })), segments: snapshot.segments, actions, detail, contact: chosen?.kind === 'contact' ? chosen : null, filters, initialLoading: !loaded && busy, selection: selected,
-    busy: busy || operation.waiting, error, notice, search, chooseSegment };
+    busy: busy || operation.waiting, error, notice, search, chooseSegment,
+    onSaveSegment: (event: FormEvent<HTMLFormElement>) => void saveSegment({ event }) };
 }

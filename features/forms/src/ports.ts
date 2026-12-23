@@ -29,13 +29,25 @@ export interface FormJobsPort {
 export interface FormAcceptancePort {
   accept(required: { context: CallContext; submissionId: string; publicationId: string; consent: readonly ConsentCapture[]; visitToken?: string; session?: SqlSession }, optional?: CallOptions): Promise<Outcome<{ readonly subjectId: string }>>;
 }
-/** Forms owns submission→subject linkage and answer erasure. Writes join acceptance's session.
+/** Forms owns submission→subject linkage, answer erasure and the count of answers still held. Writes join acceptance's session.
  * Reads/purge use the injected transaction owner; list is bounded to 100 ID-only receipts.
  * @example subjects.append({ context, receipt, session }); */
 export interface FormSubjectPort {
   find(required: { context: CallContext; submissionId: string; session: SqlSession }, optional?: CallOptions): Promise<Outcome<FormSubjectReceipt | null>>;
   append(required: { context: CallContext; receipt: FormSubjectReceipt; session: SqlSession }, optional?: CallOptions): Promise<Outcome<FormSubjectReceipt>>;
   list(required: { context: CallContext; limit: number }, optional?: CallOptions): Promise<Outcome<readonly FormSubjectReceipt[]>>;
+  /** The submitted answers one subject still has stored, so erasure can learn the name they gave. */
+  answers(required: { context: CallContext; subjectId: string }, optional?: CallOptions): Promise<Outcome<readonly Readonly<Record<string, unknown>>[]>>;
+  /** Unerased answers across every version of one form; reads no answer data. */
+  countAnswers(required: { context: CallContext; formDefinitionId: string }, optional?: CallOptions): Promise<Outcome<number>>;
   /** Clears answers, source IP and visit metadata; retains ID/digest receipts. Idempotent. */
   purgeSubject(required: { context: CallContext; subjectId: string }, optional?: CallOptions): Promise<Outcome<void>>;
 }
+/** Submissions that never gained a subject receipt, such as refused ones. Composition decides whom
+ * their answers name; forms only lists those still holding answers and clears one at a time. */
+export interface UnacceptedSubmissionPort {
+  unaccepted(required: { context: CallContext; limit: number; after?: string }, optional?: CallOptions): Promise<Outcome<readonly UnacceptedSubmission[]>>;
+  /** Clears answers and source IP, keeping the ID. Idempotent. */
+  purgeSubmission(required: { context: CallContext; submissionId: string }, optional?: CallOptions): Promise<Outcome<void>>;
+}
+export type UnacceptedSubmission = { readonly submissionId: string; readonly answers: Readonly<Record<string, unknown>> };

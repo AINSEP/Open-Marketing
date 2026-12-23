@@ -1,0 +1,30 @@
+{
+  "id": "61-budget",
+  "why": "Read and turn off automatic pausing of overspending campaigns through Chat.",
+  "guards": "One local setting. No campaign, notification link or provider request.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [{"do": "prompt", "text": "Do my campaigns pause when they overspend? Turn that off."}],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_budget_alerts_get", "input": {}}}]},
+    {
+      "after": "om_budget_alerts_get",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_budget_alerts_set", "input": {"pauseOnAlert": false}}}]
+    },
+    {"after": "om_budget_alerts_set", "text": ["Automatic pausing was on. It is now off."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "om_budget_alerts_get", "result": {"status": "completed", "output": {"pauseOnAlert": true, "linkConfigured": false}}},
+      {
+        "name": "om_budget_alerts_set",
+        "input": {"pauseOnAlert": false},
+        "result": {"status": "completed", "output": {"pauseOnAlert": false, "linkConfigured": false}},
+        "receipt": {"status": "completed"}
+      }
+    ],
+    "db": [{"sql": "SELECT value_json FROM om_owner_settings WHERE key = 'alerts.pauseOnBudget'", "rows": [{"value_json": "false"}]}],
+    "noPost": true
+  }
+}

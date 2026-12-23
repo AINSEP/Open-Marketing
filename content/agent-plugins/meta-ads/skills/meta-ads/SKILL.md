@@ -27,7 +27,9 @@ Each new attempt needs a new `operationId`. An ambiguous attempt must reconcile 
 
 Create paused drafts, then require complete configured-PAUSED readback for the campaign, ad sets and ads. Use the live controls only when the server exposes them for the bound account.
 
-Daily budgets are averages. A campaign spending cap is cumulative. Neither establishes a hard daily ceiling. If the required platform control or its readback is unsupported or unverified, explain that the operation is unavailable and show the server's connect or evidence action.
+Daily budgets are averages. A campaign spending cap is cumulative. Neither establishes a hard daily ceiling. Give each target exactly one of `dailyBudget` or `lifetimeBudget` (a total for the whole flight; needs an end time, and Meta sets its own minimum). A lifetime budget can be spent in one day, so it counts in full against the daily cap, and it cannot be raised with a budget increase. If the required platform control or its readback is unsupported or unverified, explain that the operation is unavailable and show the server's connect or evidence action.
+
+When the offer looks like housing, a job, credit or another financial product, or elections or social issues, ask, and set `specialCategory`. For political ads also ask whether any image or video was digitally created or altered: Open Marketing labels political ads but cannot label altered media, so tell the user to create those ads in Meta Ads Manager.
 
 Conversion delivery is a typed server worker job under current measurement consent; it is not an agent tool. Do not send identifiers through chat tools or request vendor credentials. Production ad mutations and conversions require the always-on server; desktop local sandbox mode does not authorize production writes.
 
@@ -37,7 +39,7 @@ On timeout, interruption or an ambiguous acknowledgement, show unknown outcome a
 
 - When the catalog lists `om_campaign_activate`, pass `{ campaignId, deploymentOperationId }` for one acknowledged paused deployment. A verified provider-enforced campaign billing cap, fixed schedule and current account spending room are required. Wait for the owner to approve the fresh spend card. Report configured activation separately from delivery. For an unknown outcome, pass the activation operation ID to `om_campaign_reconcile_deployment` for read-only recovery.
 - Use `om_campaign_cut` to pause one object or lower an ad set's daily budget. A cut can run without a card only under the owner's active cut mandate for that account. **End** means pause in v1.
-- `om_cut_mandate_set` and `om_ad_spend_cap_get` / `om_ad_spend_cap_set` are owner-only. The OM ad-spend cap and the spending limit configured in Meta Ads Manager are separate controls.
+- `om_cut_mandate_set` is owner-only. `om_ad_spend_cap_get` reads the daily, weekly and monthly OM ad-spend cap; `om_ad_spend_cap_set` changes it and needs the owner's approval. No cap means no limit; to remove one, set daily, weekly and monthly to null. The OM ad-spend cap and the spending limit configured in Meta Ads Manager are separate controls.
 - `om_halt_account` halts OM dispatch and requests vendor pauses. Report the vendor stop as confirmed when configured-PAUSED readback covers every target.
 
 ## Paused image ads and setup checks
@@ -51,6 +53,7 @@ Plugin-owned target options:
 - `instagramUserId`: optional; must equal the Page's linked professional Instagram ID, which is the default.
 - `callToAction`: legacy override (`LEARN_MORE`, `SIGN_UP`, `SHOP_NOW`, `CONTACT_US`, `BOOK_NOW`, `DOWNLOAD`, `SUBSCRIBE` or `GET_QUOTE`); defaults are respectively `LEARN_MORE` for traffic, `SIGN_UP` for leads and `SHOP_NOW` for sales.
 - Prefer the ad's own neutral copy: `headline`, `primaryText`, `description` and `callToAction` (`shop_now`, `learn_more`, …) on each ad. It wins over the `primaryText`/`headline`/`callToAction` options.
+- `excludedAudienceIds`: optional; 1 to 10 Meta custom audience IDs, comma-separated, whose members are not shown the ads (for example existing customers). The IDs come from the owner's Meta Ads Manager; the review lists them.
 - `pixelId`: required for website leads and sales; the selected ad account must own the pixel. Leads optimize for LEAD, sales for PURCHASE. Missing/foreign pixels fail setup; no fallback to traffic.
 
 Payment and Instagram-link blockers stop preparation before the approval card. Unknown setup evidence also stops preparation. Automatic placements remain in use. The image creative sends `instagram_user_id` beside `page_id` and an explicit CTA whose link matches the destination. Reviewed names are preserved; references and checkpoints identify objects.
@@ -132,6 +135,14 @@ This guidance is advisory; use only tools listed in the OM catalog; any launch, 
   and valid raw events do not establish usable conversion history.
 - Missing history leaves maturity unknown; it does not diagnose poor creative.
   Explain platform-attributed versus OM-attributed outcomes before judging sales.
+
+### Lead form submissions
+
+To bring a Meta lead form's sign-ups into the lead inbox, call `om_lead_forms_list`, then
+`om_lead_forms_import` with the form ID, repeating with `nextCursor` as `after`. The connection needs
+`leads_retrieval`, `pages_show_list`, `pages_read_engagement`, `pages_manage_ads` and `ads_management`.
+The default sign-in does not request the first and fourth, so grant them before calling this.
+Creating lead forms or lead form ads is not supported.
 
 Use om-playbook's strategy-and-brief for briefs, ad-copy-variants for copy field limits, creative-test-plan and creative-fatigue-review for creative methods, analytics-attribution-basics for attribution, and landing-page-cro for destination/message consistency.
 

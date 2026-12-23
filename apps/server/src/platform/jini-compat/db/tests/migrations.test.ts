@@ -82,7 +82,7 @@ describe('trusted migration scripts and catalogue', () => {
             expect(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()).toEqual([]);
         } finally { client.release({}); database.close(); }
     });
-    it('fixes all forty-one identities and global versions, excluding historical spine', async () => {
+    it('fixes all forty-three identities and global versions, excluding historical spine', async () => {
         const paths: string[] = [];
         const migrations = await loadMigrations({ readSql: async ({ path }) => { paths.push(path); return '-- fixture\nSELECT 1;'; } });
         expect(migrations.map(item => [item.version, item.name])).toEqual([
@@ -94,6 +94,7 @@ describe('trusted migration scripts and catalogue', () => {
             [23, 'leads-1'], [24, 'server-6'], [25, 'measure-3'], [26, 'brand-1'], [27, 'measure-4'], [28, 'measure-5'], [29, 'measure-6'],
             [30, 'server-7'], [31, 'server-8'], [32, 'server-9'], [33, 'media-library-2'], [34, 'leads-2'], [35, 'server-10'],
             [36, 'leads-3'], [37, 'server-11'], [38, 'server-12'], [39, 'server-13'], [40, 'server-14'], [41, 'server-15'],
+            [42, 'server-16'], [43, 'leads-4'],
         ]);
         expect(paths).toEqual(migrationManifest.map(item => item.path));
         expect(paths.join(' ')).not.toContain('spine');

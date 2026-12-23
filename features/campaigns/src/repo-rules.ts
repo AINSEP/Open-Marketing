@@ -7,13 +7,16 @@ import { digest, fail, observationSchema, parseBoundary, proposalBinding, propos
 import type { NeutralCampaignRecord, SaveLocalCampaign } from "./neutral-launch.js";
 
 /** A draft can be saved as Paused once without changing its plan.
- * Retrying a draft save cannot demote it or change its requested cap. */
+ * Retrying a draft save cannot demote it or change its requested cap.
+ * A target or offer left out of a save keeps the saved one; a different one is a conflict. */
 export function neutralSaveResult({ saved, input }: { saved: NeutralCampaignRecord; input: SaveLocalCampaign }): Outcome<NeutralCampaignRecord> {
   if (digest({ value: saved.campaign }) !== digest({ value: input.campaign }))
     return neutralSaveConflict({ saved });
   if (input.localState && saved.localState !== input.localState)
     return fail({ code: "conflict", message: "Local paused state was not saved" });
   if (input.localState && digest({ value: saved.dailySpendCap ?? null }) !== digest({ value: input.dailySpendCap ?? null }))
+    return neutralSaveConflict({ saved });
+  if ((["targetCostPerLead", "offer"] as const).some(key => input[key] !== undefined && digest({ value: input[key] }) !== digest({ value: saved[key] ?? null })))
     return neutralSaveConflict({ saved });
   return success({ value: saved });
 }

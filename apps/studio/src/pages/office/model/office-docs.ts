@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
+import { withDocsIcons } from './docs-icons.js';
 import { downloadOfficeFile, importOfficePage, lastingSignal, officeAction, officeField, officeLibraryPicker, listOfficeFiles, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
 import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.js';
 
 const listenerSchema = z.function({ input: [z.unknown()] });
 const id = z.object({ id: z.string() });
-const trashChange = z.object({ id: z.string(), revision: z.number(), trashed: z.boolean() });
+const listChange = z.object({ id: z.string(), revision: z.number(), title: z.string().optional(), trashed: z.boolean().optional() });
 const documentSnapshot = z.object({ title: z.string(), revision: z.number() }).passthrough();
 const openDocument = z.function({ input: [z.string(), z.string(), z.object({ ref: z.string().optional() }).optional()] })
     .implement((_piece, _view, params) => openOfficeRecord({ piece: 'docs', ref: params?.ref }));
@@ -23,11 +24,7 @@ type MountDocs = (hooks: Record<string, unknown>) => PieceAdapter;
 export async function connectDocs(connection: PieceConnection) {
     const createDocsPage = await importOfficePage<MountDocs>({ ...connection, piece: 'docs', name: 'createDocsPage' });
     return {
-        invoke: pieceInvoke.implementAsync(async (name, input, _options) => {
-            if (name !== 'doc_trash') return listOfficeFiles({ connection, name: 'doc.list', query: input });
-            const { trashed, ...target } = trashChange.parse(input);
-            return docsTools(connection).run({ name: trashed ? 'trash' : 'restore', input: target });
-        }),
+        invoke: pieceInvoke.implementAsync(async (name, input, _options) => listAction({ connection, name, input })),
         async mount(scope: PieceScope) {
             const tools = docsTools({ ...connection, signal: scope.signal });
             const { edit } = docsTools({ ...connection, signal: lastingSignal(connection) }).docPort;
@@ -40,12 +37,12 @@ export async function connectDocs(connection: PieceConnection) {
             const ref = scope.route.params?.ref;
             const page = createDocsPage({
                 docs: { ...tools.docPort, edit },
-                // The toolbar above the list already creates, renames and duplicates.
-                tools: ['doc_trash'],
+                // The toolbar above the list already creates.
+                tools: ['doc_rename', 'doc_duplicate', 'doc_trash'],
                 subscribe,
                 loadEditor: async () => {
                     await import('@jini-ai/office/docs/styles.css');
-                    return import('@jini-ai/office/docs/tiptap');
+                    return withDocsIcons({ adapter: await import('@jini-ai/office/docs/tiptap') });
                 },
                 delivery: { download: z.function({ input: [z.unknown()] }).implement(file => downloadOfficeFile({ file, root: scope.root })) },
             });
@@ -64,6 +61,19 @@ export async function connectDocs(connection: PieceConnection) {
             return () => { unwatch(); if (typeof release === 'function') release(); };
         },
     };
+}
+
+/** The list rows name the change. Jini sends no title for a copy, so the copy is named after the original. */
+async function listAction({ connection, name, input }: { connection: PieceConnection; name: string; input: unknown }) {
+    if (name === 'doc_list') return listOfficeFiles({ connection, name: 'doc.list', query: input });
+    const { id, revision, title, trashed } = listChange.parse(input);
+    const tools = docsTools(connection);
+    if (name === 'doc_rename') return tools.run({ name: 'rename', input: { id, revision, title } });
+    if (name === 'doc_duplicate') {
+        const original = documentSnapshot.parse(await tools.open({ ref: id }));
+        return tools.run({ name: 'duplicate', input: { id, title: original.title.slice(0, 195) + ' copy' } });
+    }
+    return tools.run({ name: trashed ? 'trash' : 'restore', input: { id, revision } });
 }
 
 function docsTools(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal'>) {

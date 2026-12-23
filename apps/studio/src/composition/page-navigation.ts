@@ -2,12 +2,13 @@ import { createNavigationTools, resolvePageNavigation, type NavigationPorts, typ
 import type { AgentNavigationScreen, PageEntityLookup, ResolvedPageEntity } from '@jini-ai/core/contracts/site/agentic';
 import type { AcknowledgePageSelection, PageNavigationInput } from '@jini-ai/core/contracts/site/agentic-dom';
 import type { DomPageDriverRequired } from '@jini-ai/agentic/dom';
+import { z } from 'zod';
 import { idSchema, type OfficeCommand, type StudioNavigationTarget, type StudioScreen } from '@open-marketing/contracts';
 import type { NavigationController } from '../features/navigate/index.js';
 import type { StudioApiPort, StudioRuntime } from '../shared/api/index.js';
 import { NAV_GROUPS, ROUTES, isAddonTarget } from '../shared/navigation/index.js';
 import { studioPageTabs } from '../shared/ui/page-tab-handles.js';
-import { currentRoute } from '../shared/ui/route-location.js';
+import { currentRoute, recordPath } from '../shared/ui/route-location.js';
 
 type Host = {
   api: StudioApiPort;
@@ -29,6 +30,25 @@ const officeRecords = {
 
 /** Jini marks the open deck with its editor's class, and the other pieces with the view they show. */
 const openOfficeRecordSelector = '.jini-office-slides-editor, [data-piece][data-view]:not([data-view="list"], [data-piece="slides"])';
+/** Jini draws this dialog only while a deck is being presented. */
+const presenterSelector = '.jini-office-slide-presenter';
+const presentTab = 'present';
+const deckSlides = z.object({ kind: z.literal('value'), value: z.object({ slides: z.array(z.object({ id: idSchema })).min(1) }) });
+
+/** Jini's presenter view starts from a named slide. */
+async function presentationRecord({ api, id }: { api: StudioApiPort; id: string }): Promise<string> {
+  const reply = await api.officeCommand?.({ name: 'deck.get', input: { id } });
+  const deck = deckSlides.safeParse(reply?.ok ? reply.value : undefined);
+  if (!deck.success) throw new Error('This presentation has no slide to start from');
+  return id + '/present/presenter/' + deck.data.value.slides[0]!.id;
+}
+
+/** Signature placements exist only on screen until they are applied, so another file must not replace them. */
+function assertNothingUnsaved(): void {
+  if (/^#\/pdf\/[^/]+\/sign/u.test(currentRoute())) {
+    throw new Error('A PDF is open for signing. Ask the person to finish or leave signing, then open the file.');
+  }
+}
 
 function officeRecord({ page }: { page: string }) {
   return Object.hasOwn(officeRecords, page) ? officeRecords[page as keyof typeof officeRecords] : undefined;
@@ -121,7 +141,7 @@ async function waitForCampaignSelection({ host, entityId, run }: { host: Host; e
 /** The address changes first. The record is open once the page has finished loading its editor or viewer without an error. */
 async function waitForOfficeRecord({ host, page, record, run }: { host: Host; page: StudioNavigationTarget; record: string; run: SelectionEffect }, options?: { signal?: AbortSignal }) {
   const deadline = host.runtime.clock.now({}) + 4000;
-  const address = '#' + page + '/' + encodeURIComponent(record);
+  const address = '#' + page + '/' + recordPath({ record });
   while (host.runtime.clock.now({}) < deadline) {
     // Wait first: the page still shows the previous record until it has seen the new address.
     await host.runtime.timers.wait({ delayMs: 30, signal: options?.signal });
@@ -129,25 +149,35 @@ async function waitForOfficeRecord({ host, page, record, run }: { host: Host; pa
     liveRun(host, { run });
     if (currentRoute() !== address) break;
     const office = host.root.querySelector('.om-office[aria-busy="false"]');
-    if (office?.querySelector(openOfficeRecordSelector) && !office.querySelector('.jini-office-status[role="alert"]')) return 'confirmed' as const;
+    const shown = office?.querySelector(record.includes('/present/') ? presenterSelector : openOfficeRecordSelector);
+    if (shown && !office!.querySelector('.jini-office-status[role="alert"]')) return 'confirmed' as const;
   }
   return 'unconfirmed' as const;
+}
+
+/** The office file the address should name, or a view inside it when presenting. */
+async function requestedRecord({ api, page, input }: { api: StudioApiPort; page: StudioNavigationTarget; input: PageNavigationInput },
+  options?: { present?: boolean }): Promise<string | undefined> {
+  const id = officeRecord({ page }) ? input.entity?.id.trim() : undefined;
+  if (id === undefined) return undefined;
+  assertNothingUnsaved();
+  return options?.present ? presentationRecord({ api, id }) : id;
 }
 
 /** Reuse the same Jini resolver for legacy page.navigate and published navigation.open. */
 function studioDestination({ host, page, lookup }: { host: Host; page: StudioNavigationTarget; lookup: PageEntityLookup }) {
   const screen = publishedScreen({ page });
   const acknowledgeSelection = selectionReceipt(host);
-  async function open(input: PageNavigationInput, options?: { signal?: AbortSignal }) {
+  async function open(input: PageNavigationInput, options?: { signal?: AbortSignal; present?: boolean }) {
     const run = liveRun(host);
     const resolved = await resolvePageNavigation({ screen, input }, { acknowledgeSelection, lookupEntity: async args => {
       const entity = await lookup(args);
       if (!entity) throw new UnknownItem('Entity is not available on this page');
       return entity;
     } });
+    const record = await requestedRecord({ api: host.api, page, input }, options);
     options?.signal?.throwIfAborted();
     liveRun(host, { run });
-    const record = officeRecord({ page }) ? input.entity?.id.trim() : undefined;
     const result = await host.navigation.apply({ input: { kind: 'navigate', actionId: host.runtime.ids.next({}), target: page }, query: resolved.path.split('?')[1], record });
     liveRun(host, { run });
     if (result.status !== 'completed') throw new Error(result.status === 'failed' ? result.error.message : 'Navigation did not complete');
@@ -205,19 +235,22 @@ function slashedPage({ input, destinations }: { input: Record<string, unknown>; 
 }
 
 function requestedTabs({ page, item }: NavigationTarget): readonly string[] {
-  return page === 'media-library' && item !== undefined ? ['library'] : studioPageTabs({ page });
+  if (item !== undefined && page === 'media-library') return ['library'];
+  return item !== undefined && page === '/slides' ? [presentTab] : studioPageTabs({ page });
 }
 
 async function openItem({ target, destination }: { target: NavigationTarget; destination: ReturnType<typeof studioDestination> }, options?: { signal?: AbortSignal }): Promise<Awaited<ReturnType<NavigationPorts['openPage']>>> {
   const type = destination.screen.entityTargets[0]?.type;
-  const query = target.tab === undefined ? undefined : { tab: target.tab };
+  // 'present' starts the presentation. It is a view of the deck, not a tab in the address.
+  const present = target.page === '/slides' && target.tab === presentTab;
+  const query = target.tab === undefined || present ? undefined : { tab: target.tab };
   if (target.item === undefined) {
     await destination.open({ query }, options);
     return { ok: true };
   }
   if (!type) return { ok: false, code: 'unknown_item', validIds: [] };
   try {
-    const { selection } = await destination.open({ entity: { type, id: target.item }, query }, options);
+    const { selection } = await destination.open({ entity: { type, id: target.item }, query }, { ...options, present });
     return { ok: true, selection };
   } catch (error) {
     if (error instanceof UnknownItem) return { ok: false, code: 'unknown_item', validIds: [] };

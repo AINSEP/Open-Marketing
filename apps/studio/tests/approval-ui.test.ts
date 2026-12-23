@@ -175,3 +175,17 @@ it('each server-offered choice records the selected value without a separate dec
     expect((await fixture.items())[1]).toMatchObject({ choice, durationMs: 0 }); hook.unmount();
   }
 });
+
+it('labels a lifetime budget as the total for the whole flight, with no daily figure', () => {
+  const { runtime } = testRuntime(); const card = groupedCard({ runtime });
+  const [first] = card.arguments.campaign.targets;
+  const { dailyBudget: _daily, ...rest } = first;
+  const lifetimeBudget = { minorUnits: 10000, currency: 'USD' };
+  const lifetimeCard = { ...card, arguments: { ...card.arguments,
+    campaign: { ...card.arguments.campaign, targets: [{ ...rest, lifetimeBudget }] },
+    destinationReviews: [{ state: 'paused', lifetimeBudget, geography: 'US' }],
+    validation: [card.arguments.validation[0]] } };
+  render(createElement(ApprovalCard, { card: lifetimeCard, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  expect(screen.getByText('Lifetime budget: $100.00 (total for the whole flight)')).toBeDefined();
+  expect(screen.queryByText(/Daily budget/)).toBeNull();
+});
