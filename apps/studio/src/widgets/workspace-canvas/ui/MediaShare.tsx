@@ -3,6 +3,7 @@ import { Select } from '@jini-ai/ui-kit/react';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import { ShareExpiryControls } from '@jini-ai/devops/react/site-share-expiry';
 import { useMediaShare, useShareRecord, shareExpiryChoices, shareExpiryCopy, type ShareDialogInput, type ShareRecord, recordedUrl } from './media-share.hooks.js';
+import { DialogClose } from '../../../shared/ui/index.js';
 import { ShareConnection } from './ShareConnection.js';
 
 export function MediaShareDialog(input: ShareDialogInput) {
@@ -25,7 +26,7 @@ export function MediaShareDialog(input: ShareDialogInput) {
         {emptyShare({ active: input.item.active, state }) && <p role="status">{t('Unavailable')}</p>}
         {state.busy && <p role="status">{t('Loading…')}</p>}
         </div>
-        <button type="button" onClick={input.close}>{t('Close')}</button>
+        <DialogClose onClose={input.close} />
     </dialog>;
 }
 

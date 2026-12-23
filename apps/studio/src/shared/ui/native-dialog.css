@@ -18,3 +18,9 @@
 :is(.confirm-dialog,.jini-confirm-dialog) > :is(.confirm-dialog-body,.jini-confirm-dialog-body) { min-block-size:0; overflow:auto }
 :is(.confirm-dialog,.jini-confirm-dialog) :is(.btn-danger,.jini-btn-danger) { color:var(--jini-danger-contrast,var(--jini-surface)); background:var(--jini-danger); border-color:var(--jini-danger) }
 :is(.confirm-dialog,.jini-confirm-dialog) :is(.btn-danger,.jini-btn-danger):hover:enabled { filter:brightness(.92); background:var(--jini-danger) }
+/* The confirming button is the main one and Cancel stays plain; deleting keeps the danger colour above. */
+:is(.confirm-dialog-actions,.jini-confirm-dialog-actions) > button:last-child:not(.btn-danger,.jini-btn-danger) { color:var(--jini-accent-ink); background:var(--jini-accent); border-color:var(--jini-accent-strong) }
+:is(.confirm-dialog-actions,.jini-confirm-dialog-actions) > button:last-child:not(.btn-danger,.jini-btn-danger):hover:enabled { background:var(--jini-accent-hover) }
+/* One corner Close for Studio's own dialogs. */
+.dialog-close { position:absolute; inset-block-start:var(--jini-space-2); inset-inline-end:var(--jini-space-2); border:0; background:transparent; color:inherit; cursor:pointer }
+:has(> .dialog-close) > h2 { padding-inline-end:var(--jini-space-8) }
