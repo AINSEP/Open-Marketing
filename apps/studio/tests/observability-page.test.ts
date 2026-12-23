@@ -50,8 +50,8 @@ it('offers the views as page tabs and the time range as a select beside Refresh'
   expect(range.closest('.observability-controls')!.contains(screen.getByRole('button', { name: 'Refresh' }))).toBe(true);
 });
 
-/** All views stay mounted, so a view's parts are looked up inside its own panel. */
-const panel = ({ name }: { name: string }) => within(screen.getByRole('tabpanel', { name, hidden: true }));
+/** All views stay mounted, and a hidden panel has no accessible name, so a view's panel is found through its tab. */
+const panel = ({ name }: { name: string }) => within(document.getElementById(screen.getByRole('tab', { name }).getAttribute('aria-controls')!)!);
 const tip = ({ view, label }: { view: ReturnType<typeof panel>; label: string }) => view.queryByRole('button', { name: label, hidden: true });
 
 it('keeps the notes as icons beside Name, the slow-query warning on Database only', async () => {
