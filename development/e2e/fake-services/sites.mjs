@@ -80,7 +80,8 @@ function trustSite({ fixture, contacts }) {
 const graphPath = ({ url }) => url.pathname.replace(/^\/graph\/v\d+\.\d+/, '');
 
 const routeWord = /^(?:[a-z_-]{1,32}|v\d{1,3}\.\d{1,2}|favicon\.ico)?$/;
-/** A refused route names the missing fixture without its query, ids or any other free text. */
+/** A refused route names the missing fixture without its query, ids or any other free text.
+ * @param {{ pathname: string }} required */
 const routeShape = ({ pathname }) => pathname.split('/').slice(0, 8)
   .map(part => routeWord.test(part) ? part : /^act_\d+$/.test(part) ? 'act_:id' : ':id').join('/');
 
