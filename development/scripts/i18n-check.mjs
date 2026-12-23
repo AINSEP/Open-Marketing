@@ -87,7 +87,9 @@ const identicalCopy = Object.entries(commonSpellings).flatMap(([key, locales]) =
 
 /** New text that shows in English everywhere until the next translation batch. Empty this list when that batch lands. */
 const awaitingTranslation = ['This request expired before anyone answered. You can ask the assistant again.',
-  'Form submission', 'Open lead', 'Suggested reply'];
+  'Form submission', 'Open lead', 'Suggested reply',
+  'Local only · latest 100 events · cleared when the app restarts.', 'Screen opened', 'Approval shown', 'Approval answered',
+  'Approval expired', 'Approval could not be shown', 'Approval answer not saved', 'Screen stopped working', 'Unexpected error', 'Approval answer sent'];
 
 function translationProblem({ text, key, locale, allow }) {
   if (typeof text !== 'string' || text.trim() === '') return 'empty or invalid translation';

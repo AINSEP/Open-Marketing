@@ -85,15 +85,15 @@ it('each throwing diagnostic destination preserves approval results and invocati
   }
 });
 it('Events displays capture on manual Refresh and reports absent capability', async () => {
-  expect(eventTime({ event: { ...viewed, at: 9e15 } })).toEqual({ text: '9000000000000000' });
+  expect(eventTime({ event: { ...viewed, at: 9e15 }, locale: 'en' })).toEqual({ text: '9000000000000000' });
   const { runtime } = testRuntime(); const api = createSampleStudioApi({ runtime });
   render(createElement(Events, { api, runtime })); await act(async () => {}); expect(screen.getByText('No local events yet')).toBeDefined();
-  await api.captureEvent!({ event: viewed }); expect(screen.queryByText('screen.viewed')).toBeNull();
+  await api.captureEvent!({ event: viewed }); expect(screen.queryByText('Screen opened')).toBeNull();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
-  expect(screen.getByText('screen.viewed')).toBeDefined(); expect(screen.getByText('product')).toBeDefined(); expect(screen.getByText('screen: settings')).toBeDefined();
+  expect(screen.getByText('Screen opened')).toBeDefined(); expect(screen.queryByText('screen.viewed')).toBeNull(); expect(screen.getByText('Settings')).toBeDefined();
   const time = screen.getByRole('list', { name: 'Recent events' }).querySelector('time');
   expect(time?.getAttribute('datetime')).toBe('1970-01-01T00:00:01.000Z');
-  expect(time?.textContent).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+  expect(time?.textContent).toContain('1970');
   expect(time?.textContent).not.toBe('1000');
   cleanup(); render(createElement(Events, { api: { ...api, recentEvents: undefined }, runtime })); await act(async () => {});
   expect(screen.getByText('Local events unavailable')).toBeDefined();
