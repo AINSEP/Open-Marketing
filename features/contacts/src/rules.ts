@@ -2,6 +2,7 @@ import { z } from "zod";
 import { callContextSchema, digestSchema, epochSchema, idSchema, parseBoundary, scopeSchema, validTimezone } from "@open-marketing/contracts";
 import type { AppError, CallContext, CallOptions, Outcome, Scope, ServiceContext } from "@open-marketing/contracts";
 import type { DestinationIdentifiers, Identifier, IdentifierInput, IdentifierKind, Subject } from "./types.js";
+import type { ContactRepoPort } from "./ports.js";
 import { destinationIdentifierHash, normalizeEmail, normalizePhoneE164 } from "./normalize.js";
 
 /** Fixed boundary bounds; all schemas are pure and strip no authority fields. */
@@ -72,7 +73,7 @@ export function canonicalPair(required: { source: Subject; target: Subject }): {
 
 /** Validate atomic writes before effects, including scope and immutable merge metadata.
  * @complexity O(n), n <= 20. No effects. */
-export function validateWrite(required: unknown): Outcome<z.infer<typeof repoUpsertSchema>> {
+export function validateWrite(required: Parameters<ContactRepoPort["upsert"]>[0]): Outcome<z.infer<typeof repoUpsertSchema>> {
   const parsed = parseBoundary({ schema: repoUpsertSchema, input: required });
   if (!parsed.ok) return parsed;
   if (scopeKey({ scope: parsed.value.context.scope }) !== scopeKey({ scope: parsed.value.subject.scope })) return failure({ code: "forbidden", message: "Subject scope mismatch" });

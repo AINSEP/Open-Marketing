@@ -27,8 +27,8 @@ describe("merged contacts in the visit summary", () => {
       calls.push(subjectIds.length);
       return { ok: true, value: new Map() };
     } };
-    const row = (subjectId: string, occurredAt: number) => ({ subjectId, anonymousId: null, occurredAt, channel: null });
-    const events = [...Array.from({ length: 1_200 }, (_, index) => row("in-" + (index % 600), 10)), row("outside", 200)];
+    const row = ({ subjectId, occurredAt }: { subjectId: string; occurredAt: number }) => ({ subjectId, anonymousId: null, occurredAt, channel: null });
+    const events = [...Array.from({ length: 1_200 }, (_, index) => row({ subjectId: "in-" + (index % 600), occurredAt: 10 })), row({ subjectId: "outside", occurredAt: 200 })];
     await canonicalVisits({ events, context, window: { start: 0, end: 100 }, subjects: counting });
     expect(calls).toEqual([canonicalBatchSize, 100]);
   });
