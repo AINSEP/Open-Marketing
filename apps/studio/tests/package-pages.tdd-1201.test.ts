@@ -266,6 +266,11 @@ it('opens package files outside the page card, so a blurred card cannot trap it'
   expect(dialog.getByRole('button', { name: 'Close' }).closest('.settings-card')).toBeNull();
 });
 
+it('marks a failed add-on as failed, not like an enabled one', async () => {
+  render(createElement(PluginsPage, { ...fixture({ list: pluginList({ items: [{ ...addOn, enabled: true, catalogFailed: true }] }) }) }));
+  expect((await screen.findByText('Failed')).className).toContain('package-failed');
+});
+
 it('reloads the open package files dialog when Studio reconnects', async () => {
   type ReadFiles = NonNullable<Addons['packageFiles']>;
   const packageFiles = vi.fn<ReadFiles>()

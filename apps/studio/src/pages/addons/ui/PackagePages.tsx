@@ -109,13 +109,14 @@ function PackageRow(props: InstalledRowProps) {
 }
 type PackageRowView = { props: InstalledRowProps; row: ReturnType<typeof usePackageRow> };
 function packageStatus({ addon }: Pick<PackageRowProps, 'addon'>) {
-  if (addon.catalogFailed) return 'Failed';
-  return addon.enabled ? 'Enabled' : 'Disabled';
+  if (addon.catalogFailed) return { label: 'Failed', tone: 'package-failed' };
+  return { label: addon.enabled ? 'Enabled' : 'Disabled', tone: '' };
 }
 function PackageActions({ props, row }: PackageRowView) {
   const t = useT();
+  const status = packageStatus({ addon: props.addon });
   return <div className="package-actions">
-    {props.manageHref ? <Badge className="row-status">{t(packageStatus({ addon: props.addon }))}</Badge> : <span className="package-status" data-enabled={props.addon.enabled && !props.addon.catalogFailed}>{t(packageStatus({ addon: props.addon }))}</span>}
+    {props.manageHref ? <Badge className={'row-status ' + status.tone}>{t(status.label)}</Badge> : <span className={'package-status ' + status.tone} data-enabled={props.addon.enabled && !props.addon.catalogFailed}>{t(status.label)}</span>}
     {props.manageHref && <a href={props.manageHref}>{t('Manage')}</a>}
     {props.setEnabled && <button type="button" role="switch" className="package-switch" aria-checked={props.addon.enabled} aria-busy={props.busy} aria-label={t('Enable {name}', { name: props.addon.name })} onClick={row.toggle} disabled={props.busy} data-action="addons_set_enabled" data-addon-id={props.addon.id} data-agent-element={'addons-toggle-' + props.addon.id}><span aria-hidden="true" /></button>}
     <button type="button" className="package-icon" aria-label={t('Inspect package files — {name}', { name: props.addon.name })} title={t('Inspect package files — {name}', { name: props.addon.name })} onClick={row.inspect} data-agent-element={'addons-inspect-' + props.addon.id}><RemixIcon name="eye-line" /></button>

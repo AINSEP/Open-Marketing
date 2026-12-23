@@ -585,6 +585,8 @@ select.jini-select.jini-input {
 .package-name .integration-status { margin-left:var(--jini-space-2); vertical-align:middle }
 .package-status { min-width:calc(var(--jini-space-8) * 2); text-align:right; font-size:var(--jini-font-size-2xs); font-weight:var(--jini-font-weight-semibold); color:var(--jini-text-muted) }
 .package-status[data-enabled=true] { color:var(--jini-text) }
+.row-status.package-failed { color:var(--jini-danger); background:var(--jini-danger-bg); border-color:var(--jini-danger) }
+.package-status.package-failed { color:var(--jini-danger) }
 .package-actions { display:flex; flex-wrap:wrap; max-width:100%; align-items:center; gap:var(--jini-space-3); grid-area:actions; justify-self:end }
 .settings-card .package-actions button { margin:0; box-shadow:none }
 /* A narrow list (phone, or with the chat open) stacks the controls under the name instead of squeezing it. */
