@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
+import { createErrorReporter } from '@jini-ai/core/errors/reporter';
+import { incidentLog } from '../src/composition/sqlite-trace.js';
 import { hostlessCalls, maskErrorText, savedErrors, typeOnlyErrors } from '../src/observability/error-text.js';
 
 type Report = Parameters<ObservabilityPort['reportError']>[0];
@@ -70,4 +73,18 @@ it('exports an outbound call without the host it went to, and hands its result a
     expect(calls).toEqual([get, { outcome: '404', failed: true, attributes: { 'http.response.status_code': 404 } },
         { name: 'http.outbound', attributes: { 'http.request.method': 'POST' } }, { outcome: 'TypeError', failed: true },
         get, { outcome: 'completed', failed: false }]);
+});
+
+it('writes the error number, step and class of an incident to the server log, never its message or stack', () => {
+    const lines: unknown[] = [];
+    const keep = (...line: unknown[]) => { lines.push(line); };
+    const { port, seen } = sink();
+    const reporter = createErrorReporter({ ids: { newId: () => 'ERR-ABCD-ABCD-ABCD-ABCD' }, clock: { nowMs: () => 0 },
+        logger: incidentLog({ logger: { warn: keep, error: keep } }), catalog: createErrorCatalog({ sentences: [], scopes: [] }),
+        versions: { app: 'fixture', jini: 'fixture' }, observability: port });
+    reporter.record({ error: new TypeError('no account for person@example.test'), step: 'Call tool', operation: 'om.tools.invoke' });
+    const written = JSON.stringify(lines);
+    for (const part of ['ERR-ABCD-ABCD-ABCD-ABCD', 'Call tool', 'TypeError']) expect(written).toContain(part);
+    for (const part of ['no account', 'person@', 'trace-error-text']) expect(written).not.toContain(part);
+    expect(seen).toHaveLength(1);
 });

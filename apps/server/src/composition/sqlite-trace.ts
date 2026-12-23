@@ -211,6 +211,16 @@ function lostRecords({ error }: { error: unknown }): boolean {
     return error instanceof Error && /^sqlite_trace_(open|migration|launch|batch)_failed$/.test(String(Reflect.get(error, 'code')));
 }
 
+type IncidentLogger = Parameters<typeof createErrorReporter>[0]['logger'];
+
+/** A host may collect the server log, so an incident line has its id, step and class. The masked text is in the store. */
+export function incidentLog({ logger }: { logger: IncidentLogger }): IncidentLogger {
+    const textless = ({ meta = {} }: { meta?: Record<string, unknown> } = {}) => ({
+        meta: Object.fromEntries(Object.entries(meta).filter(([key]) => key !== 'diagnostic')) });
+    return { warn: (line, optional) => { logger.warn(line, textless(optional)); },
+        error: (line, optional) => { logger.error(line, textless(optional)); } };
+}
+
 async function openSqliteTrace(required: TraceBinding & { config: TraceInput }): Promise<SqliteTrace> {
     assertTraceDestination(required.config);
     const exactSecrets = serverFailureSecrets(required);
@@ -249,7 +259,7 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
         const observability = fanOut({ local, others: required.fanOut });
         const reporter = createErrorReporter({
             ids: { newId: () => mintToolErrorId({ randomHex: ({ bytes }) => randomBytes(bytes).toString('hex') }) },
-            clock: { nowMs: () => required.clock.now({}) }, logger, catalog: createErrorCatalog({ sentences: [], scopes: [] }),
+            clock: { nowMs: () => required.clock.now({}) }, logger: incidentLog({ logger }), catalog: createErrorCatalog({ sentences: [], scopes: [] }),
             versions: { app: commit, jini: version }, observability,
         }, { redaction: { exactSecrets } });
         const tracker = createTracker({ observability });

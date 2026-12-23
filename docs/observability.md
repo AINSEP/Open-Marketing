@@ -71,6 +71,8 @@ The desktop app keeps them on stderr, in its local server log.
 
 The local log's `errors` table gets one row for a request that ends in 500 or throws, a failed job, a start-up that fails, a page error from the browser and, in the desktop app, a window or helper process crash. A failed assistant run or tool call gets a row too. A row holds the error class, its failure code, the message and, where there is one, the stack. Keys, passwords, email addresses and phone numbers are hidden before it is saved, and your home folder is written as `~`. A page error carries only its class name, a code and one code position.
 
+The server log line for a failed assistant run or tool call has its error number, step and class, without the message.
+
 An outside export is given the error's class or code only, never the message or stack, masked or not.
 
 `resource_samples` gets the server process's memory every 30 seconds and at assistant run and turn boundaries. The desktop app's own processes are not sampled.
