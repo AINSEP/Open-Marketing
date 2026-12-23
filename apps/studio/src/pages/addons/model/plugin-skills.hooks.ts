@@ -8,9 +8,17 @@ export function usePluginSkills({ api, runtime, revision }: Pick<PackagePageProp
   return { loading: catalog.loading, error: catalog.error, plugins: catalog.items.filter(addon => addon.kind === 'agent-plugin' && addon.enabled && addon.skills?.length) };
 }
 
-/** One row per skill, with built-in plugins apart from the added ones. */
+/** A skill's id as words: "send-email" reads as "Send email". */
+function skillTitle({ id }: { id: string }) {
+  const words = id.replace(/[-_]+/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** One row per skill, A to Z, with built-in plugins apart from the added ones. */
 export function skillGroups({ plugins }: { plugins: InstalledAddons['items'] }) {
   const rows = ({ builtIn }: { builtIn: boolean }) => plugins.filter(addon => Boolean(addon.builtIn) === builtIn)
-    .flatMap(addon => (addon.skills ?? []).map(skill => ({ key: addon.id + ':' + skill, skill, plugin: addonName(addon) })));
+    .flatMap(addon => (addon.skills ?? []).map(skill => ({ key: addon.id + ':' + skill, title: skillTitle({ id: skill }),
+      description: addon.skillDescriptions?.[skill], plugin: addonName(addon) })))
+    .sort((left, right) => left.title.localeCompare(right.title));
   return { builtIn: rows({ builtIn: true }), added: rows({ builtIn: false }) };
 }

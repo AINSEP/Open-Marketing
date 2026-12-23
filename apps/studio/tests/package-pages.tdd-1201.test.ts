@@ -332,11 +332,13 @@ it('lists the skills that come with agent plugins, built in and added', async ()
   const plugin = { kind: 'agent-plugin' as const, description: 'Fixture', version: '1.0', revision: '1', enabled: true };
   const list: List = async ({ query }) => ({ ok: true, value: { cursor: null, items: query.kind === 'skill' ? [] : [
     { ...plugin, id: 'om-playbook', name: 'Playbook', builtIn: true, skills: ['om-playbook'] },
-    { ...plugin, id: 'added-pack', name: 'Added pack', skills: ['added-skill'] },
+    { ...plugin, id: 'added-pack', name: 'Added pack', skills: ['zeta-skill', 'added-skill'], skillDescriptions: { 'added-skill': 'Does the added thing.' } },
   ] } });
   render(createElement(SkillsPage, { ...fixture({ list }) }));
-  expect(within(await screen.findByRole('region', { name: 'Built in' })).getByText('om-playbook')).toBeTruthy();
-  expect(within(screen.getByRole('region', { name: 'From agent plugins' })).getByText('added-skill')).toBeTruthy();
+  expect(within(await screen.findByRole('region', { name: 'Built in' })).getByText('Om playbook')).toBeTruthy();
+  const added = within(screen.getByRole('region', { name: 'From agent plugins' }));
+  expect(added.getAllByRole('listitem').map(row => row.querySelector('strong')?.textContent)).toEqual(['Added skill', 'Zeta skill']);
+  expect(added.getByText('Does the added thing.')).toBeTruthy();
   expect(screen.queryByRole('heading', { name: 'No skills installed' })).toBeNull();
 });
 

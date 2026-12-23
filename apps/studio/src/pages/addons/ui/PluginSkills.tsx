@@ -22,5 +22,6 @@ function SkillGroup({ title, rows }: { title: string; rows: SkillRows }) {
 }
 
 function renderSkill(row: SkillRows[number]) {
-  return <li key={row.key}>{row.skill} <span className="muted">{row.plugin}</span></li>;
+  return <li key={row.key}><strong>{row.title}</strong> <span className="muted">{row.plugin}</span>
+    {row.description && <p className="muted">{row.description}</p>}</li>;
 }
