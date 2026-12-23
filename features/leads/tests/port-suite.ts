@@ -91,6 +91,7 @@ export function leadsRepoSuite(required: { name: string; create: () => { repo: L
       expect(erased).toMatchObject({ erased: true, subjectId: null, revision: 1 });
       expect(erased?.manual).toBeUndefined();
       expect(value(await fixture.repo.get({ context, leadId: form.leadId }))).toEqual(form);
+      expect(value(await fixture.repo.list({ context, query: { page: { limit: 100 } } })).items.map(item => item.leadId)).toEqual([form.leadId]);
       expect(await fixture.repo.rename({ context, leadId: typed.leadId, name: "Riley Finch" })).toMatchObject({ ok: false, error: { code: "unavailable" } });
     });
     it("links spam to its predecessor and appends a correction without changing history", async () => {

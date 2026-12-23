@@ -86,7 +86,7 @@ export function createMemoryLeadsRepo(_required: Record<string, never>): LeadsRe
       if (!parsed.ok) return parsed;
       const { context, query } = parsed.value;
       const rows = [...leads.values()].filter(lead => sameScope({ context, value: lead }))
-        .map(lead => withTags({ context, lead })).filter(lead => matchesInbox({ lead, query }) && matchesCampaign({ lead, campaign: query.campaign }));
+        .map(lead => withTags({ context, lead })).filter(lead => !lead.erased && matchesInbox({ lead, query }) && matchesCampaign({ lead, campaign: query.campaign }));
       rows.sort((left, right) => left.leadId < right.leadId ? -1 : 1);
       return { ok: true, value: page({ rows, limit: query.page.limit, cursors: rows.map(lead => lead.leadId) }) };
     },

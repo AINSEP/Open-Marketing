@@ -65,7 +65,7 @@ async function listLeads({ session, input }: { session: SqlSession; input: z.inf
   const { context, query } = input;
   const { stage, page, tag, leadId, campaign, createdAt, source, subjectId } = query;
   const result = await session.query({ text: `SELECT ${leadColumns},${tagsColumn} FROM lead
-    WHERE owner_id=$1 AND workspace_id=$2 AND lead_id>$3 AND ($4 IS NULL OR stage=$4)
+    WHERE owner_id=$1 AND workspace_id=$2 AND erased=0 AND lead_id>$3 AND ($4 IS NULL OR stage=$4)
     AND ($5 IS NULL OR EXISTS(SELECT 1 FROM lead_tag_membership t WHERE ${membership} AND t.tag=$5))
     AND ($6 IS NULL OR lead_id=$6) AND ($7 IS NULL OR json_extract(manual_profile,'$.source')=$7)
     AND ($8 IS NULL OR (${campaignFilter})) AND ($11 IS NULL OR (created_at >= $11 AND created_at < $12))

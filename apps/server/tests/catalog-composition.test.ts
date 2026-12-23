@@ -1408,7 +1408,7 @@ it('imports a verified XLSX worksheet and erases the local profile with its cont
         const erased = await f.forms.leads.purgeSubject({ context: f.owner, subjectId: subject.subjectId });
         expect(erased.ok).toBe(true);
         const list = await f.call({ name: 'om_leads_list', input: { query: { page: { limit: 50 } } } });
-        expect(list).toMatchObject({ output: { items: [{ erased: true, subjectId: null }] } });
+        expect(list).toMatchObject({ output: { items: [], cursor: null } });
         expect(JSON.stringify(list)).not.toContain('Cameron Doe');
     } finally { await f.close(); }
 });

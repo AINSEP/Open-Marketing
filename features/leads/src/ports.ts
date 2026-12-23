@@ -3,7 +3,7 @@ import type { CallOptions, Outcome, Page } from "@open-marketing/contracts";
 import type { appendSchema, changeTagSchema, undoTagSchema, captureSchema, cohortSchema, getSchema, historySchema, listSchema, purgeSchema, renameSchema, repoCaptureSchema, stageSchema, Lead, LeadCohortCounts, LeadStageEvent } from "./schemas.js";
 
 /** Atomic projection + ledger repository; failures leave both unchanged.
- * Reads are scope-bound; inbox order is ascending lead ID, history ascending revision.
+ * Reads are scope-bound; the inbox list leaves out erased leads and its order is ascending lead ID, history ascending revision.
  * @example repo.get({ context, leadId: "lead-1" }) */
 export interface LeadsRepoPort {
   capture(required: z.infer<typeof repoCaptureSchema>, optional?: CallOptions): Promise<Outcome<Lead>>;
