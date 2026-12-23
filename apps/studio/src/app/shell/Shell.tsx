@@ -13,7 +13,7 @@ import { AutomationsPage } from "../../pages/automations/index.js";
 import { OfficePage, useOfficeSaveNotice } from "../../pages/office/index.js";
 import { AudiencePage } from "../../pages/audience/index.js";
 import { ReportsPage } from "../../pages/reports/index.js";
-import type { AddonNavigationTarget } from "@open-marketing/contracts";
+import type { AddonNavigationTarget, StudioNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
 import { BrandMark, type PageSection } from "../../shared/ui/index.js";
 import { LoadFailure } from '../../shared/ui/LoadFailure.js';
@@ -37,6 +37,9 @@ import { MeasurePage } from "../../pages/measure/index.js";
 import { Playground } from "../../pages/playground/index.js";
 import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage } from "../../pages/sections/index.js";
 
+/** Pages that stay open when the workspace could not be loaded: they are where a person looks for the cause. */
+const worksWithoutWorkspace: ReadonlySet<StudioNavigationTarget> = new Set<StudioNavigationTarget>(['appearance', 'observability', 'settings']);
+
 /** One operator application: feature rail, central canvas, global docked assistant. */
 export function Shell(props: ShellProps) {
   const t = useT();
@@ -59,8 +62,7 @@ export function Shell(props: ShellProps) {
       <div className="canvas-content">
         {shell.error && shell.snapshot && <p role="alert" className="error-notice">{shell.error}</p>}
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
-        {/* Appearance is stored on this device, so a workspace that did not load does not concern it. */}
-        {shell.error && !shell.snapshot && shell.target !== 'appearance' ? <LoadFailure message={shell.error} onRetry={shell.retry} />
+        {shell.error && !shell.snapshot && !worksWithoutWorkspace.has(shell.target) ? <LoadFailure message={shell.error} onRetry={shell.retry} />
           : <CanvasPage shell={shell} host={props} chartPreference={chartPreference} onSaveFailed={officeSaves.onSaveFailed} />}
       </div>
       {props.connectorSignIn && <aside className="connector-sign-in-notice" role="status">
@@ -75,7 +77,7 @@ export function Shell(props: ShellProps) {
     </dialog>
   </div>;
 }
-/** The page for the current address. It is not shown while the workspace could not be loaded. */
+/** The page for the current address. When the workspace could not be loaded, only `worksWithoutWorkspace` pages show. */
 function CanvasPage({ shell, host, chartPreference, onSaveFailed }: {
   shell: ReturnType<typeof useShell>; host: ShellProps; chartPreference: ReturnType<typeof useChartProviderPreference>;
   onSaveFailed: ReturnType<typeof useOfficeSaveNotice>['onSaveFailed'];
