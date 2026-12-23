@@ -1,3 +1,4 @@
+import { omInputExamples } from '../src/om-tools/input-examples.js';
 import { strToU8, zipSync } from 'fflate';
 import { bindHostedConnectors } from '../src/composition/hosted-connectors.js';
 import { connectorCatalogDefinitions } from '../src/om-tools/connectors.js';
@@ -816,6 +817,9 @@ describe('real feature catalog composition', () => {
         try {
             const creativeDigest = value({ result: digestArguments({ arguments: ['sandbox-creative'] }) });
             const draft = { operationId: 'draft-operation', connectionId: 'sandbox-campaigns', accountId: 'sandbox-account', name: 'Sandbox', objective: 'awareness', creativeIds: ['sandbox-creative'], creativeDigest, placements: ['feed'] };
+            expect(omInputExamples.om_campaign_create_paused).toMatchObject({ connectionId: draft.connectionId, accountId: draft.accountId,
+                creativeIds: draft.creativeIds, creativeDigest: draft.creativeDigest });
+            expect(omInputExamples.om_campaign_create_paused).not.toHaveProperty('operationId');
             const created = await f.call({ name: 'om_campaign_create_paused', input: draft });
             expect(created).toMatchObject({ status: 'completed', output: { operationId: draft.operationId, desiredState: 'paused', observedState: 'paused' } });
             const campaignId = (created as unknown as { output: { campaignId: string } }).output.campaignId;

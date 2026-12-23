@@ -95,7 +95,7 @@ Fails when: The local plan retrieval is cancelled (cancelled) or the campaign st
         { ...serviceDefinition({ name: 'om_campaign_create_paused', bindOperationId: true, capability: `Create a paused test campaign in the local sandbox.
 Use when: You need a sandbox fixture with a test objective, placements and known creative.
 Don't use when: You want to send a real plan to the ad platform — use om_campaign_deploy_paused instead.
-Arguments: Use sandbox account and connection IDs, plus verified creative IDs and their current digest.
+Arguments: Use accountId sandbox-account, connectionId sandbox-campaigns and the sandbox-creative ID and digest from the example. The host supplies operationId.
 Returns: A creation receipt with campaignId, desiredState, observedState and operationId. Use the verified paused evidence to request an approval review.
 Side effects: Creates a local campaign fixture and its durable evidence. It never creates real platform ads.
 Fails when: The creative digest changed (conflict), a creative is unavailable in scope (forbidden), or the saved record cannot be read back (unavailable)`, policy: 'write', sideEffects: 'local-record', schema: z.strictObject({ operationId: idSchema.describe('Stable operation ID for sandbox creation.'), connectionId: idSchema.describe('Sandbox connection ID.'), accountId: idSchema.describe('Sandbox account ID.'), name: z.string().min(1).max(200).describe('Campaign title.'), objective: idSchema.describe('Sandbox campaign objective.'), creativeIds: idSchema.array().min(1).max(100).describe('Creative IDs to include.'), creativeDigest: digestSchema.describe('Digest of the current creative set.'), placements: idSchema.array().min(1).max(100).describe('Placement identifiers for the sandbox fixture.') }),
