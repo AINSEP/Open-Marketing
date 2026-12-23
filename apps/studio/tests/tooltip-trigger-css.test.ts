@@ -7,6 +7,6 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 it('keeps a control with a tooltip in place when the kit styles its own bubble by the same class', async () => {
   const config = await resolveConfig({ root, configFile: false, logLevel: 'silent' }, 'build');
   const built = await preprocessCSS('@import "@jini-ai/ui-kit/react/native/styles.css";', root + 'src/probe.css', config);
-  expect(built.code).toContain(':where(.jini-tooltip:not([data-tooltip]))');
+  expect(built.code).toMatch(/:where\(\.jini-tooltip\[data-jini-part=['"]?kit\.tooltip['"]?\]\)/);
   expect(built.code).not.toContain(':where(.jini-tooltip) {');
 });

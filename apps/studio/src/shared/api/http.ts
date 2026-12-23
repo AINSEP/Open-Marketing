@@ -14,6 +14,7 @@ import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts'
 import type { BrowserCommand, RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
 import { withRefreshHint } from './write-error.js';
 import { timeoutReason } from './timeout.js';
+import { createSharedReads, type SharedReads } from './shared-reads.js';
 import { createStudioToolOperations } from './tool-operation.js';
 import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
 
@@ -25,6 +26,7 @@ interface Dependencies {
     readonly observer: ObserverPort;
     readonly toolOperations?: StudioApiPort['toolOperations'];
 }
+type Connected = Dependencies & { readonly sharedReads: SharedReads };
 const envelope = z.discriminatedUnion('ok', [z.strictObject({ ok: z.literal(true), value: z.unknown() }),
     z.strictObject({ ok: z.literal(false), error: appErrorSchema })]);
 const recordedSchema = z.strictObject({ status: z.literal('recorded') });
@@ -170,7 +172,7 @@ function beginRequest({ runtime, timeoutMs, signal, trace }: { runtime: StudioRu
  * @complexity One HTTP call, O(b) bounded response; timeout 15s unless the call states its own, no retained request state.
  */
 async function request<T>(required: {
-    dependencies: Dependencies; origin: Outcome<string>; path: string; method: RequestMethod; body?: unknown; rawBody?: Blob;
+    dependencies: Connected; origin: Outcome<string>; path: string; method: RequestMethod; body?: unknown; rawBody?: Blob;
     signal?: AbortSignal; trace?: StudioTrace; limits?: RequestLimits; parse: (required: { input: unknown }) => Outcome<T>; read?: ReadBody<T>;
 }): Promise<StudioStartResult<T>> {
     if (!required.origin.ok) return required.origin;
@@ -203,9 +205,16 @@ async function request<T>(required: {
         return { ...result, ...(startDispatched && { acceptanceUnknown: true as const }) };
     } finally {
         finish();
+        // A list asked for before this write may not show it.
+        if (changesLists(required)) required.dependencies.sharedReads.clear();
         try { required.dependencies.observer.observe({ operation: 'studio.http.' + method.toLowerCase(), outcome, correlationId, traceId }); }
         catch { /* Diagnostics cannot replace the operation result. */ }
     }
+}
+
+/** Writes that can add, remove or connect something in the shared lists. Reads sent as POST and usage events cannot. */
+function changesLists({ method, path }: { method: RequestMethod; path: string }): boolean {
+    return method !== 'GET' && method !== 'READ_POST' && /^\/api\/(?:addons|tools|connectors)\//.test(path);
 }
 
 /** Slide pictures and exported files travel in the reply, and Chrome draws an export slide by slide. */
@@ -221,7 +230,9 @@ const pluginPageLimits: RequestLimits = { timeoutMs: 60_000, maxBytes: defaultLi
 const readOnlyTools = new Set(['om_measure_results', 'om_chart_providers_list', 'om_reports_list', 'om_reports_get', 'om_reports_export_csv',
     'om_contacts_list', 'om_audience_segments_list', 'om_audience_segment_members', 'om_ad_choices']);
 
-export function createHttpStudioApi(required: Dependencies): StudioApiPort {
+export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
+    const sharedReads = createSharedReads({ abort: dependencies.runtime.abort });
+    const required: Connected = { ...dependencies, sharedReads };
     const origin = baseOrigin(required);
     const toolOperations = required.toolOperations ?? createStudioToolOperations();
     const action = <T>(input: { name: string; input: unknown; schema: z.ZodType<T>; target?: string; signal?: AbortSignal; trace?: StudioTrace }) =>
@@ -230,7 +241,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         path: '/api/assistant/settings' + (input.refresh ? '?refresh=true' : ''), method: 'GET', signal: input.signal, trace: input.trace,
         parse: value => parseBoundary({ schema: assistantSettingsStatusSchema, input: value.input }) });
     const api: StudioApiPort = {
-        toolOperations,
+        toolOperations, sharedReads,
         localAccess: {
             read: ({ signal }) => request({ dependencies: required, origin, path: localAccessPath, method: 'GET', signal,
                 parse: value => parseBoundary({ schema: localAccessStatusSchema, input: value.input }) }),
@@ -326,8 +337,8 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             oauthStatus: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations/oauth/status', schema: pluginOAuthStatusSchema, querySchema: oauthStatusQuerySchema, ...input }),
             setPluginSecret: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/integrations/plugin-secret', schema: pluginSecretStatusSchema, inputSchema: pluginSecretSaveSchema }),
             pluginSecretStatus: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations/plugin-secret', schema: pluginSecretStatusSchema, querySchema: pluginSecretQuerySchema, query: { pluginId: input.pluginId }, signal: input.signal, trace: input.trace }),
-            list: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/packages', schema: addonListSchema, querySchema: addonListRequestSchema, ...input }),
-            integrations: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations', schema: integrationListSchema, querySchema: pageQuerySchema, ...input }),
+            list: input => sharedAddonRead({ dependencies: required, origin, path: '/api/addons/v1/packages', schema: addonListSchema, querySchema: addonListRequestSchema, ...input }),
+            integrations: input => sharedAddonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations', schema: integrationListSchema, querySchema: pageQuerySchema, ...input }),
             connect: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/integrations/token', schema: integrationSummarySchema, inputSchema: connectIntegrationTokenSchema }),
         },
         snapshot: input => request({ dependencies: required, origin, path: '/api/studio/snapshot', method: 'GET', signal: input.signal, trace: input.trace, parse: parseStudioSnapshot }),
@@ -463,7 +474,7 @@ function checkedRunPage(required: { input: unknown; runId: string; after: number
  if (expected && last !== expected) return failure({ code: 'protocol_mismatch', message: 'Run page lacks terminal evidence' });
  return parsed;
 }
-type PollInput = { dependencies: Dependencies; origin: Outcome<string>; runId: string; after: number; signal: AbortSignal; trace?: StudioTrace };
+type PollInput = { dependencies: Connected; origin: Outcome<string>; runId: string; after: number; signal: AbortSignal; trace?: StudioTrace };
 /** One cursor stream, bounded by the run deadline/session cancellation; <=8,192 unique events.
  * Poll interval 1s, no retry of failed pages; every request retains the transport's 15s deadline.
  */
@@ -501,15 +512,20 @@ async function waitForRunPage(required: PollInput): Promise<Outcome<void>> {
 }
 
 /** Add-on reads validate query and response using I-0; one bounded request, no retry. */
-async function addonRead<T>(required: { dependencies: Dependencies; origin: Outcome<string>; path: string; schema: z.ZodType<T>; querySchema: z.ZodType; query: unknown; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<T>> {
+async function addonRead<T>(required: { dependencies: Connected; origin: Outcome<string>; path: string; schema: z.ZodType<T>; querySchema: z.ZodType; query: unknown; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<T>> {
     const query = parseBoundary({ schema: required.querySchema, input: required.query });
     if (!query.ok) return query;
     const search = new URLSearchParams();
     for (const [key, value] of Object.entries(query.value as Record<string, unknown>)) if (value !== undefined) search.set(key, String(value));
     return request({ ...required, path: required.path + '?' + search, method: 'GET', parse: input => parseBoundary({ schema: required.schema, input: input.input }) });
 }
+/** A list several parts of the opening page ask for at once. */
+function sharedAddonRead<T>(required: Parameters<typeof addonRead<T>>[0]): Promise<Outcome<T>> {
+    return required.dependencies.sharedReads.read({ key: required.path + '?' + JSON.stringify(required.query), signal: required.signal,
+        run: ({ signal }) => addonRead({ ...required, signal }) });
+}
 /** Owner mutations are validated before dispatch; plaintext is never copied into diagnostics. */
-async function addonWrite<T>(required: { dependencies: Dependencies; origin: Outcome<string>; path: string; schema: z.ZodType<T>; inputSchema: z.ZodType; request: unknown; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<T>> {
+async function addonWrite<T>(required: { dependencies: Connected; origin: Outcome<string>; path: string; schema: z.ZodType<T>; inputSchema: z.ZodType; request: unknown; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<T>> {
     const body = parseBoundary({ schema: required.inputSchema, input: required.request });
     if (!body.ok) return failure({ code: 'invalid_input', message: 'Invalid add-on request' });
     return request({ dependencies: required.dependencies, origin: required.origin, path: required.path, method: 'POST',
@@ -553,7 +569,7 @@ function syncProblemsOutput(reply: Outcome<unknown>) {
 
 function requestConnectorTool({ name, input, common }: {
     name: string; input: unknown;
-    common: { dependencies: Dependencies; origin: Outcome<string>; signal?: AbortSignal; trace?: StudioTrace; parse: typeof parseToolReceipt };
+    common: { dependencies: Connected; origin: Outcome<string>; signal?: AbortSignal; trace?: StudioTrace; parse: typeof parseToolReceipt };
 }) {
     switch (name) {
         case 'om_connectors_list': return request({ ...common, path: '/api/connectors/installed', method: 'GET' });

@@ -404,6 +404,27 @@ it('lets the browser keep content-hashed files and nothing else', async () => {
     } finally { await fixture.close(); }
 });
 
+// Root: nothing in OM or the transport compressed a reply, so every first opening moved the whole app at full size (bug 8485).
+it('sends the compressed copy of a hashed file only to a browser that takes it', async () => {
+    const fixture = await createFixture({});
+    try {
+        const studioRoot = await fs.realpath(fixture.studioRoot);
+        const assets = join(studioRoot, 'assets');
+        for (const name of ['index-BLUvuZdU.js', 'alone-BLUvuZdU.js', 'app.js']) await fs.writeFile(join(assets, name), 'full');
+        for (const name of ['index-BLUvuZdU.js.br', 'app.js.br']) await fs.writeFile(join(assets, name), 'packed');
+        const get = async ({ name, accept }: { name: string; accept?: string }) => {
+            const response = await serveStudioAsset({ request: { method: 'GET', path: '/assets/' + name, headers: { 'accept-encoding': accept } }, fs, studioRoot });
+            return [response.status, String(response.body), response.contentType, response.headers?.['content-encoding']];
+        };
+        const script = 'text/javascript; charset=utf-8';
+        expect(await get({ name: 'index-BLUvuZdU.js', accept: 'gzip, deflate, br, zstd' })).toEqual([200, 'packed', script, 'br']);
+        for (const accept of [undefined, 'gzip', 'gzip, br;q=0']) expect(await get({ name: 'index-BLUvuZdU.js', accept })).toEqual([200, 'full', script, undefined]);
+        expect(await get({ name: 'alone-BLUvuZdU.js', accept: 'br' })).toEqual([200, 'full', script, undefined]);
+        expect(await get({ name: 'app.js', accept: 'br' })).toEqual([200, 'full', script, undefined]);
+        expect((await get({ name: 'index-BLUvuZdU.js.br', accept: 'br' }))[0]).toBe(404);
+    } finally { await fixture.close(); }
+});
+
 // Root: the single-page fallback decided by file extension only (bug 8036).
 it('opens a page address containing a dot and never serves the page for bare /api', async () => {
     const fixture = await createFixture({});

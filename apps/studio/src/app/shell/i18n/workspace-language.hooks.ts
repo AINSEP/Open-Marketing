@@ -1,14 +1,21 @@
 import { useI18n, type LanguageTabProps } from '@jini-ai/ui';
-import { localeSchema } from '@open-marketing/contracts';
+import { localeSchema, type Locale } from '@open-marketing/contracts';
 import { useRef, useState } from 'react';
 import type { StudioApiPort } from '../../../shared/api/index.js';
+import type { StudioWords } from './studio-words.js';
 
-export function useWorkspaceLanguage({ api, unavailable }: { api: StudioApiPort; unavailable: boolean }) {
+export function useWorkspaceLanguage({ api, unavailable, words }: { api: StudioApiPort; unavailable: boolean; words: StudioWords }) {
   const { locale, setLocale } = useI18n();
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(unavailable);
   const pending = useRef(false);
   const lastChoice = useRef<string>(undefined);
+
+  /** The screen changes language only once that language's words are here. */
+  const show = async (choice: { locale: Locale }) => {
+    await words.load(choice);
+    setLocale(choice.locale);
+  };
 
   // LanguageTab calls this with the tile's code. Apply only the acknowledged server value.
   const select: LanguageTabProps['onSelectLocale'] = async code => {
@@ -21,7 +28,7 @@ export function useWorkspaceLanguage({ api, unavailable }: { api: StudioApiPort;
     setFailed(false);
     try {
       const result = await api.setWorkspaceLanguage({ locale: selected.data });
-      if (result.ok) setLocale(result.value.locale);
+      if (result.ok) await show(result.value);
       else setFailed(true);
     } catch { setFailed(true); }
     finally {
@@ -32,10 +39,12 @@ export function useWorkspaceLanguage({ api, unavailable }: { api: StudioApiPort;
 
   /** The failure is either the last save or, before any save, the read at start-up. */
   const reload = async () => {
-    const result = await api.workspaceLanguage?.({}).catch(() => null);
-    if (!result?.ok) return;
-    setLocale(result.value.locale);
-    setFailed(false);
+    try {
+      const result = await api.workspaceLanguage?.({});
+      if (!result?.ok) return;
+      await show(result.value);
+      setFailed(false);
+    } catch { /* The failure stays on screen, so the person can try again. */ }
   };
   const retry = () => { void (lastChoice.current ? select(lastChoice.current) : reload()); };
 

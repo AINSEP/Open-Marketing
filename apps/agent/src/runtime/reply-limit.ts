@@ -2,6 +2,9 @@ import type { Locale } from '@open-marketing/contracts';
 
 const messageLimit = 65_536;
 
+/** Ends a reply the model stopped at its own output limit. */
+export const outputLimitNotice = "\n\nThis reply was cut off because it reached the model's output limit. Ask me to continue.";
+
 const truncatedReply: Record<Locale, string> = {
  en: 'This reply was cut off because it reached the 65,536-character limit.',
  es: 'Esta respuesta se cortó porque alcanzó el límite de 65.536 caracteres.',

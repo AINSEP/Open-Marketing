@@ -12,7 +12,7 @@ import {
 import type { StudioPayload, StudioRun } from '../src/shared/api/index.js';
 import { parseStudioEvent } from '../src/shared/api/validation.js';
 import { localizeChatRunNotice } from '../src/features/chat-run/model/localized-transport.js';
-import { chatRunDictionaries } from '../src/features/chat-run/chat-run-i18n.js';
+import { studioDictionaries } from './support/words.js';
 import { sampleCards } from '../src/shared/api/sample-data.js';
 import { testRuntime } from './support/runtime.js';
 
@@ -312,6 +312,6 @@ it.each(failureDetails)('shows the error detail on its own line after the existi
   const notice = sentence + '\nDetails: ' + payload.detail;
   expect(patches).toEqual([{ status: 'unavailable', notice }]);
   expect(localizeChatRunNotice({ message: notice, t: (key, vars) =>
-    (chatRunDictionaries.es[key] ?? key).replace('{detail}', () => String(vars?.detail ?? '')) }))
+    (studioDictionaries.es?.[key] ?? key).replace('{detail}', () => String(vars?.detail ?? '')) }))
     .toBe(sentence + '\nDetalles: ' + payload.detail);
 });

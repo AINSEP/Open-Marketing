@@ -785,12 +785,12 @@ function savedReply(required: { events: readonly RunEvent[] }): string {
     return required.events.flatMap(event => event.kind === 'delta' ? [(event.payload as { text: string }).text] : []).join('');
 }
 
-async function replyFrom(required: { pieces: string[] }): Promise<{ saved: string; events: RunEvent[] }> {
+async function replyFrom(required: { pieces: string[] }, { stopReason = 'stop' }: { stopReason?: string } = {}): Promise<{ saved: string; events: RunEvent[] }> {
     const f = await fixture({ transport: 'memory' });
     const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id' }, client: f.client,
         adapters: { ...f.adapters, async anthropic(input) {
             for (const delta of required.pieces) input.onEvent({ type: 'text_delta', delta });
-            return { stopReason: 'stop', toolTurns: 0 };
+            return { stopReason, toolTurns: 0 };
         } } });
     try {
         value({ result: await runtime.startRun(run({})) });
@@ -817,6 +817,12 @@ it('releases text that only began like the run token before the reply ends', asy
 it('saves ordinary streamed text unchanged', async () => {
     const reply = await replyFrom({ pieces: ['Your run ', 'is ready ', 'for review.'] });
     expect(reply.saved).toBe('Your run is ready for review.');
+});
+
+it("keeps a reply that stopped at the model's output limit and says it is incomplete", async () => {
+    const reply = await replyFrom({ pieces: ['First half ', bearer.slice(0, 3)] }, { stopReason: 'output_limit' });
+    expect(reply.saved).toMatch(new RegExp('^First half ' + bearer.slice(0, 3) + '\\n\\nThis reply was cut off'));
+    expect(reply.events.at(-1)?.kind).toBe('ended');
 });
 
 it('keeps the held text of a cancelled run ahead of its cancelled event', async () => {

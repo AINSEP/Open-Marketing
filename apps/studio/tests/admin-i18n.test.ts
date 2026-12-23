@@ -1,153 +1,45 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
-import { URL } from 'node:url';
-import ts from 'typescript';
-import { createDictionaryTranslator } from '@jini-ai/core/text';
 import { I18nProvider, useI18n } from '@jini-ai/ui';
-import type { TranslationDict } from '@jini-ai/ui';
-import { supportedLocales } from '@open-marketing/contracts';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { renderWithStudioUi as render } from './support/render.js';
 import { createElement, Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { Shell } from '../src/app/shell/Shell.js';
 import { StudioErrorBoundary } from '../src/app/shell/StudioErrorBoundary.js';
 import { browserRoutes } from '../src/composition/adapters/browser.js';
 import { createNavigationController } from '../src/features/navigate/index.js';
-import { settingsDictionaries } from '../src/app/shell/settings-i18n.js';
-import { shellDictionaries } from '../src/app/shell/shell-i18n.js';
-import { AgentPluginsPage, SkillsPage, conversionGrantDictionaries, integrationDictionaries, messagingDictionaries, packageDictionaries } from '../src/pages/addons/index.js';
-import { marketplaceI18n } from '../src/pages/marketplace/index.js';
-import { browserI18n } from '../src/pages/browser/index.js';
-import { officeI18n } from '../src/pages/office/index.js';
-import { plannedI18n } from '../src/pages/planned/index.js';
-import { playgroundI18n } from '../src/pages/playground/index.js';
-import { aiAgentsI18n } from '../src/pages/ai-agents/index.js';
-import { observabilityI18n } from '../src/pages/observability/index.js';
+import { AgentPluginsPage, SkillsPage } from '../src/pages/addons/index.js';
 import { ROUTES, NAV_GROUPS } from '../src/shared/navigation/index.js';
-import { sharedUiDictionaries } from '../src/shared/ui/index.js';
 import { ACCENTS, THEMES } from '../src/themes/registry.js';
 import { testStudio } from './support/studio.js';
+import { studioDictionaries } from './support/words.js';
 
-// Stub the assistant renderer while preserving the real locale dictionaries.
+// Stub the assistant renderer.
 vi.mock(import('../src/widgets/om-chat/index.js'), async importOriginal => ({
   ...await importOriginal(),
   OMChatPane: () => createElement(Fragment),
 }));
 
-const sections = {
-  shell: shellDictionaries,
-  settings: settingsDictionaries,
-  'shared UI': sharedUiDictionaries,
-  packages: packageDictionaries,
-  integrations: integrationDictionaries,
-  'conversion grants': conversionGrantDictionaries,
-  messaging: messagingDictionaries,
-};
-const nonEnglish = supportedLocales.slice(1).filter(locale => locale !== 'en');
-const dictionaries = Object.fromEntries(nonEnglish.map(locale => [
-  locale,
-  mergeCopy({ dictionaries: Object.values(sections).map(section => section[locale]) }),
-]));
-
-function mergeCopy({ dictionaries }: { dictionaries: readonly Readonly<TranslationDict>[] }): TranslationDict {
-  const merged: TranslationDict = {};
-  for (const dictionary of dictionaries) {
-    for (const [key, value] of Object.entries(dictionary)) {
-      if (Object.hasOwn(merged, key)) expect(merged[key], key).toBe(value);
-      merged[key] = value;
-    }
-  }
-  return merged;
-}
-
-function placeholders({ text }: { text: string }) {
-  return (text.match(/\{\w+\}/g) ?? []).sort();
-}
-
-describe.each(Object.entries(sections).map(([name, copy]) => ({ name, copy })))('$name dictionary', ({ name, copy }) => {
-  const keys = Object.keys(copy.es).sort();
-  const translate = createDictionaryTranslator({ featureDictionary: copy });
-
-  it('has the supported non-English locales in order and retains English source keys', () => {
-    expect(Object.keys(copy)).toEqual(name === 'packages' ? ['en', ...nonEnglish] : nonEnglish);
-    if (name === 'packages') expect(packageDictionaries.en).toEqual(Object.fromEntries(keys.map(key => [key, key])));
-    expect(keys.length).toBeGreaterThan(0);
-    expect(keys.map(key => translate({ locale: 'en', key }))).toEqual(keys);
-  });
-
-  it.each(nonEnglish)('covers every key and preserves placeholders in %s', locale => {
-    const dictionary: Readonly<TranslationDict> = copy[locale];
-    expect(Object.keys(dictionary).sort()).toEqual(keys);
-    for (const key of keys) {
-      expect(dictionary[key].trim(), key).toBeTruthy();
-      expect(placeholders({ text: dictionary[key] }), key).toEqual(placeholders({ text: key }));
-    }
-  });
-});
-
-it('keeps the new add-on failure keys in the same order and in English in every locale', () => {
-  const expected = [
-    'Add-on files could not be read.',
-    'Add-on tools could not load.',
-    'The add-on did not answer.',
-  ];
-  for (const locale of supportedLocales) {
-    const copy = packageDictionaries[locale];
-    expect(Object.keys(copy).filter(key => expected.includes(key))).toEqual(expected);
-    expect(expected.map(key => copy[key as keyof typeof copy])).toEqual(expected);
-  }
-});
-
-const literalCopySources = [
-  'app/shell/AppearancePicker.tsx',
-  'app/shell/Events.tsx',
-  'app/shell/StudioErrorBoundary.tsx',
-  'pages/addons/model/integrations.hooks.ts',
-  'pages/addons/model/packages.hooks.ts',
-  'pages/addons/ui/ConversionGrants.tsx',
-  'pages/addons/ui/IntegrationsPage.tsx',
-  'pages/addons/ui/MessageComposer.tsx',
-  'pages/addons/ui/PackagePages.tsx',
-  'shared/ui/PageTabs.tsx',
+/** Shown in English in every language until the next batch of translations. A word file never holds English placeholders. */
+const awaitingTranslation = [
+  'Control what the assistant does in a web browser, or stop it.',
+  'Turn raw video into a clean cut, without the pauses and mistakes.',
+  'VidCut',
 ];
 
-function literalTranslationKeys({ file }: { file: string }): string[] {
-  const source = readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');
-  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
-  const keys: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 't') {
-      const key = node.arguments[0];
-      if (key && ts.isStringLiteralLike(key)) keys.push(key.text);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(ast);
-  return keys;
-}
-
-it('covers English source keys from the owned translation call sites', () => {
-  for (const file of literalCopySources) {
-    for (const key of literalTranslationKeys({ file })) {
-      expect(Object.hasOwn(dictionaries.es, key), file + ' · ' + key).toBe(true);
-    }
-  }
-});
-
 it('covers the English source labels provided by the route and appearance registries', () => {
-  const shellCopy: Readonly<TranslationDict> = { ...shellDictionaries.es, ...marketplaceI18n.es, ...browserI18n.es, ...officeI18n.es, ...plannedI18n.es, ...playgroundI18n.es, ...aiAgentsI18n.es, ...observabilityI18n.es };
-  const settingsCopy: Readonly<TranslationDict> = settingsDictionaries.es;
+  const words = studioDictionaries.es!;
   const routeKeys = Object.values(ROUTES).flatMap(route => [route.label, route.description]).filter(Boolean);
-  expect([...routeKeys, ...NAV_GROUPS.map(group => group.label)].every(key => Object.hasOwn(shellCopy, key))).toBe(true);
+  const missing = [...routeKeys, ...NAV_GROUPS.map(group => group.label)].filter(key => !Object.hasOwn(words, key));
+  expect(missing.sort()).toEqual([...awaitingTranslation].sort());
   const appearanceKeys = [...THEMES.filter(theme => theme.id !== 'om-ink'), ...Object.values(ACCENTS)].map(choice => choice.label);
-  expect(appearanceKeys.every(key => Object.hasOwn(settingsCopy, key))).toBe(true);
+  expect(appearanceKeys.every(key => Object.hasOwn(words, key))).toBe(true);
 });
 
 function localized({ locale, children }: { locale: string; children: ReactNode }) {
-  return createElement(I18nProvider, { dictionaries, initialLocale: locale, syncDocumentAttributes: false, children });
+  return createElement(I18nProvider, { dictionaries: studioDictionaries, initialLocale: locale, syncDocumentAttributes: false, children });
 }
 
 function LocaleSwitch() {

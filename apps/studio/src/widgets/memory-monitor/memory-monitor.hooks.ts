@@ -20,7 +20,7 @@ function isApproximate({ reading }: { reading: Reading }): boolean {
   return reading.memoryMetric !== 'physical-footprint' && reading.memoryMetric !== 'private-working-set';
 }
 
-function readingsPorts({ api }: { api: StudioApiPort }) {
+function readingsPorts({ api, active }: MemoryMonitorProps) {
   const memory = api.memory;
   const read = async (input: { panelOpen: boolean }): Promise<MemorySnapshot> => {
     const outcome = await memory!(input);
@@ -28,7 +28,7 @@ function readingsPorts({ api }: { api: StudioApiPort }) {
     return outcome.value;
   };
   return {
-    getBridge: () => memory ? { getResources: read } : undefined,
+    getBridge: () => memory && active ? { getResources: read } : undefined,
     document,
     setTimer: ({ run, delay }: { run: () => void; delay: number }) => window.setTimeout(run, delay),
     clearTimer: ({ id }: { id: number }) => window.clearTimeout(id),
@@ -40,11 +40,15 @@ function groupTitle({ id, t }: { id: MemoryGroup['id']; t: Translate }): string 
   return id === 'server' ? t('Local server') : t('Assistant runtime');
 }
 
-/** Polls only while a memory-capable API is connected; the dialog being open asks for the faster cadence. */
-export function useMemoryMonitor({ api }: { api: StudioApiPort }) {
+/** `active` is false while the menu holding the readout is closed. */
+export interface MemoryMonitorProps { readonly api: StudioApiPort; readonly active: boolean }
+
+/** Reads only while somebody can see it; the last reading stays for the next look. The open dialog asks for the faster cadence. */
+export function useMemoryMonitor({ api, active }: MemoryMonitorProps) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const ports = useMemo(() => readingsPorts({ api }), [api]);
+  const visible = active || open;
+  const ports = useMemo(() => readingsPorts({ api, active: visible }), [api, visible]);
   const snapshot = useResourceReadings<MemorySnapshot>({ panelOpen: open, ports });
   const chip = useMemo(() => {
     const bytes = snapshot?.status === 'available' ? snapshot.total.rssBytes : null;

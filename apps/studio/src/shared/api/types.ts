@@ -10,6 +10,7 @@ import type { StudioPages } from "./snapshot-pages.js";
 import type { BrowserBackendForm, BrowserBackendList, BrowserOwnerState, CalendarPage, OfficePage, OfficeReply, SchedulerPage } from '@open-marketing/contracts';
 import type { ZodType } from 'zod';
 import type { ProjectionRevisions } from './projections.js';
+import type { SharedReads } from './shared-reads.js';
 /** Owner browser commands mapped to catalog settings and handoff operations. */
 export type BrowserCommand =
   | { kind: 'sites'; body: { url: string; mode: 'read' | 'block' | 'allow' } }
@@ -70,6 +71,8 @@ export interface StudioToolOperations {
 export interface StudioApiPort {
   readonly toolOperations?: StudioToolOperations;
   readonly projections?: ProjectionRevisions;
+  /** Cleared when the server says something changed, so nobody joins a request that started before it. */
+  readonly sharedReads?: Pick<SharedReads, 'clear'>;
   readonly campaigns?: {
     list(required: { signal: AbortSignal }): Promise<Outcome<readonly StudioRow[]>>;
     get(required: { id: string; signal?: AbortSignal }): Promise<Outcome<StudioRow>>;

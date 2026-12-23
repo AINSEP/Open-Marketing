@@ -255,7 +255,20 @@ const contentTypes: Readonly<Record<string, string>> = {
 /** The build puts a content hash in these names, so a changed file always has a new address. */
 const hashedAsset = /^\/assets\/.+-[\w-]{8}\.[a-z0-9]+$/;
 /** Without this, the transport's no-store default makes every opening download the whole app again. */
-const keepForever = { 'cache-control': 'private, max-age=31536000, immutable' };
+const keepForever = { 'cache-control': 'private, max-age=31536000, immutable', vary: 'accept-encoding' };
+const largestAssetBytes = 8388608;
+
+function acceptsBrotli({ request }: { request: HttpRequest }): boolean {
+    return (request.headers?.['accept-encoding'] ?? '').split(',').some(entry => /^\s*br\s*(?:;(?!\s*q=0(?:\.0*)?\s*$).*)?$/.test(entry));
+}
+
+/** A hashed file, as the copy the build compressed (development/scripts/compress-assets.mjs) when there is one and the browser takes it. */
+async function hashedFile({ request, fs, file }: { request: HttpRequest; fs: LocalFilesystem; file: string }): Promise<Pick<HttpResponse, 'body' | 'headers'>> {
+    const packed = acceptsBrotli({ request })
+        ? await readLocalFile({ fs, path: file + '.br', maxBytes: largestAssetBytes }).catch(() => undefined) : undefined;
+    if (packed) return { body: packed, headers: { ...keepForever, 'content-encoding': 'br' } };
+    return { body: await readLocalFile({ fs, path: file, maxBytes: largestAssetBytes }), headers: keepForever };
+}
 
 /** Validate built index before readiness; missing output fails boot with a build instruction. */
 export async function prepareStudioAssets(required: { fs: LocalFilesystem; studioRoot: string }): Promise<Outcome<string>> {
@@ -300,7 +313,7 @@ export async function serveStudioAsset(required: { request: HttpRequest; fs: Loc
         const file = await required.fs.realpath(resolve(required.studioRoot, relativePath));
         const containment = relative(required.studioRoot, file);
         if (isAbsolute(containment) || containment.startsWith('..')) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Asset is outside studio' }) };
-        const bytes = await readLocalFile({ fs: required.fs, path: file, maxBytes: 8388608 });
-        return { status: 200, contentType: type, body: bytes, ...(hashedAsset.test(path) ? { headers: keepForever } : {}) };
+        if (hashedAsset.test(path)) return { status: 200, contentType: type, ...await hashedFile({ request: required.request, fs: required.fs, file }) };
+        return { status: 200, contentType: type, body: await readLocalFile({ fs: required.fs, path: file, maxBytes: largestAssetBytes }) };
     } catch { return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Asset not found' }) }; }
 }

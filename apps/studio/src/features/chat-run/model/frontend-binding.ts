@@ -45,11 +45,13 @@ export function bindPageActions(required: {
     onConnectorSignIn?(input: { href: string }): void;
     onProjectionChanged?(required: { projection: WorkspaceProjection }): void;
     onError(required: { error: unknown }): void;
-    onConnection?(required: { online: boolean }): void;
+    /** `missed` is false only when this page already received every change the server announced. */
+    onConnection?(required: { online: boolean; missed?: boolean }): void;
     watch?(required: { input: unknown }): Promise<unknown>;
 }): FrontendSessionBridge & { sessionId(): string | undefined } {
     let sessionId: string | undefined;
     let currentSource: ReturnType<FrontendSessionBridgeArgs['openStream']> | undefined;
+    const changes = createChangeLog();
     const recovery = required.runtime.abort();
     let reconnecting: Promise<unknown> | undefined;
     // Jini 0.7.4 uses discovery in page.click solely to reveal the exact clicked handle.
@@ -75,11 +77,11 @@ export function bindPageActions(required: {
                 if (!accepted.ok) { event.stopImmediatePropagation(); required.onError({ error: new Error(accepted.reason) }); return; }
                 if (accepted.type === 'attached') {
                     sessionId = accepted.sessionId;
-                    required.onConnection?.({ online: true });
+                    required.onConnection?.({ online: true, missed: changes.attached(accepted) });
                 }
                 if (accepted.type === 'bound') required.onBound(accepted.binding);
                 if (accepted.type === 'voided') required.onVoided(accepted.binding);
-                if (handleFrontendNotification({ accepted, required, event })) return;
+                if (handleFrontendNotification({ accepted, required, event, changes })) return;
                 if (accepted.type === 'surface') required.onSurface({ input: frame });
                 if (mcpUiSurfaceFrameSchema.safeParse(frame).success) event.stopImmediatePropagation();
             } catch { event.stopImmediatePropagation(); required.onError({ error: new Error('Invalid frontend frame') }); }
@@ -141,41 +143,55 @@ export function checkedFrontendFrame(required: { input: unknown; sessionId?: str
         return { ok: false, reason: 'Unsupported frontend capability' };
     return { ok: true, type: surface.success ? 'surface' : 'invocation' };
 }
-type FrontendFrame = { ok: true; type: 'attached'; sessionId: string }
+type FrontendFrame = { ok: true; type: 'attached'; sessionId: string; changes?: string | undefined }
     | { ok: true; type: 'bound'; binding: { runId: string; expiresAt: number; frontendSessionId: string } }
     | { ok: true; type: 'voided'; binding: { runId: string; status: 'cancelled' | 'interrupted' } }
     | { ok: true; type: 'connector-sign-in'; href: string }
-    | { ok: true; type: 'projection-changed'; projection: WorkspaceProjection }
-    | { ok: true; type: 'surface' | 'invocation' | 'addons-changed' } | { ok: false; reason: string };
-function handleFrontendNotification({ accepted, required, event }: {
+    | { ok: true; type: 'projection-changed'; projection: WorkspaceProjection; changes?: string | undefined }
+    | { ok: true; type: 'addons-changed'; changes?: string | undefined }
+    | { ok: true; type: 'surface' | 'invocation' } | { ok: false; reason: string };
+/** The server numbers its change notices. Equal numbers after a reconnect mean nothing was missed. */
+function createChangeLog() {
+    let seen: string | undefined;
+    return {
+        noted(input: { changes?: string | undefined }): void { seen = input.changes; },
+        attached(input: { changes?: string | undefined }): boolean {
+            const missed = seen === undefined || seen !== input.changes;
+            seen = input.changes;
+            return missed;
+        },
+    };
+}
+function handleFrontendNotification({ accepted, required, event, changes }: {
     accepted: Extract<FrontendFrame, { ok: true }>; required: Parameters<typeof bindPageActions>[0];
-    event: Pick<Event, 'stopImmediatePropagation'>;
+    event: Pick<Event, 'stopImmediatePropagation'>; changes: ReturnType<typeof createChangeLog>;
 }): boolean {
     switch (accepted.type) {
-        case 'addons-changed': event.stopImmediatePropagation(); required.onAddonsChanged?.(); return true;
+        case 'addons-changed': event.stopImmediatePropagation(); changes.noted(accepted); required.onAddonsChanged?.(); return true;
         case 'connector-sign-in': event.stopImmediatePropagation(); required.onConnectorSignIn?.(accepted); return true;
-        case 'projection-changed': event.stopImmediatePropagation(); required.onProjectionChanged?.(accepted); return true;
+        case 'projection-changed': event.stopImmediatePropagation(); changes.noted(accepted); required.onProjectionChanged?.(accepted); return true;
         default: return false;
     }
 }
 
+const lastChangeSchema = z.string().min(1).max(200).optional();
 const frontendControlSchema = z.discriminatedUnion('type', [
-    z.strictObject({ type: z.literal('attached'), sessionId: idSchema, bindToken: z.string().min(1).max(8192) }),
+    z.strictObject({ type: z.literal('attached'), sessionId: idSchema, bindToken: z.string().min(1).max(8192), changes: lastChangeSchema }),
     z.strictObject({ type: z.literal('connector-sign-in'), frontendSessionId: idSchema,
         href: z.string().regex(/^\/api\/connectors\/oauth\/start\/[A-Za-z0-9_-]{1,100}\?signin=1$/) }),
-    z.strictObject({ type: z.literal('addons-changed'), frontendSessionId: idSchema }),
-    z.strictObject({ type: z.literal('projection-changed'), frontendSessionId: idSchema, projection: projectionSchema }),
+    z.strictObject({ type: z.literal('addons-changed'), frontendSessionId: idSchema, changes: lastChangeSchema }),
+    z.strictObject({ type: z.literal('projection-changed'), frontendSessionId: idSchema, projection: projectionSchema, changes: lastChangeSchema }),
     z.strictObject({ type: z.literal('bound'), runId: idSchema, expiresAt: z.number().int().nonnegative(), frontendSessionId: idSchema }),
     z.strictObject({ type: z.literal('voided'), runId: idSchema, frontendSessionId: idSchema, status: z.enum(['cancelled', 'interrupted']) }),
 ]);
 /** Control frames must refer to this attachment; the session owns the run-start/terminal state. */
 function checkedFrontendControl(required: { control: z.infer<typeof frontendControlSchema>; sessionId?: string }): FrontendFrame {
     const control = required.control;
-    if (control.type === 'attached') return { ok: true, type: 'attached', sessionId: control.sessionId };
+    if (control.type === 'attached') return { ok: true, type: 'attached', sessionId: control.sessionId, changes: control.changes };
     if (control.frontendSessionId !== required.sessionId) return { ok: false, reason: 'Frontend control belongs to another attachment' };
-    if (control.type === 'addons-changed') return { ok: true, type: 'addons-changed' };
+    if (control.type === 'addons-changed') return { ok: true, type: 'addons-changed', changes: control.changes };
     if (control.type === 'connector-sign-in') return { ok: true, type: control.type, href: control.href };
-    if (control.type === 'projection-changed') return { ok: true, type: 'projection-changed', projection: control.projection };
+    if (control.type === 'projection-changed') return { ok: true, type: 'projection-changed', projection: control.projection, changes: control.changes };
     return control.type === 'bound' ? { ok: true, type: 'bound', binding: control } : { ok: true, type: 'voided', binding: control };
 }
 /** Invocation/surface identity is independent of Jini's component or page argument schemas. */

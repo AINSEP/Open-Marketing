@@ -14,7 +14,8 @@ async function attach({ sessions, context }: { sessions: ReturnType<typeof creat
     expect(response.status).toBe(200);
     const iterator = response.stream!.chunks[Symbol.asyncIterator]();
     const read = async () => JSON.parse(new TextDecoder().decode((await iterator.next()).value).slice(6)) as Record<string, unknown>;
-    return { id: (await read()).sessionId, read };
+    const { sessionId: id, changes } = await read();
+    return { id, changes, read };
 }
 
 it('sends hints only to the matching owner workspace and preserves add-on invalidation', async () => {
@@ -27,8 +28,20 @@ it('sends hints only to the matching owner workspace and preserves add-on invali
         const second = await attach({ sessions, context: other });
         sessions.projectionChanged({ context: owner, projection: 'campaigns' });
         sessions.addonsChanged({ context: other });
-        expect(await first.read()).toEqual({ type: 'projection-changed', frontendSessionId: first.id, projection: 'campaigns' });
-        expect(await second.read()).toEqual({ type: 'addons-changed', frontendSessionId: second.id });
+        expect(await first.read()).toEqual({ type: 'projection-changed', frontendSessionId: first.id, projection: 'campaigns', changes: `${first.id}.1` });
+        expect(await second.read()).toEqual({ type: 'addons-changed', frontendSessionId: second.id, changes: `${first.id}.2` });
+    } finally { await sessions.dispose({}); }
+});
+
+it('tells a page that reconnects which change was the last one', async () => {
+    const sessions = createFrontendSessions({ clock: { now: () => 1 }, ids: { next: () => crypto.randomUUID() },
+        randomToken: () => 'fixture', schedule: () => () => {}, disconnected: async () => {},
+        authorize: () => ({ ok: true, value: undefined }) });
+    try {
+        const before = await attach({ sessions, context: owner });
+        expect((await attach({ sessions, context: owner })).changes).toBe(before.changes);
+        sessions.addonsChanged({ context: owner });
+        expect((await attach({ sessions, context: owner })).changes).not.toBe(before.changes);
     } finally { await sessions.dispose({}); }
 });
 
