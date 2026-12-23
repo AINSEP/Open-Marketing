@@ -18,3 +18,10 @@ it('offers one starter on the empty Playground that drafts a chart request', () 
   expect(onPrompt).toHaveBeenCalledWith({ text: 'Draw a chart of my marketing results from the last 30 days.' });
   expect(onOpenAssistant).not.toHaveBeenCalled();
 });
+
+it('offers to connect an AI when none is connected, keeping the starter', () => {
+  const settings = { ready: false, settings: { mode: 'sandbox' } } as unknown as Parameters<typeof Playground>[0]['settings'];
+  render(createElement(Playground, { settings, onOpenAssistant: vi.fn(), onPrompt: vi.fn() }));
+  expect(screen.getByRole('link', { name: 'Set up AI' }).getAttribute('href')).toBe('#workspaces?setup=ai');
+  expect(screen.getByRole('button', { name: 'Ask for a chart' })).toBeTruthy();
+});
