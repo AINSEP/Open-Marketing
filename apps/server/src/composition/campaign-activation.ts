@@ -8,6 +8,7 @@ import type { ActivationGuard, OmToolDefinition } from '../om-tool-types.js';
 import { checkedDigest } from '../om-tools/dispatch-operation.js';
 import { toolInputSchema } from '../om-tool-schema.js';
 import type { ActivationReadback, bindCampaignActivationJobs } from './campaign-activation-jobs.js';
+import { activationOutcomeUnknown } from './campaign-activation-jobs.js';
 import { localFailure } from './local-auth.js';
 
 const readId = 'campaign.activation-evidence.v1', writeId = 'campaign.activate-exact.v1';
@@ -285,6 +286,8 @@ async function dispatchBudget(required: Parameters<NonNullable<OmToolDefinition[
     const expected = args.input.budgetIncrease?.dailyBudget.minorUnits;
     const entityId = args.activation.budgetEntityId;
     let used = false;
+    let sent = false;
+    let claimed = false;
     const guard: ActivationGuard = async mutation => {
         if (used || mutation.action !== 'raise_daily_budget' || mutation.operationId !== operationId
             || mutation.entityId !== entityId || mutation.dailyBudgetMinor !== expected
@@ -292,11 +295,16 @@ async function dispatchBudget(required: Parameters<NonNullable<OmToolDefinition[
             return localFailure({ code: 'forbidden', message: 'Budget mutation differs from the approved values' });
         used = true;
         const verified = await required.verifyEgress({ context, request, signal });
-        return verified.ok ? mutation.send() : verified;
+        if (!verified.ok) return verified;
+        sent = true;
+        return mutation.send();
     };
-    return required.jobs.dispatch({ context, pluginId: args.activation.pluginId,
+    const result = await required.jobs.dispatch({ context, pluginId: args.activation.pluginId,
         input: { operationId, connectionId, accountId, arguments: z.record(z.string(), boundedJsonSchema).parse(args) },
-        execute: () => required.dispatch({ activationGuard: guard }) });
+        execute: () => { claimed = true; return required.dispatch({ activationGuard: guard }); } });
+    // A sent change with no confirmed result, or an operation another job already claimed, may have applied.
+    const uncertain = !result.ok && (sent || (!claimed && result.error.code === 'conflict'));
+    return uncertain ? activationOutcomeUnknown : result;
 }
 
 function same({ left, right }: { left: unknown; right: unknown }): boolean {
