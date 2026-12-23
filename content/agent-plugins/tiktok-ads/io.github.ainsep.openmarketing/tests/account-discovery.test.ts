@@ -7,7 +7,9 @@ const connection = { connectionId: "connection", accountId: null };
 const call = { context, connection, name: "accounts_discover", operationId: "op-1", input: {}, moneyExposure: null, requiredLimit: null };
 const dependencies = (fetched: string[]) => ({
   configuration: { scope, ...connection, pluginDigest: "a".repeat(64), settings: {} },
-  credentials: { access: async () => ({ ok: true as const, value: { accessToken: "fixture-only", expiresAt: 4102444800000 } }) },
+  credentials: {
+    // Like the host: no credential for an account that is not bound yet.
+    access: async (input: { accountId?: string | null }) => input.accountId == null ? ({ ok: true as const, value: { accessToken: "fixture-only", expiresAt: 4102444800000 } }) : { ok: false as const, error: { code: "forbidden" as const, message: "Plugin credential account mismatch", retryable: false } } },
   clock: { now: () => 1 }, observer: { observe() {} }, wait: async () => ({ ok: true as const, value: undefined }),
   fetch: (async (url: string | URL | Request) => { fetched.push(String(url)); return Response.json({ code: 0, data: { list: [{ advertiser_id: "123", name: "Fixture advertiser", currency: "USD", timezone: "Etc/UTC" }] } }); }) as typeof fetch,
 });

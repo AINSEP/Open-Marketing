@@ -2,7 +2,7 @@ import { z } from "zod";
 import { accountDiscoveryInputSchema, accountDiscoveryResult, discoveryConfiguration, parseBoundary } from "@open-marketing/contracts";
 import type { AccountDiscovery, CallOptions, Outcome, PluginCapabilityDependencies, PluginToolInvocation } from "@open-marketing/contracts";
 import { decodeTikTokRead, encodeTikTokCommand, failure } from "./commands.js";
-import { createTikTokCredentials, requestTikTokRead } from "./transport.js";
+import { requestTikTokRead } from "./transport.js";
 
 const command = { kind: "get-advertiser" as const };
 const advertiser = z.object({ data: z.object({ list: z.array(z.object({ advertiser_id: z.string(), name: z.string().optional(), advertiser_name: z.string().optional() })).length(1) }) });
@@ -22,7 +22,9 @@ export async function discoverAccounts(required: { dependencies: PluginCapabilit
   const encoded = encodeTikTokCommand({ input: command, accountId });
   if (!encoded.ok) return encoded;
   if (encoded.value.method !== "GET") return failure({ code: "protocol_mismatch", message: "Expected advertiser GET" });
-  const credential = await createTikTokCredentials(dependencies).access({ context: call.context, connectionId: configuration.value.connectionId, accountId }, optional);
+  // The host hands out a credential only for the account already bound, which is none yet.
+  const { connectionId, accountId: bound } = configuration.value;
+  const credential = await dependencies.credentials.access({ connectionId, accountId: bound }, optional);
   if (!credential.ok) return credential;
   const response = await requestTikTokRead({ fetch: dependencies.fetch, wire: encoded.value, token: credential.value.accessToken }, optional);
   if (!response.ok) return response;
