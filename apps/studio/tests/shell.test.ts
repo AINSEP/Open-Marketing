@@ -632,7 +632,7 @@ it.each(["click", "Enter"])("opens the assistant via %s, keeps the FAB available
     expect(screen.queryByRole("complementary", { name: "Assistant" })).toBeNull();
     expect(getComputedStyle(panel).display).toBe("none");
   } finally { host.dispose(); }
-});
+}, 20000); // Same full-stylesheet lookups as the next test: 3 s on a fast CI machine, 5.5 s on a slow one.
 
 it("applies sidebar, dock and FAB placement rules to the rendered shell", async () => {
   mountShellStyles();
