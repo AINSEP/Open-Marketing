@@ -123,7 +123,13 @@ function addConnectionItems({ items, connections, plugins, bindings, reconnect, 
 export function needsYouDefinition(sources: Sources) {
     return { ...serviceDefinition({
         name: 'om_needs_you_list', policy: 'read', schema: z.strictObject({}),
-        capability: 'List what needs the workspace owner now. See pending approval cards, connections that need reconnecting, and connected ad or social plugins that still need an account. Each item has a next step. Report named unknown or truncated sources alongside any items found.',
+        capability: `List what needs the workspace owner now.
+Use when: the user asks what is waiting for them, such as approvals, reconnections or unfinished setup.
+Don't use when: looking up leads, results or scheduled work.
+Arguments: none.
+Returns: pending approval cards, connections that need reconnecting and connected ad or social plugins still missing an account, each with a next step. Report named unknown or truncated sources alongside any items found.
+Side effects: none.
+Fails when: arguments are supplied; a source that cannot be read is named as unknown instead of failing the call`,
         invoke: ({ context, signal }) => collectNeeds({ sources, context, signal }),
     }), search: { keywords: ['needs me', 'waiting for me', 'pending setup', 'requires my attention'],
         queries: ['What needs me?', 'What is waiting for my approval or setup?'] } };

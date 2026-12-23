@@ -99,13 +99,25 @@ function addressDefinitions({ service, language }: { service: ContactService; la
     return [
         { ...serviceDefinition({
             name: 'om_contacts_correct_address', policy: 'write',
-            capability: 'Correct a saved email address or phone number. Supply the contact ID, kind, old value and replacement. If the replacement belongs to another contact, suggest merging if both records are the same person. Existing consent and opt-outs stay with the contact.',
+            capability: `Correct a saved email address or phone number on a contact.
+Use when: a saved address has a typo or the person's address has changed.
+Don't use when: adding a second address (use om_contacts_upsert) or removing one (use om_contacts_remove_address).
+Arguments: the contact ID, kind, saved old value and replacement.
+Returns: the updated contact; existing consent and opt-outs stay with it.
+Side effects: the old value is no longer shown or used for sending.
+Fails when: the old value is no longer saved, the contact already has the replacement (remove the old one instead), or another contact owns it (suggest merging if they are one person)`,
             schema: savedAddress.extend({ newValue: z.string().min(1).max(2048).describe('The corrected email address or phone number.') }),
             invoke: ({ context, value, signal }) => editToolAddress({ service, context, language, value, signal }),
         }), search: { keywords: ['correct email', 'correct phone', 'contact address typo'], queries: ['Fix the typo in this contact’s email.', 'Correct this lead’s phone number.'] } },
         { ...serviceDefinition({
             name: 'om_contacts_remove_address', policy: 'destructive',
-            capability: 'Remove a saved email address or phone number from a contact after approval. Supply the contact ID, kind and exact saved value. The contact and its opt-outs remain.',
+            capability: `Remove a saved email address or phone number from a contact after approval.
+Use when: the user asks to delete one address from a contact.
+Don't use when: replacing a mistyped address (use om_contacts_correct_address).
+Arguments: the contact ID, kind and exact saved value.
+Returns: the updated contact; the contact and its opt-outs remain.
+Side effects: the saved value is deleted and no longer used for sending.
+Fails when: the address is not saved on that contact, approval is declined, or the contact was erased`,
             schema: savedAddress,
             prepareReview: ({ context, value }) => addressReview({ context, language, value }),
             invoke: ({ context, value, signal }) => editToolAddress({ service, context, language, value, signal }),

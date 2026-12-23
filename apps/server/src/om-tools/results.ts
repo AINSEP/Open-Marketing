@@ -110,7 +110,13 @@ export function resultsDefinitions({ webEvents, leads, language }: Sources) {
     return [{ ...serviceDefinition({
         name: 'om_results_overview', policy: 'read',
         schema: z.strictObject({ window: visitSummaryWindowSchema.describe('Start (inclusive) and end (exclusive) in Unix epoch milliseconds, up to 366 days. Use the workspace calendar for relative dates.') }),
-        capability: 'Show where first-party website visitors came from and how many leads were added to the inbox in the same dates. Counts each visitor once by their earliest included landing. Channels come from saved UTM categories. Missing tags appear as Not tagged. Mention partial coverage or an unavailable lead count. Sales, costs and returns are unavailable here.',
+        capability: `Show where website visitors came from and how many leads arrived in the same dates.
+Use when: the user asks about website traffic, visitor channels or new lead counts for a period.
+Don't use when: the question is about ad spend, sales or returns; those are not available here.
+Arguments: a window with start (inclusive) and end (exclusive) in Unix epoch milliseconds.
+Returns: first-party visitors by saved UTM channel, each counted once by their earliest included landing (Not tagged when tags are missing), and leads added to the inbox. Mention partial coverage or an unavailable lead count.
+Side effects: none.
+Fails when: the window is invalid or longer than 366 days, or visit records cannot be read`,
         invoke: ({ context, value, signal }) => overview({ webEvents, leads, language, context, window: value.window, signal }),
     }), search: { keywords: ['website traffic', 'visitor sources', 'visitors by channel', 'new lead count', 'UTM'],
         queries: ['Where did my visitors come from this month?', 'Show website visitors by channel and how many new leads we got.'] } }];
