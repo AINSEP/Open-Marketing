@@ -38,3 +38,6 @@ export const cardRuns = [
 cardRuns.forEach(({ prompt, label }, i) => {
   chatTurns[prompt] = [call('om_forms_publish', publication(i + 1, label)), say('That is the request.')];
 });
+
+/** Conversation titles in run order: plain answers first, then the card runs. */
+export const transcriptTitles = Object.keys(chatTurns);

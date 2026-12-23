@@ -31,7 +31,9 @@ export const notAutomated = ['slides-presenter', 'pdf-sign', 'memory-dialog', 'd
   'dock-addon-install', 'dock-position', 'chat-approval-card', 'chat-drawn-cards', 'connector-sign-in', 'share-media',
   'lightbox-menu', 'empty-trash-approval', 'campaign-more-menu', 'discard-changes', 'plugin-package-files', 'pdf-sheets',
   'connector-details', 'tooltips', 'server-sign-in', 'server-integration-saved', 'server-integration-failed',
-  'server-oauth-refused', 'public-lead-form', 'public-form-received', 'approval-long-and-expired'];
+  'server-oauth-refused', 'public-lead-form', 'public-form-received'];
+
+const recordOf = id => ({ id, hash: recordScreens.find(screen => screen.id === id).hash });
 
 /** Dialogs and menus the script can open. `open` and `close` are allow-list keys, never free selectors. */
 export const dialogs = [
@@ -39,7 +41,24 @@ export const dialogs = [
   { screen: 'chat-settings-menu', on: 'workspaces', dock: true, open: ['chat-settings'] },
   { screen: 'chat-settings-dialog', on: 'workspaces', dock: true, open: ['chat-settings', 'more-settings'] },
   { screen: 'api-keys', on: 'workspaces', dock: true, open: ['api-keys'] },
+  { screen: 'conversation-list', on: 'workspaces', dock: true, open: ['chat-history'] },
+  { screen: 'delete-conversation', on: 'workspaces', dock: true, open: ['chat-history', 'delete-chat'] },
+  { screen: 'conversation-title-editor', on: 'workspaces', dock: true, open: ['chat-history', 'rename-chat'], still: true },
+  { screen: 'composer-add-menu', on: 'workspaces', dock: true, open: ['add-context'] },
+  { screen: 'agent-model-picker', on: 'workspaces', dock: true, open: ['ai-runtime'] },
+  { screen: 'memory-dialog', on: 'workspaces', dock: false, open: ['topbar-settings', 'memory-readout'] },
+  { screen: 'tooltips', on: 'workspaces', dock: false, open: [], hover: 'topbar-settings', still: true },
+  { screen: 'plugin-package-files', on: '/addons/plugins', dock: false, open: ['package-files'] },
+  { screen: 'campaign-more-menu', ...recordOf('campaign'), dock: false, open: ['more-actions'] },
+  { screen: 'share-media', ...recordOf('media'), dock: false, open: ['share-media'] },
+  { screen: 'slides-presenter', ...recordOf('deck'), dock: false, open: ['present'], still: true },
 ];
+
+/** The seeded transcripts and approval cards, each opened from the chat history. Order matches the seed. */
+const transcripts = ['chat-drawn-cards', 'chat-long-answer', 'chat-tool-cards', 'chat-failed-tool', 'chat-broken-answer',
+  'approval-answered', 'approval-expired', 'approval-very-long', 'chat-approval-card']
+  .map((screen, i) => ({ screen, on: 'workspaces', dock: true, still: true, open: ['chat-history', 'transcript:' + i] }));
+dialogs.push(...transcripts);
 
 export const slug = text => text.replace(/^\//, '').replaceAll('/', '-') || 'dashboard';
 

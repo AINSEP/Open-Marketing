@@ -1,6 +1,6 @@
 // Put the app into a look, a size and a dock state, open a screen, photograph it and measure it.
 import { join } from 'node:path';
-import { press } from './guard.mjs';
+import { control, press } from './guard.mjs';
 import { focusState, measureDom } from './measure.mjs';
 import { looks, photoName, sizes } from './plan.mjs';
 
@@ -59,7 +59,7 @@ async function openTab({ page, tab }) {
 
 /** The document never scrolls here, so grow the window to the tallest scroller and shoot, then put it back. */
 async function shoot({ page, file, size }) {
-  const tall = await page.evaluate(() => Math.max(0, ...[...document.querySelectorAll('main, main *')]
+  const tall = await page.evaluate(() => Math.max(0, ...[...document.querySelectorAll('main, main *, #om-chat *')]
     .filter(e => /(auto|scroll)/.test(getComputedStyle(e).overflowY)).map(e => e.scrollHeight - e.clientHeight)));
   if (tall > 0) await page.setViewportSize({ width: size.width, height: Math.min(size.height + tall, 4000) });
   await page.screenshot({ path: file, type: 'jpeg', quality: 70 });
@@ -118,20 +118,21 @@ export async function photographDialog({ session, unit, view, out }) {
   const { page } = session, size = sizes[view.size];
   await applyLook({ session, look: view.look });
   await page.setViewportSize(size);
-  await visit({ session, hash: unit.on });
+  await visit({ session, hash: unit.id ? unit.hash : unit.on });
   await page.reload();
   await settle({ page });
   if (!await setDock({ page, open: unit.dock })) throw new Error('Chat dock would not move');
   let opener;
+  if (unit.hover) await control({ page, key: unit.hover }).first().hover();
   for (const key of unit.open) {
     const target = await press({ page, key });
     opener ??= target;
     await page.waitForTimeout(400);
   }
-  if (!await page.locator('dialog[open], [role="dialog"], [role="menu"]').filter({ visible: true }).count())
+  if (!unit.still && !await page.locator('dialog[open], [role="dialog"], [role="menu"]').filter({ visible: true }).count())
     throw new Error('Nothing opened');
   const measured = await page.evaluate(measureDom);
   const file = photoName({ ...unit, ...view });
-  await page.screenshot({ path: join(out, file), type: 'jpeg', quality: 70 });
-  return { file, findings: await keyboardChecks({ page, opener }), measured };
+  await shoot({ page, file: join(out, file), size });
+  return { file, findings: unit.still ? [] : await keyboardChecks({ page, opener }), measured };
 }

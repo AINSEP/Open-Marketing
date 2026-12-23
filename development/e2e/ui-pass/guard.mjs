@@ -1,9 +1,28 @@
 // The only clicks the photo run can make. Every other control is refused, so nothing is sent,
 // posted, spent or deleted even when a button has no confirm step.
+import { transcriptTitles } from '../seed/chat-turns.mjs';
+
 const handle = name => ({ page }) => page.locator('[data-agent-element="' + name + '"]');
 const chatButton = name => ({ page }) => page.locator('#om-chat').getByRole('button', { name, exact: true });
 
+const chatNamed = name => ({ page }) => page.locator('#om-chat').getByRole('button', { name });
+const mainNamed = name => ({ page }) => page.locator('main').getByRole('button', { name });
+// Openers only. A name that no longer matches leaves that surface "not seen".
+const openers = {
+  'chat-history': chatNamed(/^(Chat history|History)$/),
+  'add-context': chatNamed(/^Add context$/),
+  'ai-runtime': chatNamed(/^Choose AI runtime/),
+  'rename-chat': chatNamed(/^Rename chat$/),
+  'delete-chat': chatNamed(/^Delete conversation$/),
+  'memory-readout': ({ page }) => page.getByRole('button', { name: /^Memory/ }),
+  'more-actions': mainNamed(/^More actions$/),
+  'share-media': mainNamed(/^Share$/),
+  'present': mainNamed(/^Present$/),
+  'package-files': mainNamed(/^Inspect package files/),
+};
+
 const allowed = {
+  ...openers,
   'topbar-settings': handle('topbar-settings'),
   'chat-settings': chatButton('Chat settings'),
   'api-keys': chatButton('API keys'),
@@ -12,6 +31,8 @@ const allowed = {
 const families = {
   tab: ({ page, value }) => page.locator('[role="tab"][data-tab-id="' + value + '"]'),
   theme: ({ page, value }) => handle('appearance-theme-' + value)({ page }),
+  // A row of the chat history, by the fixed title the seed gave that conversation.
+  transcript: ({ page, value }) => page.locator('#om-chat').getByText(transcriptTitles[Number(value)], { exact: true }),
 };
 
 export function control({ page, key }) {
