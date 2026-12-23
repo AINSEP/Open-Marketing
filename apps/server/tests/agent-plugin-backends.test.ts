@@ -41,7 +41,6 @@ import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
 import type { NeutralCampaignLaunch } from '@open-marketing/campaigns';
 import { bindPausedCampaignDeployment } from '../src/composition/campaigns.js';
 import { handleOwnerRequest } from '../src/inbound/owner.js';
-import { isUnsentRefusal } from '../src/om-tools/unsent-refusal.js';
 
 /** Captured approval evidence; each fixture owns its audit records. */
 function answerAudit() {

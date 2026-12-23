@@ -14,7 +14,7 @@ it('marks a definite refusal with no job as not sent and keeps its reason', asyn
 });
 
 it('trusts an unavailable refusal only when it was already marked unsent', async () => {
-    const marked = unsentRefusal({ result: failure({ code: 'unavailable' }) });
+    const marked = unsentRefusal<never>({ result: failure({ code: 'unavailable' }) });
     const result = await refusedBeforeJob({ result: marked, history: noJob }, { context, operationId: 'first' });
     expect(result.ok || isUnsentRefusal({ result })).toBe(true);
 });
