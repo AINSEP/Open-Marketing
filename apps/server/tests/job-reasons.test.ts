@@ -15,7 +15,7 @@ import { reviewJob } from '../src/composition/organic-schedule-types.js';
 import { privacyJob } from '../src/composition/privacy-jobs.js';
 import { reportingJob } from '../src/composition/reporting.js';
 import { createFormWorkers, jobKinds } from '../src/composition/workers.js';
-import { savedErrors } from '../src/observability/error-text.js';
+import { maskedErrors } from '../src/observability/error-text.js';
 import { createTiming } from '../src/observability/timing.js';
 
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' },
@@ -83,7 +83,7 @@ async function savedFor({ job }: { job: JobRequest }, { conversions }: { convers
     } };
     const ids = { next: () => 'reason-fixture-' + String(++sequence).padStart(4, '0') };
     const reportError = vi.fn();
-    const port = savedErrors({ port: { ...createNoopObservabilityPort({}), reportError } });
+    const port = maskedErrors({ port: { ...createNoopObservabilityPort({}), reportError } });
     const worker = createFormWorkers({ context, clock, ids, observer, unit,
         jobSpan: createTiming({ tracker: createNoopTracker({}), port }).job,
         forms: { async accept() { return refused; } },

@@ -10,7 +10,7 @@ import { bindServerDatabase } from '../src/composition/database.js';
 import { bindReporting } from '../src/composition/reporting.js';
 import { syncWaiting } from '../src/composition/sync-health.js';
 import { createFormWorkers } from '../src/composition/workers.js';
-import { savedErrors } from '../src/observability/error-text.js';
+import { maskedErrors } from '../src/observability/error-text.js';
 import { createTiming } from '../src/observability/timing.js';
 import { savedResultsDefinition } from '../src/om-tools.js';
 
@@ -110,7 +110,7 @@ it('stays quiet about a short failure and names a connection waiting for a new s
 
 it('saves the code and reason of a refused fetch with the failed job', async () => {
     const reportError = vi.fn();
-    const port = savedErrors({ port: { ...createNoopObservabilityPort({}), reportError } });
+    const port = maskedErrors({ port: { ...createNoopObservabilityPort({}), reportError } });
     const f = fixture({ jobSpan: createTiming({ tracker: createNoopTracker({}), port }).job });
     try {
         await f.fetchFails({ code: 'forbidden', syncId: 'first' });
