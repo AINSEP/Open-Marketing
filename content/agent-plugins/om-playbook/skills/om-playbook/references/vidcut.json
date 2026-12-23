@@ -1,0 +1,8 @@
+{
+  "id": "vidcut",
+  "title": "VidCut",
+  "status": "not built yet",
+  "explanation": "Explain that VidCut will turn raw video into a clean cut, without the pauses and mistakes, and that it is not open yet. Existing videos can still be stored and shared from Media.",
+  "tools": [],
+  "approval": "There are no actions on this page. Existing tools elsewhere retain their own server policy."
+}

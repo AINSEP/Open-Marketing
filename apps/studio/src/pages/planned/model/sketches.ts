@@ -5,6 +5,7 @@ export type SketchLayout = 'list' | 'tiles' | 'steps' | 'report';
 
 export const SKETCH_LAYOUT: Readonly<Record<PlannedNavigationTarget, SketchLayout>> = {
   '/connect': 'tiles',
+  '/vidcut': 'tiles',
   '/inbox': 'list',
 };
 

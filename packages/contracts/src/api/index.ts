@@ -11,7 +11,7 @@ export const marketplaceNavigationTargetSchema = z.enum(["/marketplace/creators"
 export type MarketplaceNavigationTarget = z.infer<typeof marketplaceNavigationTargetSchema>;
 /** Every page a user can open; assistant navigation accepts exactly this set (one schema, no second list). */
 /** Pages the sidebar shows before they open: each renders a layout sketch and a Soon note. */
-export const plannedNavigationTargetSchema = z.enum(["/connect", "/inbox"]);
+export const plannedNavigationTargetSchema = z.enum(["/connect", "/vidcut", "/inbox"]);
 export type PlannedNavigationTarget = z.infer<typeof plannedNavigationTargetSchema>;
 
 export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("observability"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents"), z.literal("/calendar"), z.literal("/automations"), z.literal("/slides"), z.literal("/docs"), z.literal("/spreadsheets"), z.literal("/pdf"), z.literal("/audience"), z.literal("/reports"), z.enum(["/settings/forms", "/settings/brand", "/settings/messaging"])]);
