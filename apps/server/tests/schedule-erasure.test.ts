@@ -62,7 +62,9 @@ const sources = {
         // Two addresses the contact no longer has: only their digests are kept.
         retainedDigests: async () => ({ ok: true, value: [{ kind: 'email', identifierDigest: 'old@example.test', keyVersion: 'v1' },
             { kind: 'phone', identifierDigest: '+14155550123', keyVersion: 'v1' }] }) },
-    addressDigest: ({ value }: { value: string }) => value.toLowerCase().replace(/[\s().-]/g, ''),
+    // Like the real digests: an email keeps its dots, a phone drops its spacing.
+    addressDigest: ({ kind, value }: { kind: string; value: string }) =>
+        kind === 'email' ? value.toLowerCase() : value.replace(/[\s().-]/g, ''),
     leads: { list: async () => ({ ok: true, value: { items: [{ manual: { name: 'Mark Hale' } }], cursor: null } }) },
     subjects: { answers: async () => ({ ok: true, value: [] }) },
 } as unknown as Pick<Parameters<typeof eraseScheduledMentions>[0], 'contacts' | 'leads' | 'subjects' | 'addressDigest'>;
