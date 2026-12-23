@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 import type { useT } from '@jini-ai/ui';
 import { useConnectorCatalog, useConnectorInstaller, type ConnectorUiPorts } from '@jini-ai/connectors/react';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
-import { bindStudioConnectorCatalog, bindStudioConnectorInstaller, connectorErrorText } from './connector-catalog-api.js';
+import { bindStudioConnectorCatalog, bindStudioConnectorInstaller } from './connector-catalog-api.js';
 
 type ConnectorPorts = Pick<ConnectorUiPorts, 'catalog' | 'installer'>;
 
@@ -16,7 +16,7 @@ const unavailablePorts: ConnectorPorts = {
 };
 
 /** The code in front of a connector failure is for the log, not for the screen. */
-const connectorCode = /^(?:CONNECTOR|OAUTH)_[A-Z_]+: /;
+const connectorCode = /^(?:CONNECTOR|OAUTH)_[A-Z0-9_]+: /;
 
 /** Keep the Jini page mounted while reporting an unavailable server capability. */
 export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPorts; t: ReturnType<typeof useT>; host?: { api: StudioApiPort; runtime: StudioRuntime } }) {
@@ -34,7 +34,8 @@ export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPo
     return () => window.removeEventListener('focus', refresh);
   }, [refresh]);
   const codedError = connectorCode.test(installation.error?.message ?? '') ? installation.error?.message : undefined;
-  useEffect(() => { if (codedError) console.warn('A connector request failed.', codedError); }, [codedError]);
+  useConnectorFailureLog({ message: codedError });
+  useConnectorFailureLog({ message: catalog.error?.message });
   const uiPorts: ConnectorUiPorts = {
     catalog: catalogPort,
     installer,
@@ -55,8 +56,7 @@ export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPo
       communityBadge: t('Community publisher'),
       emptyState: t('No connectors found.'),
       loadingState: t('Loading connectors…'),
-      errorState: connectorErrorText({ message: catalog.error?.message ?? t('The connector catalog is unavailable.'),
-        code: catalog.error && 'code' in catalog.error ? catalog.error.code : undefined, fallbackCode: 'CONNECTOR_REGISTRY_UNAVAILABLE' }),
+      errorState: catalog.error?.message.replace(connectorCode, '') ?? t('The connector catalog is unavailable.'),
       invalidUrl: t('Enter a valid HTTPS connector address.'),
       retryAction: t('Retry'),
       checkSignInAction: t('Check sign-in status'),
@@ -66,9 +66,14 @@ export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPo
   const recovery = installation.installed.filter(row => row.status === 'needs_auth' || !catalog.listings.some(listing => listing.remoteUrl === row.url))
     .map(row => ({ ...row, remove: () => { void installation.disconnect(row.id).catch(onInstallerFailure); } }));
   return { uiPorts, recovery, useCatalog: () => catalog, useInstaller: () => codedError ? { ...installation, failure: undefined } : installation,
-    failureText: codedError?.replace(connectorCode, ''), refresh, signInReady: latest?.status === 'needs_auth' && Boolean(latest.authUrl) };
+    failureText: codedError?.replace(connectorCode, ''), catalogFailed: catalog.status === 'error',
+    retry: () => { refresh(); catalog.reload(); }, signInReady: latest?.status === 'needs_auth' && Boolean(latest.authUrl) };
 }
 
+
+function useConnectorFailureLog({ message }: { message?: string }): void {
+  useEffect(() => { if (message) console.warn('A connector request failed.', message); }, [message]);
+}
 
 function onInstallerFailure(): void {
   // Jini stores the failure in the installer hook and exposes it back to the owner.

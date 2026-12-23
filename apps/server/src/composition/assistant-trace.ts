@@ -128,9 +128,8 @@ function observeTerminal({ recorder, tokens, event }: { recorder: Recorder; toke
     if (event.kind === 'error') recorder.observe({ type: 'error',
         message: terminalFailure(event)?.detail ?? 'Assistant run interrupted', code: 'unavailable' });
     if (usage && Object.values(usage).some(count => count !== undefined)) {
-        // Usage closes a CLI turn, so the stop reason has to be set first.
-        if (event.kind === 'ended') recorder.observe({ type: 'turn_end', stopReason: 'stop' });
-        recorder.observe({ type: 'usage', usage });
+        // Usage closes a CLI turn, and may be what opens it, so the stop reason travels with it.
+        recorder.observe({ type: 'usage', usage, ...(event.kind === 'ended' ? { stopReason: 'stop' } : {}) });
         tokens.add({ usage });
     }
     return cliRun;

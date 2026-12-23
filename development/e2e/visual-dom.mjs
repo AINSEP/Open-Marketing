@@ -8,7 +8,8 @@ export function inspectDom({ dark }) {
   // Internal identifiers: UUIDs, digests, the extension namespace, server job handlers
   // ("alerts.evaluate") and OM tool names ("om_jobs_list").
   const rawId = /\b(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9]{40,64}|io\.github\.ainsep\.[\w.-]+|(?:alerts|forms|creative|campaign|media|measure|organic|agent-plugin|jobs)\.[a-z][\w.-]*|om_[a-z0-9_]+)\b/i;
-  const allow = 'details, [data-e2e-fixture], [data-planned-sketch]';
+  // Diagnostics is where a person looks up what ran, so its table shows request, job and tool names as they are.
+  const allow = 'details, [data-e2e-fixture], [data-planned-sketch], .observability-table';
   const root = document.querySelector('main[data-agent-page]');
   if (!root) return ['Studio route has no main region'];
   if (viewport.scrollWidth > bounds.width + 2) problems.add('Document overflows horizontally');

@@ -288,6 +288,18 @@ it("shows one failed-load message with Try again, then the page once the read wo
   } finally { host.dispose(); }
 });
 
+it("keeps Settings open when the workspace could not be loaded", async () => {
+  const host = testStudio();
+  const api = { ...host.props.api, snapshot: async () => ({ ok: false, error: { code: "unavailable", message: "fixture", retryable: false } } as const) };
+  try {
+    render(createElement(Shell, { ...host.props, api }));
+    expect(await screen.findByText("Could not load the workspace.")).toBeDefined();
+    await act(async () => host.props.navigation.select({ target: "settings" }));
+    expect(await screen.findByRole("tab", { name: "Local access" })).toBeDefined();
+    expect(screen.queryByText("Could not load the workspace.")).toBeNull();
+  } finally { host.dispose(); }
+});
+
 it("replaces the local access choices with Try again while the setting cannot be read", async () => {
   const host = testStudio();
   let reads = 0;

@@ -692,8 +692,9 @@ it('passes on the CLI model and every token count the CLI reports', async () => 
  try {
   await f.runtime.startRun(f.request); await f.entered;
   await f.emitNative({ event: 'agent', data: { type: 'status', label: 'initializing', model: 'fixture-concrete' } });
-  await f.emitNative({ event: 'agent', data: { type: 'usage', usage: { input_tokens: 12, output_tokens: 3,
-   cache_read_input_tokens: 4, cache_creation_input_tokens: 0, thought_tokens: 2 } } });
+  // CLIs send counts the published event type does not list yet.
+  const usage = { input_tokens: 12, output_tokens: 3, cache_read_input_tokens: 4, cache_creation_input_tokens: 0, thought_tokens: 2 };
+  await f.emitNative({ event: 'agent', data: { type: 'usage', usage } });
   await f.emitText({ text: 'Done' }); await f.finish();
   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
   expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3, cacheReadTokens: 4,

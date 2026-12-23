@@ -63,7 +63,7 @@ function completeConnectorAction({ receipt }: { receipt?: Awaited<ReturnType<Non
 
 
 /** Preserve domain codes already present in OM error messages. */
-export function connectorErrorText({ message, code, fallbackCode }: { message: string; code?: unknown; fallbackCode: string }): string {
+function connectorErrorText({ message, code, fallbackCode }: { message: string; code?: unknown; fallbackCode: string }): string {
   if (/^(?:CONNECTOR|OAUTH)_[A-Z0-9_]+: /.test(message)) return message;
   const domainCode = typeof code === 'string' && /^(?:CONNECTOR|OAUTH)_[A-Z0-9_]+$/.test(code) ? code : undefined;
   return (domainCode ?? fallbackCode) + ': ' + message;
