@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import type { useT } from '@jini-ai/ui';
-import { useConnectorCatalog, useConnectorInstaller, type ConnectorUiPorts } from '@jini-ai/connectors/react';
+import { useConnectorCatalog, useConnectorInstaller, type ConnectorErrorText, type ConnectorUiPorts } from '@jini-ai/connectors/react';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { bindStudioConnectorCatalog, bindStudioConnectorInstaller } from './connector-catalog-api.js';
 
@@ -19,10 +19,10 @@ const unavailablePorts: ConnectorPorts = {
 const connectorCode = /^(?:CONNECTOR|OAUTH)_[A-Z0-9_]+: /;
 
 /** Say what the server said, in place of Jini's general sentence. Jini shows the code beside it. */
-function connectorErrorWords(_code: string, failure: Error): string | undefined {
+const connectorErrorWords: ConnectorErrorText = (_code, failure) => {
   const messages = [failure.cause instanceof Error ? failure.cause.message : '', failure.message];
   return messages.find(message => connectorCode.test(message))?.replace(connectorCode, '');
-}
+};
 
 /** Keep the Jini page mounted while reporting an unavailable server capability. */
 export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPorts; t: ReturnType<typeof useT>; host?: { api: StudioApiPort; runtime: StudioRuntime } }) {
