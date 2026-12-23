@@ -9,10 +9,10 @@ import { PluginLogo } from '../../shared/ui/index.js';
 import { RetryButton } from '../../shared/ui/RetryButton.js';
 import { cardFields, submitOAuthClient } from '../../shared/integrations/credential-form.js';
 import { loadFailure, useApiKeysDialog, useKeyForm } from './ApiKeysDialog.hooks.js';
-import type { KeysHost, UpdateKey } from './ApiKeysDialog.hooks.js';
+import type { FailedKeysRow, KeysHost, UpdateKey } from './ApiKeysDialog.hooks.js';
 import { useFilledForm } from '../../shared/integrations/filled-form.hooks.js';
 import { pluginDisplayName } from './api-keys.rules.js';
-import type { KeyCard, KeysRow, KeysRowFailure } from './api-keys.rules.js';
+import type { KeyCard, KeysRow } from './api-keys.rules.js';
 
 type RowProps = KeysHost & { row: KeysRow; update: UpdateKey };
 type FormProps = Omit<RowProps, 'row'> & { row: KeyCard };
@@ -29,7 +29,7 @@ export function ApiKeysDialog(props: KeysHost & { close(): void; leave(): void }
         {dialog.message === loadFailure && <RetryButton onRetry={dialog.reload} />}
         <ul>
           {dialog.rows.map(renderRow.bind(null, { ...props, update: dialog.update }))}
-          {dialog.failures.map(renderFailedRow.bind(null, dialog.retryRow))}
+          {dialog.failures.map(renderFailedRow)}
           {dialog.pending.map(renderPendingRow)}
         </ul>
       </div> }]} />
@@ -41,17 +41,16 @@ function renderPendingRow(plugin: AddonSummary) {
   return <li key={plugin.id} aria-busy="true"><h3>{pluginDisplayName({ plugin })}</h3><span className="om-keys-skeleton" aria-hidden="true" /></li>;
 }
 
-type Retry = (plugin: AddonSummary) => Promise<void>;
-function renderFailedRow(retry: Retry, failure: KeysRowFailure) {
-  return <FailedRow key={failure.plugin.id} {...failure} retry={retry} />;
+function renderFailedRow(failure: FailedKeysRow) {
+  return <FailedRow key={failure.plugin.id} {...failure} />;
 }
 
-function FailedRow({ plugin, retry }: KeysRowFailure & { retry: Retry }) {
+function FailedRow({ plugin, retry }: FailedKeysRow) {
   const t = useT();
   return <li>
     <h3>{pluginDisplayName({ plugin })}</h3>
     <p role="status">{t('Credential status could not be loaded.')}</p>
-    <RetryButton onRetry={() => { void retry(plugin); }} />
+    <RetryButton onRetry={retry} />
   </li>;
 }
 

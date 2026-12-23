@@ -9,6 +9,7 @@ import { compareRows, readKeysCatalog, refreshKeyStatus, saveKey, settleKeysRow 
 import type { KeyCard, KeysApi, KeysRow, KeysRowFailure, KeysRowResult } from './api-keys.rules.js';
 
 export type UpdateKey = (row: KeyCard) => void;
+export type FailedKeysRow = KeysRowFailure & { retry(): void };
 export type KeysHost = { api: StudioApiPort; runtime: StudioRuntime };
 type Catalog = { rows: KeysRow[]; failures: KeysRowFailure[]; pending: AddonSummary[]; message: string };
 export const loadFailure = 'API keys could not be loaded.';
@@ -80,7 +81,8 @@ export function useApiKeysDialog(required: KeysHost & { close(): void }) {
     ...current, rows: current.rows.map(row => row.plugin.id === updated.card.pluginId
       ? { ...row, cards: row.cards.map(item => item.card.target === updated.card.target ? updated : item) } : row).sort(compareRows),
   }));
-  return { ...modal, keyDown, update, reload, retryRow, ...catalog };
+  const failures: FailedKeysRow[] = catalog.failures.map(failure => ({ ...failure, retry: () => { void retryRow(failure.plugin); } }));
+  return { ...modal, keyDown, update, reload, ...catalog, failures };
 }
 
 export function useKeyForm(required: KeysHost & { addons: KeysApi; row: KeyCard; update: UpdateKey }) {
