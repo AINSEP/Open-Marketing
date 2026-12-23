@@ -34,7 +34,7 @@ export const coverage = {
     'voice-over': 'soon', translators: 'soon', 'social-media': 'soon', 'media-buyers': 'soon' }],
   '/marketplace/plugins': [['25'], { plugins: 'soon', 'agent-plugins': 'soon' }],
   '/connect': [['25', '82-connectors', '82-gmail'], {}],
-  '/video-edit': [['25'], {}],
+  '/vidcut': [['25'], {}],
   '/calendar': [['25'], {}],
   '/audience': [['25', '79-audience'], {}],
   '/inbox': [['25'], {}],

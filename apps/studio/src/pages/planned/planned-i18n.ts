@@ -15,7 +15,7 @@ export const plannedI18n = {
     "Soon": "Pronto",
     "This page is not open yet.": "Esta página aún no está abierta.",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "Tus contactos, clientes potenciales y clientes.",
   },
   "id": {
@@ -31,7 +31,7 @@ export const plannedI18n = {
     "Soon": "Segera",
     "This page is not open yet.": "Halaman ini belum dibuka.",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "Kontak, prospek, dan pelanggan Anda.",
   },
   "de": {
@@ -47,7 +47,7 @@ export const plannedI18n = {
     "Soon": "Bald",
     "This page is not open yet.": "Diese Seite ist noch nicht geöffnet.",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "Deine Kontakte, Leads und Kunden.",
   },
   "zh-CN": {
@@ -63,7 +63,7 @@ export const plannedI18n = {
     "Soon": "即将推出",
     "This page is not open yet.": "此页面尚未开放。",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "你的联系人、潜在客户和客户。",
   },
   "zh-TW": {
@@ -79,7 +79,7 @@ export const plannedI18n = {
     "Soon": "即將推出",
     "This page is not open yet.": "此頁面尚未開放。",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "你的聯絡人、潛在客戶和客戶。",
   },
   "pt-BR": {
@@ -95,7 +95,7 @@ export const plannedI18n = {
     "Soon": "Em breve",
     "This page is not open yet.": "Esta página ainda não está aberta.",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "Seus contatos, leads e clientes.",
   },
   "ru": {
@@ -111,7 +111,7 @@ export const plannedI18n = {
     "Soon": "Скоро",
     "This page is not open yet.": "Эта страница ещё не открыта.",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "Ваши контакты, лиды и клиенты.",
   },
   "fa": {
@@ -127,7 +127,7 @@ export const plannedI18n = {
     "Soon": "به‌زودی",
     "This page is not open yet.": "این صفحه هنوز باز نشده است.",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "مخاطبان، سرنخ‌ها و مشتریان شما.",
   },
   "ar": {
@@ -143,7 +143,7 @@ export const plannedI18n = {
     "Soon": "قريبًا",
     "This page is not open yet.": "هذه الصفحة غير متاحة بعد.",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "جهات اتصالك والعملاء المحتملون والعملاء.",
   },
   "ja": {
@@ -159,7 +159,7 @@ export const plannedI18n = {
     "Soon": "近日公開",
     "This page is not open yet.": "このページはまだ開かれていません。",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "コンタクト、リード、顧客をまとめて確認できます。",
   },
   "ko": {
@@ -175,7 +175,7 @@ export const plannedI18n = {
     "Soon": "곧 제공",
     "This page is not open yet.": "이 페이지는 아직 열리지 않았습니다.",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "연락처, 리드, 고객을 한곳에서 봅니다.",
   },
   "pl": {
@@ -191,7 +191,7 @@ export const plannedI18n = {
     "Soon": "Wkrótce",
     "This page is not open yet.": "Ta strona nie jest jeszcze otwarta.",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "Twoje kontakty, leady i klienci.",
   },
   "hu": {
@@ -207,7 +207,7 @@ export const plannedI18n = {
     "Soon": "Hamarosan",
     "This page is not open yet.": "Ez az oldal még nincs megnyitva.",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "A kapcsolataid, érdeklődőid és ügyfeleid.",
   },
   "fr": {
@@ -223,7 +223,7 @@ export const plannedI18n = {
     "Soon": "Bientôt",
     "This page is not open yet.": "Cette page n’est pas encore ouverte.",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "Vos contacts, prospects et clients.",
   },
   "uk": {
@@ -239,7 +239,7 @@ export const plannedI18n = {
     "Soon": "Незабаром",
     "This page is not open yet.": "Ця сторінка ще не відкрита.",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "Ваші контакти, ліди та клієнти.",
   },
   "tr": {
@@ -255,7 +255,7 @@ export const plannedI18n = {
     "Soon": "Yakında",
     "This page is not open yet.": "Bu sayfa henüz açık değil.",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "Kişileriniz, potansiyel müşterileriniz ve müşterileriniz.",
   },
   "th": {
@@ -271,7 +271,7 @@ export const plannedI18n = {
     "Soon": "เร็วๆ นี้",
     "This page is not open yet.": "หน้านี้ยังไม่เปิดให้ใช้งาน",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "รายชื่อติดต่อ ลีด และลูกค้าของคุณ",
   },
   "it": {
@@ -287,7 +287,7 @@ export const plannedI18n = {
     "Soon": "Presto",
     "This page is not open yet.": "Questa pagina non è ancora aperta.",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "I tuoi contatti, lead e clienti.",
   },
   "hi": {
@@ -303,7 +303,7 @@ export const plannedI18n = {
     "Soon": "जल्द",
     "This page is not open yet.": "यह पेज अभी खुला नहीं है।",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "आपके संपर्क, लीड और ग्राहक।",
   },
   "ur": {
@@ -319,7 +319,7 @@ export const plannedI18n = {
     "Soon": "جلد",
     "This page is not open yet.": "یہ صفحہ ابھی کھلا نہیں ہے۔",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "آپ کے رابطے، لیڈز اور گاہک۔",
   },
   "bn": {
@@ -335,7 +335,7 @@ export const plannedI18n = {
     "Soon": "শীঘ্রই",
     "This page is not open yet.": "এই পৃষ্ঠাটি এখনও খোলা হয়নি।",
     "Turn raw video into a clean cut, without the pauses and mistakes.": "Turn raw video into a clean cut, without the pauses and mistakes.",
-    "Video edit": "Video edit",
+    "VidCut": "VidCut",
     "Your contacts, leads and customers.": "আপনার কন্টাক্ট, লিড ও গ্রাহক।",
   },
 } as const satisfies Readonly<Record<Exclude<Locale, 'en'>, Readonly<Record<string, string>>>>;

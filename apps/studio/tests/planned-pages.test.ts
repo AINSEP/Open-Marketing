@@ -13,7 +13,7 @@ import { currentRoute } from '../src/shared/ui/route-location.js';
 afterEach(cleanup);
 
 const pages = [
-  { target: '/video-edit', label: 'Video edit', group: 'CREATE', description: 'Turn raw video into a clean cut, without the pauses and mistakes.' },
+  { target: '/vidcut', label: 'VidCut', group: 'CREATE', description: 'Turn raw video into a clean cut, without the pauses and mistakes.' },
   { target: '/inbox', label: 'Inbox', group: 'AUDIENCE', description: 'Comments, messages and replies in one place.' },
 ] as const;
 

@@ -34,7 +34,7 @@ it("preserves old navigation and adds explicit addon paths for Studio", () => {
 });
 
 it("lets assistant navigation open every Studio page, including Browser and Marketplace", () => {
- for (const target of ["browser", "appearance", "observability", "/marketplace/creators", "/marketplace/plugins", "/addons/skills", "/connect", "/calendar", "/audience", "/video-edit", "/inbox", "/slides", "/automations", "/reports", "/settings/forms", "/settings/brand", "/settings/messaging"]) {
+ for (const target of ["browser", "appearance", "observability", "/marketplace/creators", "/marketplace/plugins", "/addons/skills", "/connect", "/calendar", "/audience", "/vidcut", "/inbox", "/slides", "/automations", "/reports", "/settings/forms", "/settings/brand", "/settings/messaging"]) {
   expect(navigationActionSchema.parse({ kind: "navigate", actionId: "nav", target }).target).toBe(target);
  }
  expect(navigationActionSchema.safeParse({ kind: "navigate", actionId: "nav", target: "/marketplace/unknown" }).success).toBe(false);
