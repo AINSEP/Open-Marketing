@@ -130,6 +130,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
 
   async function screenshot(input: { tab: TabState; request: Extract<BrowserLookRequest, { op: "screenshot" }> }): Promise<Outcome<BrowserLookResult>> {
     const { tab, request } = input;
+    const generation = tab.generation;
     const resolved = await Promise.all(request.mask.map(ref => locate({ tab, ref })));
     const masks = [];
     for (const found of resolved) {
@@ -143,6 +144,8 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
       if (!target.ok) return target;
       bytes = await target.value.locator.screenshot(options);
     } else bytes = await tab.page.screenshot({ ...options, fullPage: request.fullPage });
+    // Mask refs belong to the page that was inspected, so a concurrent navigation invalidates the image.
+    if (tab.generation !== generation) return browserRefusal({ reason: "stale_ref", detail: "The page changed during capture. Take a fresh snapshot." });
     return ok({ value: { op: "screenshot", image: { mime: "image/png", bytes: new Uint8Array(bytes) }, screenshotId: "shot-" + input.tab.tabId + "-" + input.tab.generation } });
   }
 
