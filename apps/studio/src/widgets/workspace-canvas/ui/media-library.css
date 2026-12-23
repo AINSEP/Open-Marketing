@@ -69,3 +69,22 @@
   --jini-lightbox-media-max-w:calc(100vw - var(--jini-dock-width, 0px) - var(--jini-lightbox-edge) * 2);
 }
 .media-batch-choices { display: grid; gap: .5rem; max-height: 14rem; overflow: auto; margin-block: .5rem; }
+
+/* Jini's library ships no stylesheet, so the parts Studio shows are laid out here. */
+.media-library .jini-empty-state { padding:var(--jini-space-6); text-align:center; color:var(--jini-text-muted) }
+.media-library .jini-media-folder-bar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3) }
+.media-library .jini-media-folder-bar > nav,.media-library .jini-media-folder-bar > form { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-2); min-width:0 }
+.media-library .jini-media-folder-bar button { overflow-wrap:anywhere }
+.media-library .jini-media-folder-bar select { max-width:min(100%, 16rem) }
+.media-library .jini-media-folder-popover[open] { display:flex; flex-wrap:wrap; gap:var(--jini-space-2) }
+.media-library .jini-media-card-placeholder,.media-library .jini-media-card-placeholder-link { display:grid; place-items:center; gap:var(--jini-space-2); padding:var(--jini-space-3); color:var(--jini-text-muted); text-align:center; overflow-wrap:anywhere }
+/* The editor opens in a portal, outside .media-library. */
+.jini-media-edit-dialog { inline-size:min(32rem,calc(100% - var(--jini-space-6))); max-block-size:calc(100% - var(--jini-space-6)); padding:var(--jini-space-5); overflow:auto; overflow-wrap:anywhere }
+.jini-media-edit-modal-body,.jini-media-edit-modal-body .jini-field-group,.jini-media-edit-modal-body .jini-field { display:flex; flex-direction:column; gap:var(--jini-space-3); min-width:0 }
+.jini-media-edit-modal-body .jini-field { gap:var(--jini-space-1) }
+.jini-media-edit-modal-body .jini-field-group-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(10rem,1fr)); gap:var(--jini-space-3) }
+.jini-media-edit-modal-body .jini-field-readonly-row { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-2); min-width:0 }
+.jini-media-edit-modal-body .jini-field-mono { font-family:var(--jini-font-mono,monospace); font-size:var(--jini-font-size-sm) }
+.jini-media-edit-modal-body .jini-field-readonly { flex:1; min-width:0; color:var(--jini-text-muted); overflow-wrap:anywhere }
+.jini-media-edit-modal-body .jini-field-error { color:var(--jini-danger); margin:0 }
+.jini-media-edit-modal-body .jini-media-replace-controls,.jini-media-edit-modal-body .jini-editor-actions { display:flex; flex-wrap:wrap; gap:var(--jini-space-2); align-items:center; justify-content:space-between }
