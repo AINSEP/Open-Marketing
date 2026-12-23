@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { browserSpanBatchSchema, type BrowserSpan } from '@open-marketing/contracts';
 import { createStudioObservability, startBrowserTelemetry, tracedFetch } from '../src/shared/observability/index.js';
+import { watchWebVitals } from '../src/shared/observability/web-vitals.js';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); document.body.innerHTML = ''; });
 
@@ -31,7 +32,7 @@ it('times an API call, sends its own traceparent and never a query', async () =>
 it('puts calls made while a page opens into the page trace', async () => {
   const { spans, observability } = setup();
   const traced = tracedFetch({ send: (async () => new Response('')) as typeof fetch, base: 'http://localhost/', observability });
-  const page = observability.openPage({ page: 'reports', startedAt: observability.now() });
+  const page = observability.openPage({ page: 'reports', startedAt: observability.now() }, { documentLoad: true });
   const call = traced('/api/reports');
   expect(page.pending()).toBe(1);
   await call;
@@ -154,4 +155,27 @@ it('records a timed out call as a timeout and a left one as aborted', () => {
   end({ error: 'timeout' });
   observability.flush();
   expect(spans.map(span => span.outcome)).toEqual(['aborted', 'timeout', 'timeout']);
+});
+
+it('gives load timings to the document load only and counts layout shift for each page on its own', () => {
+  const report = new Map<string, (entries: object[]) => void>();
+  class Observer {
+    constructor(private readonly take: (list: { getEntries(): object[] }) => void) {}
+    observe({ type }: { type: string }) { report.set(type, entries => this.take({ getEntries: () => entries })); }
+    disconnect() {}
+  }
+  const { spans, observability } = setup();
+  const origin = window.performance.timeOrigin;
+  watchWebVitals({ host: { PerformanceObserver: Observer, performance: { timeOrigin: origin } } as unknown as Window & typeof globalThis, observability });
+  const shift = (value: number) => report.get('layout-shift')!([{ startTime: observability.now() - origin + 1, value, hadRecentInput: false }]);
+  const load = observability.openPage({ page: 'reports', startedAt: Math.round(origin) }, { documentLoad: true });
+  report.get('largest-contentful-paint')!([{ startTime: 40 }]);
+  shift(0.25);
+  load.end({ outcome: 'ok', endedAt: observability.now() });
+  const next = observability.openPage({ page: 'office', startedAt: observability.now() });
+  report.get('largest-contentful-paint')!([{ startTime: 25_000 }]);
+  shift(0.125);
+  next.end({ outcome: 'ok', endedAt: observability.now() });
+  observability.flush();
+  expect(spans.map(span => span.name === 'page.open' && span.vitals)).toEqual([{ lcpMs: 40, cls: 0.25 }, { cls: 0.125 }]);
 });

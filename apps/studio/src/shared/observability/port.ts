@@ -9,6 +9,8 @@ import { createSpanDelivery } from './delivery.js';
 const maxMs = 3_600_000;
 /** A finished page open waits this long for late vitals, then is sent. */
 const holdMs = 5000;
+/** The browser measures these once, from when the document was asked for. They say nothing about a page opened later. */
+const documentLoadOnly: ReadonlySet<string> = new Set(['ttfbMs', 'fcpMs', 'lcpMs']);
 interface SpanIds { readonly traceId: string; readonly spanId: string }
 interface OpenPage extends SpanIds { pending: number }
 type Outcome = BrowserSpan['outcome'];
@@ -21,7 +23,10 @@ export interface PageSpan {
 export interface StudioObservability extends ObservabilityPort {
   /** Epoch milliseconds from the page's monotonic clock. */
   now(): number;
-  openPage(required: { page: string; startedAt: number }): PageSpan;
+  /** `documentLoad` marks the open that the browser's own load timings belong to. */
+  openPage(required: { page: string; startedAt: number }, optional?: { documentLoad?: boolean }): PageSpan;
+  /** When the latest page open started, or 0 before the first one. */
+  pageStartedAt(): number;
   flush(): void;
 }
 
@@ -46,6 +51,7 @@ export function createStudioObservability(required: { host: Window; send: typeof
   let held: Extract<BrowserSpan, { name: 'page.open' }> | undefined;
   let holdTimer: number | undefined;
   let vitals: BrowserVitals = {};
+  let latest = { startedAt: 0, documentLoad: false };
   const now = (): number => Math.round(host.performance.timeOrigin + host.performance.now());
   const elapsed = (input: { startedAt: number; endedAt: number }): number => Math.min(maxMs, Math.max(0, input.endedAt - input.startedAt));
   const hex = (input: { bytes: number }): string =>
@@ -88,15 +94,18 @@ export function createStudioObservability(required: { host: Window; send: typeof
     /** `counter` values add up (long tasks); the others keep the largest value seen. */
     metric({ name, value }, options) {
       const key = name as keyof BrowserVitals;
+      if (documentLoadOnly.has(key) && !latest.documentLoad) return;
       const before = vitals[key] ?? 0;
       const next = options?.kind === 'counter' ? before + value : Math.max(before, value);
       vitals = { ...vitals, [key]: Math.min(key === 'cls' ? 100 : maxMs, next) };
     },
     activeTraceparent: () => active && traceparent(active),
     now,
-    openPage({ page: label, startedAt }) {
+    pageStartedAt: () => latest.startedAt,
+    openPage({ page: label, startedAt }, { documentLoad = false } = {}) {
       release();
       vitals = {};
+      latest = { startedAt, documentLoad };
       const opened: OpenPage = { ...ids({ traceId: undefined }), pending: 0 };
       page = opened;
       let done = false;
