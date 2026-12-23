@@ -255,7 +255,7 @@ it('disables unanswered approval at the exact expiry without writing a decision'
   expect(choices().disabled).toBe(false);
   act(() => f.host.advance({ ms: 1 }));
   expect({ disabled: choices().disabled, status: decisionStatus() }).toEqual({
-    disabled: true, status: 'Expired · request a fresh server card',
+    disabled: true, status: 'This request expired before anyone answered. You can ask the assistant again.',
   });
   await userEvent.setup().click(choice({ name: 'Allow' }));
   expect(f.receipts).toEqual([]);

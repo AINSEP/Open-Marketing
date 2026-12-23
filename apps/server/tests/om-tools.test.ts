@@ -725,14 +725,16 @@ it('cancellation and expiry void cards before a late owner answer can execute', 
     }
 });
 
-it('returns expired for a linked managed card after cleanup with zero dispatch', async () => {
+it('keeps an expired card readable and unanswerable after cleanup with zero dispatch', async () => {
     const f = fixture({});
     value({ result: await f.tools.dispatch({ context: agent, call: f.call }) });
     const lookup = { context: owner, operationId: f.call.operationId };
     const card = value({ result: await f.tools.card(lookup) })!;
     f.advance();
     expect(await f.tools.card(lookup)).toEqual({ ok: true, value: null });
-    expect(await f.services.confirmations.get({ context: owner, cardId: card.cardId })).toEqual({ ok: true, value: null });
+    const kept = value({ result: await f.services.confirmations.get({ context: owner, cardId: card.cardId, includeDecision: true }) });
+    expect(kept).toMatchObject({ cardId: card.cardId, expiresAt: card.expiresAt });
+    expect(kept).not.toHaveProperty('decision');
 
     const response: ApprovalResponse = { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' };
     const answer = { context: owner, approver: f.services.approver!, response };

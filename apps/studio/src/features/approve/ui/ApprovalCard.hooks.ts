@@ -112,7 +112,7 @@ function useApprovalSession({ api, runtime, sample }: ApprovalCardProps): boolea
 
 function statusText(required: { status: CardStatus | 'signed_out'; expired: boolean; sample: boolean; t: ReturnType<typeof useApprovalText> }): string {
   const { t } = required;
-  if (required.expired && required.status === "pending") return t('Expired · request a fresh server card');
+  if (required.expired && required.status === "pending") return t('This request expired before anyone answered. You can ask the assistant again.');
   switch (required.status) {
     case "recorded": return required.sample ? t('Choice recorded in preview · no external call ran') : t('Choice recorded · awaiting the server action result');
     case "done": return t('Choice recorded · the server action finished');

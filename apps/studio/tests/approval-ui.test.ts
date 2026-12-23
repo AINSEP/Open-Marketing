@@ -37,7 +37,7 @@ it("choices record honestly and expire at the injected clock deadline", async ()
   expect(screen.getByRole<HTMLFieldSetElement>("group", { name: "Approval choices" }).disabled).toBe(true);
   cleanup(); render(createElement(ApprovalCard, { card, api, runtime: timer.runtime, sample: true }));
   await act(async () => { timer.advance({ ms: 900000 }); });
-  expect(screen.getByText("Expired · request a fresh server card")).toBeDefined();
+  expect(screen.getByText("This request expired before anyone answered. You can ask the assistant again.")).toBeDefined();
   expect(screen.getByRole<HTMLFieldSetElement>("group", { name: "Approval choices" }).disabled).toBe(true);
 });
 

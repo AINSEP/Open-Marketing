@@ -222,8 +222,9 @@ export function createMemoryConfirmationExchange(required: { clock: ClockPort; i
    if (!validContext(input)) return failure({ message: "Revocation requires scoped authority" });
    const stored = cards.get(input.cardId);
    if (!stored || scopeKey({ context: stored.context }) !== scopeKey(input)) return success({ value: undefined });
+   // With retainDecision, an unanswered card that already expired stays readable so the chat can say so. It cannot be answered.
    if (input.retainDecision && stored.answer) stored.card = { ...stored.card, expiresAt: 0 };
-   else cards.delete(input.cardId);
+   else if (!input.retainDecision || stored.card.expiresAt > required.clock.now({})) cards.delete(input.cardId);
    return success({ value: undefined });
   },
   reset() { cards.clear(); },
