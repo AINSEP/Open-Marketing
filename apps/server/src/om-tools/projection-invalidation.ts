@@ -2,8 +2,11 @@ import { campaignActivationName, localAccessSetTool, type CallContext } from '@o
 import type { ToolOperationStore } from '../tool-operations.js';
 import type { StoredToolOperation } from '../om-tool-types.js';
 
-export type WorkspaceProjection = 'campaigns' | 'brand' | 'local-access' | 'media';
-const brandWrites = new Set(['om_brand_save_draft', 'om_brand_confirm']);
+export type WorkspaceProjection = 'campaigns' | 'brand' | 'local-access' | 'media' | 'language';
+const completedWrites = new Map<string, WorkspaceProjection>([
+    [localAccessSetTool, 'local-access'], ['om_brand_save_draft', 'brand'], ['om_brand_confirm', 'brand'],
+    ['om_workspace_language_set', 'language'],
+]);
 const campaignWrites = new Set(['om_campaign_create_paused', 'om_campaign_save_local', 'om_campaign_deploy_paused',
     'om_campaign_update', 'om_campaign_duplicate', 'om_campaign_delete', 'om_campaign_pause', campaignActivationName, 'om_campaign_reconcile_deployment']);
 const mediaWrites = new Set(['media_import_from_url', 'om_media_import', 'om_media_update_details', 'om_media_trash', 'om_media_restore']);
@@ -23,8 +26,8 @@ export function withProjectionInvalidation(required: { store: ToolOperationStore
         const { status } = input.operation.state;
         const saved = await required.store.save(input);
         if (!saved.ok) return saved;
-        if (status === 'completed' && name === localAccessSetTool) required.changed({ context: input.context, projection: 'local-access' });
-        if (status === 'completed' && brandWrites.has(name)) required.changed({ context: input.context, projection: 'brand' });
+        const projection = status === 'completed' ? completedWrites.get(name) : undefined;
+        if (projection) required.changed({ context: input.context, projection });
         if ((status === 'completed' && campaignWrites.has(name)) || (status === 'cancelled' && name === 'om_campaign_deploy_paused'))
             required.changed({ context: input.context, projection: 'campaigns' });
         if (savedMedia({ name, state: input.operation.state })) required.changed({ context: input.context, projection: 'media' });

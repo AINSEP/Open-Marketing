@@ -67,3 +67,15 @@ it('tells an open Media page to reload after a tool saves media, including an ap
     await save({ name: 'mcp_vendor_job_status', state: { status: 'completed', operationId: 's', output: { saved: 'elsewhere' } } });
     expect(changed.mock.calls.map(([input]) => input.projection)).toEqual(['media', 'media']);
 });
+
+it('sends a language change only after a completed language save', async () => {
+    const changed = vi.fn();
+    const inner = { save: async () => ({ ok: true as const, value: undefined }) } as unknown as ToolOperationStore;
+    const store = withProjectionInvalidation({ store: inner, changed });
+    for (const status of ['pending', 'completed']) {
+        await store.save({ context: owner, operation: {
+            call: { name: 'om_workspace_language_set' }, state: { status },
+        } as unknown as StoredToolOperation });
+    }
+    expect(changed.mock.calls).toEqual([[{ context: owner, projection: 'language' }]]);
+});

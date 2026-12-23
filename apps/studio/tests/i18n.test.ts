@@ -79,6 +79,56 @@ it.each([
   } finally { await studio.stop(); }
 }, 30_000);
 
+it('reloads the saved language after a frontend notification and keeps it on a failed read', async () => {
+  const { runtime } = testRuntime();
+  const api = createSampleStudioApi({ runtime });
+  const read = vi.fn(api.workspaceLanguage!);
+  const source = new EventTarget();
+  const root = document.createElement('div');
+  document.body.append(root);
+  window.location.hash = '#settings?tab=language';
+  const words = readyWords();
+  const load = vi.fn(words.load);
+  const app = createStudioApp({
+    root: createRoot(root), api: { ...api, workspaceLanguage: read }, words: { ...words, load },
+    runtime, browser: browserRoutes({ host: window }), doc: document,
+    frontend: { root, reducedMotion: () => true, scroll: vi.fn(), transport: {
+      baseUrl: '', openStream: () => ({ addEventListener: source.addEventListener.bind(source) as EventSource['addEventListener'], close() {} }),
+    } },
+  });
+  const send = (frame: Record<string, unknown>) => source.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(frame) }));
+  const refresh = () => send({ type: 'projection-changed', frontendSessionId: 'studio', projection: 'language' });
+  try {
+    await act(async () => {
+      app.start();
+      send({ type: 'attached', sessionId: 'studio', bindToken: 'fixture' });
+    });
+    expect(document.documentElement.lang).toBe('en');
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await api.setWorkspaceLanguage!({ locale: 'ar' });
+    const pending = Promise.withResolvers<void>();
+    load.mockImplementationOnce(async choice => { await pending.promise; await words.load(choice); });
+    await act(async () => { refresh(); });
+    expect(load).toHaveBeenLastCalledWith({ locale: 'ar' });
+    expect(document.documentElement.lang).toBe('en');
+    await act(async () => { pending.resolve(); });
+    expect(document.documentElement.lang).toBe('ar');
+
+    await api.setWorkspaceLanguage!({ locale: 'en' });
+    read.mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Fixture read failed', retryable: true } });
+    await act(async () => { refresh(); });
+    expect(document.documentElement.lang).toBe('ar');
+    expect(screen.getByRole('alert')).toBeDefined();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: studioDictionaries.ar['Try again'] })); });
+    expect(document.documentElement.lang).toBe('en');
+    expect(screen.queryByRole('alert')).toBeNull();
+  } finally {
+    await act(async () => app.stop());
+    root.remove();
+  }
+});
+
 it('waits for the workspace language before painting and aborts it when Studio stops', async () => {
   const { runtime } = testRuntime();
   const api = createSampleStudioApi({ runtime });
