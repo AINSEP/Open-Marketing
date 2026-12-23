@@ -260,6 +260,12 @@ it('P8 announces an empty file listing and offers no phantom file to select', as
   expect(modal.queryByRole('note')).toBeNull();
 });
 
+it('opens package files outside the page card, so a blurred card cannot trap it', async () => {
+  render(createElement(PluginsPage, { ...fixture({ list: pluginList({ items: [addOn] }) }) }));
+  const dialog = await inspect(userEvent.setup());
+  expect(dialog.getByRole('button', { name: 'Close' }).closest('.settings-card')).toBeNull();
+});
+
 it('reloads the open package files dialog when Studio reconnects', async () => {
   type ReadFiles = NonNullable<Addons['packageFiles']>;
   const packageFiles = vi.fn<ReadFiles>()

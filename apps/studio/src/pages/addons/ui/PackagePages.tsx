@@ -8,6 +8,7 @@ import { LoadFailure } from '../../../shared/ui/LoadFailure.js';
 import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
 /** Three named routes share the owner package list and upload controls. */
+import { createPortal } from 'react-dom';
 import { usePackages, usePackageRow, usePackageModal, usePackageInspection } from '../model/packages.hooks.js';
 import type { InstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
 import { addonDescriptionKey, addonName } from '../model/presentation.rules.js';
@@ -189,10 +190,11 @@ function PackageFiles(props: { inspection: ReturnType<typeof usePackages>['inspe
   const modal = usePackageModal();
   const { addon } = files;
   if (!addon) return null;
-  return <div ref={modal.ref} onKeyDown={modal.keyDown} data-agent-selection="dialog" data-agent-selection-id={addon.id}>
+  // On the body, so a card with blur or transform cannot trap the fixed dialog inside itself.
+  return createPortal(<div ref={modal.ref} onKeyDown={modal.keyDown} data-agent-selection="dialog" data-agent-selection-id={addon.id}>
     <PreviewModalShell useTHook={useT} className="package-files-modal" title={t('{name} package files', { name: addon.name })} onClose={files.close} headerExtras={<CodeWrapToggle wrap={files.wrap} onToggle={files.toggleWrap} t={t} agentHandleId="addons-file-wrap" />} views={[{ id: 'files', label: t('Package files'), custom:
       <PackageFileBrowser files={files} showSkills={props.showSkills && addon.kind === 'agent-plugin'} /> }]} />
-  </div>;
+  </div>, document.body);
 }
 
 function PackageFileBrowser({ files, showSkills }: { files: ReturnType<typeof usePackageInspection>; showSkills?: boolean }) {

@@ -1002,7 +1002,7 @@ select.jini-select.jini-input {
 .package-file-browser .package-folder { margin:0 }
 @media (max-width: 600px) {
   .package-file-browser { flex-direction:column }
-  .package-file-browser nav { flex:0 1 35%; min-height:0; border-right:0; border-bottom:var(--jini-border-width) solid var(--jini-panel-border) }
+  .package-file-browser nav { flex:0 1 auto; max-height:35%; min-height:0; padding-right:var(--jini-space-8); border-right:0; border-bottom:var(--jini-border-width) solid var(--jini-panel-border) }
   .package-file-browser section { min-height:0 }
   .package-file-header { flex-wrap:wrap }
   .package-file-header h3 { padding-right:0 }
