@@ -110,7 +110,7 @@ Don't use when: You want to resume a saved chat — use om_conversations_open in
 Arguments: Omit seed for a blank chat. To split a chat, pass seed with a title and the earlier excerpts. The authenticated session determines the workspace.
 Returns: The new chat summary and conversationId. A run-bound call also returns a navigation request.
 Side effects: Creates a chat, blank or starting with the excerpts, and requests navigation if called from a run. Older chats are retained.
-Fails when: The conversation service cannot create a new chat (unavailable)`, policy: 'write', schema: z.strictObject({ seed: conversationSeedSchema.optional() }), ownerRoute: 'createConversation',
+Fails when: The conversation service cannot create a new chat (unavailable)`, policy: 'write', schema: z.strictObject({ seed: conversationSeedSchema.optional().describe('Title and earlier excerpts for the new chat, when splitting a long one.') }), ownerRoute: 'createConversation',
             invoke: async ({ context, value }) => {
                 const created = await services.conversations?.create({ context, seed: value.seed }) ?? localFailure({ message: 'Conversation storage unavailable' });
                 if (!created.ok || !context.runId) return created;
