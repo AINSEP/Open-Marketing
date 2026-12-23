@@ -74,7 +74,7 @@ function ReviewBody({ card, preview, launch, activation }: { card: Card; preview
     {launch ? <CampaignReview launch={launch} compact={compact} /> : preview && <PreviewDraft preview={preview} />}
     {activation && <ActivationReview activation={activation} capEdit={card.capEdit} />}
     <ArgumentList {...list} />
-    <ReviewDetails card={card} listed={Boolean(list.args)} />
+    <ReviewDetails card={card} listed={Boolean(list.args || launch || activation)} />
     <Choices card={card} compact={compact} />
     {(!compact || card.disabled) && <DecisionStatus card={card} />}
   </>;
