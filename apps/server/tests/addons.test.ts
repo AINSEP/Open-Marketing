@@ -609,7 +609,7 @@ it('reads an installed plugin package once for the tool catalog, until a package
     const binding = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, filesystem } });
     const walks = () => readdir.mock.calls.filter(([path]) => String(path).endsWith('/skills/fixture-skill')).length;
     const state = () => binding.discoverAgentPlugins({ context }).state({ pluginId: 'fixture-agent' });
-    const toggle = async (enabled: boolean) => value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled } }) });
+    const toggle = async ({ enabled }: { enabled: boolean }) => value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled } }) });
     try {
         value({ result: await binding.start() });
         expect(await state()).toBeNull();
@@ -621,12 +621,12 @@ it('reads an installed plugin package once for the tool catalog, until a package
         expect(await state()).toEqual(first);
         expect(await state()).toEqual(first);
         expect(walks()).toBe(walked);
-        await toggle(false);
+        await toggle({ enabled: false });
         expect(await state()).toBeNull();
-        await toggle(true);
+        await toggle({ enabled: true });
         expect(await state()).toEqual(first);
         expect(walks()).toBeGreaterThan(walked);
-        await toggle(false);
+        await toggle({ enabled: false });
         value({ result: await binding.addons.uninstall({ context, request: { kind: 'agent-plugin', id: 'fixture-agent' } }) });
         expect(await state()).toBeNull();
     } finally { await binding.dispose(); await f.dispose(); }

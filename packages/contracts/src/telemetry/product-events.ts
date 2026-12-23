@@ -32,8 +32,8 @@ export function productEventRules({ appVersion }: { appVersion: string }, _optio
         addon_installed: { kind: addonKindSchema.options, outcome },
     } satisfies Record<string, Record<string, readonly string[]>>;
     const app_version: readonly string[] = [appVersion];
-    return Object.fromEntries(Object.entries(events).map(([name, rules]) => [name, { ...rules, app_version }])) as
-        Record<keyof typeof events, Record<string, readonly string[]>>;
+    const declared = Object.entries<Record<string, readonly string[]>>(events).map(([name, rules]) => [name, { ...rules, app_version }] as const);
+    return Object.fromEntries<Record<string, readonly string[]>>(declared) as Record<keyof typeof events, Record<string, readonly string[]>>;
 }
 export type ProductEventName = keyof ReturnType<typeof productEventRules>;
 /** One event a caller reports. The install id and app version are added by the host. */

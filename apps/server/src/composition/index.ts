@@ -30,8 +30,8 @@ import { createBootPhases, type TimeBootStep } from '../observability/timing.js'
 import { timeDatabase } from '../observability/database-timing.js';
 import type { OutboundTiming } from '../observability/outbound.js';
 import { createRecentEvents } from '../recent-events.js';
-import { assistantRunUsage, usageFromRecentEvent, withApprovalUsage, withConnectionUsage, withInstallUsage, withToolUsage } from '../product-usage/capture.js';
-import { bindProductUsage, type ProductUsageHost } from './product-analytics.js';
+import { assistantRunUsage, trackRecentEvent, withApprovalUsage, withConnectionUsage, withInstallUsage, withToolUsage } from '../product-usage/capture.js';
+import { analyticsSources, bindProductUsage, type ProductUsageHost } from './product-analytics.js';
 import { keepError, keepPageError } from '../observability/errors.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
 import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
@@ -458,9 +458,7 @@ export async function bootServer(required: {
         await provisionWorkspace({ database: database.workspace, scope: context.scope });
         // Add-ons and connections are bound later; the host reads them when it refreshes.
         const usage = resources.usage = await bindProductUsage({ db: database.workspace, context, ids: required.ids, env: required.env,
-            loadModule: required.io.loadPluginModule, sources: () => resources.addons && { integrations,
-                addons: { addons: resources.addons.addons, agentPluginState: input => resources.addons!.agentPluginState(input),
-                    discoverAgentPlugins: resources.addons.discoverAgentPlugins } } });
+            loadModule: required.io.loadPluginModule, sources: () => analyticsSources({ addons: resources.addons, integrations }) });
         observeBoot({ ...required, context, operation: 'server.boot.database', outcome: 'ready' });
         phase = phases.enter({ name: 'local access settings' });
         const sealFile = localAccessSealFile({ fs: required.io.fs, stateRoot: config.value.stateRoot, randomToken: required.io.randomToken,
@@ -512,8 +510,7 @@ export async function bootServer(required: {
             usage,
             recentEvents: resources.recentEvents = createRecentEvents({}, { captured: ({ event }) => {
                 keepPageError({ port: resources.trace!.port, event });
-                const used = usageFromRecentEvent({ event });
-                if (used) usage.track(used);
+                trackRecentEvent({ event, track: usage.track });
             } }),
             memory: createMemoryMonitor({ ports: { appPid: desktopPid({ env: required.env }), serverPid: process.pid, agentPid: () => resources.agent?.pid({}) ?? null,
                 platform: process.platform, now: () => Date.now(),
@@ -529,7 +526,7 @@ export async function bootServer(required: {
         let connectorFederation: ReturnType<typeof composeBootConnectors>['federation'];
         let readWorkspaceDocument: WorkspaceDocumentReader | undefined;
         resources.addons = bindBootAddons({ ...required, generation: () => federationGeneration, hosted: () => connectorFederation, readWorkspaceDocument: async (input, options) => readWorkspaceDocument?.(input, options), oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider, changed: addonsChanged, timeStep: phases.step });
-        services.addons = resources.addons && withInstallUsage({ addons: resources.addons.addons, track: usage.track });
+        services.addons = withInstallUsage({ addons: resources.addons?.addons, track: usage.track });
         services.handleChartRequest = resources.addons?.handleChartRequest;
         const calendar = bootCalendar({ calendar: required.io.calendar, addons: resources.addons, native: resources.native, unit: database.unit, timeZone: config.value.timezone, observer: required.observer });
         services.handleCalendarRequest = calendar?.handleRequest;

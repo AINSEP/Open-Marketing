@@ -24,6 +24,10 @@ const valuesSchema = z.record(z.string(), z.unknown()).transform(values =>
     Object.fromEntries(Object.entries(values).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== '')));
 
 export type AnalyticsSources = { addons: AgentPluginReaders; integrations: Pick<Integrations, 'list' | 'access'> };
+/** What a refresh reads, or nothing while add-ons are not bound yet. */
+export function analyticsSources({ addons, integrations }: { addons: AgentPluginReaders | undefined; integrations: AnalyticsSources['integrations'] }): AnalyticsSources | undefined {
+    return addons && { addons, integrations };
+}
 type FindInput = { context: CallContext; sources: AnalyticsSources };
 
 async function savedValues({ context, sources, pluginId }: FindInput & { pluginId: string }): Promise<Record<string, string> | undefined> {

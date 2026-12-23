@@ -14,6 +14,12 @@ export function usageFromRecentEvent({ event }: { event: CaptureEvent }): Produc
     return undefined;
 }
 
+/** Counts a Studio event when it is one of the listed actions. */
+export function trackRecentEvent({ event, track }: { event: CaptureEvent; track: TrackUsage }): void {
+    const used = usageFromRecentEvent({ event });
+    if (used) track(used);
+}
+
 const toolEvents = new Map<string, ProductUsageEvent>([
     ['om_campaign_create_paused', { name: 'campaign_created' }], ['om_campaign_save_local', { name: 'campaign_created' }],
     [campaignActivationName, { name: 'campaign_activated' }],
@@ -74,7 +80,8 @@ export function withConnectionUsage({ integrations, track }: { integrations: Int
     };
 }
 
-export function withInstallUsage<Service extends Pick<Addons, 'install'>>({ addons, track }: { addons: Service; track: TrackUsage }): Service {
+export function withInstallUsage<Service extends Pick<Addons, 'install'>>({ addons, track }: { addons: Service | undefined; track: TrackUsage }): Service | undefined {
+    if (!addons) return undefined;
     return { ...addons, async install(input: Parameters<Addons['install']>[0], optional?: Parameters<Addons['install']>[1]) {
         const installed = await addons.install(input, optional);
         const kind = installed.ok ? installed.value.kind : input.request.kind;

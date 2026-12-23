@@ -14,10 +14,10 @@ type Dependencies = {
  * @complexity O(p) connected providers per refresh. */
 export function createDestinations(required: Dependencies, optional: { onFailure?: () => void } = {}) {
     const state = { applied: '[]', loaded: [] as AnalyticsDestination[], queue: Promise.resolve(), waiting: false, closed: false };
-    const release = async (destinations: readonly AnalyticsDestination[]) => {
+    const release = async ({ destinations }: { destinations: readonly AnalyticsDestination[] }) => {
         await Promise.allSettled(destinations.map(destination => destination.dispose()));
     };
-    const apply = async (connections: readonly AnalyticsConnection[]) => {
+    const apply = async ({ connections }: { connections: readonly AnalyticsConnection[] }) => {
         const signature = JSON.stringify(connections);
         if (state.closed || signature === state.applied) return;
         const settled = await Promise.allSettled(connections.map(connection => required.load(connection)));
@@ -29,7 +29,7 @@ export function createDestinations(required: Dependencies, optional: { onFailure
         // A provider that failed to load is tried again at the next refresh.
         state.applied = complete ? signature : '';
         required.bind({ ports: next.map(destination => destination.port) });
-        await release(previous);
+        await release({ destinations: previous });
     };
     return {
         refresh(): Promise<void> {
@@ -38,7 +38,7 @@ export function createDestinations(required: Dependencies, optional: { onFailure
             state.waiting = true;
             state.queue = state.queue.then(async () => {
                 state.waiting = false;
-                await apply(await required.find({}));
+                await apply({ connections: await required.find({}) });
             }).catch(() => { optional.onFailure?.(); });
             return state.queue;
         },
@@ -46,7 +46,7 @@ export function createDestinations(required: Dependencies, optional: { onFailure
             state.closed = true;
             await state.queue;
             required.bind({ ports: [] });
-            await release(state.loaded.splice(0));
+            await release({ destinations: state.loaded.splice(0) });
         },
     };
 }
