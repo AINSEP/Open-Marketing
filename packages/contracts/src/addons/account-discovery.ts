@@ -17,7 +17,7 @@ export type ListedRow = { id: string; name?: string; loginAccountId?: string };
 
 /** The connection-only discovery tool every account-scoped plugin declares; only the platform name differs.
  * A provider that cannot list accounts from its sign-in says how to give one in `argumentsText`.
- * @example definePluginTools({ tools: [accountDiscoveryTool({ platform: "Google Ads" })] })
+ * @example definePluginTools({ tools: [accountDiscoveryTool({ platform: "Example Ads" })] })
  */
 export function accountDiscoveryTool(required: { platform: string }, optional: { argumentsText?: string } = {}) {
   const { platform } = required;
