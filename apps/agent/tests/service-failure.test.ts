@@ -9,7 +9,7 @@ it('names a usage limit reported by a CLI error event and keeps its wording, wit
     await f.runtime.startRun(f.request); await f.entered;
     await f.emitNative({ event: 'error', data: { message: limit, error: { code: 'rate_limit', message: limit } } });
     await f.ended;
-    expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'RATE_LIMITED', detail: limit } });
+    expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'RATE_LIMITED', detail: 'error (RATE_LIMITED): ' + limit } });
   } finally { await f.close(); }
 });
 
@@ -33,6 +33,6 @@ it.each([
     await f.runtime.startRun(f.request); await f.entered;
     await f.emitNative({ event: 'error', data: { message } });
     await f.ended;
-    expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category, detail: message } });
+    expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category, detail: `error (${category}): ${message}` } });
   } finally { await f.close(); }
 });
