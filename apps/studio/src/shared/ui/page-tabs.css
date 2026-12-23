@@ -3,20 +3,19 @@
   margin-bottom: var(--jini-space-5);
   color: var(--jini-panel-text);
 }
-/* Plain underlined tabs: text (and icon) only, one thin divider under the whole strip. */
+/* Plain underlined tabs: text (and icon) only, one thin divider under the whole strip.
+ * Tabs that do not fit start a new line, so none is cut off or hidden. */
 .om-tabs .om-tabs-strip {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--jini-space-5);
-  overflow-x: auto;
+  gap: 0 var(--jini-space-5);
   margin: 0;
   padding: 0;
   border: 0;
   border-bottom: var(--jini-border-width) solid var(--jini-panel-border);
   border-radius: 0;
   background: none;
-  scrollbar-width: none;
 }
 .om-tabs .om-tab {
   position: relative;
