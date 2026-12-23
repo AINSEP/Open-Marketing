@@ -39,8 +39,8 @@ export type ProductEventName = keyof ReturnType<typeof productEventRules>;
 /** One event a caller reports. The install id and app version are added by the host. */
 export type ProductUsageEvent = { name: ProductEventName; properties?: Readonly<Record<string, string>> };
 
-/** The owner's one switch for usage events. Off stops every destination, saved or sent. */
 /** Owner route that reads and changes the switch. */
 export const usageSharingPath = '/api/workspace/usage-sharing';
+/** The owner's one switch for usage events. Off stops every destination, saved or sent. */
 export const productUsageSettingsSchema = z.strictObject({ enabled: z.boolean().describe('True shares anonymous usage events. False stops them.') });
 export type ProductUsageSettings = z.infer<typeof productUsageSettingsSchema>;
