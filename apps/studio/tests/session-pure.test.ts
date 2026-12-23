@@ -284,6 +284,9 @@ const notices = {
   timeout: 'The CLI run reached its deadline and was stopped. Outcomes are unconfirmed.',
   cancelled: 'The CLI run was cancelled.',
   cli_failed: 'The selected CLI stopped before finishing. Check Activity before trying again. No other runtime was used.',
+  AGENT_AUTH_REQUIRED: 'The selected AI needs sign-in or a valid API key.',
+  RATE_LIMITED: 'The selected AI has reached its usage limit. Try again later or choose another AI.',
+  UPSTREAM_UNAVAILABLE: 'The selected AI service is overloaded or unavailable. Try again in a moment.',
 } satisfies Record<CliFailure['category'], string>;
 
 it.each(cliFailureSchema.shape.category.options)('uses the safe CLI notice for %s', category => {

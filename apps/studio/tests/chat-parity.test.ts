@@ -85,6 +85,7 @@ it('explains a silent turn and retries it on a different runtime', () => {
   const retry = vi.fn();
   expect(recoveryRuntime({ runtimes: [second, first], current: first })?.id).toBe('second');
   expect(chatRecovery({ outcome: undefined, runtimes: [first, second], selection, lastPrompt: 'Retry me', busy: false, retry })).toBeUndefined();
+  expect(chatRecovery({ outcome: { kind: 'failed', service: 'RATE_LIMITED' }, runtimes: [first, second], selection, lastPrompt: 'Retry me', busy: false, retry })?.message).toContain('has reached its usage limit.');
   const shown = chatRecovery({ outcome: { kind: 'empty' }, runtimes: [first, second], selection, lastPrompt: 'Retry me', busy: false, retry });
   expect(shown?.message).toBe('First CLI finished without a reply.');
   shown?.retry?.();

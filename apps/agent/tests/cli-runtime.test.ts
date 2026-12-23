@@ -127,7 +127,7 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    await f.runtime.startRun(f.request); await f.entered;
    await f.emitNative({ event: 'error', data: { message: 'Free usage limit reached for ' + f.request.runBearer } });
    await f.ended;
-   expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed',
+   expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'RATE_LIMITED',
     detail: 'Free usage limit reached for [REDACTED:exact_secret]' } });
    expect(cancel).toHaveBeenCalledTimes(1);
   } finally { cancel.mockRestore(); await f.close(); }
@@ -348,7 +348,7 @@ it('reports the end of stderr with the exit code and redacts a run token split a
   f.child.stderr.write('Free usage limit reached for ' + f.request.runBearer!.slice(0, 16));
   f.child.stderr.write(f.request.runBearer!.slice(16));
   await f.finish({ code: 7 }); await f.ended;
-  expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed',
+  expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'RATE_LIMITED',
    detail: 'Exit code 7. Free usage limit reached for [REDACTED:exact_secret]' } });
  } finally { await f.close(); }
 });
@@ -364,7 +364,7 @@ it('keeps the end of long stderr and reports the signal that stopped the CLI', a
   f.child.emit('close', null, 'SIGTERM');
   await f.ended;
   const event = f.publications.at(-1);
-  expect(event).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed' } });
+  expect(event).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'RATE_LIMITED' } });
   const { detail } = cliFailureSchema.parse(event?.payload);
   expect(detail).toMatch(/^Signal SIGTERM\. .*Free usage limit reached$/u);
   expect(detail).toHaveLength(500);

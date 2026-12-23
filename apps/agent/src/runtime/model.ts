@@ -4,8 +4,9 @@ import { runProviderToolTurn } from '@jini-ai/agent-runtime/providers/tool-turn'
 import { createStreamingRedactor, type StreamingRedactor } from '@jini-ai/core/redaction';
 import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { agentPluginUsageLimit, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
-import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliSession, ClockPort, IdPort, Outcome, RunEvent, StartRunRequest, ToolDescriptor, ToolResultPayload } from '@open-marketing/contracts';
+import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliSession, ClockPort, IdPort, ServiceFailure, Outcome, RunEvent, StartRunRequest, ToolDescriptor, ToolResultPayload } from '@open-marketing/contracts';
 import { executeOmTool } from './om-tools.js';
+import { errorEventFailure } from './cli-failure.js';
 import { replyGuidance } from './reply-language.js';
 import { savedToolResult } from './saved-tool-result.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
@@ -19,7 +20,7 @@ interface ModelRun {
     redactor?: StreamingRedactor;
     usage?: { inputTokens?: number; outputTokens?: number; costUsdMicros?: string };
     replaceableEvents: Set<number>;
-    terminal: boolean; settled: boolean; bytes: number; savedToolBytes: number; limitReached?: string; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
+    terminal: boolean; settled: boolean; bytes: number; savedToolBytes: number; limitReached?: string; serviceFailure?: ServiceFailure; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }
 /** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
 export interface CliTurnRunner {
@@ -127,7 +128,10 @@ async function publishEvent({ state, deps, event, tool, bytes }: {
  */
 function providerEvent(required: { event: ProviderTurnEvent; state: ModelRun; deps: ModelDependencies; exactSecrets?: readonly string[] }): void {
     if (!active(required)) return;
-    if (required.event.type === 'error') throw new Error('Model provider unavailable');
+    if (required.event.type === 'error') {
+        required.state.serviceFailure ??= errorEventFailure({ payload: { message: required.event.message, error: { code: required.event.code ?? '' } } });
+        throw new Error('Model provider unavailable');
+    }
     if (required.event.type === 'text_delta') {
         const text = separateReplyText({ reply: required.state.reply, text: required.event.delta });
         appendText({ ...required, text: redactReply({ ...required, text }) });
@@ -371,7 +375,8 @@ async function executeRun(required: { state: ModelRun; deps: ModelDependencies }
 /** Only our closed CLI failure envelope crosses the process boundary. */
 function runtimeFailure(required: { error: unknown; state: ModelRun }): RunEvent['payload'] {
  const limit: Record<string, string> = required.state.limitReached ? { detail: required.state.limitReached } : {};
- if (!required.state.request.grant.capabilities.includes('cli')) return { code: 'unavailable', ...limit };
+ const { serviceFailure: category } = required.state;
+ if (!required.state.request.grant.capabilities.includes('cli')) return { code: 'unavailable', ...(category ? { category } : {}), ...limit };
  if (required.state.signal.aborted) return { code: 'unavailable', category: 'timeout' };
  const parsed = cliFailureSchema.safeParse(required.error);
  return { ...(parsed.success ? parsed.data : { code: 'unavailable', category: 'cli_failed' }), ...limit };

@@ -166,13 +166,17 @@ export const reportedUsageSchema = z.strictObject({ inputTokens: z.number().int(
 /** Producers redact diagnostics before attaching them to a terminal event. */
 export const assistantFailureDetailMaxChars = 500;
 export const assistantFailureDetailSchema = z.string().trim().min(1).max(assistantFailureDetailMaxChars);
+/** Why the AI service itself refused a run, in Jini's `classifyAgentServiceFailure` names. */
+export const serviceFailureSchema = z.enum(['AGENT_AUTH_REQUIRED', 'RATE_LIMITED', 'UPSTREAM_UNAVAILABLE']);
+export type ServiceFailure = z.infer<typeof serviceFailureSchema>;
 export const modelFailureSchema = z.strictObject({
+ category: serviceFailureSchema.optional(),
  code: z.literal('unavailable'), detail: assistantFailureDetailSchema.optional(), usage: reportedUsageSchema.optional(),
 });
 
  /** Closed categories with optional redacted diagnostics for the owner. */
 export const cliFailureSchema = z.strictObject({ code: z.literal('unavailable'), category: z.enum([
- 'missing_executable', 'login_required', 'unsupported_policy', 'unsupported_model', 'bridge_failed', 'timeout', 'cancelled', 'cli_failed',
+ 'missing_executable', 'login_required', 'unsupported_policy', 'unsupported_model', 'bridge_failed', 'timeout', 'cancelled', 'cli_failed', ...serviceFailureSchema.options,
 ]), detail: assistantFailureDetailSchema.optional(), usage: reportedUsageSchema.optional() });
 export type CliFailure = z.infer<typeof cliFailureSchema>;
 

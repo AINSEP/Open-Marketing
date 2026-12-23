@@ -6,7 +6,7 @@ import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema,
 import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contracts";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import { a2uiSlotName, surfaceSlotData, updateChatSurface, type ChatSurface } from './a2ui-slot.js';
-import { excludedAgentPluginLimit, cliFailureSchema, modelFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
+import { excludedAgentPluginLimit, cliFailureSchema, modelFailureSchema, serviceFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
 import type { ChatAttachmentRef, AssistantSettings, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/api/index.js";
 import { parseStudioEvent, parseStudioSnapshot, isSafeUiValue } from "../../../shared/api/index.js";
@@ -35,7 +35,7 @@ export interface ChatState {
   readonly waitingForProgress?: boolean;
   readonly cancellationNotice?: string;
   /** The last turn ended with no assistant output or a runtime error, so the dock can explain and offer another AI. */
-  readonly turnOutcome?: { readonly kind: 'empty' | 'failed' };
+  readonly turnOutcome?: { readonly kind: 'empty' | 'failed'; readonly service?: import('@open-marketing/contracts').ServiceFailure };
   /** The notice Jini already shows in the transcript, so other surfaces do not repeat it. */
   readonly transcriptNotice?: string;
   readonly unconfirmedMessage?: ChatMessage;
@@ -419,7 +419,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const run = input.run;
     if (active !== run) return;
     if (state.status === 'running') update({ status: 'unavailable', notice: 'Stream ended without a completion event. Outcomes are unconfirmed.' });
-    const outcome = settledTurnOutcome({ status: state.status, events: displayEvents, shown: turnShown({ run, state }) });
+    const outcome = settledTurnOutcome({ status: state.status, events: displayEvents, shown: turnShown({ run, state }), current: state.turnOutcome });
     if (outcome) update({ turnOutcome: outcome });
     if (state.status !== 'complete') update({ cards: state.cards.filter(card => !run.cardIds.has(card.cardId)) });
     if (!state.secureRefused) update({ secureNotice: undefined });
@@ -999,7 +999,11 @@ export function retainEvent(required: { event: import('@open-marketing/contracts
 export function finishEvent(required: { kind: string; payload: import('@open-marketing/contracts').RunEvent['payload']; update: (patch: Partial<ChatState>) => void }): boolean {
   if (required.kind === "ended") { required.update({ status: "complete", notice: "Response complete. No action result is implied by an approval." }); return false; }
   if (required.kind === "cancelled") { required.update({ status: "cancelled", notice: "Server reported cancellation.", mcpSurfaces: [] }); return false; }
-  if (required.kind === "error") { required.update({ status: "unavailable", notice: failureNotice({ payload: required.payload }) }); return false; }
+  if (required.kind === "error") {
+    const service = serviceFailureSchema.safeParse(cliFailureSchema.safeParse(required.payload).data?.category).data;
+    required.update({ status: "unavailable", notice: failureNotice({ payload: required.payload }), ...(service ? { turnOutcome: { kind: 'failed' as const, service } } : {}) });
+    return false;
+  }
   return true;
 }
 
@@ -1014,8 +1018,8 @@ function turnShown(required: { run: ActiveRun; state: ChatState }): boolean {
 
 /** Tool activity alone is not a reply: a completed turn needs rendered text, a surface or a card.
  * Plugin-usage bookkeeping rides every turn, so it never counts as assistant output. */
-export function settledTurnOutcome(required: { status: ChatState['status']; events: readonly AgentEvent[]; shown?: boolean }): ChatState['turnOutcome'] {
-  if (required.status === 'unavailable') return { kind: 'failed' };
+export function settledTurnOutcome(required: { status: ChatState['status']; events: readonly AgentEvent[]; shown?: boolean; current?: ChatState['turnOutcome'] }): ChatState['turnOutcome'] {
+  if (required.status === 'unavailable') return required.current ?? { kind: 'failed' };
   if (required.status !== 'complete') return undefined;
   const answered = required.shown || required.events.some(event =>
     (event.kind === 'ext' && event.name !== 'agent_plugins') || (event.kind === 'text' && event.text.trim().length > 0));
@@ -1121,6 +1125,9 @@ export function failureNotice(required: { payload: unknown }): string {
   timeout: 'The CLI run reached its deadline and was stopped. Outcomes are unconfirmed.',
   cancelled: 'The CLI run was cancelled.',
   cli_failed: 'The selected CLI stopped before finishing. Check Activity before trying again. No other runtime was used.',
+  AGENT_AUTH_REQUIRED: 'The selected AI needs sign-in or a valid API key.',
+  RATE_LIMITED: 'The selected AI has reached its usage limit. Try again later or choose another AI.',
+  UPSTREAM_UNAVAILABLE: 'The selected AI service is overloaded or unavailable. Try again in a moment.',
  };
  const sentence = failure.success ? notices[failure.data.category] : runInterruptedNotice;
  const detail = failure.success ? failure.data.detail : modelFailureSchema.safeParse(required.payload).data?.detail;

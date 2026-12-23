@@ -4,7 +4,7 @@ import type { CliSession } from '@open-marketing/contracts';
 import type { CliTurnRunner } from './model.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
 import { nativeAttemptEvidence, nativeUsage } from './cli-session.js';
-import { redactedErrorText, type Failed, type Failure } from './cli-failure.js';
+import { errorEventFailure, redactedErrorText, serviceFailure, type Failed, type Failure } from './cli-failure.js';
 
 type Input = Parameters<CliTurnRunner['run']>[0];
 type Evidence = ReturnType<typeof nativeAttemptEvidence>;
@@ -95,7 +95,7 @@ async function subscribeAttempt(required: Attempt, options: { evidence: Evidence
   // Let a failed resume finish and clean up before starting another native process.
   if (event.kind === 'error') {
    streamError = true;
-   const failure = reason({ error: event.payload });
+   const failure = { ...reason({ error: event.payload }), category: errorEventFailure({ payload: event.payload }) ?? cliFailed.category };
    return required.resume ? options.remember(failure) : options.failed(failure);
   }
   try { nativeEvent({ ...options, event, input: required.input, secrets: [...required.exactSecrets, options.bridgeToken] }); }
@@ -158,6 +158,11 @@ function unansweredDetail({ state, output }: { state: string; output: boolean })
 function attemptFailure({ attempt, failure, error }: { attempt: Attempt; failure?: Failure; error: unknown }) {
  const parsed = z.object({ category: z.string(), detail: z.string().optional() }).safeParse(error);
  const detail = attempt.detail({ message: failure?.detail ?? parsed.data?.detail });
- if (failure || detail) return { code: 'unavailable', category: failure?.category ?? parsed.data?.category ?? 'cli_failed', detail };
+ if (failure || detail) return { code: 'unavailable', category: attemptCategory({ attempt, category: failure?.category ?? parsed.data?.category }), detail };
  return error;
+}
+
+/** A failed run with no error event may still name the cause on stderr. */
+function attemptCategory({ attempt, category = cliFailed.category }: { attempt: Attempt; category?: string }): string {
+ return category === cliFailed.category ? serviceFailure({ text: attempt.detail({}) }) ?? category : category;
 }

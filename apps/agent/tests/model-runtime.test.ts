@@ -258,6 +258,19 @@ it('rejects expired, revoked, misbound, missing-token and sandbox-only grants wi
     } finally { await f.dispose(); }
 });
 
+it('names a provider usage limit on the failed run', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const limited = () => Response.json({ type: 'error', error: { type: 'rate_limit_error', message: 'Number of requests has exceeded your rate limit' } }, { status: 429 });
+    const adapters: ProviderTurnAdapters = { ...f.adapters,
+        anthropic: (input, options) => providerTurnAdapters.anthropic(input, { ...options, fetchImpl: async () => pinned({ response: limited() }) }) };
+    const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'limit-id' }, adapters, client: f.client });
+    try {
+        value({ result: await runtime.startRun(run({})) });
+        await vi.waitFor(async () => expect(value({ result: await runtime.events({ runId: 'run', after: 0, limit: 100 }) }).at(-1))
+            .toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'RATE_LIMITED' } }), { timeout: 10_000 });
+    } finally { await runtime.dispose({}); await f.dispose(); }
+});
+
 it('refuses model context without a protocol before any model egress', async () => {
     const f = await fixture({ transport: 'memory' });
     f.client.load = async () => ({ ok: true, value: { settings: { mode: 'model', provider: 'anthropic', model: 'claude-sonnet-5-5', connectionId: 'connection' }, messages: [] } });

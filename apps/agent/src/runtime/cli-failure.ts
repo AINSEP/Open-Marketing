@@ -1,7 +1,8 @@
 import { stripVTControlCharacters } from 'node:util';
+import { classifyAgentServiceFailure } from '@jini-ai/agent-runtime';
 import { redactSecrets } from '@jini-ai/core/redaction';
 import { assistantFailureDetailMaxChars } from '@open-marketing/contracts';
-import type { CliFailure } from '@open-marketing/contracts';
+import type { CliFailure, ServiceFailure } from '@open-marketing/contracts';
 import { z } from 'zod';
 
 export type Failure = Pick<CliFailure, 'category' | 'detail'>;
@@ -16,6 +17,19 @@ export function nativeErrorText({ error }: { error: unknown }): string | undefin
  if (!parsed.success) return;
  const { code, message } = parsed.data;
  return code && !message.includes(code) ? code + ': ' + message : message;
+}
+
+const errorEventSchema = z.object({ message: z.string().catch(''), error: z.object({ code: z.string() }).optional().catch(undefined) });
+
+/** Jini's reading of an error or failed-run text. Never give it reply text or Open Marketing's own messages. */
+export function serviceFailure({ text }: { text?: string }): ServiceFailure | undefined {
+ return (text && classifyAgentServiceFailure({ text })) || undefined;
+}
+
+/** A CLI error event names its cause in the message, the vendor code, or both. */
+export function errorEventFailure({ payload }: { payload: unknown }): ServiceFailure | undefined {
+ const event = errorEventSchema.safeParse(payload).data;
+ return serviceFailure({ text: [event?.error?.code, event?.message].filter(Boolean).join(' ') });
 }
 
 export function redactCliDetail({ text, exactSecrets }: { text?: string; exactSecrets: readonly (string | undefined)[] }): string | undefined {
