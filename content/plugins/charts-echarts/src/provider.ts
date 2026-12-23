@@ -50,7 +50,7 @@ function validSeriesCount({ spec }: { spec: ChartSpec }): boolean {
 function requireColumns({ spec }: { spec: ChartSpec }): void {
   if (spec.data.length === 0) return;
   for (const { key } of spec.series)
-    if (spec.data.every(row => row[key] === undefined)) throw invalidCell({ rowNumber: 1, key, expected: 'a number' });
+    if (!spec.data.some(({ [key]: value }) => value !== undefined)) throw invalidCell({ rowNumber: 1, key, expected: 'a number' });
 }
 
 function validateRow({ row, spec, rowNumber }: { row: ChartSpec['data'][number]; spec: ChartSpec; rowNumber: number }): void {
