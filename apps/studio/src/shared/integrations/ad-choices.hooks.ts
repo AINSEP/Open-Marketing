@@ -4,6 +4,7 @@ import { adChoicesOutputSchema } from '@open-marketing/contracts';
 import type { z } from 'zod';
 import type { useT } from '@jini-ai/ui';
 import type { StudioApiPort, StudioRuntime } from '../api/index.js';
+import { keepSelected, type NamedOption } from './ad-connections.hooks.js';
 
 export type AdChoiceQuery = { pluginId: string; connectionId: string; accountId: string | null; kind: 'account' | 'audience' | 'campaign' };
 export type AdChoiceList = z.infer<typeof adChoicesOutputSchema>;
@@ -127,4 +128,11 @@ export function accountCheckSentence({ check, accountId, translate }: { check: A
   if (check.status === 'failed') return check.reason ?? translate('The account could not be checked.');
   const found = check.items.find(item => item.id === accountId);
   return found ? translate('Account found: {name}', { name: found.label }) : translate('This sign-in cannot find that account. Check the number.');
+}
+
+/** The ID is shown only to tell two equal names apart. A value that is not listed stays selected. */
+export function choiceOptions({ items, value }: { items: AdChoices['items']; value: string }): NamedOption[] {
+  const listed = items.map(item => ({ value: item.id,
+    label: items.some(other => other !== item && other.label === item.label) ? `${item.label} (${item.id})` : item.label }));
+  return keepSelected({ options: listed, value, label: value });
 }

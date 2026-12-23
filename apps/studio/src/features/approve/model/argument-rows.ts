@@ -8,8 +8,12 @@ export function argumentLabel({ name }: { name: string }): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
 }
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+export function asRecord({ value }: { value: unknown }): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+export function itemEntries({ items }: { items: readonly unknown[] }) {
+  return items.map((value, index) => ({ value, index }));
 }
 
 export function rowsOf({ record }: { record: Record<string, unknown> }): ArgumentRow[] {
@@ -22,13 +26,14 @@ export function rowsOf({ record }: { record: Record<string, unknown> }): Argumen
 export function argumentRows({ args }: { args: Record<string, unknown> }, { shown }: { shown?: string } = {}): ArgumentRow[] {
   const { tool: _tool, input, review, ...rest } = args;
   const repeated = typeof review === 'string' && Boolean(shown?.includes(review.trim()));
-  const inputs = isRecord(input) ? rowsOf({ record: input }) : rowsOf({ record: input === undefined ? {} : { input } });
+  const inputs = rowsOf({ record: asRecord({ value: input }) ?? (input === undefined ? {} : { input }) });
   const others = rowsOf({ record: { ...rest, ...(review !== undefined && !repeated && { review }) } });
   return [...inputs, ...others.map(row => ({ ...row, key: 'extra-' + row.key }))];
 }
 
 /** Only an exact amount-and-currency pair is shown as money, so no field is ever folded away. */
 export function moneyValue({ value }: { value: unknown }) {
-  if (!isRecord(value) || Object.keys(value).length !== 2) return undefined;
-  return moneySchema.safeParse(value).data;
+  const record = asRecord({ value });
+  if (!record || Object.keys(record).length !== 2) return undefined;
+  return moneySchema.safeParse(record).data;
 }

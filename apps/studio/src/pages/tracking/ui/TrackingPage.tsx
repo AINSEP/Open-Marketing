@@ -5,7 +5,7 @@ import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import { keepSelected, pluginOptions } from '../../../shared/integrations/ad-connections.hooks.js';
 import { AccountLink } from '../../../shared/integrations/AccountLink.js';
 import { AccountCheck, AdChoiceField } from '../../../shared/integrations/AdChoiceField.js';
-import { useCampaignChoices, useTracking } from '../model/tracking.hooks.js';
+import { hasLinkedPlugin, useCampaignChoices, useTracking } from '../model/tracking.hooks.js';
 import type { TrackingCampaignKey, TrackingProps, TrackingTemplate } from '../model/tracking.hooks.js';
 
 const collectorStatuses = { missing: "missing", stale: "stale", ready: "ready" };
@@ -76,7 +76,7 @@ function CampaignRows({ tracking }: { tracking: Tracking }) {
   const { ads, campaignKeys } = tracking;
   if (ads.failed) return <><p className="error-notice" role="alert">{t("Connections could not be loaded.")}</p><RetryButton onRetry={ads.retry} /></>;
   if (ads.loading) return <p className="measure-help">{t("Loading…")}</p>;
-  if (!ads.connections.length && !campaignKeys.some(key => key.pluginId)) {
+  if (!ads.connections.length && !hasLinkedPlugin({ keys: campaignKeys })) {
     return <p className="measure-notice"><InlineCopy template={t("No connections available. {link} to connect an account, then return here.")} values={{ "{link}": <AgentPluginsLink /> }} /></p>;
   }
   return <>

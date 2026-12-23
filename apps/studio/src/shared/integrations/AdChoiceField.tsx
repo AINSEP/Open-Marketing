@@ -1,27 +1,15 @@
 /** Pick an ad platform item by name. The typed number field stays whenever there is no list to pick from. */
-import type { ChangeEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Select } from '@jini-ai/ui/admin-widgets';
 import type { SelectProps } from '@jini-ai/ui/admin-widgets';
-import { selectChange } from '../ui/select-change.js';
-import { accountCheckSentence, type AdChoices, type Translate } from './ad-choices.hooks.js';
-import { keepSelected, type NamedOption } from './ad-connections.hooks.js';
+import { inputChange, selectChange } from '../ui/select-change.js';
+import { accountCheckSentence, choiceOptions, type AdChoices, type Translate } from './ad-choices.hooks.js';
 
 export type AdChoiceText = { label: string; numberLabel: string; choose: string; loading: string; failed: string; empty: string; shortened: string };
 export type AdChoiceFieldProps = {
   choices: AdChoices; value: string; change(input: { value: string }): void; text: AdChoiceText; hint: ReactNode; hintId: string;
   agentHandle: string; name?: string; required?: boolean; className?: string; translate: SelectProps['translate'];
 };
-
-/** The ID is shown only to tell two equal names apart. A value that is not listed stays selected. */
-export function choiceOptions({ items, value }: { items: AdChoices['items']; value: string }): NamedOption[] {
-  const listed = items.map(item => ({ value: item.id,
-    label: items.some(other => other !== item && other.label === item.label) ? `${item.label} (${item.id})` : item.label }));
-  return keepSelected({ options: listed, value, label: value });
-}
-
-function inputChange({ change }: { change(input: { value: string }): void }) {
-  return (event: ChangeEvent<HTMLInputElement>) => change({ value: event.target.value });
-}
 
 function notice({ choices, text }: { choices: AdChoices; text: AdChoiceText }): string {
   if (choices.status === 'loading') return text.loading;

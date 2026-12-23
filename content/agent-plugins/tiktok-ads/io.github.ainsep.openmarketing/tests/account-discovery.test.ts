@@ -5,7 +5,7 @@ const scope = { ownerId: "owner", workspaceId: "workspace" };
 const context = { scope, principal: { kind: "owner" as const, ownerId: "owner" }, traceId: "trace", correlationId: "correlation" };
 const connection = { connectionId: "connection", accountId: null };
 const call = { context, connection, name: "accounts_discover", operationId: "op-1", input: {}, moneyExposure: null, requiredLimit: null };
-const dependencies = (fetched: string[]) => ({
+const dependencies = ({ fetched }: { fetched: string[] }) => ({
   configuration: { scope, ...connection, pluginDigest: "a".repeat(64), settings: {} },
   credentials: {
     // Like the host: no credential for an account that is not bound yet.
@@ -16,14 +16,14 @@ const dependencies = (fetched: string[]) => ({
 
 it("proves a named advertiser with one read before any account is linked", async () => {
   const fetched: string[] = [];
-  const result = await createTools(dependencies(fetched)).invoke({ ...call, input: { accountId: "123" } });
+  const result = await createTools(dependencies({ fetched })).invoke({ ...call, input: { accountId: "123" } });
   expect(result).toEqual({ ok: true, value: { accounts: [{ accountId: "123", label: "Fixture advertiser" }], hasMore: false } });
   expect(fetched).toEqual(["https://business-api.tiktok.com/open_api/v1.3/advertiser/info/?advertiser_ids=%5B%22123%22%5D"]);
 });
 
 it("asks for the advertiser ID without reading anything", async () => {
   const fetched: string[] = [];
-  const result = await createTools(dependencies(fetched)).invoke(call);
+  const result = await createTools(dependencies({ fetched })).invoke(call);
   expect(result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
   expect(fetched).toEqual([]);
 });

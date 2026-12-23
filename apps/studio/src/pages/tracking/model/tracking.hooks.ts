@@ -46,9 +46,13 @@ async function trackingCall(required: TrackingProps & { name: 'om_web_events_sni
 
 /** A plugin choice prefills its only account. A typed account is kept; an earlier prefill follows the plugin. */
 export function withPlugin({ key, pluginId, account }: { key: TrackingCampaignKey; pluginId: string; account: MeasureAccount | null }): TrackingCampaignKey {
-  const prefill = (id: string) => account?.pluginId === id ? account.accountId : '';
-  const typed = key.accountId && key.accountId !== prefill(key.pluginId) ? key.accountId : '';
-  return { ...key, pluginId, accountId: typed || prefill(pluginId) };
+  const prefill = ({ id }: { id: string }) => account?.pluginId === id ? account.accountId : '';
+  const typed = key.accountId && key.accountId !== prefill({ id: key.pluginId }) ? key.accountId : '';
+  return { ...key, pluginId, accountId: typed || prefill({ id: pluginId }) };
+}
+
+export function hasLinkedPlugin({ keys }: { keys: readonly TrackingCampaignKey[] }): boolean {
+  return keys.some(key => key.pluginId);
 }
 
 /** Form state and visitor-install text; editing inputs discards previous evidence.

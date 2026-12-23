@@ -9,7 +9,7 @@ import { describeError } from '../../shared/observability/index.js';
 export class StudioErrorBoundary extends Component<{ track: StudioTrack; screen(): StudioNavigationTarget; children?: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  override componentDidCatch(error: unknown) {
+  override componentDidCatch(error: Error) {
     try { this.props.track({ name: 'studio.render_crash' }, { properties: { screen: this.props.screen(), errorCode: 'render_crash', ...describeError({ error }) } }); }
     catch { /* A diagnostic destination cannot crash the fallback. */ }
   }
