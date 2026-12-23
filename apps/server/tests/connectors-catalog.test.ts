@@ -8,7 +8,7 @@ import { bindConnectorCatalog } from '../src/composition/connectors-catalog.js';
 const docs = {
     server: { name: 'example.org/docs', version: '1.0.0', remotes: [{ type: 'streamable-http', url: 'https://mcp.example.org/docs' }] },
 };
-const shipped = { directory: fileURLToPath(new URL('../../../content/connectors', import.meta.url)), skipped: () => undefined };
+const shipped = { directory: fileURLToPath(new URL('../../../content/connector-servers', import.meta.url)), skipped: () => undefined };
 const idle = { fetch: vi.fn(async () => new Response(null, { status: 503 })), cache: { get: () => undefined, set: () => undefined },
     clock: { nowMs: () => 2000 } };
 

@@ -654,7 +654,7 @@ export async function bootServer(required: {
             observer: required.observer, origin: () => listener.origin({}) ?? null, randomToken: () => required.io.randomToken({}),
             stateRoot: config.value.stateRoot, masterHex: required.env.OM_CREDENTIAL_KEY, http: required.io.oauth,
             loadCredentialMaster: required.io.loadCredentialMaster, registryFetch: required.io.connectorRegistryFetch,
-            connectorsDirectory: join(required.io.projectRoot, 'content', 'connectors'),
+            connectorsDirectory: join(required.io.projectRoot, 'content', 'connector-servers'),
             federation: resources.addons?.federation, deliverAuthUrl: resources.frontend.connectorSignIn });
         connectorFederation = connectors.federation;
         resources.routines = await openBootRoutines({ bundled: required.io.routines, stateRoot: config.value.stateRoot,
