@@ -150,7 +150,8 @@ export function AgentPluginsPage(props: Omit<PackagePageProps, 'kind'>) {
 }
 export function SkillsPage(props: Omit<PackagePageProps, 'kind'>) {
   const plugin = usePluginSkills({ api: props.api, runtime: props.runtime, revision: props.reconnectVersion });
-  return <><PackagePage {...props} kind="skill" hasOtherSkills={plugin.loading || plugin.plugins.length > 0} otherError={plugin.error} /><PluginSkills {...plugin} /></>;
+  const tab = useHashSelection({ page: packageRoutes.skill, key: 'tab' });
+  return <><PackagePage {...props} kind="skill" hasOtherSkills={plugin.loading || plugin.plugins.length > 0} otherError={plugin.error} />{tab !== 'add' && <PluginSkills {...plugin} />}</>;
 }
 
 /** The AI Agents page reuses package rows and inspection with management links. */

@@ -571,6 +571,7 @@ select.jini-select.jini-input {
    Measurements map to density-aware Jini spacing and semantic theme colours. */
 .settings-card[data-page=addons-packages] { background:transparent; border:0; padding:0; box-shadow:none }
 .settings-card .package-list { container-type:inline-size; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--jini-space-2); width:100%; min-width:0; border:0; margin:var(--jini-space-4) 0; padding:0 }
+.settings-card .package-list:empty { display:none }
 .settings-card .package-row {
   display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; grid-template-areas:"glyph detail connect actions" "expanded expanded expanded expanded"; align-items:center; gap:var(--jini-space-3);
   width:100%; min-width:0; max-width:100%;

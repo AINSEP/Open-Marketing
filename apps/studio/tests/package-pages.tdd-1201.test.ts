@@ -339,6 +339,8 @@ it('lists the skills that come with agent plugins, built in and added', async ()
   const added = within(screen.getByRole('region', { name: 'From agent plugins' }));
   expect(added.getAllByRole('listitem').map(row => row.querySelector('strong')?.textContent)).toEqual(['Added skill', 'Zeta skill']);
   expect(added.getByText('Does the added thing.')).toBeTruthy();
+  await act(async () => { window.location.hash = '#/addons/skills?tab=add'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+  expect(screen.queryByRole('region', { name: 'Built in' })).toBeNull();
   expect(screen.queryByRole('heading', { name: 'No skills installed' })).toBeNull();
 });
 
