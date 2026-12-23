@@ -168,7 +168,7 @@
         },
     {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "e8fed30de868106b821a6fd5fff610cba0354b73762a4424e21b4edae1d0ae96", "admitted": true, "effects": ["read"]},
     {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "e8fed30de868106b821a6fd5fff610cba0354b73762a4424e21b4edae1d0ae96", "admitted": true, "effects": ["read"]},
-    {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "2f99f26af02b8f11420d7d61c8df2c1a60921101138f1b80f1a0d7a77b056acf", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "ad73247ca0f06443bd09388826cbf96dabdac668cabacc7eb7cd3adaf80a3fba", "admitted": true, "effects": ["read"]},
     {"capabilityId": "ad.choices.list.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "03f3cf09f152e011b3187d98c325f8e2106291133118bc99da7a36b1844316c3", "admitted": true, "effects": ["read"]}
   ]
     }

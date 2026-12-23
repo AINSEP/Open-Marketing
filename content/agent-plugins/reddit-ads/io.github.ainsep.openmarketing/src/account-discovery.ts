@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { accountDiscoveryInputSchema, accountDiscoveryResult, discoveryConfiguration, parseBoundary } from "@open-marketing/contracts";
-import type { AccountDiscovery, CallOptions, Outcome, PluginCapabilityDependencies, PluginToolInvocation } from "@open-marketing/contracts";
+import type { AccountDiscovery, CallOptions, Outcome, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginToolInvocation } from "@open-marketing/contracts";
 import { accountIdSchema } from "./commands.js";
 import { requestCapability } from "./transport.js";
+
+/** No account is bound yet, so the host's credential lookup takes a null account. */
+type DiscoveryDependencies = PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>;
 
 const account = z.object({ data: z.object({ id: accountIdSchema, name: z.string().nullish().transform(name => name ?? undefined) }) });
 const failure = (required: { code: "invalid_input" | "protocol_mismatch"; message: string }): Outcome<never> => ({ ok: false, error: { ...required, retryable: false } });
@@ -11,7 +14,7 @@ const failure = (required: { code: "invalid_input" | "protocol_mismatch"; messag
  * and one account read proves this token can use it.
  * @example discoverAccounts({ dependencies, call })
  */
-export async function discoverAccounts(required: { dependencies: PluginCapabilityDependencies; call: PluginToolInvocation }, optional: CallOptions = {}): Promise<Outcome<AccountDiscovery>> {
+export async function discoverAccounts(required: { dependencies: DiscoveryDependencies; call: PluginToolInvocation }, optional: CallOptions = {}): Promise<Outcome<AccountDiscovery>> {
   const { dependencies, call } = required;
   const input = parseBoundary({ schema: accountDiscoveryInputSchema, input: call.input });
   if (!input.ok) return input;

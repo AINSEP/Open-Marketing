@@ -1,14 +1,17 @@
 import { z } from "zod";
 import { accountDiscoveryInputSchema, accountDiscoveryResult, discoveryConfiguration, parseBoundary } from "@open-marketing/contracts";
-import type { AccountDiscovery, CallOptions, Outcome, PluginCapabilityDependencies, PluginToolInvocation } from "@open-marketing/contracts";
+import type { AccountDiscovery, CallOptions, Outcome, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginToolInvocation } from "@open-marketing/contracts";
 import { failure, linkedInApiVersion, requestLinkedIn } from "./transport.js";
+
+/** No account is bound yet, so the host's credential lookup takes a null account. */
+type DiscoveryDependencies = PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>;
 
 const accounts = z.object({ elements: z.array(z.object({ id: z.union([z.string(), z.number()]).transform(String), name: z.string().optional() })).max(100), metadata: z.object({ nextPageToken: z.string().optional() }).optional() });
 
 /** One account search before any account is linked, with the same read permission as list_accounts.
  * @example discoverAccounts({ dependencies, call })
  */
-export async function discoverAccounts(required: { dependencies: PluginCapabilityDependencies; call: PluginToolInvocation }, optional: CallOptions = {}): Promise<Outcome<AccountDiscovery>> {
+export async function discoverAccounts(required: { dependencies: DiscoveryDependencies; call: PluginToolInvocation }, optional: CallOptions = {}): Promise<Outcome<AccountDiscovery>> {
   const { dependencies, call } = required;
   const input = parseBoundary({ schema: accountDiscoveryInputSchema, input: call.input });
   if (!input.ok) return input;

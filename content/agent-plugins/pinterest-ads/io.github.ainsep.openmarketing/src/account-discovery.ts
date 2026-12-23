@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { accountDiscoveryInputSchema, accountDiscoveryResult, discoveryConfiguration, epochSchema, parseBoundary } from "@open-marketing/contracts";
-import type { AccountDiscovery, CallOptions, Outcome, PluginCapabilityDependencies, PluginToolInvocation } from "@open-marketing/contracts";
+import type { AccountDiscovery, CallOptions, Outcome, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginToolInvocation } from "@open-marketing/contracts";
 import { failure } from "./ports.js";
 import { requestPinterest } from "./transport.js";
+
+/** No account is bound yet, so the host's credential lookup takes a null account. */
+type DiscoveryDependencies = PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>;
 
 const credentialSchema = z.object({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/), expiresAt: epochSchema.optional() });
 const accounts = z.object({ items: z.array(z.object({ id: z.string().regex(/^\d{1,18}$/), name: z.string().nullish().transform(name => name ?? undefined) })).max(100), bookmark: z.string().nullish() });
@@ -10,7 +13,7 @@ const accounts = z.object({ items: z.array(z.object({ id: z.string().regex(/^\d{
 /** One account list before any account is linked, with the same ads:read permission as list_accounts.
  * @example discoverAccounts({ dependencies, call })
  */
-export async function discoverAccounts(required: { dependencies: PluginCapabilityDependencies; call: PluginToolInvocation }, optional: CallOptions = {}): Promise<Outcome<AccountDiscovery>> {
+export async function discoverAccounts(required: { dependencies: DiscoveryDependencies; call: PluginToolInvocation }, optional: CallOptions = {}): Promise<Outcome<AccountDiscovery>> {
   const { dependencies, call } = required;
   const input = parseBoundary({ schema: accountDiscoveryInputSchema, input: call.input });
   if (!input.ok) return input;
