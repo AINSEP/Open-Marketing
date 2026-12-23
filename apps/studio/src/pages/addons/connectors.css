@@ -29,11 +29,139 @@
   border-radius: var(--jini-radius-md);
 }
 
-/* Studio's base button style boxes both view tabs alike; leave only the selected one boxed. */
-.jini-connectors-page [role="tab"][aria-selected="false"] {
-  background: transparent;
-  border-color: transparent;
+/* The same underlined tabs as the other pages (shared/ui/page-tabs.css). */
+.jini-connectors-page [role="tablist"] {
+  flex-wrap: nowrap;
+  gap: var(--jini-space-5);
+  overflow-x: auto;
+  padding: 0;
+  border-bottom: var(--jini-border-width) solid var(--jini-panel-border);
+  border-radius: 0;
+  background: none;
+}
+
+.jini-connectors-page [role="tablist"] [role="tab"] {
+  min-height: 0;
+  padding: var(--jini-space-2) var(--jini-space-1) var(--jini-space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
   box-shadow: none;
+  color: var(--jini-muted);
+  white-space: nowrap;
+}
+
+.jini-connectors-page [role="tablist"] [role="tab"][aria-selected="true"] {
+  border-bottom-color: var(--jini-accent-strong);
+  color: var(--jini-accent-strong);
+}
+
+.jini-connectors-page [role="tabpanel"] {
+  display: grid;
+  gap: var(--jini-space-4);
+}
+
+/* The shell already titles the page. */
+.jini-connectors-page__title {
+  display: none;
+}
+
+.jini-connectors-page__header .jini-connectors-page__settings {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--jini-control-height, 35px);
+  margin-inline-start: auto;
+  padding-inline: var(--jini-space-3);
+  border: var(--jini-border-width) solid var(--jini-control-border);
+  border-radius: var(--jini-radius-sm);
+  background: var(--jini-control-bg);
+  color: var(--jini-text);
+  box-shadow: var(--jini-control-shadow);
+}
+
+.jini-connectors-page__header .jini-connectors-page__settings:hover {
+  background: var(--jini-surface);
+}
+
+.jini-connectors-page__search,
+.jini-connectors-page__url-input {
+  box-sizing: border-box;
+  flex: 1 1 16rem;
+  min-width: 0;
+  min-height: var(--jini-control-height, 35px);
+  padding: 0 var(--jini-space-3);
+  border: var(--jini-border-width) solid var(--jini-control-border);
+  border-radius: var(--jini-radius-sm);
+  background: var(--jini-control-bg);
+  color: var(--jini-text);
+}
+
+.jini-connectors-page__search {
+  border-radius: var(--jini-radius-pill);
+}
+
+.jini-connectors-page__search::placeholder,
+.jini-connectors-page__url-input::placeholder {
+  color: var(--jini-muted);
+  opacity: 1;
+}
+
+.jini-connectors-page__community {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jini-space-2);
+}
+
+.jini-connectors-page__community input {
+  width: var(--jini-space-4);
+  height: var(--jini-space-4);
+  margin: 0;
+  accent-color: var(--jini-accent);
+  box-shadow: none;
+}
+
+.jini-connectors-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jini-space-3);
+}
+
+.jini-connectors-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jini-space-2);
+}
+
+.jini-connectors-card__title {
+  flex-basis: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.jini-connectors-card__publisher,
+.jini-connectors-card__source {
+  color: var(--jini-muted);
+  font-size: var(--jini-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.jini-connectors-card__description {
+  margin: 0;
+}
+
+/* Cards in a row are equally tall; keep their buttons level. */
+.jini-connectors-card__actions {
+  margin-top: auto;
+}
+
+@media (max-width: 650px) {
+  .jini-connectors-page__search,
+  .jini-connectors-page__url-input {
+    flex-basis: 100%;
+    min-height: 44px;
+  }
 }
 
 .jini-connectors-page__error {

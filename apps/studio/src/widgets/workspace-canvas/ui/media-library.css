@@ -34,7 +34,7 @@
 .media-library .jini-media-card-expand-fill { position:absolute; inset:0; display:block; width:100%; height:100%; padding:0; border:0; border-radius:0; background:none; box-shadow:none; cursor:zoom-in }
 .media-library .jini-media-card-expand-fill:hover:enabled { background:none; box-shadow:none }
 .media-library .jini-media-card-expand-fill:focus-visible { outline-offset:calc(-1 * var(--jini-focus-width)) }
-.media-library .jini-media-card-expand-fill > svg,.media-library .jini-media-card-edit,.media-library .jini-media-card-expand:not(.jini-media-card-expand-fill) {
+.media-library .jini-media-card-expand-fill > svg,.media-library .jini-media-card-preview .jini-media-card-edit,.media-library .jini-media-card-expand:not(.jini-media-card-expand-fill) {
   position:absolute; display:grid; place-items:center; box-sizing:border-box; width:var(--jini-space-7); height:var(--jini-space-7); min-height:0;
   border:0; border-radius:var(--jini-radius-sm); padding:0; background:var(--jini-control-media-bg); color:var(--jini-control-media-ink); box-shadow:none
 }
@@ -47,18 +47,24 @@
 .media-library .jini-media-card-expand:not(.jini-media-card-expand-fill) { width:var(--jini-space-8); height:var(--jini-space-8); border-radius:var(--jini-radius-pill) }
 .media-library :is(.jini-media-card-edit,.jini-media-card-expand:not(.jini-media-card-expand-fill)):hover:enabled { background:var(--jini-control-media-bg-hover) }
 @media (hover:hover) {
-  .media-library .jini-media-card:not(:hover):not(:focus-within) .jini-media-card-edit { opacity:0 }
+  .media-library .jini-media-card:not(:hover):not(:focus-within) :is(.jini-media-card-edit,.jini-media-card-expand-fill > svg) { opacity:0 }
 }
 /* Title gets the full card width; size and date share the second line with the bare Share and ⋯ icons. */
 .media-library .jini-media-card-body { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 var(--jini-space-1); padding:var(--jini-space-3) var(--jini-space-2) var(--jini-space-2) var(--jini-space-3) }
-.media-library .jini-media-card-title { grid-column:1 / -1; margin:0; padding-inline-end:var(--jini-space-1); white-space:normal; overflow-wrap:anywhere; font-size:var(--jini-font-size-base); line-height:1.3 }
+.media-library .jini-media-card-title { grid-column:1 / -1; margin:0; padding-inline-end:var(--jini-space-1); display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; white-space:normal; overflow-wrap:anywhere; font-size:var(--jini-font-size-base); line-height:1.3 }
 .media-library .jini-media-card-meta { grid-area:2 / 2; display:flex; align-items:center; gap:0 }
 .media-library .jini-media-card-meta > .media-share-trigger { order:-1 }
 .media-library .jini-media-card-size { grid-area:2 / 1; margin:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 .media-library .jini-editor-actions { display:flex; gap:var(--jini-space-2); align-items:center; justify-content:space-between }
-.media-batch-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-2); margin-block-end:var(--jini-space-3) }
-/* Nothing to select or empty: the batch actions would only point at an empty grid. */
-.media-library [role="tabpanel"]:not(:has(.jini-media-card)) .media-batch-toolbar { display:none }
+/* Each batch action belongs to one tab, and has nothing to act on in an empty grid. */
+.media-library:not(:has([data-tab-id="trash"][aria-selected="true"])) .media-empty-control,
+.media-library:has([data-tab-id="trash"][aria-selected="true"]) .media-select-control,
+.media-library:not(:has([role="tabpanel"]:not([hidden]) .jini-media-card)) :is(.media-select-control,.media-empty-control) { display:none }
+.media-empty-control { margin-inline-start:auto }
+:is(.media-select-control,.media-empty-control) button { display:inline-flex; align-items:center; gap:var(--jini-space-2) }
+.media-library .media-empty-control button { border-color:var(--jini-danger); color:var(--jini-danger) }
+.media-trash-hint { margin:0 0 var(--jini-space-3); color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
+.media-sort-icon { display:none }
 .media-library .jini-media-lightbox-media video { max-width:100%; max-height:75vh }
 .media-library .jini-media-lightbox[open] {
   inset-inline-end:var(--jini-dock-width, 0px);
@@ -88,3 +94,21 @@
 .jini-media-edit-modal-body .jini-field-readonly { flex:1; min-width:0; color:var(--jini-text-muted); overflow-wrap:anywhere }
 .jini-media-edit-modal-body .jini-field-error { color:var(--jini-danger); margin:0 }
 .jini-media-edit-modal-body .jini-media-replace-controls,.jini-media-edit-modal-body .jini-editor-actions { display:flex; flex-wrap:wrap; gap:var(--jini-space-2); align-items:center; justify-content:space-between }
+
+/* Phones: search on the first row; sort, refresh and select as icons beside Upload; two cards across. */
+@media (max-width:650px) {
+  .media-toolbar { gap:var(--jini-space-2) }
+  .media-search { flex-basis:100% }
+  .media-sort { position:relative; display:grid; place-items:center; box-sizing:border-box; width:44px; height:44px; border:var(--jini-border-width) solid var(--jini-control-border); border-radius:var(--jini-radius-sm); background:var(--jini-control-bg) }
+  .media-sort:not(:has(select)) { display:none }
+  .media-sort:focus-within { outline:var(--jini-focus-width) solid var(--jini-accent-strong) }
+  .media-sort-icon { display:grid }
+  .media-sort [data-media-sort-for] { position:absolute; inset:0; overflow:hidden; opacity:0 }
+  .media-sort .jini-field > label { display:none }
+  .media-sort .jini-select { width:44px; height:44px }
+  .media-select-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+  .media-select-control button { position:relative; justify-content:center; min-width:44px }
+  .media-library .jini-media-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%, 8rem),1fr)); gap:var(--jini-space-3) }
+  .media-library .jini-media-card-size { grid-area:2 / 1 / auto / -1 }
+  .media-library .jini-media-card-meta { grid-area:3 / 1 / auto / -1; justify-content:flex-end }
+}

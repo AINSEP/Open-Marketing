@@ -30,7 +30,7 @@ it('shows the empty catalog', async () => {
   renderConnectors({ listings: [], connect: vi.fn() });
   expect(await screen.findByText('No connectors found.')).toBeDefined();
   expect(screen.getByRole('heading', { name: 'Connector catalog' })).toBeDefined();
-  expect(screen.getByLabelText('Connector address (URL)')).toBeDefined();
+  expect(screen.getByLabelText('Add a connector by web address')).toBeDefined();
 });
 
 it.each([

@@ -24,6 +24,11 @@ function screenResult({ screen, cold, warm }) {
   for (const sample of all) {
     if (sample.outcome !== 'ok') problems[sample.outcome] = (problems[sample.outcome] ?? 0) + 1;
     if (Array.from(sample.requests).some(({ failed }) => failed)) problems['failed request'] = (problems['failed request'] ?? 0) + 1;
+    for (const { label, error } of sample.requests) {
+      if (!error) continue;
+      const problem = label.split(' ').at(-1) + ' ' + error;
+      problems[problem] = (problems[problem] ?? 0) + 1;
+    }
   }
   return { screen, cold: cold && { usableMs: cold.usableMs, quietMs: cold.quietMs, outcome: cold.outcome, requests: cold.requests },
     warm: stats({ values: Array.from(warm, ({ usableMs }) => usableMs) }),

@@ -47,7 +47,7 @@ async function readAudience(required: AudienceProps & { filters: Filters; signal
   ]);
   if (!leads || !contacts || !segments || (required.filters.segmentId && !members)) return null;
   const inSegment = members ? new Set(members.items.map(item => item.leadId)) : null;
-  return { leads: leads.items.filter(lead => !lead.erased && (!inSegment || inSegment.has(lead.leadId))), contacts: contacts.items, segments: segments.items };
+  return { leads: leads.items.filter(lead => !inSegment || inSegment.has(lead.leadId)), contacts: contacts.items, segments: segments.items };
 }
 
 /** Contacts appear only in the unfiltered view, and only when none of the listed leads belongs to them. */

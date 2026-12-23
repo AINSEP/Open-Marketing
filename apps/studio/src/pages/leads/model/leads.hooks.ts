@@ -107,7 +107,7 @@ export function useLeads(required: LeadsProps) {
     const tag = String(new FormData(event.currentTarget).get('tag') ?? '').trim();
     goToRoute({ route: tag ? tagLink({ tag }) : '#activity?tab=leads' });
   }
-  const rows = items.map(lead => ({ lead, tagLinks: (lead.tags ?? []).map(tag => ({ tag, href: tagLink({ tag }) })), disabled: busy || lead.erased,
+  const rows = items.map(lead => ({ lead, tagLinks: (lead.tags ?? []).map(tag => ({ tag, href: tagLink({ tag }) })), disabled: busy,
     onChange: ({ value }: { value: string }) => { void change({ lead, to: value }); } }));
   return { rows, add, busy, filterTag, tag: filters.tag, scoped: !!(filters.leadId || filters.tag || filters.campaign), error: error && t(error), retry: error === unread ? retry : undefined };
 }

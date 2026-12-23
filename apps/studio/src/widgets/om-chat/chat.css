@@ -61,6 +61,9 @@
   --jini-chat-font-mono:var(--jini-font-mono);
   --jini-chat-radius:var(--jini-radius);
   --jini-chat-radius-lg:var(--jini-radius-lg);
+  /* Jini's own fallback is a near-black bubble, which disappears on a dark theme. */
+  --jini-chat-user-bubble:var(--jini-accent-soft);
+  --jini-chat-user-bubble-ink:var(--jini-text);
 }
 .om-jini-chat .jini-chat-pane__body { flex:1; }
 .om-jini-chat .jini-chat-pane__header { position:relative; gap:var(--jini-space-2); min-height:0; padding:var(--jini-space-3) var(--jini-space-4); }
@@ -68,11 +71,11 @@
 .workspace-main:has(.om-jini-chat.chat-page) > .topbar { padding-bottom:var(--jini-space-1); }
 .om-jini-chat.chat-page .jini-chat-pane--workspace > .jini-chat-pane__header { padding-top:0; }
 .om-jini-chat .jini-chat-pane__heading { flex:1; min-width:0; }
-.om-jini-chat .jini-conv-title-button { flex:1 1 9em; min-width:0; max-width:100%; text-align:start; white-space:normal; overflow-wrap:anywhere; }
+.om-jini-chat .jini-conv-title-button { flex:1 1 9em; min-width:0; max-width:100%; overflow:hidden; text-align:start; white-space:nowrap; text-overflow:ellipsis; }
 /* The header buttons move under the title before it gets narrower than the title button's basis. */
 .om-jini-chat .jini-chat-pane__title { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-2); font-size:var(--jini-font-size-base); }
 .om-jini-chat .jini-chat-pane__title > .jini-conv-rename { flex:1; min-width:0; }
-.om-jini-chat .om-chat-header-actions { display:flex; flex-shrink:0; margin-inline-start:auto; }
+.om-jini-chat .om-chat-header-actions { display:flex; flex-shrink:0; gap:var(--jini-space-2); margin-inline-start:auto; }
 .om-jini-chat .dock-header-tip { display:inline-flex; flex-shrink:0; }
 .om-jini-chat :is(.jini-assistant-dock-icon-button,.jini-conv-trigger,.om-chat-header-action) {
   display:grid; place-items:center; min-width:36px; min-height:36px; padding:0;
@@ -179,7 +182,7 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 }
 @media(max-width:900px) {
   .shell[data-chat-open=true] { --jini-dock-width:0px; }
-  .om-jini-chat.chat-panel { position:fixed; inset:0 0 80px; height:auto; width:100%; z-index:4; border:0; }
+  .om-jini-chat.chat-panel { position:fixed; inset:0; height:auto; width:100%; z-index:4; border:0; }
 }
 
 
@@ -231,6 +234,9 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 .om-jini-chat .jini-composer-footer-trailing .jini-composer-footer-accessories { min-width: 0; flex: 0 1 auto; overflow: hidden; }
 /* Jini 0.7.33 hides the composer's native attach input only in reference.css, which OM does not load, so "Choose Files" painted over the sidebar logo. Hide it the same way; drop when Jini 0.7.34 ships the rule in chat.css. */
 .jini-composer-file-input { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+
+/* The mic keeps its round shape; a long model name shortens before it does. */
+.om-jini-chat .jini-composer-footer .jini-push-to-talk { flex:none; min-height:0; }
 
 /* Jini does not expose a host pause hook for its live activity line. */
 .om-jini-chat[data-awaiting-approval] .jini-run-activity { display: none; }

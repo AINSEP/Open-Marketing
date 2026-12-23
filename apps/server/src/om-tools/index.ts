@@ -75,7 +75,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...experimentDefinitions(),
         ...safetyDefinitions(required),
         ...brandDefinitions({ brand: services.brand }),
-        ...leadDefinitions({ leads: services.leads }),
+        ...leadDefinitions({ leads: services.leads, addresses: services.leadAddresses }),
         ...leadEntryDefinitions(services),
         ...leadFormDefinitions(services),
         ...organicPostDefinitions(services),
@@ -108,6 +108,8 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...webDefinitions({ web: services.web }),
         ...buildUiToolDefinitions({ runtime: services.ui?.runtime ?? null, frontend: services.ui?.frontend }),
     ];
+    // Running a core tool needs no discovery: browser and add-on catalogs only add other names.
+    if (definitions.some(tool => tool.name === required.name)) return { ok: true, value: definitions };
     if (required.services.browser) definitions.push(...await browserToolDefinitions({ context: required.context, browser: required.services.browser }));
     if (!required.addons) return { ok: true, value: definitions };
     return appendAddonDefinitions({ context: required.context, addons: required.addons, definitions }, { name: required.name });

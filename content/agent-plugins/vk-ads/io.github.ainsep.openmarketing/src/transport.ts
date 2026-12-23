@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { callContextSchema, epochSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
 import type { AppError, CallOptions, Outcome } from "@open-marketing/contracts";
 import { commandSchema, encodeCommand, vendorIdSchema } from "./commands.js";
@@ -143,33 +144,24 @@ function sameBinding(required: { first: VkConfiguration; second: VkConfiguration
   return required.first.connectionId === required.second.connectionId && required.first.accountId === required.second.accountId && required.first.scope.ownerId === required.second.scope.ownerId && required.first.scope.workspaceId === required.second.scope.workspaceId;
 }
 
-/** Cancel an oversized stream immediately; never allocate an unbounded response.text(). O(b). */
+/** Cancel an oversized or aborted stream; never allocate an unbounded response.text(). O(b). */
 async function readBody(required: { response: Response; signal: AbortSignal }): Promise<Outcome<unknown>> {
-  const reader = required.response.body?.getReader();
-  if (!reader) return failure({ code: "protocol_mismatch" });
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  const cancel = () => { void reader.cancel().catch(() => undefined); };
-  required.signal.addEventListener("abort", cancel, { once: true });
+  const { response, signal } = required;
+  if (!response.body) return failure({ code: "protocol_mismatch" });
+  // The reader helper does not cancel a body whose signal already fired.
+  if (signal.aborted) void response.body.cancel().catch(() => undefined);
+  let text: string;
   try {
-    required.signal.throwIfAborted();
-    let chunk = await reader.read();
-    while (!chunk.done) {
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) return failure({ code: "limit_exceeded" });
-      chunks.push(chunk.value);
-      chunk = await reader.read();
-    }
-    required.signal.throwIfAborted();
-  } finally {
-    required.signal.removeEventListener("abort", cancel);
-    cancel();
-    reader.releaseLock();
+    ({ text } = await readFetchResponseText({ response, maxResponseBytes: 1048576, strictUtf8: true, result: "details", signal }));
+    signal.throwIfAborted();
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded" });
+    // Only the decoder's rejection is a protocol fault; stream and abort errors stay with the caller.
+    if (error instanceof TypeError && "code" in error && error.code === "ERR_ENCODING_INVALID_ENCODED_DATA") return failure({ code: "protocol_mismatch" });
+    throw error;
   }
-  try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
-    return { ok: true, value: JSON.parse(text) as unknown };
-  } catch { return failure({ code: "protocol_mismatch" }); }
+  try { return { ok: true, value: JSON.parse(text) as unknown }; }
+  catch { return failure({ code: "protocol_mismatch" }); }
 }
 
 function success(required: { prepared: Prepared; data: VkResult["data"] }): Outcome<VkResult> {

@@ -228,6 +228,13 @@ function readRail(required: { storage: AppearanceHost["storage"] }): boolean {
   catch { return false; }
 }
 
+/** A long menu on a short window leaves the current page's entry below the fold; bring it into view. */
+function useActiveNavInView({ doc, target, rail }: { doc: Document | undefined; target: StudioNavigationTarget; rail: boolean }): void {
+  useEffect(() => {
+    doc?.querySelector('#studio-sidebar .nav-link[aria-current="page"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [doc, target, rail]);
+}
+
 /** Small OM-owned navigation model. React callbacks live here, never inside TSX bodies.
  * Snapshot contributions choose visible add-on links; all destinations remain host-owned.
  */
@@ -256,6 +263,7 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     catch { /* Restricted storage does not disable the visible toggle. */ }
   }, [storage, rail]);
   useSidebarEmptyClickToggle({ doc: required.doc, matchMedia: required.appearance?.matchMedia, navId: "studio-sidebar", toggleRail });
+  useActiveNavInView({ doc: required.doc, target: required.target, rail: effectiveRail });
   const link = ({ route }: { route: StudioNavigationTarget }): NavLink => ({ target: route, icon: ROUTES[route].icon, label: t(ROUTES[route].label), active: route === required.target || (route === "/connect" && required.target === "connections"),
     soon: SOON_TARGETS.has(route) ? t("Soon") : undefined,
     title: effectiveRail ? t(ROUTES[route].label) : undefined,

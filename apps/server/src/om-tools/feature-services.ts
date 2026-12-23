@@ -13,6 +13,7 @@ import type { WorkspaceMemory } from './workspace-memory.js';
 import type { ReadLocalImport } from '../composition/local-import.js';
 import type { LeadEntry } from './lead-entry.js';
 import type { LeadsService } from '@open-marketing/leads';
+import type { LeadAddresses } from './lead-edit.js';
 import type { bindTracking } from '../composition/tracking.js';
 import type { bindLeadForms } from '../composition/lead-forms.js';
 import type { pauseSentCampaign } from '../composition/campaign-pause.js';
@@ -48,6 +49,7 @@ export interface OmFeatureServices {
     forms?: FormsService;
     formSettings?: FormSettings;
     leads?: LeadsService;
+    leadAddresses?: LeadAddresses;
     leadEntry?: LeadEntry;
     leadForms?: ReturnType<typeof bindLeadForms>;
     organicSchedules?: ReturnType<typeof bindOrganicSchedules>;

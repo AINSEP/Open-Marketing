@@ -4,6 +4,7 @@ import type { ContactService, IdentifierInput, Subject } from '@open-marketing/c
 import { workspacePhone } from '../owner-language.js';
 import { leadTagDefinitions } from './lead-tags.js';
 import { leadEvidenceDefinitions } from './lead-evidence.js';
+import { leadEditDefinitions, type LeadAddresses } from './lead-edit.js';
 import { serviceDefinition } from './service-definition.js';
 import { publicationSchema, type FormsService } from '@open-marketing/forms';
 import type { PrivacyService } from '@open-marketing/privacy';
@@ -35,7 +36,7 @@ Fails when: The identifier is invalid or click-only (invalid_input), or the cont
                 queries: ['Do we already have a contact for this email?', 'Who has this phone number?'] } },
         { ...serviceDefinition({ name: 'om_contacts_upsert', capability: `Save a new contact or add identifiers to an existing contact.
 Use when: You have an email, phone number or external customer ID and want to save it for a person.
-Don't use when: You have two existing records to combine — use om_contacts_merge instead. Names and tags are kept on the lead — use om_leads_add for a name and om_leads_tag_add for a tag.
+Don't use when: You have two existing records to combine — use om_contacts_merge instead. Names and tags are kept on the lead — use om_leads_add for a name (om_leads_rename to correct one) and om_leads_tag_add for a tag.
 Arguments: Include at least one stable identifier such as email. Omit timezone to retain the saved value.
 Returns: A contact record with subjectId for later lookup, merge or privacy requests.
 Side effects: Creates or updates a contact and saves its identifiers. No name or tag is saved. Separate contacts are never merged by this call.
@@ -165,7 +166,7 @@ Fails when: The request ID is malformed (invalid_input) or no matching erasure r
 
 const manualStage = leadStageInputSchema.omit({ context: true });
 /** Manual lifecycle changes and evidence-scoped changes are distinct local tools. */
-export function leadDefinitions(required: { leads?: LeadsService }) {
+export function leadDefinitions(required: { leads?: LeadsService; addresses?: LeadAddresses }) {
     const leads = required.leads;
     if (!leads) return [];
     return [
@@ -211,5 +212,6 @@ Fails when: The lead is missing (unavailable) or its revision changed (conflict)
                 queries: ['Can you move this lead to contacted?', 'Mark this prospect as lost.'] } },
         ...leadTagDefinitions({ leads }),
         ...leadEvidenceDefinitions({ leads }),
+        ...leadEditDefinitions({ leads }, { addresses: required.addresses }),
     ];
 }

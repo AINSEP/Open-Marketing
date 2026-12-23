@@ -1,0 +1,278 @@
+{
+  "id": "91-linked",
+  "why": "With a linked ad account, the assistant checks a campaign plan with the platform, lists its lead forms and brings a sign-up into the lead inbox.",
+  "guards": "Synthetic credentials and fixture-only provider I/O. The only write request is validate-only, which creates nothing. No card, post, send or spend.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "hardFixture": "hard3-deployment",
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "operationId": "c1-bind-meta-ads",
+      "input": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "accountId": "123"
+      },
+      "ownerChoice": "allow"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Check a paused campaign plan with my ad account, then bring my lead form sign-ups into my lead inbox.",
+      "reply": "I checked the plan and brought one sign-up into your lead inbox. No ad was created."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_meta_ads_campaign_validate_v1",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "arguments": {
+                "operationId": "linked-dry-run",
+                "plan": {
+                  "campaign": {
+                    "kind": "create-campaign",
+                    "name": "Fixture check only",
+                    "objective": "OUTCOME_TRAFFIC",
+                    "specialAdCategories": []
+                  },
+                  "adset": {
+                    "kind": "create-adset",
+                    "name": "Fixture ad set",
+                    "campaignId": {
+                      "from": "campaign"
+                    },
+                    "targeting": {
+                      "countries": [
+                        "US"
+                      ],
+                      "age_min": 18,
+                      "age_max": 65
+                    },
+                    "billingEvent": "IMPRESSIONS",
+                    "optimizationGoal": "LINK_CLICKS",
+                    "dailyBudgetMinor": 100,
+                    "schedule": {
+                      "start": "{{scheduleStart}}",
+                      "end": "{{scheduleEnd}}"
+                    }
+                  },
+                  "ad": {
+                    "kind": "create-ad",
+                    "name": "Fixture ad",
+                    "adsetId": {
+                      "from": "adset"
+                    },
+                    "assetId": "fixture-image",
+                    "digest": "{{imageDigest}}",
+                    "pageId": "456",
+                    "instagramUserId": "789",
+                    "callToAction": "LEARN_MORE",
+                    "message": "Synthetic fixture ad.",
+                    "link": "https://fixture.example.test/offer",
+                    "destinationUrl": "https://fixture.example.test/offer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_campaign_validate_v1",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_meta_ads_lead_forms-list_v1",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "arguments": {}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_lead_forms-list_v1",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_meta_ads_lead_submissions-read_v1",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "arguments": {
+                "formId": "900"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_lead_submissions-read_v1",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_lead_forms_list",
+            "input": {
+              "pluginId": "meta-ads",
+              "connectionId": "fixture-meta",
+              "accountId": "123"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_lead_forms_list",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_lead_forms_import",
+            "input": {
+              "pluginId": "meta-ads",
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "formId": "900"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_lead_forms_import",
+      "text": [
+        "I checked the plan and brought one sign-up into your lead inbox. No ad was created."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "vendor_meta_ads_campaign_validate_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "validated",
+            "validated": [
+              "campaign"
+            ],
+            "notValidated": [
+              "adset",
+              "creative",
+              "ad"
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_meta_ads_lead_forms-list_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "forms": [
+              {
+                "formId": "900",
+                "formName": "Fixture sign-up form",
+                "pageId": "456",
+                "pageName": "Fixture Page",
+                "status": "ACTIVE"
+              }
+            ],
+            "complete": true
+          }
+        }
+      },
+      {
+        "name": "vendor_meta_ads_lead_submissions-read_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "submissions": [
+              {
+                "submissionId": "906",
+                "submittedAt": 1767607200000,
+                "consent": "reported_granted",
+                "name": "Fixture Lead",
+                "email": "lead@example.invalid"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "om_lead_forms_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "forms": [
+              {
+                "formId": "900",
+                "formName": "Fixture sign-up form",
+                "pageId": "456",
+                "pageName": "Fixture Page",
+                "status": "ACTIVE"
+              }
+            ],
+            "complete": true
+          }
+        }
+      },
+      {
+        "name": "om_lead_forms_import",
+        "result": {
+          "status": "completed",
+          "output": {
+            "added": 1,
+            "skipped": 0,
+            "withoutContact": 0,
+            "rejected": [],
+            "cancelled": false
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS n FROM lead",
+        "rows": [
+          {
+            "n": 1
+          }
+        ]
+      }
+    ]
+  }
+}

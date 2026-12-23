@@ -126,7 +126,7 @@ it('covers English source keys from the owned translation call sites', () => {
 it('covers the English source labels provided by the route and appearance registries', () => {
   const shellCopy: Readonly<TranslationDict> = { ...shellDictionaries.es, ...marketplaceI18n.es, ...browserI18n.es, ...officeI18n.es, ...plannedI18n.es, ...playgroundI18n.es, ...aiAgentsI18n.es, ...observabilityI18n.es };
   const settingsCopy: Readonly<TranslationDict> = settingsDictionaries.es;
-  const routeKeys = Object.values(ROUTES).flatMap(route => [route.label, route.description]);
+  const routeKeys = Object.values(ROUTES).flatMap(route => [route.label, route.description]).filter(Boolean);
   expect([...routeKeys, ...NAV_GROUPS.map(group => group.label)].every(key => Object.hasOwn(shellCopy, key))).toBe(true);
   const appearanceKeys = [...THEMES.filter(theme => theme.id !== 'om-ink'), ...Object.values(ACCENTS)].map(choice => choice.label);
   expect(appearanceKeys.every(key => Object.hasOwn(settingsCopy, key))).toBe(true);
