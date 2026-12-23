@@ -45,7 +45,7 @@ function ColumnHeader({ column }: { column: Column }) {
 }
 const columnHeader = (column: Column) => <ColumnHeader key={column.key} column={column} />;
 const groupRows = (row: TableRow) => <GroupRows key={groupKey(row)} {...row} />;
-const valueCell = (cell: TableRow['cells'][number]) => <td key={cell.key}>{cell.text}</td>;
+const valueCell = (cell: TableRow['cells'][number]) => <ValueCell key={cell.key} cell={cell} />;
 const slowestEntry = (entry: ObservabilityGroup['slowest'][number]) => <SlowestEntry key={entry.traceId + entry.startedAt} entry={entry} />;
 const waterfallStep = (row: WaterfallRow) => <Step key={row.span.spanId} row={row} />;
 
@@ -112,6 +112,13 @@ function GroupTable({ groups }: { groups: readonly ObservabilityGroup[] }) {
     </tr></thead>
     <tbody>{tableRows({ groups, columns, locale }).map(groupRows)}</tbody>
   </table></div>;
+}
+
+/** Carries its column name for the narrow layout, where each value stands on its own. */
+function ValueCell({ cell }: { cell: TableRow['cells'][number] }) {
+  const t = useT();
+  const column = columns.find(item => item.key === cell.key)!;
+  return <td data-label={column.label ? t(column.label) : column.name}>{cell.text}</td>;
 }
 
 function GroupRows({ group, cells }: TableRow) {

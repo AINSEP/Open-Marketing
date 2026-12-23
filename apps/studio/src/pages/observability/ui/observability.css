@@ -14,8 +14,9 @@
 .observability-kind { display:block }
 .observability-failed { color:var(--jini-danger); margin-inline-start:var(--jini-space-2, 8px) }
 .observability-status { display:flex; flex-wrap:wrap; gap:var(--jini-space-1, 4px) var(--jini-space-2, 8px); margin:0; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
-.observability-status span + span::before { content:"\00b7"; margin-inline-end:var(--jini-space-2, 8px) }
-.observability-scroll { overflow-x:auto }
+/* The dot trails its item, so a wrapped line never starts with one. */
+.observability-status span:not(:last-child)::after { content:"\00b7"; margin-inline-start:var(--jini-space-2, 8px) }
+.observability-scroll { overflow-x:auto; container-type:inline-size }
 .observability-table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
 .observability-table th, .observability-table td { padding:var(--jini-space-2, 8px); text-align:end; border-bottom:var(--jini-border-width, 1px) solid var(--jini-border); white-space:nowrap }
 .observability-table tbody tr:last-child > * { border-bottom:0 }
@@ -24,6 +25,17 @@
 /* One line per row keeps rows near 40px. */
 .observability-table .observability-kind { display:inline; margin-inline-start:var(--jini-space-2, 8px) }
 .observability-table th[aria-sort="descending"] button { color:var(--jini-accent-strong) }
+/* Too narrow for seven columns (phone, or the chat open): one block per row, so no number is off screen. */
+@container (max-width:40rem) {
+  .observability-table, .observability-table thead, .observability-table tbody { display:block }
+  .observability-table tr { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); border-bottom:var(--jini-border-width, 1px) solid var(--jini-border) }
+  .observability-table tbody tr:last-child { border-bottom:0 }
+  .observability-table th, .observability-table td { border-bottom:0; white-space:normal }
+  .observability-table tr > th:first-child, .observability-table td[colspan] { grid-column:1 / -1; min-width:0; overflow-wrap:anywhere }
+  .observability-table thead th:first-child { display:none }
+  .observability-table th, .observability-table td { text-align:start }
+  .observability-table td[data-label]::before { content:attr(data-label); display:block; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
+}
 .observability-detail { display:grid; gap:var(--jini-space-3, 12px) }
 .observability-detail h4 { margin:0 }
 .observability-slowest { display:flex; flex-wrap:wrap; gap:var(--jini-space-2, 8px); margin:0; padding:0; list-style:none }
