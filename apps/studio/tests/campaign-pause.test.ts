@@ -41,6 +41,12 @@ it('never claims a pause the ad platform did not confirm', async () => {
   expect(f.result.current.notice).toBe('We couldn’t verify the change. Check status before trying again.');
 });
 
+it.each(['cancelled', 'expired'] as const)('does not say a %s pause changed nothing', async code => {
+  const f = fixture({ row: sent, tool: async () => ({ ok: false, error: { code, message: 'Capability deadline or cancellation', retryable: false } }) });
+  await act(async () => { f.result.current.pause(); await vi.waitFor(() => expect(f.result.current.notice).not.toBe('')); });
+  expect(f.result.current.notice).toBe('The pause may already have taken effect. It is safe to try again.');
+});
+
 it('offers no ad-platform pause for a campaign that was never sent', () => {
   const f = fixture({ row: local, tool: async () => { throw new Error('No tool call expected'); } });
   expect(f.result.current.sent).toBe(false);
