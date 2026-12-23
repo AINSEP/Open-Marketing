@@ -159,6 +159,7 @@ async function googleFixture({ request, url }) {
   if (url.href === base + 'mutate' && validatedOnly({ body: await request.clone().json() })) return Response.json({});
   if (url.href !== base + 'search') return;
   const { query } = await request.clone().json();
+  if (/FROM customer_client /.test(query)) return Response.json({ results: [{ customerClient: { id: '1234567890', descriptiveName: 'Fixture Shop', level: '0' } }] });
   const matched = googleReads.find(([pattern]) => typeof query === 'string' && pattern.test(query));
   if (matched) return Response.json({ results: matched[1] });
 }
