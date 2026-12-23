@@ -16,7 +16,8 @@ function library() {
   const upload = vi.fn(async ({ file }: { file: File }) => ({ ok: true as const, value: { path: 'new-' + file.name, name: file.name, size: file.size, kind: 'image' as const } }));
   const session = { getSnapshot: () => ({ tools: [] }), subscribe: () => () => undefined };
   const connection = { api: { officeCommand, attachments: { upload } }, signal: new AbortController().signal, session };
-  return { upload, files: slidesLibrary({ connection: connection as never, translate: { current: key => key } }) };
+  const report = vi.fn();
+  return { upload, report, files: slidesLibrary({ connection: connection as never, translate: { current: key => key }, report }) };
 }
 
 it('answers each picker with its own kind of Library file', async () => {
@@ -36,6 +37,20 @@ it('saves dropped files to the Library and tells the lists to reload', async () 
   expect(upload).toHaveBeenCalledTimes(1);
   expect(changed).toHaveBeenCalledTimes(1);
   expect(files.ui.importMessage(result)).toBe('Presentations imported: 1.');
+});
+
+it("gives Jini's page nothing that needs Studio's React", async () => {
+  const { files, report } = library();
+  // The page has its own React, so a Studio hook here would blank it. Outside any render a hook throws.
+  const dropped = vi.fn();
+  const { handlers } = files.ui.useFileDrop(dropped) as { handlers: { onDrop(event: unknown): void } };
+  const file = new File(['a'], 'a.pptx');
+  handlers.onDrop({ preventDefault: () => undefined, dataTransfer: { types: ['Files'], files: [file] } });
+  expect(dropped).toHaveBeenCalledWith([file]);
+  const action = files.ui.useLibraryAction();
+  await action.run({ work: async () => { throw new Error('Drop PowerPoint (.pptx) files'); } });
+  expect(report).toHaveBeenLastCalledWith({ message: 'Drop PowerPoint (.pptx) files', failed: true });
+  expect(files.ui).not.toHaveProperty('useLibraryQuery');
 });
 
 it('pages the matches by offset', () => {
