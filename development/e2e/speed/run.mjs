@@ -59,17 +59,20 @@ async function emptyCache({ page }) {
   finally { await cdp.detach(); }
 }
 
+/** One warm open of one screen; a screen that keeps missing is left alone. */
+async function warmOpen({ page, db, log, entry, record }) {
+  if (entry.misses >= giveUpAfter) return;
+  const sample = await measureOpen({ page, db, log, go: warmGo({ page, hash: entry.target.hash }) });
+  entry.misses = sample.usableMs === null ? entry.misses + 1 : 0;
+  if (record) entry.warm.push(sample);
+}
+
 async function warmRounds({ db, log, entries, rounds }) {
   const page = log.page;
   const until = Date.now() + warmBudgetMs;
   // One unrecorded pass first, so every recorded open is warm.
   for (let round = 0; round <= rounds && Date.now() < until; round++) {
-    for (const entry of entries) {
-      if (entry.misses >= giveUpAfter) continue;
-      const sample = await measureOpen({ page, db, log, go: warmGo({ page, hash: entry.target.hash }) });
-      entry.misses = sample.usableMs === null ? entry.misses + 1 : 0;
-      if (round) entry.warm.push(sample);
-    }
+    for (const entry of entries) await warmOpen({ page, db, log, entry, record: round > 0 });
     process.stdout.write('speed: warm round ' + round + ' of ' + rounds + ' done\n');
   }
 }
