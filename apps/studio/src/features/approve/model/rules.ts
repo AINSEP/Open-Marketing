@@ -104,8 +104,8 @@ export function useLaunchSummary(required: { card: unknown; compact?: boolean })
 }
 
 function validationLabel({ evidence, compact, t }: { evidence: z.infer<typeof campaignValidationEvidenceSchema> | undefined; compact?: boolean; t: ReturnType<typeof useApprovalText> }) {
-  if (evidence?.status !== 'validated') return t('Not vendor-validated');
-  return compact ? undefined : t('Vendor validated · {digest}', { digest: evidence.evidenceDigest.slice(0, 12) });
+  if (evidence?.status !== 'validated') return t('Not checked by the ad platform');
+  return compact ? undefined : t('Checked by the ad platform');
 }
 /** Currency units are formatted independently; never combine destinations or imply a spending cap. */
 export function summaryMoney(required: { money: { currency: string; minorUnits: number }; locale?: string; t?: ReturnType<typeof useApprovalText> }): string {

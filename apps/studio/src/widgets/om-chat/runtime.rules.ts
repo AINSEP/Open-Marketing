@@ -47,8 +47,7 @@ export function pickerAgents(required: { runtimes: readonly Runtime[]; selection
     version: runtime.discoveryPending ? t('Scanning…') : [runtimeFactLabel({ runtime, t }), runtime.diagnostic].filter(Boolean).join(' · '), fullCliAccessOnly: runtime.fullAccessOnly, fullCliAccessNote: runtime.notice,
     models: required.sample ? runtime.models.map(model => ({ ...model, label: t(model.label) })) : runtime.models, reasoningOptions: (runtime.models.find(model => model.id === required.selection.model)?.reasoning ?? runtime.reasoningOptions).map(option => ({ ...option, label: t(option.label) })) }));
   if (required.selection.agentId !== unselectedRuntime) return agents;
-  const placeholder = t('Choose a runtime');
-  return [{ id: unselectedRuntime, name: placeholder === 'Choose a runtime' ? 'Choose an assistant' : placeholder, available: true, authStatus: 'unknown', models: [], reasoningOptions: [], version: t('Not selected') }, ...agents];
+  return [{ id: unselectedRuntime, name: t('Choose an assistant'), available: true, authStatus: 'unknown', models: [], reasoningOptions: [], version: t('Not selected') }, ...agents];
 }
 
 /** Only an advertised provider/model/effort becomes a server settings request. */

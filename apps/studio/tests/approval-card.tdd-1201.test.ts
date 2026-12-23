@@ -132,7 +132,7 @@ it('shows the exact review to the owner and publishes only public state to page 
   const article = within(screen.getByRole('article', { name: 'Exact spend approval' }));
   expect(article.queryByRole('region', { name: 'Grouped campaign launch' })).toBeNull();
   expect(within(choices()).getAllByRole('button').map(button => button.textContent)).toEqual(['Allow', 'Cancel']);
-  const disclosure = article.getByText('Operation and argument digest');
+  const disclosure = article.getByText('Technical details');
   await userEvent.setup().click(disclosure);
   expect((disclosure.parentElement as HTMLDetailsElement).open).toBe(true);
   expect(Array.from(disclosure.parentElement!.querySelectorAll('code'), code => code.textContent)).toEqual([card.operationId, card.argumentsDigest]);

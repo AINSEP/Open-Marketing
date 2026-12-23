@@ -14,7 +14,7 @@ export function PauseAllAds(props: PauseAllAdsProps) {
     {control.halted && <div>
       <Badge tone="warning">{t('Halted')}</Badge>
       {time && <> <time dateTime={time.toISOString()}>{time.toLocaleString()}</time></>}
-      <p id={reasonId}>{t('Account dispatch is halted by the owner.')}</p>
+      <p id={reasonId}>{t('You paused all ads for this account. Nothing new is sent until you resume them.')}</p>
     </div>}
     <Button type="submit" variant="primary" pending={control.pending} disabled={!control.canHalt}
       attrs={{ 'aria-describedby': control.halted ? reasonId : undefined }}>{t('Pause all ads')}</Button>

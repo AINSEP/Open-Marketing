@@ -136,8 +136,8 @@ function ReviewDetails({ card, compact, expanded, listed }: { card: Card; compac
     <ExactArguments card={card} /><code>{card.operationId}</code><code>{card.digest}</code>
   </details>;
   return <>{listed ? <details data-agent-private><summary>{t('Details')}</summary><ExactArguments card={card} /></details>
-    : <><p className="muted">{t('Review the exact arguments before deciding.')}</p><ExactArguments card={card} /></>}
-    {card.valid && <details data-agent-private><summary>{t('Operation and argument digest')}</summary><code>{card.operationId}</code><code>{card.digest}</code></details>}</>;
+    : <><p className="muted">{t('Check exactly what will be sent before you decide.')}</p><ExactArguments card={card} /></>}
+    {card.valid && <details data-agent-private><summary>{t('Technical details')}</summary><code>{card.operationId}</code><code>{card.digest}</code></details>}</>;
 }
 
 function ExactArguments({ card }: { card: Card }) {
