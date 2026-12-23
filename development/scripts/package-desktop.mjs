@@ -117,7 +117,7 @@ function runtimeInputs({ repoRoot }) {
   const chartManifest = JSON.parse(readFileSync(join(repoRoot, chart, 'jini.plugin.json'), 'utf8'));
   required.push(...Object.keys(chartManifest.integrity).map(path => `${chart}/${path}`));
  }
- for (const path of required) requirePath({ path: join(repoRoot, path) });
+ for (const path of [...required, 'content/connectors']) requirePath({ path: join(repoRoot, path) });
  return { plugins, charts };
 }
 
@@ -152,6 +152,7 @@ function stageRuntime({ repoRoot, staging, nodeDirectory, inputs }) {
   stageTransitiveDependencies({ source, outDir });
  }
  cpSync(join(repoRoot, 'apps/studio/dist'), join(om, 'apps/studio/dist'), { recursive: true, dereference: true });
+ cpSync(join(repoRoot, 'content/connectors'), join(om, 'content/connectors'), { recursive: true, dereference: true });
  for (const path of globSync(['features/*/migrations/*.sql', 'apps/server/migrations/*.sql'], { cwd: repoRoot })) {
   mkdirSync(dirname(join(om, path)), { recursive: true });
   cpSync(join(repoRoot, path), join(om, path));

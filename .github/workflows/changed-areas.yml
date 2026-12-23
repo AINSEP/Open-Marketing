@@ -82,7 +82,7 @@ jobs:
               || /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$/.test(path)
               || /^(?:\.[^/]+rc(?:\.[^/]+)?|\.(?:node-version|gitignore|gitattributes|editorconfig)|[^/]+\.(?:json|[cm]?[jt]s|ya?ml|toml|lock))$/.test(path)),
             studio: has('apps/studio/'),
-            server: has('apps/server/'),
+            server: has('apps/server/') || has('content/connectors/'),
             agent: has('apps/agent/'),
             desktop: has('apps/desktop/'),
             features: has('features/'),

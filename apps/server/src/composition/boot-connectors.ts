@@ -37,6 +37,8 @@ export function composeBootConnectors(required: {
     http?: OAuthHttpPorts;
     loadCredentialMaster?(input: { configuration: KeyringConfiguration; masterHex?: string }): Promise<Outcome<Uint8Array>>;
     registryFetch?: RegistryFetch;
+    /** Server definitions offered without a search. */
+    connectorsDirectory: string;
     federation?: Parameters<typeof bindHostedConnectorFederation>[0]['federation'];
     deliverAuthUrl: FrontendSessions['connectorSignIn'];
 }) {
@@ -55,7 +57,9 @@ export function composeBootConnectors(required: {
         federation: hosted && federation ? bindHostedConnectorFederation({ hosted, federation, context }) : undefined,
         definitions: registryFetch ? connectorCatalogDefinitions({ hosted, deliverAuthUrl,
             catalog: bindConnectorCatalog({ fetch: registryFetch, cache: createConnectorListingCache({}),
-                clock: { nowMs: () => required.clock.now({}) } }),
+                clock: { nowMs: () => required.clock.now({}) }, directory: required.connectorsDirectory,
+                skipped: ({ file }) => required.observer.observe({ operation: 'server.connectors.catalog' + (file ? '.' + file : ''),
+                    outcome: 'unavailable', correlationId: context.correlationId, traceId: context.traceId }) }),
         }) : [],
         routes: connectorRoutes({ hosted, randomToken: required.randomToken, ids: required.ids, observer: required.observer }),
     };
