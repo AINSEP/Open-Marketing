@@ -8,6 +8,7 @@ const context: CallContext = { scope: { ownerId: "owner", workspaceId: "workspac
 const plan = { campaign: { kind: "create-campaign", name: "Traffic", objective: "OUTCOME_TRAFFIC", specialAdCategories: [] },
   adset: { kind: "create-adset", name: "Traffic", campaignId: { from: "campaign" }, targeting: { countries: ["US"], age_min: 18, age_max: 65 }, billingEvent: "IMPRESSIONS", optimizationGoal: "LINK_CLICKS", dailyBudgetMinor: 4321, schedule: { start: 1791849600000, end: 1792022400000 } },
   ad: { kind: "create-ad", name: "Traffic", adsetId: { from: "adset" }, creativeId: "987", destinationUrl: "https://example.test/landing" } };
+type DeploymentPlan = typeof plan;
 const creative = { id: "987", account_id: "123", object_story_spec: { link_data: { link: plan.ad.destinationUrl } } };
 type FixtureOptions = { committedPost?: number; duplicateAdset?: boolean; badAck?: boolean; failPost?: number; checkpointFail?: number; change?: Record<string, unknown>; readFailure?: boolean; readId?: string };
 /** Simulate a scoped read or its failure; optional drift affects just the selected row. */
@@ -142,7 +143,7 @@ it("sends excluded custom audiences beside geography and accepts the reordered, 
   const geo = { countries: ["US"] };
   const f = fixture({ change: { targeting: { geo_locations: geo, age_min: 18, age_max: 65,
     excluded_custom_audiences: [{ id: "902", name: "Customers" }, { id: "901", name: "Trial users" }] } } });
-  const plan = f.input.plan as typeof basePlan;
+  const plan = f.input.plan as DeploymentPlan;
   const excluded_custom_audiences = [{ id: "901" }, { id: "902" }];
   f.input.plan = { ...plan, adset: { ...plan.adset, targeting: { ...geo, excluded_custom_audiences, age_min: 18, age_max: 65 } } };
   expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "acknowledged" } });
