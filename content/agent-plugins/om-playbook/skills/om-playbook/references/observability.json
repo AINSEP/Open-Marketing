@@ -1,9 +1,9 @@
 {
   "id": "observability",
-  "title": "Observability",
+  "title": "Diagnostics",
   "summary": "See how long pages and requests take on this computer, and whether recording is on.",
   "status": "available",
-  "explanation": "Open Observability to see timings kept on this computer. The top of the page says whether recording is on, when the last record was saved and whether timings are also sent to an outside service. Choose Pages, Requests, Database, Jobs or Assistant runs, then the last hour, 24 hours or 7 days. P95 means 95 of 100 loads were this fast or faster; P50, P90 and P99 work the same way. Open a row to see its slowest examples, then one example to see its steps in order. Database lists only queries that took 50 ms or longer. Timings are kept for 60 days, up to 250 MB. When someone says something is slow, call om_observability_summary with window 1h, 24h or 7d; it lists groups slowest P95 first. Pass traceId from a slow example to read its steps. For current memory or CPU use om_diagnostics_memory_get instead.",
+  "explanation": "Open Diagnostics, under System, to check speed and errors: timings and failure counts kept on this computer. The top of the page says whether recording is on, when the last record was saved and whether timings are also sent to an outside service. Choose Pages, Requests, Database, Jobs or Assistant runs, then the last hour, 24 hours or 7 days. P95 means 95 of 100 loads were this fast or faster; P50, P90 and P99 work the same way. Open a row to see its slowest examples, then one example to see its steps in order. Database lists only queries that took 50 ms or longer. Timings are kept for 60 days, up to 250 MB. When someone says something is slow, call om_observability_summary with window 1h, 24h or 7d; it lists groups slowest P95 first. Pass traceId from a slow example to read its steps. For current memory or CPU use om_diagnostics_memory_get instead.",
   "tools": [
     "page.navigate",
     "om_observability_summary",

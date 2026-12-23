@@ -2,6 +2,7 @@ import { realpath } from 'node:fs/promises';
 import { readPluginPackageFiles } from '@jini-ai/plugins/host/node';
 import { createPackageInspection, type PackageDirectory } from '../addon-package-files.js';
 import { createDeferredSessions } from './addon-sessions.js';
+import { recordedRevisionFilesystem } from './recorded-revisions.js';
 /** Independent add-on composition; boot integration is sequenced by the Coordinator. */
 import * as fs from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
@@ -107,11 +108,15 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         async remove({ pluginId }) { checked({ result: await externalMcp.removePlugin({ context: required.context, pluginId }) }); },
         async notifyRosterChanged() { /* Source discovery reads the current catalog; no second registry. */ },
     };
-    const lifecycle = createAgentPluginLifecycle({ ...required.effects, layout, productName: 'Open Marketing', extensionNamespace: 'io.github.ainsep.openmarketing',
+    const lifecycleOptions: AgentPluginLifecycleRequired = { ...required.effects, layout, productName: 'Open Marketing', extensionNamespace: 'io.github.ainsep.openmarketing',
         seededEnabledPluginIds: new Set(), retiredBundledPlugins: new Map(), bundledArchiveMagic: 'OM_AGENT_PLUGIN_ARCHIVE_V1', deliveryMode: 'pointer',
         formatPluginToolPointer: ({ pluginId }) => 'Describe the installed add-on ' + pluginId,
         mcpProvisioning: provisioning, fetch: async () => { throw new Error('Remote installs unavailable'); },
-        outboundGuard: { async assertAllowed() { throw new Error('Remote installs unavailable'); } } });
+        outboundGuard: { async assertAllowed() { throw new Error('Remote installs unavailable'); } } };
+    const lifecycle = createAgentPluginLifecycle(lifecycleOptions);
+    /** Boot installs see one revision of each bundled package; uploads keep checking against all of them. */
+    const seedingInstaller: CreateSeedingInstaller = ({ digests }) => createAgentPluginLifecycle({ ...lifecycleOptions,
+        filesystem: recordedRevisionFilesystem({ filesystem: lifecycleOptions.filesystem, workspaceRoot: world.root, digests }) });
     const skillLayout = createSkillLayout({ root: join(root, 'skills'), stagingRoot: join(root, 'skill-staging'), workspaceDirectory: 'workspaces', stateFileName: '.om-skill.json' });
     const skillInstaller = createSkillInstaller({ layout: skillLayout, filesystem: required.effects.skillFilesystem,
         archiveReader: required.effects.archiveReader, yamlReader: required.yamlReader, ids: { next: () => required.effects.ids.newId() },
@@ -238,7 +243,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 step = 'chart seeding';
                 await timeStep({ name: 'add-ons: charts', run: seedCharts });
                 step = 'bundled Agent Plugin seeding';
-                bundledDefaults = await timeStep({ name: 'add-ons: bundled copy', run: () => seedBundledAgentPlugins({ lifecycle, layout,
+                bundledDefaults = await timeStep({ name: 'add-ons: bundled copy', run: () => seedBundledAgentPlugins({ lifecycle, layout, seedingInstaller,
                     workspaceId: scopeId, effects: required.effects, sourceRoot: join(required.projectRoot, 'content', 'agent-plugins'), timeStep }) });
                 step = 'Agent Plugin restore';
                 await timeStep({ name: 'add-ons: plugin restore', run: () => restoreAgentPlugins({ bundled: bundledDefaults,
@@ -1026,13 +1031,15 @@ const bundledArtifacts = new Set(['node_modules', 'dist', 'build', '.git', '.cac
 const bundledLimits = { maxEntries: 8192, maxDepth: 15, maxFiles: 2048, maxFileBytes: 16_777_216, maxTotalBytes: 33_554_432,
     maxArchiveBytes: 33_554_432 };
 
+type CreateSeedingInstaller = (required: { digests: ReadonlyMap<string, string> }) => Pick<AgentPluginLifecycle, 'installAgentPlugin'>;
+
 /** Removable host workaround for Jini's extraction-before-dedup.
  * Retains Jini migration, activation and digest-ledger ownership. An unchanged snapshot is indexed
  * before the installer is called, so restart performs no staging extraction or snapshot copying.
  * Errors reach addons.start's typed boundary. Operator choices are preserved.
  * @complexity O(selected source bytes + files log files), <=1000 packages, <=32 MiB/package.
  */
-async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecycle; layout: AgentPluginLayout;
+async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecycle; layout: AgentPluginLayout; seedingInstaller: CreateSeedingInstaller;
     workspaceId: string; sourceRoot: string; effects: AddonEffects; timeStep: TimeBootStep }): Promise<ReadonlyMap<string, BundledDefault>> {
     const world = required.layout.forWorkspace({ workspaceId: required.workspaceId });
     const migration = await required.lifecycle.migratePluginLayout({ workspaceId: required.workspaceId });
@@ -1041,10 +1048,11 @@ async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecyc
     const entries = await bundledSourceEntries({ effects: required.effects, path: required.sourceRoot });
     if (entries.length > 1000) throw new RangeError('Bundled plugin catalog cap');
     const sources = entries.filter(entry => entry.isDirectory() && !isBundledArtifact({ name: entry.name })).map(entry => join(required.sourceRoot, entry.name));
+    const installer = required.seedingInstaller({ digests: await required.lifecycle.readBundledAgentPluginDigests({ workspaceRoot: world.root }) });
     const seeded: ({ pluginId: string } & BundledDefault)[] = [];
     for (const sourceDir of sources) {
         const plugin = await required.timeStep({ name: 'add-on copy: ' + basename(sourceDir),
-            run: () => seedBundledAgentPlugin({ ...required, sourceDir, packagesRoot: world }) });
+            run: () => seedBundledAgentPlugin({ ...required, installer, sourceDir, packagesRoot: world }) });
         if (plugin) seeded.push(plugin);
     }
     await required.lifecycle.recordBundledAgentPluginDigests({ workspaceRoot: world.root,
@@ -1055,7 +1063,7 @@ async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecyc
 /** Copies one bundled plugin into the workspace when its bytes are new. Nothing for a folder that is
  * not a plugin, or for a name the owner installed themselves. */
 async function seedBundledAgentPlugin(required: { lifecycle: AgentPluginLifecycle; layout: AgentPluginLayout; workspaceId: string;
-    sourceDir: string; packagesRoot: ReturnType<AgentPluginLayout['forWorkspace']>; effects: AddonEffects }): Promise<({ pluginId: string } & BundledDefault) | undefined> {
+    installer: ReturnType<CreateSeedingInstaller>; sourceDir: string; packagesRoot: ReturnType<AgentPluginLayout['forWorkspace']>; effects: AddonEffects }): Promise<({ pluginId: string } & BundledDefault) | undefined> {
     const { sourceDir } = required;
     const source = await readBundledPackage({ effects: required.effects, lifecycle: required.lifecycle, sourceDir });
     if (!source) return undefined;
@@ -1067,7 +1075,7 @@ async function seedBundledAgentPlugin(required: { lifecycle: AgentPluginLifecycl
     await required.lifecycle.assertContainedOnDisk({ packageRoot: required.packagesRoot.root,
         entryPath: relative(required.packagesRoot.root, join(packagesDir, archiveDigest)) });
     if (!await required.lifecycle.isInstalledDigestPresent({ packagesDir, archiveDigest })) {
-        await required.lifecycle.installAgentPlugin({ archive, expectedSha256: archiveDigest,
+        await required.installer.installAgentPlugin({ archive, expectedSha256: archiveDigest,
             archiveReader: addonAgentArchiveReader(source), layout: required.layout, workspaceId: required.workspaceId }, { pruneSupersededRevisions: false });
     }
     await required.lifecycle.recordBundledAgentPluginIfAbsent({ workspaceRoot: required.packagesRoot.root, pluginId: source.pluginId }, { enabled: source.enabled });

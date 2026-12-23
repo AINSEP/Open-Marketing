@@ -5,6 +5,7 @@ import { createPluginPageHost } from '../../../shared/api/plugin-page.js';
 import type { PluginPageBrowser } from '../../../shared/api/plugin-page.js';
 import { officeDeclaredPieces } from './office-assets.js';
 import { exported, type StudioOfficeHost } from './office-module.js';
+import { slidesUiSlots } from '../ui/SlidesUiSlots.js';
 import type { OfficeRoute, OfficeSaveFailure, officeInvoke } from './office.js';
 
 interface SlidesOptions { deleteDeck(required: { deckId: string; expectedRevision: number }): Promise<void>; onChanged(required: { listener: () => void }): () => void }
@@ -48,7 +49,7 @@ export async function mountSlidesPage(required: SlidesOptions & {
         onSaveFailed: required.onSaveFailed,
         loaders: { slides: async () => {
             const page = await loadSlidesPage();
-            return { mount: context => page.mount({ ...context, deleteDeck, onChanged, library: files.library, ui: { renderStructured, ...files.ui } }) };
+            return { mount: context => page.mount({ ...context, deleteDeck, onChanged, library: files.library, ui: { renderStructured, ...slidesUiSlots, ...files.ui } }) };
         } },
     });
 }

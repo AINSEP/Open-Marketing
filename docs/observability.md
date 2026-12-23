@@ -1,7 +1,7 @@
 # Timing and logs
 
 Open Marketing records how long pages, requests, database queries, outbound calls, jobs and assistant runs take.
-The Observability page, under System, shows P50, P90, P95 and P99 for each one, and the slowest examples step by step.
+The Diagnostics page (speed and errors), under System at `/diagnostics`, shows P50, P90, P95 and P99 for each one, and the slowest examples step by step.
 The assistant can answer the same questions with the `om_observability_summary` tool.
 
 A page or request you leave before it finishes is not a failure, and its time stays out of the percentiles, because it
