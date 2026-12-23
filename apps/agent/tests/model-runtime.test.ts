@@ -528,7 +528,7 @@ it('reserves a terminal error at the event cap and rejects duplicate run IDs', a
     } finally { await runtime.dispose({}); await f.dispose(); }
 });
 
-it('bounds retained bytes and keeps a terminal error when a provider floods large deltas', async () => {
+it('cuts a flood of large deltas at the reply limit and ends the answer', async () => {
     const f = await fixture({ transport: 'memory' });
     const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id' }, client: f.client,
         adapters: { ...f.adapters, async anthropic(input) {
@@ -539,9 +539,10 @@ it('bounds retained bytes and keeps a terminal error when a provider floods larg
         value({ result: await runtime.startRun(run({})) });
         await vi.waitFor(async () => {
             const events = value({ result: await runtime.events({ runId: 'run', after: 0, limit: 1000 }) });
-            expect(events.at(-1)).toMatchObject({ kind: 'error',
-                payload: { code: 'unavailable', detail: 'This answer reached the limit of 2,097,152 bytes of saved history for one answer.' } });
-            expect(events.reduce((total, event) => total + new TextEncoder().encode(JSON.stringify(event)).length, 0)).toBeLessThanOrEqual(2097152);
+            expect(events.at(-1)).toMatchObject({ kind: 'ended' });
+            const reply = events.filter(event => event.kind === 'delta').map(event => (event.payload as { text: string }).text).join('');
+            expect(reply.length).toBeLessThanOrEqual(65536);
+            expect(reply).toContain('reached the 65,536-character limit');
         });
     } finally { await runtime.dispose({}); await f.dispose(); }
 });

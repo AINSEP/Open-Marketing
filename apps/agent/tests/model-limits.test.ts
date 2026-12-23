@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { Locale, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import { toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
-import { createModelRuntime, type ExternalDriverTurn, type ModelClient } from './model.js';
+import { createModelRuntime, type ExternalDriverTurn, type ModelClient } from '../src/runtime/model.js';
 
 const scope = { ownerId: 'owner', workspaceId: 'workspace' };
 const run: StartRunRequest = {

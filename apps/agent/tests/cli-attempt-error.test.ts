@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { executeNativeAttempt } from './cli-attempt.js';
+import { executeNativeAttempt } from '../src/runtime/cli-attempt.js';
 
 type Attempt = Parameters<typeof executeNativeAttempt>[0];
 type Stream = Parameters<Attempt['lifecycle']['stream']>[0];
