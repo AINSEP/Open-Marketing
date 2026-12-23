@@ -129,7 +129,7 @@ it("uses only Jini tokens outside the one chart compatibility block", () => {
     if (value === 'none') {
       const opening = css.lastIndexOf('{', declaration.index);
       const selector = css.slice(css.lastIndexOf('}', opening) + 1, opening).trim();
-      expect(['.settings-card input[type=radio],.settings-card input[type=checkbox]', '.settings-card[data-page=addons-packages]', '.settings-card .package-actions button', '.settings-card .package-expand', '.topbar-button, .topbar .chat-fab', '.operation-review>.approval-card']).toContain(selector);
+      expect(['.settings-card input[type=radio],.settings-card input[type=checkbox]', '.settings-card[data-page=addons-packages]', '.settings-card .package-actions button', '.settings-card .package-expand', '.topbar-button, .topbar .chat-fab', '.operation-review>.approval-card', '.group-toggle']).toContain(selector);
     } else expect(value).toMatch(/^var\(--jini-/);
   }
 });
@@ -181,11 +181,11 @@ it('caps full-page chat tool rows, charts and tables but not the transcript, and
   expect(shell).toMatch(/\.canvas-content\s*\{[^}]*padding:var\(--jini-space-6\) var\(--jini-space-gutter\)/);
 });
 
-it('uses the same theme fill across the whole report total row and clips month event labels instead of wrapping them', () => {
+it('uses the same theme fill across the whole report total row and limits month event labels to three lines', () => {
   const report = readFileSync(new URL('../src/widgets/om-chat/A2uiSurface.css', import.meta.url), 'utf8');
   const calendar = readFileSync(new URL('../src/pages/calendar/ui/calendar.css', import.meta.url), 'utf8');
   expect(report).toMatch(/\.om-report tfoot :is\(th,td\) \{[^}]*background: var\(--om-chart-surface-2\)/);
-  expect(calendar).toMatch(/\[data-view="month"\][^{]+\{[^}]*text-overflow: ellipsis/);
+  expect(calendar).toMatch(/\[data-view="month"\][^{]+\{[^}]*-webkit-line-clamp: 3[^}]*overflow: hidden/);
 });
 
 it('keeps appearance previews on a responsive grid with a visible selected theme', () => {

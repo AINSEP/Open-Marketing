@@ -88,7 +88,7 @@ function CanvasPage({ shell, host, chartPreference, onSaveFailed }: {
     <DedicatedSettings shell={shell} host={host} />
     {shell.target === "observability" && host.api.observability && <ObservabilityPage api={host.api} runtime={host.runtime} />}
     {shell.target === "browser" && <BrowserPage api={host.api} runtime={host.runtime} handoffOperationId={shell.handoffOperationId} />}
-    {shell.target === "playground" && <Playground onOpenAssistant={shell.focusAssistant} onPrompt={shell.openPrompt} />}
+    {shell.target === "playground" && <Playground settings={shell.session.settings} onOpenAssistant={shell.focusAssistant} onPrompt={shell.openPrompt} />}
     {shell.target === "settings" && (shell.settingsReady ? <ShellSettings shell={shell} host={host} chartPreference={chartPreference} />
       : <p role="status">{t('Opening your workspace…')}</p>)}
     {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={host.api} runtime={host.runtime} />} results={<><MeasurePage api={host.api} runtime={host.runtime} storage={host.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />}</>} />}

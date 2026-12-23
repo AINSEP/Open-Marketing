@@ -2,6 +2,12 @@ import { useCallback, useRef } from 'react';
 import type { RefCallback } from 'react';
 import { setPlaygroundRenderTarget } from '@jini-ai/admin/shell/lib/playground-render-target-bus';
 import { useT } from '@jini-ai/ui';
+import type { AssistantSettingsStatus } from '@open-marketing/contracts';
+
+/** Only a loaded status counts; while it is unknown nothing extra is said. */
+export function aiMissing({ settings }: { settings?: AssistantSettingsStatus | null }): boolean {
+  return Boolean(settings) && !(settings!.ready && settings!.settings.mode !== 'sandbox');
+}
 
 /** The callback ref mirrors Tovu's attach/detach lifecycle. Only the dock draws into this node. */
 export function usePlaygroundCanvas(): { register: RefCallback<HTMLDivElement>; clear: () => void } {

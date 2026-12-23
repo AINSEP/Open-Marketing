@@ -22,6 +22,9 @@ const output = { query, currency: 'USD', timezone: 'America/Los_Angeles', attrib
       metrics: { spend: null, impressions: null, clicks: null, vendorConversions: null }, verifiedLeads: { status: 'available', count: 1 } },
   ], observations: [{ day: '2026-10-01', retrievedAt: 2000, dataThrough: 1000, freshness: 'stale', finality: 'provisional', restated: true }] };
 
+const adPlugins: NonNullable<StudioApiPort['addons']>['list'] = async () => ({ ok: true, value: { items: [
+  { id: query.pluginId, kind: 'agent-plugin', name: 'Fixture ads', description: '', version: '1', revision: '1', enabled: true, accountKinds: ['ad'] },
+], cursor: null } });
 /** Shared fixture transport only; no server, vendor or real credentials. */
 function fixture(required: { reconnect?: boolean; malformed?: boolean } = {}) {
   const host = testRuntime(), sample = createSampleStudioApi({ runtime: host.runtime });
@@ -35,13 +38,13 @@ function fixture(required: { reconnect?: boolean; malformed?: boolean } = {}) {
   const defaultAccount = vi.fn<NonNullable<StudioApiPort['tool']>>().mockResolvedValue({ ok: true, value: {
     status: 'completed', output: { account: null },
   } });
-  const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, integrations },
+  const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, integrations, list: adPlugins },
     tool: input => input.call.name === 'om_measure_account_default' ? defaultAccount(input) : tool(input) };
   return { ...host, api, tool, integrations, defaultAccount };
 }
 async function choosePeriod(required: { panel?: HTMLElement } = {}) {
   const fields = required.panel ? within(required.panel) : screen;
-  await waitFor(() => expect(fields.getByRole('combobox', { name: 'Connection' }).textContent).toBe(`${query.pluginId} / ${query.connectionId}`));
+  await waitFor(() => expect(fields.getByRole('combobox', { name: 'Connection' }).textContent).toBe('Fixture ads'));
   fireEvent.change(fields.getByLabelText('Account ID'), { target: { value: query.accountId } });
   fireEvent.change(fields.getByLabelText('Start date'), { target: { value: query.days.start } });
   fireEvent.change(fields.getByLabelText('End date (exclusive)'), { target: { value: query.days.end } });
@@ -86,6 +89,15 @@ it('shows connected saved results without the legacy measurement setup prompt', 
     expect(await screen.findByRole('rowheader', { name: 'campaign-zero' })).toBeDefined();
     expect(screen.queryByText(/Connect an account to start measurement/)).toBeNull();
   } finally { host.dispose(); }
+});
+
+it('offers Try again when the connections cannot be read, then loads them', async () => {
+  const f = fixture();
+  f.integrations.mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Fixture outage', retryable: true } });
+  render(createElement(MeasurePage, { api: f.api, runtime: f.runtime }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Connection' }).textContent).toBe('Fixture ads'));
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('uses integrations readiness for reconnect guidance', async () => {

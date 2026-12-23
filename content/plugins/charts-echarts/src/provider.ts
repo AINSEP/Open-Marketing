@@ -35,6 +35,7 @@ function validate({ spec }: { spec: ChartSpec }): ChartSpec {
   if (!kinds.includes(next.kind) || !next.categoryKey) throw new ChartProviderError({ code: 'invalid_spec' });
   if (!validSeriesCount({ spec: next }) || next.data.length * next.series.length > 5000) throw new ChartProviderError({ code: 'invalid_spec' });
   if (next.kind === 'heatmap' && next.data.length === 0) throw missingHeatmapValue({ key: next.series[0]!.key });
+  requireColumns({ spec: next });
   for (const [index, row] of next.data.entries()) validateRow({ row, spec: next, rowNumber: index + 1 });
   return next;
 }
@@ -43,6 +44,13 @@ function validSeriesCount({ spec }: { spec: ChartSpec }): boolean {
   if (spec.kind === 'combo') return spec.series.length === 2;
   if (isSingleSeries({ kind: spec.kind })) return spec.series.length === 1;
   return spec.series.length > 0;
+}
+
+/** One row may lack a value; a column that no row has is a wrong key. */
+function requireColumns({ spec }: { spec: ChartSpec }): void {
+  if (spec.data.length === 0) return;
+  for (const { key } of spec.series)
+    if (!spec.data.some(({ [key]: value }) => value !== undefined)) throw invalidCell({ rowNumber: 1, key, expected: 'a number' });
 }
 
 function validateRow({ row, spec, rowNumber }: { row: ChartSpec['data'][number]; spec: ChartSpec; rowNumber: number }): void {
@@ -55,10 +63,11 @@ function validateRow({ row, spec, rowNumber }: { row: ChartSpec['data'][number];
     row[key] = numericCell({ value: row[key], rowNumber, key, nonnegative });
 }
 
+/** A missing, null or blank value is a gap in the chart, never a reason to drop it. */
 function numericCell({ value, rowNumber, key, nonnegative }: {
   value: ChartSpec['data'][number][string] | undefined; rowNumber: number; key: string; nonnegative: boolean;
 }): number | null {
-  if (!nonnegative && (value === null || (typeof value === 'string' && !value.trim()))) return null;
+  if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) return null;
   if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidCell({ rowNumber, key, expected: 'a number' });
   if (nonnegative && value < 0) throw invalidCell({ rowNumber, key, expected: 'a nonnegative number' });
   return value;

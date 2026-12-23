@@ -52,6 +52,7 @@ function MountedReportFrame({ spec, providers, siteProvider, loading }: Inventor
     const failures = useRef(new Map<string, string>());
     const t = useT();
     const label = t('Total');
+    const drawFailed = t('This chart could not be drawn.');
     const reporter = useUiFailureReporter();
     const signature = JSON.stringify(spec);
     useLayoutEffect(() => () => {
@@ -76,7 +77,7 @@ function MountedReportFrame({ spec, providers, siteProvider, loading }: Inventor
         void ready.then(() => {
             if (mounted.current !== revision) return;
             presentReportTable({ element, spec, label });
-            presentRendererOutcome({ element, spec: model, providers, preference: spec.provider ?? siteProvider, failures: failures.current });
+            presentRendererOutcome({ element, spec: model, providers, preference: spec.provider ?? siteProvider, failures: failures.current, drawFailed });
             element.setAttribute('aria-busy', 'false');
         });
     });
@@ -85,18 +86,23 @@ function MountedReportFrame({ spec, providers, siteProvider, loading }: Inventor
         createElement(Skeleton, { className: 'om-chart-loading', height: 'var(--jini-chart-height, 17.5rem)', width: '100%' }));
 }
 
-function presentRendererOutcome({ element, spec, providers, preference, failures }: {
-    element: HTMLElement; spec: ChartSpec; providers: ChartProviderRegistry; preference: string; failures: ReadonlyMap<string, string>;
-}) {
+type FailureScope = { spec: ChartSpec; providers: ChartProviderRegistry; preference: string; failures: ReadonlyMap<string, string>; drawFailed: string };
+
+function failureReason({ spec, providers, preference, failures, drawFailed }: FailureScope): string | undefined {
+    if (providers.resolveById({ id: preference })?.supports?.({ spec }) === false) return unsupportedChartMessage({ id: preference, spec });
+    return failures.has(preference) ? drawFailed : undefined;
+}
+
+/** The screen gets a plain sentence. The provider's own text goes in the attribute, where the assistant reads what to correct. */
+function presentRendererOutcome({ element, ...scope }: FailureScope & { element: HTMLElement }) {
+    const { spec, preference, failures, drawFailed } = scope;
     const fallback = element.querySelector<HTMLElement>('[data-chart-fallback]');
     if (!fallback) return;
     element.querySelector('[data-chart-provider-notice]')?.remove();
     if (spec.kind === 'table') return;
     const actual = element.querySelector<HTMLElement>('[data-om-chart-provider]')?.dataset.omChartProvider;
     if (fallback.hidden && actual === preference) return;
-    const requested = providers.resolveById({ id: preference });
-    const unsupported = requested?.supports?.({ spec }) === false;
-    const reason = failures.get(preference) ?? (unsupported ? unsupportedChartMessage({ id: preference, spec }) : undefined);
+    const reason = failureReason(scope);
     if (fallback.hidden) {
         if (actual && reason) {
             const notice = element.ownerDocument.createElement('p');
@@ -107,11 +113,11 @@ function presentRendererOutcome({ element, spec, providers, preference, failures
         }
         return;
     }
-    const message = reason ?? failures.values().next().value;
+    const message = reason ?? (failures.size ? drawFailed : undefined);
     if (!message) return;
     const notice = fallback.querySelector('[data-chart-failure]') ?? element.ownerDocument.createElement('p');
     notice.setAttribute('role', 'status');
-    notice.setAttribute('data-chart-failure', '');
+    notice.setAttribute('data-chart-failure', failures.get(preference) ?? failures.values().next().value ?? message);
     notice.textContent = message;
     fallback.prepend(notice);
 }

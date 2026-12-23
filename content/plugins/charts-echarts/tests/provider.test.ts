@@ -294,6 +294,13 @@ it.each(['line', 'bar'])('represents blank %s cells as gaps while keeping zero a
   instance.destroy({});
 });
 
+it.each(['line', 'pie'])('draws a row with no value as a gap in a %s chart', kind => {
+  const data = [...weeklySpend.data!, { week: '2026-12-22' }];
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: { ...weeklySpend, kind, data } }) });
+  expect(vendor.setOption).toHaveBeenCalled();
+  instance.destroy({});
+});
+
 it.each(['$1,234', '12%'])('names the row and column that contain formatted text %s', text => {
   const data = [weeklySpend.data![0], { week: '2026-12-08', spend: text }];
   expect(() => mount({ element: element(), theme, spec: spec({ overrides: { ...weeklySpend, data } }) }))

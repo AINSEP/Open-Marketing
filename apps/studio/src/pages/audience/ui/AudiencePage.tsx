@@ -31,15 +31,20 @@ export function AudiencePage(props: AudienceProps) {
     <SaveSegment onSave={audience.onSaveSegment} busy={audience.busy} />
     <Status audience={audience} />
     {audience.actions && <SegmentActions actions={audience.actions} busy={audience.busy} api={props.api} runtime={props.runtime} />}
-    {empty && <p>{t('No people match.')}</p>}
-    <div className="measure-table-scroll" role="region" aria-label={t('People')} tabIndex={0}>
+    {empty ? <EmptyPeople filters={audience.filters} /> : <div className="measure-table-scroll" role="region" aria-label={t('People')} tabIndex={0}>
       <table className="measure-table"><thead><tr>
         <th scope="col">{t('Full name')}</th><th scope="col">{t('Source')}</th><th scope="col">{t('Stage')}</th><th scope="col">{t('Tags')}</th><th scope="col">{t('Added')}</th>
       </tr></thead><tbody>{audience.rows.map(renderRow)}</tbody></table>
-    </div>
+    </div>}
     {audience.contact && <ContactDetail contact={audience.contact} heading={heading} />}
     {audience.detail && <Detail detail={audience.detail} busy={audience.busy} heading={heading} />}
   </section>;
+}
+
+/** An untouched list is not a failed search. */
+function EmptyPeople({ filters }: { filters: Audience['filters'] }) {
+  const t = useT();
+  return <p>{filters.query || filters.segmentId ? t('No people match.') : t('No people yet')}</p>;
 }
 
 function Status({ audience }: { audience: Audience }) {

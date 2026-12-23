@@ -342,7 +342,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                     build: () => agentCatalogDisplay({ pluginId: row.id, catalog: row }) }).catch(() => undefined);
                 return { ...summary, hasCredentialCards: display?.hasCredentialCards ?? false,
                     ...(row.enabled && (!display || failedCatalogs.has(row.id) || required.hasFederationCatalogFailure?.({ pluginId: row.id })) ? { catalogFailed: true as const } : {}),
-                    ...(display?.accountKinds.length ? { accountKinds: display.accountKinds } : {}) };
+                    ...declaredExtras({ display }) };
             }));
             return { ok: true, value: { ...page.value, items } };
         } }, options);
@@ -562,7 +562,20 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const accountKinds: NonNullable<AddonSummary['accountKinds']> = [];
         if (capabilities.some(id => id?.startsWith('campaign.'))) accountKinds.push('ad');
         if (capabilities.some(id => id?.startsWith('organic.') || id?.startsWith('social.'))) accountKinds.push('social');
-        return { hasCredentialCards: cards.ok && cards.value.credentialCards.length > 0, accountKinds };
+        const skillDescriptions = await readSkillDescriptions({ plugin, names: input.catalog?.skills ?? [] });
+        return { hasCredentialCards: cards.ok && cards.value.credentialCards.length > 0, accountKinds, skillDescriptions };
+    }
+
+    /** Each skill's description from its own file, for display. A skill whose file gives none is left out. */
+    async function readSkillDescriptions(input: { plugin: PackageFiles; names: readonly string[] }): Promise<Record<string, string>> {
+        const rows = await Promise.all(input.names.map(async name => {
+            try {
+                const bytes = await credentialFile({ plugin: input.plugin, path: 'skills/' + name + '/SKILL.md', maxBytes: 65536 });
+                const metadata = validateSkillMarkdown({ markdown: Buffer.from(bytes).toString('utf8'), yamlReader: required.yamlReader });
+                return [[name, metadata.description.slice(0, 4096)] as const];
+            } catch { return []; }
+        }));
+        return Object.fromEntries(rows.flat());
     }
 
     /** Optional OM metadata describes typed contributions. Plain MCP plugins need neither declaration. */
@@ -1220,6 +1233,10 @@ function checked<T>(required: { result: Outcome<T> }): T {
 }
 function actorId(required: { context: CallContext }): string {
     return required.context.principal.kind === 'owner' ? required.context.principal.ownerId : required.context.correlationId;
+}
+function declaredExtras({ display }: { display: Partial<Pick<AddonSummary, 'accountKinds' | 'skillDescriptions'>> | undefined }) {
+    return { ...(display?.accountKinds?.length ? { accountKinds: display.accountKinds } : {}),
+        ...(Object.keys(display?.skillDescriptions ?? {}).length ? { skillDescriptions: display?.skillDescriptions } : {}) };
 }
 function agentSummary(required: { plugin: InstalledAgentPlugin; enabled: boolean; revision: string }): AddonSummary {
     return addonSummarySchema.parse({ id: required.plugin.pluginId, kind: 'agent-plugin', name: required.plugin.displayName ?? required.plugin.pluginId,

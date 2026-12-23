@@ -118,11 +118,11 @@ const routeChecks = {
   },
   campaigns: ({ scope }) => exact({ scope, text: 'No campaigns yet' }).waitFor(),
   async browser({ scope }) {
-    await scope.getByRole('heading', { name: 'Running', exact: true }).waitFor();
+    await scope.getByRole('heading', { name: 'Ready to use', exact: true }).waitFor();
     await scope.getByRole('button', { name: 'Stop all browser actions', exact: true }).click();
     await scope.getByRole('heading', { name: 'Stopped', exact: true }).waitFor();
     await scope.getByRole('button', { name: 'Resume browser actions', exact: true }).click();
-    await scope.getByRole('heading', { name: 'Running', exact: true }).waitFor();
+    await scope.getByRole('heading', { name: 'Ready to use', exact: true }).waitFor();
   },
   '/settings/brand': ({ scope }) => scope.getByRole('region', { name: 'Brand profile', exact: true }).waitFor(),
   '/settings/forms': ({ scope }) => scope.getByRole('region', { name: 'Published lead forms', exact: true }).waitFor(),

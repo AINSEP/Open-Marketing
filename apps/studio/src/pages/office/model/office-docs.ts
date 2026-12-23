@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 import { withDocsIcons } from './docs-icons.js';
-import { downloadOfficeFile, importOfficePage, lastingSignal, officeAction, officeField, officeLibraryPicker, listOfficeFiles, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
+import { downloadOfficeFile, importOfficePage, lastingSignal, officeAction, officeField, officeImport, officeLibraryPicker, listOfficeFiles, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
 import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.js';
 
 const listenerSchema = z.function({ input: [z.unknown()] });
@@ -106,15 +106,6 @@ function officeStatus({ controls, error }: { controls: HTMLElement; error: unkno
     controls.querySelector('[role="status"]')!.textContent = error instanceof Error ? error.message : String(error);
 }
 
-/** With no Word file in the Library, an empty list and a dead button only look broken: leave both out. */
-function wordImport({ root, source, label, run }: { root: HTMLElement; source: { wrapper: HTMLElement; select: HTMLSelectElement }; label: string; run(): void }) {
-    if (source.select.options.length === 0) return [];
-    const group = root.ownerDocument.createElement('div');
-    group.className = 'om-office__import';
-    group.append(source.wrapper, officeAction({ root, label, run }));
-    return [group];
-}
-
 async function documentControls({ scope, tools, connection, changed }: {
     scope: PieceScope; tools: ReturnType<typeof docsTools>; connection: PieceConnection; changed(input: { value: unknown }): void;
 }) {
@@ -153,9 +144,10 @@ async function documentControls({ scope, tools, connection, changed }: {
             } }));
     } else {
         const source = await officeLibraryPicker({ root, label: t('Word file from Library'), connection, kind: 'word' });
-        const importing = wordImport({ root, source, label: t('Import Word file'), run: submit({ name: 'import_files', input: () => ({ reference: source.select.value }) }) });
-        toolbar.append(title.wrapper, officeAction({ root, label: t('New document'), run: submit({ name: 'create', input: () => ({ title: title.input.value }) }) }),
-            ...importing);
+        const importing = officeImport({ root, source, label: t('Import Word file'), run: submit({ name: 'import_files', input: () => ({ reference: source.select.value }) }) });
+        const create = officeAction({ root, label: t('New document'), run: submit({ name: 'create', input: () => ({ title: title.input.value }) }) });
+        create.className = 'primary-button';
+        toolbar.append(title.wrapper, create, ...importing);
     }
     toolbar.append(status);
     return toolbar;

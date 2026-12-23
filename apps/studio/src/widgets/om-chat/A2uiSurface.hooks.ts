@@ -151,7 +151,7 @@ function inspectSurface({ element, identity }: { element: HTMLElement; identity:
     const status = surfaceRenderStatus({ root: element, surfaceId: identity.surfaceId });
     const refusal = element.querySelector('.a2ui-surface-refused, .a2ui-surface-notice-refused, .a2ui-placeholder');
     const failedChart = element.querySelector('.jini-chart-host[aria-busy="false"] [data-chart-fallback]:not([hidden]) [data-chart-failure]');
-    const message = refusal?.textContent?.trim() || failedChart?.textContent?.trim();
+    const message = refusal?.textContent?.trim() || failedChart?.getAttribute('data-chart-failure');
     if (status === 'failed' || message) return { ...identity, status: 'failed',
         error: { code: 'invalid_input', message: (message || 'Browser renderer refused the surface').slice(0, 1024), retryable: false } };
     if (status !== 'rendered') return;

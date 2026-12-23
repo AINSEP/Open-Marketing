@@ -1,1 +1,2 @@
 .plugin-problem { display:grid; justify-items:start; gap:var(--jini-space-2, 8px); max-width:640px }
+.plugin-problem > a { color:var(--jini-link); text-decoration:underline }

@@ -76,7 +76,7 @@ function BrandOffer({ offer }: { offer: BrandOfferProps }): ReactElement {
   const number = new Intl.NumberFormat(locale).format(offer.index + 1);
   const handle = 'brand-offer-' + offer.key;
   return <fieldset {...agentHandle({ handle }, { role: 'region', label: offer.name || t('Offer {number}', { number }) })}><legend>{t('Offer {number}', { number })}</legend>
-    <label>{t("Offer name")}<input required value={offer.name} onChange={offer.onNameChange} {...agentHandle({ handle: handle + '-name' }, { role: 'field', label: t('Offer name') })} /></label>
+    <label>{t("Offer name")}<input required dir="auto" value={offer.name} onChange={offer.onNameChange} {...agentHandle({ handle: handle + '-name' }, { role: 'field', label: t('Offer name') })} /></label>
     <label>{t("Offer facts")}<textarea rows={3} value={offer.facts} onChange={offer.onFactsChange} {...agentHandle({ handle: handle + '-facts' }, { role: 'field', label: t('Offer facts') })} /></label>
     <button type="button" onClick={offer.remove} data-agent-element={handle + '-remove'} data-agent-role="button">{t('Remove offer {number}', { number })}</button>
   </fieldset>;

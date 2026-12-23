@@ -209,7 +209,7 @@ it("shows useful reauthentication and lost plugin authority, with operation/job/
 const missingDomainCases = [
   { target: "creative", message: "Your creative generation requests will appear here.", button: "Ask the assistant to create an image" },
   { target: "measure", message: "Your reports and conversion results will appear here. Connect an account to start measurement.", button: "Ask the assistant about measurement setup" },
-  { target: "connections", message: "Your connected accounts will appear here. Open Integrations or ask the assistant to connect one.", button: "Ask the assistant to connect an account" },
+  { target: "connections", message: "Your connected accounts will appear here. Open Agent Plugins or ask the assistant to connect one.", button: "Ask the assistant to connect an account" },
   { target: "plugins", message: "Your available tools will appear here. Ask the assistant which plugins you need.", button: "Ask the assistant about available plugins" },
   { target: "settings", message: "Your daily allowances and usage will appear here. Ask the assistant to help review your settings.", button: "Ask the assistant about allowance settings" },
 ] as const;
@@ -238,9 +238,9 @@ it("keeps a failed brand read visible alongside Creative's empty state", async (
 });
 
 const emptyCanvasCases = [
-  { target: "campaigns", message: "No campaigns yet", link: "Connect an ad account in Integrations", button: "Ask the assistant to draft one" },
-  { target: "media-library", message: "Your images, videos, and creative assets will appear here.", link: "Connect an account in Integrations", button: "Ask the assistant to create an image" },
-  { target: "activity", message: "Your jobs, approvals, and outcomes will appear here.", link: "Connect an account in Integrations", button: "Ask the assistant to help you get started" },
+  { target: "campaigns", message: "No campaigns yet", link: "Connect an ad account in Agent Plugins", button: "Ask the assistant to draft one" },
+  { target: "media-library", message: "Your images, videos, and creative assets will appear here.", link: "Connect an account in Agent Plugins", button: "Ask the assistant to create an image" },
+  { target: "activity", message: "Your jobs, approvals, and outcomes will appear here.", link: "Connect an account in Agent Plugins", button: "Ask the assistant to help you get started" },
 ] as const;
 
 it.each(emptyCanvasCases)("guides first use on $target when optional page data is absent", async ({ target, message, link, button }) => {

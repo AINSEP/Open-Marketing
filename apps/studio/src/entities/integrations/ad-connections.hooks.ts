@@ -38,7 +38,8 @@ async function readIntegrations({ api, signal }: { api: StudioApiPort; signal: A
   } });
 }
 
-async function readAdConnections({ api, runtime, signal }: Scope & { signal: AbortSignal }): Promise<AdConnections> {
+/** Only connections of plugins that declare an ad account, plus the account to start with. */
+export async function readAdConnections({ api, runtime, signal }: Scope & { signal: AbortSignal }): Promise<AdConnections> {
   const [plugins, integrations] = await Promise.all([readPlugins({ api, signal }), readIntegrations({ api, signal })]);
   if (!plugins || !integrations) return { loading: false, failed: true, connections: [], account: null };
   const names = new Map(plugins.filter(plugin => plugin.accountKinds?.includes('ad')).map(plugin => [plugin.id, pluginDisplayName({ plugin })]));

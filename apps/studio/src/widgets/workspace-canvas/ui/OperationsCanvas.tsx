@@ -16,14 +16,14 @@ export function OperationsCanvas(props: { readonly model: OperationsModel; reado
       <div className="section-heading"><h2>{t("Three views of evidence")}</h2></div>
       <p className="muted domain-note">{t("Your recorded costs, the ad platforms’ reports and Open Marketing’s own tracking count differently, so their totals are not added together.")}</p>
       <div className="canvas-grid">{props.model.reports.map(renderReport)}</div>
-      {props.model.reports.length === 0 && <p>{t("Your measurement reports will appear here. Connect an account in Integrations to begin.")}</p>}
+      {props.model.reports.length === 0 && <p>{t("Your measurement reports will appear here. Connect an account in Agent Plugins to begin.")}</p>}
       <section className="settings-card domain-section" aria-label={t("Measurement grant")}><h2>{t("Measurement grant")}</h2><p>{t('Status: {status}', { status: t(grantStatuses[props.model.measurementGrant.status]) })}</p>
         <dl><div><dt>{t("Events")}</dt><dd>{renderScopes({ scopes: props.model.measurementGrant.events })}</dd></div><div><dt>{t("Destinations")}</dt><dd>{renderScopes({ scopes: props.model.measurementGrant.destinations })}</dd></div><div><dt>{t("Purpose")}</dt><dd>{renderScopes({ scopes: props.model.measurementGrant.purposes })}</dd></div></dl><p>{props.model.measurementGrant.detail}</p>
       </section>
     </>}
     {props.target === "connections" && <>
       <div className="canvas-grid">{props.model.connections.map(renderConnection)}</div>
-      {props.model.connections.length === 0 && <p>{t("Your connected accounts will appear here. Open Integrations to connect one.")}</p>}
+      {props.model.connections.length === 0 && <p>{t("Your connected accounts will appear here. Open Agent Plugins to connect one.")}</p>}
     </>}
     {props.target === "plugins" && <>
       <div className="canvas-grid">{props.model.plugins.map(renderPlugin)}</div>

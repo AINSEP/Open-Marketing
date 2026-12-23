@@ -37,6 +37,8 @@
 .overview-media span { position:absolute; inset:var(--jini-space-2) auto auto var(--jini-space-2); display:grid; place-items:center; background:var(--jini-panel-bg); border-radius:var(--jini-radius-pill); }
 .overview-media strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:var(--jini-space-2); font-size:var(--jini-font-size-sm); }
 .overview-limit { display:flex; align-items:center; flex-wrap:wrap; gap:var(--jini-space-3); color:var(--jini-text-muted); font-size:var(--jini-font-size-sm); }
+.workspace-canvas > .overview-limit { padding:var(--jini-space-3) var(--jini-space-4); }
+.overview-limit a { color:var(--jini-accent-strong); text-decoration:underline; text-underline-offset:3px; }
 
 @media (max-width:640px) {
   .overview a.overview-campaign { grid-template-columns:minmax(0,1fr) auto; }
@@ -51,12 +53,12 @@
 .canvas-card .campaign-card-headline { font-weight:var(--jini-font-weight-semibold); }
 /* Compact list card: one status chip, the title, an optional headline and one line of facts. */
 .workspace-canvas .campaign-card .canvas-card-body { padding:var(--jini-space-4) }
-.workspace-canvas .campaign-card .row-status { margin-bottom:var(--jini-space-2); padding-inline-end:calc(var(--jini-space-8) * 2) }
-.workspace-canvas .campaign-card:has(.campaign-card-thumb) .row-status { padding-inline-end:var(--jini-space-3) }
+.workspace-canvas .campaign-card .row-status { margin-bottom:var(--jini-space-2); margin-inline-end:calc(var(--jini-space-8) * 2) }
+.workspace-canvas .campaign-card:has(.campaign-card-thumb) .row-status { margin-inline-end:0 }
 .workspace-canvas .campaign-card h3 { margin-bottom:var(--jini-space-1); font-size:var(--jini-font-size-base) }
 .workspace-canvas .campaign-card:not(:has(.campaign-card-thumb)) h3 { padding-inline-end:calc(var(--jini-space-8) * 2) }
 .canvas-card .campaign-card-facts { display:flex; flex-wrap:wrap; column-gap:var(--jini-space-2); margin-top:var(--jini-space-1) }
-.campaign-card-facts > span + span::before { content:"·"; margin-inline-end:var(--jini-space-2); color:var(--jini-text-muted) }
+.campaign-card-facts > span:not(:last-child)::after { content:"·"; margin-inline-start:var(--jini-space-2); color:var(--jini-text-muted) }
 .workspace-canvas .campaign-card .campaign-card-refs { margin-top:var(--jini-space-2) }
 .workspace-canvas .campaign-card .campaign-card-refs summary { min-height:0; padding:var(--jini-space-1) 0; color:var(--jini-text-muted); font-size:var(--jini-font-size-xs) }
 .workspace-canvas .campaign-card .campaign-card-refs code { margin-bottom:0 }

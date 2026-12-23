@@ -4,3 +4,6 @@
   min-inline-size: 0;
   padding: 0;
 }
+
+/* The saving line, the error and its retry button stand clear of the language grid. */
+.om-workspace-language ~ * { margin-block-start: var(--jini-space-4) }

@@ -19,7 +19,12 @@
   overflow: hidden;
 }
 .om-report [data-chart-renderer]:not(:empty) { padding: var(--om-chart-padding) }
-.om-report [data-chart-fallback] { background: transparent; border: 0; border-radius: 0 }
+.om-report [data-chart-fallback] { background: transparent; border: 0; border-radius: 0; min-width: 0; overflow-x: auto }
+.om-report [data-chart-failure] { margin:var(--jini-space-3) var(--jini-space-3) 0 }
+/* On a phone the columns wrap and tighten, so the numbers stay on screen. */
+@media (max-width: 650px) {
+  .om-report .jini-ui-data-table :is(th, td) { white-space: normal; overflow-wrap: anywhere; padding-inline: var(--jini-space-2) }
+}
 .om-report caption {
   padding: 12px 36px 12px 14px;
   text-align: start;
