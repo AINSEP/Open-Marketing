@@ -310,9 +310,11 @@ async function retryNative({ runAttempt, runId, prior }: { runAttempt: (input: {
   const fresh = await runAttempt({ runId: runId + ':fresh' });
   return fresh.retry ? undefined : fresh.session;
  } catch (error) {
-  if (!prior.detail) throw error;
   const failure = cliFailureSchema.safeParse(error);
-  throw { code: 'unavailable', ...failure.data, category: prior.category ?? failure.data?.category ?? 'cli_failed', detail: prior.detail };
+  // A classified fresh failure, such as a rate limit, is the current cause; the resume's error is only the fallback.
+  if (failure.data && failure.data.category !== 'cli_failed') throw { ...failure.data, detail: failure.data.detail ?? prior.detail };
+  if (!prior.detail) throw error;
+  throw { code: 'unavailable', ...failure.data, category: prior.category ?? 'cli_failed', detail: prior.detail };
  }
 }
 
