@@ -51,8 +51,8 @@ it('returns one read-only list with safe identifiers and next steps', async () =
     expect(await tool.invoke({ context, input: {} })).toEqual({ ok: true, value: {
         items: [
             { kind: 'approval', cardId: 'approval-1', nextStep: 'Open the approval card and choose yes or no.' },
-            { kind: 'reconnect', pluginId: ad.id, connectionId: 'lost', nextStep: 'Reconnect this integration in Settings.' },
-            { kind: 'setup', pluginId: ad.id, connectionId: 'new', nextStep: 'Choose an account for this connection in Settings.' },
+            { kind: 'reconnect', pluginId: ad.id, connectionId: 'lost', nextStep: 'Reconnect this integration.' },
+            { kind: 'setup', pluginId: ad.id, connectionId: 'new', nextStep: 'Choose an account for this connection.' },
         ],
         unknownSources: [], truncatedSources: ['approvals'], notices: ['Only part of the list is shown.'],
     } });

@@ -50,4 +50,3 @@ export function summarizeVisits({ events, window }: {
   rows.sort((left, right) => right.visitors - left.visitors || left.channel.localeCompare(right.channel, "en"));
   return { ok: true, value: { partial: events.length > visitScanLimit, rows } };
 }
-
