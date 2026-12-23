@@ -29,7 +29,7 @@ import { useDockChatCleanup } from './dock-cleanup.hooks.js';
 import { isDesktopAdmin } from './dock-folders.hooks.js';
 import { skillInstallConfirmationHost } from './dock-skills.hooks.js';
 import { useStudioRunContext } from './dock-reply.hooks.js';
-import { useDockTitle, useHeadingName } from './dock-title.hooks.js';
+import { useDockTitle } from './dock-title.hooks.js';
 import { StudioChatContext, useStudioChatPane } from './dock-transcript.hooks.js';
 import { forkHandler } from './dock-fork.js';
 
@@ -88,7 +88,7 @@ function StudioHeader(props: ComponentProps<NonNullable<PaneBinding['kit']['Dock
   const { section } = useDockHost().watch;
   return <AdminKitProvider kit={{ ...kit, chat: { ...kit.chat, ConversationList: StudioConversationList },
     components: { ...kit.components, InfoTip: StudioHeaderTip } }}>
-    <DockCleanupHeader {...props} DockHeader={DockHeader}
+    <DockCleanupHeader {...props} DockHeader={DockHeader} headerActions={<DockHeaderActions />}
       additionalSettingsMenuSections={section ? [...(props.additionalSettingsMenuSections ?? []), section] : props.additionalSettingsMenuSections}
       runtime={props.runtime && { ...props.runtime, visible: { useClaudeInChrome: false, preferSubagents: false } }} />
   </AdminKitProvider>;
@@ -131,14 +131,8 @@ function StudioTitle({ title, displayTitle, onRename, disabled, report }: Compon
   const { busy } = useDockHost();
   const t = useChatT();
   const rename = useDockTitle({ onRename });
-  const nameHeading = useHeadingName({ name: displayTitle });
-  // Jini's header has no action slot, so the title slot also carries Studio's header actions.
-  return <>
-    {rename.editing ? <ConversationTitleEditor report={report} title={title} onCancel={rename.cancel} onCommit={rename.commit} />
-      : <button type="button" className="jini-conv-title-button" aria-label={t('Rename chat')} disabled={busy || disabled} onClick={rename.edit}>{displayTitle}</button>}
-    <DockHeaderActions />
-    <span hidden ref={nameHeading} />
-  </>;
+  return rename.editing ? <ConversationTitleEditor report={report} title={title} onCancel={rename.cancel} onCommit={rename.commit} />
+    : <button type="button" className="jini-conv-title-button" aria-label={t('Rename chat')} disabled={busy || disabled} onClick={rename.edit}>{displayTitle}</button>;
 }
 
 function StudioLeadingAccessory(props: ComponentProps<typeof DockLeadingAccessory>) {

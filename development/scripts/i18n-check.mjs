@@ -86,7 +86,8 @@ const identicalCopy = Object.entries(commonSpellings).flatMap(([key, locales]) =
   locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' })));
 
 /** New text that shows in English everywhere until the next translation batch. Empty this list when that batch lands. */
-const awaitingTranslation = ['No people yet', 
+const awaitingTranslation = ['Add connector', 'No connectors added yet', 'Turned off', 'Curated', 'Registry', 'Pasted URL',
+  'No people yet', 
   "Your connected accounts will appear here. Open Agent Plugins to connect one.",
   "Your measurement reports will appear here. Connect an account in Agent Plugins to begin.",
   "Connect an account in Agent Plugins",
@@ -100,7 +101,12 @@ const awaitingTranslation = ['No people yet',
   'Could not load the mail provider.', 'This request expired before anyone answered. You can ask the assistant again.',
   'Form submission', 'Open lead', 'Suggested reply',
   'Local only · latest 100 events · cleared when the app restarts.', 'Screen opened', 'Approval shown', 'Approval answered',
-  'Approval expired', 'Approval could not be shown', 'Approval answer not saved', 'Screen stopped working', 'Unexpected error', 'Approval answer sent'];
+  'Approval expired', 'Approval could not be shown', 'Approval answer not saved', 'Screen stopped working', 'Unexpected error', 'Approval answer sent',
+  "Results can't be fetched for {connection}, account {account}.", "Results that can't be fetched", 'The platform refused access.',
+  'The sign-in expired.', 'The platform could not be reached.', 'Fetching keeps failing.', 'Since {since}.', 'Last results arrived {last}.',
+  'No results have arrived yet.', 'Reconnect with a sign-in that has access, or disconnect.', 'Check the connection, or disconnect it.',
+  'Open Marketing still tries, less often.', 'Nothing is fetched until you reconnect.', 'Reconnect or disconnect',
+  'Usage sharing', 'Share anonymous usage', 'Counts which screens and actions you use, never what you type or who you are. Nothing is sent until you connect an analytics add-on.', 'Usage sharing could not be loaded', 'Not saved. Try again.'];
 
 function translationProblem({ text, key, locale, allow }) {
   if (typeof text !== 'string' || text.trim() === '') return 'empty or invalid translation';

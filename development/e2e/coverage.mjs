@@ -72,6 +72,7 @@ const tabChecks = {
   // Each Diagnostics view settles on its table or its empty note.
   timings: ({ scope }) => scope.getByRole('table').or(exact({ scope, text: 'Nothing has been timed in this range yet.' })).first().waitFor(),
   localAccess: ({ scope }) => scope.getByRole('radio', { name: /^Open:/, checked: true }).waitFor(),
+  usageSharing: ({ scope }) => scope.getByRole('checkbox', { name: 'Share anonymous usage', exact: true }).waitFor(),
   chartRenderer: ({ scope }) => scope.getByRole('combobox', { name: 'Chart renderer', exact: true }).waitFor(),
   budgetAlerts: ({ scope }) => scope.getByRole('region', { name: 'Pause campaigns on budget alerts', exact: true }).waitFor(),
   allowance: ({ scope }) => scope.getByRole('heading', { name: 'Paid sending', exact: true }).waitFor(),
@@ -97,11 +98,31 @@ const tabChecks = {
   soon,
 };
 
-async function connections({ scope }) {
+async function connections({ scope, page }) {
   await scope.getByRole('heading', { name: 'Connectors', level: 1 }).waitFor();
-  await scope.getByRole('searchbox', { name: 'Search connectors' }).waitFor();
   const accountSetup = scope.getByRole('link', { name: 'Connect an ad or social account' });
   assert.equal(await accountSetup.getAttribute('href'), '#/addons/agent-plugins');
+  await scope.getByRole('button', { name: 'Add connector', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add connector' });
+  await dialog.getByRole('searchbox', { name: 'Search connectors' }).waitFor();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await stillPage({ page });
+}
+
+// A page that moves while it loads makes an early click miss its button. The connecting message once pushed it down and back.
+async function stillPage({ page }) {
+  await page.locator('#studio-sidebar[data-connection-state="connected"]').waitFor();
+  const jumps = await page.evaluate(() => new Promise(resolve => {
+    const observer = new PerformanceObserver(list => {
+      observer.disconnect();
+      resolve(list.getEntries().flatMap(entry => entry.sources)
+        .filter(({ node }) => node instanceof Element && node.classList.contains('canvas-content'))
+        .map(({ previousRect, currentRect }) => Math.round(currentRect.y - previousRect.y)).filter(distance => Math.abs(distance) > 20));
+    });
+    observer.observe({ type: 'layout-shift', buffered: true });
+    setTimeout(() => { observer.disconnect(); resolve([]); }, 1000);
+  }));
+  assert.deepEqual(jumps, [], 'The page moved while it was loading');
 }
 
 const routeChecks = {
@@ -212,13 +233,9 @@ async function appearanceChoices({ scope, page }) {
   await page.locator('html[data-admin-theme="om-ink"][data-accent="violet"]').waitFor();
 }
 
-// The Jini Connectors page brings its own view tabs. They carry no Studio tab id, so they are listed by name.
-const connectorViews = ['Connectors', 'Marketplace'];
-const pageViews = { connections: connectorViews, '/connect': connectorViews };
-
-async function loadedTabs({ scope, expected, views = [] }) {
+async function loadedTabs({ scope, expected }) {
   const tabs = scope.getByRole('tab');
-  await until({ label: 'mounted Studio tab inventory', check: async () => (await tabs.count()) >= expected.length + views.length });
+  await until({ label: 'mounted Studio tab inventory', check: async () => (await tabs.count()) >= expected.length });
   const actual = [], named = [];
   for (const tab of await tabs.all()) {
     const id = await tab.getAttribute('data-tab-id');
@@ -226,7 +243,7 @@ async function loadedTabs({ scope, expected, views = [] }) {
     else actual.push(id);
   }
   assert.deepEqual(actual.sort(), expected.sort(), 'Studio tab inventory differs');
-  assert.deepEqual(named, views, 'Page view tabs differ');
+  assert.deepEqual(named, [], 'A page showed a tab Studio does not know');
 }
 
 async function mountTab({ scope, id }) {
@@ -247,7 +264,7 @@ async function routeCoverage({ session: { page, origin }, audit, capture }, { ro
   const scope = page.locator('main[data-agent-page=' + JSON.stringify(aliases[route] ?? route) + ']');
   await page.goto(origin + '/#' + route);
   await routeLandmark({ scope, route }).waitFor();
-  await loadedTabs({ scope, expected: Object.keys(tabs), views: pageViews[route] });
+  await loadedTabs({ scope, expected: Object.keys(tabs) });
   if (audit) await audit({ scope, label: route });
   if (capture) await capture({ scope, label: route });
   for (const [id, behavior] of Object.entries(tabs))

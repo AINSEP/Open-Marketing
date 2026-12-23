@@ -12,7 +12,8 @@ import { assertCredentialFreeField, assertCredentialToken, CREDENTIAL_MESSAGES, 
     CredentialInputError, credentialTokenHint, normalizeCredentialToken } from '@jini-ai/platform/secrets/credential-token';
 import { VaultError, type KeyringPort } from '@jini-ai/core/contracts/vault';
 import { redactSecrets } from '@jini-ai/core/redaction';
-import { createIssuerBoundDiscoveryPolicy, defaultOAuthMessages, OAuthError, oauthFlowOperations, type OAuthHttpPorts } from '@jini-ai/oauth';
+import { createIssuerBoundDiscoveryPolicy, defaultOAuthMessages, discoverProtectedResourceMetadata, OAuthError, oauthFlowOperations,
+    type OAuthHttpPorts } from '@jini-ai/oauth';
 import { boundedJsonSchema, type ClockPort, type ObserverPort } from '@open-marketing/contracts';
 
 export const connectorOAuthPath = '/api/connectors/oauth';
@@ -42,6 +43,9 @@ export function bindHostedConnectors(required: {
     // OAuth listings have no discoverable tools yet. admit() publishes every name after authenticated tools/list.
     const installer = createMcpFederationInstaller({ allowedToolNames: [], ...scope, principalId: required.principalId, ports,
         oauth: { beginConnect: input => oauth.beginConnect({ ...input, redirectUri: callback(input) }), disconnect: oauth.disconnect },
+        redirectUri: callback,
+        // A catalog entry that does not say how to sign in is asked, so it needs a way to reach its address.
+        http: required.http, discoverResourceMetadata: discoverProtectedResourceMetadata,
     });
     return { installer, oauth, callback, repo, async admit({ serverId, names }: { serverId: string; names: readonly string[] }) {
         const row = await repo.findByServerId({ workspaceId: required.workspaceId, serverId });

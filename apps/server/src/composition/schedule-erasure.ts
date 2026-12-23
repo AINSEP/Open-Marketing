@@ -1,11 +1,25 @@
-/** Removes an erased person from the scheduler through Jini's store. Jini cannot rewrite run entries,
- * finished runs or deleted schedules, so matches there are counted and reported, never claimed removed. */
+/** Removes an erased person from the scheduler through Jini's store: live schedules are rewritten, finished
+ * runs and deleted schedules are erased. What still names the person is counted, never claimed removed. */
 import type { Routine, RoutineRun, RoutineService } from '@jini-ai/daemon';
 import type { createSqliteRoutineStore } from '@jini-ai/daemon/routines/sqlite';
 import { erasedMark, type PersonMatcher } from './person-matcher.js';
 
-type Scheduler = ReturnType<typeof createSqliteRoutineStore> & { service: Pick<RoutineService, 'rescheduleOne' | 'cancelRun'> };
+type DeletedSchedule = { id: string; words: unknown };
+type Scheduler = ReturnType<typeof createSqliteRoutineStore> & { service: Pick<RoutineService, 'rescheduleOne' | 'cancelRun'>;
+    deleted(): readonly DeletedSchedule[] };
+type Schedule = { routineId: string; deleted: boolean; ownWords: boolean };
+type Naming = Schedule & { runs: readonly RoutineRun[]; naming: readonly RoutineRun[] };
+type DeletedRow = { id: string; name: string; prompt: string; job: string | null; delivery: string | null };
 type Scrub = { scheduler: Scheduler; matcher: PersonMatcher };
+
+/** Jini's store lists only live schedules, so deleted ones are read from its table. Drop this when it can
+ * list them.
+ * @example deletedSchedules({ db, scope }) // [{ id, words: ['Call Ada', ...] }] */
+export function deletedSchedules(required: { db: Parameters<typeof createSqliteRoutineStore>[0]['db']; scope: string }): DeletedSchedule[] {
+    const rows = required.db.prepare(`SELECT id,name,prompt,job_json AS job,delivery_json AS delivery FROM jini_routines
+        WHERE scope=? AND deleted_at IS NOT NULL`).all(required.scope) as DeletedRow[];
+    return rows.map(row => ({ id: row.id, words: [row.name, row.prompt, JSON.parse(row.job ?? 'null'), JSON.parse(row.delivery ?? 'null')] }));
+}
 
 /** A reminder with nothing left to say, or any assistant run about the person, must not fire again. */
 function mustPause(required: { routine: Routine; matcher: PersonMatcher }): boolean {
@@ -58,17 +72,48 @@ async function runStillMentions(required: Scrub & { run: RoutineRun }): Promise<
     return required.matcher.mentions({ value: [required.run, entries] });
 }
 
-/** Scrubs live schedules and returns how many run records still name the person.
- * @complexity O(schedules + runs kept by Jini). */
-export async function eraseFromSchedules(required: Scrub): Promise<{ left: number }> {
+async function namingRuns(required: Scrub & { runs: readonly RoutineRun[] }): Promise<RoutineRun[]> {
+    const naming: RoutineRun[] = [];
+    for (const run of required.runs) {
+        if (await runStillMentions({ ...required, run })) naming.push(run);
+    }
+    return naming;
+}
+
+/** Every schedule still naming the person: in a run record, or in the words a deleted schedule kept. */
+async function stillNaming(required: Scrub): Promise<Naming[]> {
     const { scheduler, matcher } = required;
+    const schedules: Schedule[] = [
+        ...(await scheduler.store.list()).map(routine => ({ routineId: routine.id, deleted: false, ownWords: false })),
+        ...scheduler.deleted().map(row => ({ routineId: row.id, deleted: true, ownWords: matcher.mentions({ value: row.words }) })),
+    ];
+    const found: Naming[] = [];
+    for (const schedule of schedules) {
+        const runs = await allRuns({ scheduler, routineId: schedule.routineId });
+        const naming = await namingRuns({ ...required, runs });
+        if (schedule.ownWords || naming.length) found.push({ ...schedule, runs, naming });
+    }
+    return found;
+}
+
+/** Jini refuses a run still under way or waiting to be delivered, so those wait for a later pass. */
+async function eraseFinished(required: Scrub): Promise<void> {
+    const { scheduler } = required;
+    const records = await stillNaming(required);
+    const pending = new Set((scheduler.persistence.listPendingDeliveryRuns?.() ?? []).map(run => run.id));
+    const busy = (run: RoutineRun) => run.status === 'running' || run.status === 'queued' || pending.has(run.id);
+    const routineIds = records.filter(record => record.deleted && !record.runs.some(busy)).map(record => record.routineId);
+    const runIds = records.filter(record => !record.deleted).flatMap(record => record.naming.filter(run => !busy(run)).map(run => run.id));
+    if (routineIds.length || runIds.length) await scheduler.store.erase?.({ routineIds, runIds });
+}
+
+/** Scrubs live schedules, erases finished records and returns how many still name the person.
+ * @complexity O(schedules, deleted ones too + runs kept by Jini). */
+export async function eraseFromSchedules(required: Scrub): Promise<{ left: number }> {
+    const { scheduler } = required;
     for (const routine of await scheduler.store.list()) await scrubRoutine({ ...required, routine });
     scrubPendingDeliveries(required);
-    let left = 0;
-    for (const routine of await scheduler.store.list()) {
-        for (const run of await allRuns({ scheduler, routineId: routine.id })) {
-            if (await runStillMentions({ scheduler, matcher, run })) left += 1;
-        }
-    }
-    return { left };
+    await eraseFinished(required);
+    const remaining = await stillNaming(required);
+    return { left: remaining.reduce((total, record) => total + record.naming.length + Number(record.ownWords), 0) };
 }

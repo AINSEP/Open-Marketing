@@ -249,7 +249,13 @@ export function createNodeHttpListener(required: {
 const contentTypes: Readonly<Record<string, string>> = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
     '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2',
+    '.ttf': 'font/ttf',
 };
+
+/** The build puts a content hash in these names, so a changed file always has a new address. */
+const hashedAsset = /^\/assets\/.+-[\w-]{8}\.[a-z0-9]+$/;
+/** Without this, the transport's no-store default makes every opening download the whole app again. */
+const keepForever = { 'cache-control': 'private, max-age=31536000, immutable' };
 
 /** Validate built index before readiness; missing output fails boot with a build instruction. */
 export async function prepareStudioAssets(required: { fs: LocalFilesystem; studioRoot: string }): Promise<Outcome<string>> {
@@ -295,6 +301,6 @@ export async function serveStudioAsset(required: { request: HttpRequest; fs: Loc
         const containment = relative(required.studioRoot, file);
         if (isAbsolute(containment) || containment.startsWith('..')) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Asset is outside studio' }) };
         const bytes = await readLocalFile({ fs: required.fs, path: file, maxBytes: 8388608 });
-        return { status: 200, contentType: type, body: bytes };
+        return { status: 200, contentType: type, body: bytes, ...(hashedAsset.test(path) ? { headers: keepForever } : {}) };
     } catch { return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Asset not found' }) }; }
 }

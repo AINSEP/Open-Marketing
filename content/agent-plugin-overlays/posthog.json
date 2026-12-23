@@ -1,0 +1,23 @@
+{
+  "hostedMcp": true,
+  "capabilities": [],
+  "oauth": {},
+  "toolEffects": {},
+  "cardDefaults": {
+    "intro": "Send anonymous usage of Open Marketing to your PostHog project.",
+    "usedFor": ["Sends which screens and actions are used, never what you type"],
+    "saveKind": "app-credentials",
+    "saveTarget": "posthog"
+  },
+  "cardUrls": {
+    "posthog": { "baseUrl": "https://us.i.posthog.com", "helpUrl": "https://us.posthog.com/settings/project" }
+  },
+  "cardFields": {
+    "posthog": {
+      "fields": [{ "name": "host", "label": "PostHog address", "hint": "Leave empty for US Cloud. EU Cloud is https://eu.i.posthog.com", "required": false, "type": "string" }],
+      "secretFields": [{ "name": "apiKey", "label": "Project API key", "required": true }]
+    }
+  },
+  "toolUnavailable": {},
+  "guidance": "In Open Marketing, connecting is all there is to do: open the PostHog connection card. Once the key is saved, anonymous usage events are sent while usage sharing is on in Settings. There is no site to choose, nothing else to turn on and no restart."
+}

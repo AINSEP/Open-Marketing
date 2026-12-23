@@ -10,7 +10,7 @@ import { createTracker } from '@jini-ai/diagnostics/observability/node';
 import { keepDesktopCrashes } from '../src/composition/crash-channel.js';
 import { bindObservability } from '../src/composition/observability.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
-import { savedErrors } from '../src/observability/error-text.js';
+import { maskedErrors } from '../src/observability/error-text.js';
 import { keepError, keepPageError } from '../src/observability/errors.js';
 import { createTiming } from '../src/observability/timing.js';
 import { createRecentEvents } from '../src/recent-events.js';
@@ -18,7 +18,7 @@ import type { HttpRequest } from '../src/ports.js';
 
 function reports() {
     const reportError = vi.fn();
-    const port = savedErrors({ port: { ...createNoopObservabilityPort({}), reportError } });
+    const port = maskedErrors({ port: { ...createNoopObservabilityPort({}), reportError } });
     const kept = () => reportError.mock.calls.map(([report]) => ({ message: report.error.message, ...report.context }));
     return { port, kept, timing: createTiming({ tracker: createNoopTracker({}), port }) };
 }

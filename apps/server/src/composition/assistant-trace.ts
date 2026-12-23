@@ -22,6 +22,8 @@ export interface TraceRun {
 interface Dependencies {
     sink: AiTraceSink; observability: ObservabilityPort; reporter: ErrorReporter; clock: ClockPort;
     exactSecrets: string[]; onFailure(required: { error: unknown }): void;
+    /** Keeps one step of a CLI's start under the run. */
+    recordStage?(required: { name: string; startedAt: number; endedAt: number }): void;
 }
 
 function traceToolRequest({ payload }: { payload: RunEvent['payload'] }) {
@@ -180,8 +182,20 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
             tokens.add({ usage });
         },
     };
+    /** Each step lasts from the one before, so the wait ahead of an answer adds up to what was reached when. */
+    function recordStages({ stages = [] }: { stages?: CliRunReport['stages'] }): void {
+        tracker.run(() => {
+            let startedAt = admittedAt;
+            for (const { name, at } of stages) {
+                const endedAt = Math.max(at, startedAt);
+                required.recordStage?.({ name, startedAt, endedAt });
+                startedAt = endedAt;
+            }
+        });
+    }
     function close({ outcome, cliRun }: { outcome: NonNullable<ReturnType<typeof runOutcome>>; cliRun?: CliRunReport }): void {
         open().finish({ outcome });
+        recordStages({ stages: cliRun?.stages });
         const attributes = required.reporter.operationAttributes?.({ attributes: runFacts({ ai: required.ai, cliRun, tokens, waits: waits.read() }) }, { exactSecrets });
         endOnce({ tracker, verdict: { outcome, failed: outcome === 'failed', ...(attributes ? { attributes } : {}) } });
     }

@@ -668,7 +668,7 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     expect(getComputedStyle(shell).getPropertyValue("--jini-dock-width")).toBe("");
     expect(screen.getByRole("button", { name: "Open assistant" })).toBe(fab);
   } finally { host.dispose(); }
-});
+}, 20000); // Style lookups over the full stylesheet take 3–6 s, depending on the CI machine.
 
 it("collapses each group with the keyboard and keeps Creative navigable", async () => {
   const host = testStudio();

@@ -13,6 +13,8 @@ import { z } from 'zod';
 import { guardUserText, redactUserText } from '@jini-ai/chat';
 import type { createRecentEvents } from '../recent-events.js';
 import { captureEventSchema, memorySnapshotSchema, recentEventsSchema, redactKeepingSafeIds, workspaceLanguagePath, workspaceLanguageSchema, type Locale } from '@open-marketing/contracts';
+import { productUsageSettingsSchema } from '@open-marketing/contracts';
+import type { UsageSwitch } from '../product-usage/settings.js';
 import type { UiFrontendPort } from '../ui-tools.js';
 import type { FrontendSessions } from './frontend.js';
 import type { AssistantRunRequest } from '@open-marketing/contracts';
@@ -63,6 +65,8 @@ export interface OwnerServices {
     mediaLibrary?: OwnerMedia;
     conversations?: Conversations;
     ownerLanguage?: ReturnType<typeof bindOwnerLanguage>;
+    /** The anonymous usage switch. */
+    usage?: UsageSwitch;
     addons?: InspectableAddons;
     handleChartRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     /** Jini Scheduler fragment and declared assets. */
@@ -377,6 +381,16 @@ async function workspaceLanguage(required: OwnerInput): Promise<HttpResponse> {
     return languageResponse({ outcome: await ownerLanguage.write({ scope, locale: parsed.value.locale }) });
 }
 
+async function usageSharing(required: OwnerInput): Promise<HttpResponse> {
+    const { request, services: { usage } } = required;
+    const schema = productUsageSettingsSchema;
+    if (!usage) return respond({ outcome: localFailure<never>({ message: 'Usage sharing setting unavailable' }), schema });
+    if (request.method === 'GET') return respond({ outcome: { ok: true, value: usage.settings({}) }, schema });
+    const body = await requestBody(required);
+    const parsed = body.ok ? parseBoundary({ schema, input: body.value }) : body;
+    return respond({ outcome: parsed.ok ? { ok: true, value: await usage.setSettings(parsed.value) } : parsed, schema });
+}
+
 function ownerMediaRequest(required: OwnerInput): Promise<HttpResponse> | HttpResponse {
     const media = required.services.mediaLibrary;
     if (!media) return mediaUnavailable();
@@ -425,6 +439,8 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         case 'GET /api/assistant/cli-launches': return cliLaunches(required);
         case 'GET ' + workspaceLanguagePath:
         case 'POST ' + workspaceLanguagePath: return workspaceLanguage(required);
+        case 'GET /api/workspace/usage-sharing':
+        case 'POST /api/workspace/usage-sharing': return usageSharing(required);
         case 'GET /api/assistant/settings': return assistantSettings(required);
         case 'POST /api/assistant/settings': return assistantSettingsWrite(required);
         case 'POST /api/leads/stage': return setLeadStage(required);

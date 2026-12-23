@@ -1,13 +1,20 @@
 // @vitest-environment jsdom
 import { createElement } from 'react';
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import type { ObservabilitySummary } from '@open-marketing/contracts';
+import type { ObservabilityGroup, ObservabilitySummary } from '@open-marketing/contracts';
 import { ObservabilityPage } from '../src/pages/observability/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testStudio } from './support/studio.js';
 
 afterEach(cleanup);
+
+const percentiles = 'P95: 95 of 100 loads were this fast or faster. P50, P90 and P99 work the same way.';
+const slowQueries = 'Only database queries that take 50 ms or longer are recorded.';
+const traceId = 'a'.repeat(32);
+const group = ({ name, label }: { name: string; label: string }): ObservabilityGroup =>
+  ({ name, label, count: 1, failures: 0, p50Ms: 1, p90Ms: 1, p95Ms: 1, p99Ms: 1,
+    slowest: [{ traceId, startedAt: 0, durationMs: 900, failed: true }] });
 
 const summary = (status: Partial<ObservabilitySummary['status']> = {}): ObservabilitySummary => ({
   window: '24h', from: 0, to: 1, recording: true, truncated: false, groups: [],
@@ -15,7 +22,8 @@ const summary = (status: Partial<ObservabilitySummary['status']> = {}): Observab
 
 function open(value: ObservabilitySummary) {
   const { props } = testStudio();
-  const observability = { summary: async () => ({ ok: true as const, value }), trace: async () => new Promise<never>(() => {}) };
+  const observability = { summary: async () => ({ ok: true as const, value }),
+    trace: async () => ({ ok: true as const, value: { traceId, truncated: false, spans: [] } }) };
   return render(createElement(ObservabilityPage, { api: { ...props.api, observability }, runtime: props.runtime }));
 }
 
@@ -40,4 +48,43 @@ it('offers the views as page tabs and the time range as a select beside Refresh'
   const range = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Time range' });
   expect(range.value).toBe('24h');
   expect(range.closest('.observability-controls')!.contains(screen.getByRole('button', { name: 'Refresh' }))).toBe(true);
+});
+
+/** All views stay mounted, and a hidden panel has no accessible name, so a view's panel is found through its tab. */
+const panel = ({ name }: { name: string }) => within(document.getElementById(screen.getByRole('tab', { name }).getAttribute('aria-controls')!)!);
+const tip = ({ view, label }: { view: ReturnType<typeof panel>; label: string }) => view.queryByRole('button', { name: label, hidden: true });
+
+it('keeps the notes as icons beside Name, the slow-query warning on Database only', async () => {
+  open({ ...summary(), groups: [group({ name: 'page.open', label: 'first-page' }), group({ name: 'db.query', label: 'read' })] });
+  await screen.findByRole('table');
+  const pages = panel({ name: 'Pages' });
+  const database = panel({ name: 'Database' });
+  const header = within(database.getByRole('columnheader', { name: 'Name', hidden: true }));
+  expect(header.getByRole('button', { name: percentiles, hidden: true })).toBeTruthy();
+  expect(header.getByRole('button', { name: slowQueries, hidden: true })).toBeTruthy();
+  expect(tip({ view: pages, label: slowQueries })).toBeNull();
+  expect(screen.queryByText(percentiles)).toBeNull();
+  fireEvent.focus(tip({ view: pages, label: percentiles })!);
+  expect(document.querySelector('.jini-ui-info-tip-bubble')!.textContent).toBe(percentiles);
+});
+
+it('keeps both notes reachable when a view has no rows', async () => {
+  open(summary());
+  await screen.findByText('Recording on');
+  const database = panel({ name: 'Database' });
+  expect(database.getByText('Nothing has been timed in this range yet.')).toBeTruthy();
+  expect(tip({ view: database, label: percentiles })).toBeTruthy();
+  expect(tip({ view: database, label: slowQueries })).toBeTruthy();
+  expect(tip({ view: panel({ name: 'Pages' }), label: slowQueries })).toBeNull();
+});
+
+it('opens a trace from an entry in the Slowest list', async () => {
+  open({ ...summary(), groups: [group({ name: 'page.open', label: 'first-page' })] });
+  fireEvent.click(await screen.findByRole('button', { name: 'first-page' }));
+  const entry = screen.getByRole('button', { name: /0\.9 s/ });
+  expect(entry.textContent).toContain('Failed');
+  expect(entry.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(entry);
+  expect(entry.getAttribute('aria-pressed')).toBe('true');
+  expect(await screen.findByRole('heading', { name: 'Steps' })).toBeTruthy();
 });

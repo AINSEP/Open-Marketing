@@ -193,7 +193,7 @@ async function submit(required: { fixture: Fixture; fields: Record<string, strin
     expect(response.status).toBe(202);
     return receipt.value.receipt;
 }
-function count(required: { fixture: Fixture; table: 'contact_subject' | 'policy_evidence' | 'om_form_subject_receipts' | 'job' | 'om_form_submissions' | 'lead' | 'web_visit' | 'web_event' | 'web_touch' }) {
+function count(required: { fixture: Fixture; table: 'contact_subject' | 'policy_evidence' | 'om_form_subject_receipts' | 'job' | 'om_form_submissions' | 'lead' | 'web_visit' | 'web_event' | 'web_touch' | 'server_alert_redaction' }) {
     return z.object({ n: z.number() }).parse(required.fixture.native.prepare('SELECT COUNT(*) AS n FROM ' + required.table).get()).n;
 }
 
@@ -1114,29 +1114,42 @@ it('waits longer after a failed phase and finishes once it recovers', async () =
     } finally { await f.close(); }
 });
 
-it('stays unfinished while a past lead alert names the person, with the lead data already gone', async () => {
+const noticeWords = (required: { f: Fixture }) => required.f.native.prepare(
+    "SELECT json_extract(candidate,'$.title') AS title, json_extract(candidate,'$.body') AS body FROM server_alert_notice WHERE dedup_key LIKE 'fixture-%' ORDER BY dedup_key").all();
+async function remindOwner(required: { f: Fixture; dedupKey: string; body: string }) {
+    const { f, dedupKey, body } = required;
+    const added = await appendAlerts({ context: f.context, unit: f.adapters().database.unit, clock: f.clock, ids: { next: () => randomUUID() },
+        candidates: [{ kind: 'reminder', dedupKey, title: 'Call back', body }] });
+    expect(added).toEqual({ ok: true, value: 1 });
+}
+
+it('removes the person from past alerts and completes, leaving other people\'s alerts alone', async () => {
     const f = await fixture({});
     try {
-        const fields = (await form({ fixture: f })).fields;
-        await submit({ fixture: f, fields: { ...fields, email: 'alerted@example.test' } });
-        await f.drain();
-        const subjectId = (f.native.prepare('SELECT subject_id FROM contact_subject').get() as { subject_id: string }).subject_id;
-        const alerted = await appendAlerts({ context: f.context, unit: f.adapters().database.unit, clock: f.clock, ids: { next: () => randomUUID() },
-            candidates: [{ kind: 'reminder', dedupKey: 'fixture-reminder', title: 'Call back', body: 'Write to alerted@example.test' }] });
-        expect(alerted).toEqual({ ok: true, value: 1 });
+        const { subjectId } = await accepted({ f, email: 'alerted@example.test' });
+        await remindOwner({ f, dedupKey: 'fixture-a', body: 'Write to Alerted@example.test today' });
+        await remindOwner({ f, dedupKey: 'fixture-b', body: 'Write to other@example.test today' });
         const requestId = await erase({ f, subjectId });
         const workers = erasureWorkers({ f });
-        // The lead-alert job from the submission may be queued ahead, so run a few extra turns.
-        for (let turn = 0; turn < 6; turn++) await tick({ f, workers });
+        for (let turn = 0; turn < 8; turn++) await tick({ f, workers });
 
-        expect(stored({ f, requestId })).toEqual({ phase: 'purgeLocal', status: 'pending' });
-        expect(emails({ f })).toEqual([]);
-        expect(f.native.prepare('SELECT data_json FROM om_form_submissions').get()).toEqual({ data_json: '{}' });
-        const request = await f.adapters().privacy.privacy.status({ context: f.context, requestId });
-        if (!request.ok) throw new Error('Missing request');
-        expect(describeErasure({ request: request.value }).waiting).toEqual([{ participantId: 'schedules',
-            reason: 'Past alerts or scheduled reminders still name this person, or could not be checked.' }]);
-        expect(erasureJobs({ f })).toEqual([{ state: 'retry' }]);
+        expect(stored({ f, requestId })).toEqual({ phase: 'attest', status: 'complete' });
+        const done = await f.adapters().privacy.privacy.status({ context: f.context, requestId });
+        if (!done.ok) throw new Error('Missing request');
+        expect(describeErasure({ request: done.value }).state).toBe('Erasure is complete. A keyed do-not-process record is kept. '
+            + 'Erasure does not search assistant chats, email and post drafts, saved reports or activity records.');
+        expect(noticeWords({ f })).toEqual([{ title: 'Call back', body: 'Write to [—] today' },
+            { title: 'Call back', body: 'Write to other@example.test today' }]);
+        expect(count({ fixture: f, table: 'server_alert_redaction' })).toBe(0);
+        // Every other edit is still refused: no permit, or a permit and a change of anything but the words.
+        const edit = "UPDATE server_alert_notice SET candidate=json_set(candidate,'$.body','changed')";
+        expect(() => f.native.prepare(edit).run()).toThrow('append-only');
+        f.native.exec('INSERT INTO server_alert_redaction SELECT owner_id,workspace_id,notice_id FROM server_alert_notice');
+        for (const change of ['created_at=created_at+1', "dedup_key='moved'", "candidate=json_set(candidate,'$.dedupKey','moved')",
+            "candidate=json_set(candidate,'$.kind','new_lead')"]) {
+            expect(() => f.native.prepare('UPDATE server_alert_notice SET ' + change).run()).toThrow('append-only');
+        }
+        expect(() => f.native.prepare('DELETE FROM server_alert_notice').run()).toThrow('append-only');
 
         // Sent after the purge: no contact comes back, whatever the form answers the sender.
         const late = (await form({ fixture: f })).fields;
@@ -1144,6 +1157,34 @@ it('stays unfinished while a past lead alert names the person, with the lead dat
         for (let turn = 0; turn < 3; turn++) await tick({ f, workers });
         expect(emails({ f })).toEqual([]);
         expect(count({ fixture: f, table: 'contact_subject' })).toBe(1);
+    } finally { await f.close(); }
+});
+
+it('finishes a request whose addresses were already purged, by their kept digests', async () => {
+    const f = await fixture({});
+    try {
+        const { subjectId } = await accepted({ f, email: 'stuck@example.test' });
+        let left = 1;
+        f.hooks.schedules = async () => ({ left });
+        const requestId = await erase({ f, subjectId });
+        const workers = erasureWorkers({ f });
+        for (let turn = 0; turn < 8; turn++) await tick({ f, workers });
+        expect(stored({ f, requestId })).toEqual({ phase: 'purgeLocal', status: 'pending' });
+        expect(emails({ f })).toEqual([]);
+        const request = await f.adapters().privacy.privacy.status({ context: f.context, requestId });
+        if (!request.ok) throw new Error('Missing request');
+        expect(describeErasure({ request: request.value }).waiting).toEqual([{ participantId: 'schedules',
+            reason: 'Scheduled reminder history still names this person, or past alerts and reminders could not be checked. '
+                + 'Their name is already removed from their records, so text that only uses their name can no longer be found.' }]);
+        expect(erasureJobs({ f })).toEqual([{ state: 'retry' }]);
+
+        // The name is gone by now, so their address marks the whole reminder as theirs.
+        await remindOwner({ f, dedupKey: 'fixture-a', body: 'Write to Sam Porter at stuck@example.test' });
+        await remindOwner({ f, dedupKey: 'fixture-b', body: 'Write to Sam Field' });
+        left = 0;
+        for (let turn = 0; turn < 8; turn++) await tick({ f, workers, ms: 86_400_000 });
+        expect(stored({ f, requestId })).toEqual({ phase: 'attest', status: 'complete' });
+        expect(noticeWords({ f })).toEqual([{ title: '[—]', body: '[—]' }, { title: 'Call back', body: 'Write to Sam Field' }]);
     } finally { await f.close(); }
 });
 

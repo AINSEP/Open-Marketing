@@ -141,7 +141,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(native.pragma('journal_mode', { simple: true })).toBe('wal');
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
-        expect(migrationManifest.slice(-17)).toEqual([
+        expect(migrationManifest.slice(-18)).toEqual([
             { version: 28, feature: 'measure', local: 5, path: 'features/measure/migrations/0005_measurement_grants.sql' },
             { version: 29, feature: 'measure', local: 6, path: 'features/measure/migrations/0006_metrics_partition.sql' },
             { version: 30, feature: 'server', local: 7, path: 'apps/server/migrations/0007_workspace_account_identity.sql' },
@@ -159,10 +159,11 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
             { version: 42, feature: 'server', local: 16, path: 'apps/server/migrations/0016_post_drafts.sql' },
             { version: 43, feature: 'leads', local: 4, path: 'features/leads/migrations/0004_enquiry_profile.sql' },
             { version: 44, feature: 'workspaces', local: 2, path: 'features/workspaces/migrations/0002_binding_login_account.sql' },
+            { version: 45, feature: 'server', local: 17, path: 'apps/server/migrations/0017_alert_redaction.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
         expect(native.prepare('SELECT id FROM om_connector_vault_migrations').all()).toEqual([{ id: '0000_secrets_vault_schema' }]);
-        for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag_event', 'server_email_draft', 'server_saved_report', 'server_audience_segment']) {
+        for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag_event', 'server_email_draft', 'server_saved_report', 'server_audience_segment', 'server_alert_redaction']) {
             expect(native.prepare('SELECT name FROM sqlite_master WHERE name=?').get(table)).toEqual({ name: table });
         }
         expect((await fetch(origin + '/health')).status).toBe(200);
@@ -377,6 +378,29 @@ it('does not read static traversal, sensitive files or symlinks outside built st
             expect(response.status).toBeGreaterThanOrEqual(400);
             expect(JSON.stringify(response.body)).not.toContain('private fixture data');
         }
+    } finally { await fixture.close(); }
+});
+
+// Root: OM never set a cache header, so the transport's no-store default applied to every built file.
+it('lets the browser keep content-hashed files and nothing else', async () => {
+    const fixture = await createFixture({});
+    try {
+        for (const name of ['index-BLUvuZdU.js', 'Allura-Regular-DYozU5_8.ttf']) await fs.writeFile(join(fixture.studioRoot, 'assets', name), 'fixture');
+        const started = await fixture.start({});
+        if (!started.ok) throw new Error(started.error.message);
+        const { origin } = new URL(started.value.studioUrl);
+        const bootstrap = await fetch(started.value.studioUrl, { redirect: 'manual' });
+        const cookie = bootstrap.headers.get('set-cookie')?.split(';')[0] ?? '';
+        const caching = async ({ path }: { path: string }) => {
+            const response = await fetch(origin + path, { headers: { cookie } });
+            return { status: response.status, cache: response.headers.get('cache-control') };
+        };
+        const kept = { status: 200, cache: 'private, max-age=31536000, immutable' };
+        expect(await caching({ path: '/assets/index-BLUvuZdU.js' })).toEqual(kept);
+        expect(await caching({ path: '/assets/Allura-Regular-DYozU5_8.ttf' })).toEqual(kept);
+        expect(await caching({ path: '/assets/app.js' })).toEqual({ status: 200, cache: 'no-store' });
+        expect(await caching({ path: '/' })).toEqual({ status: 200, cache: 'no-store' });
+        expect(await caching({ path: '/assets/index-MissingX.js' })).toEqual({ status: 404, cache: 'no-store' });
     } finally { await fixture.close(); }
 });
 

@@ -4,19 +4,22 @@ import { createSearchEnricher } from '@jini-ai/core/tool-catalog-memory';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory, mergeKeywordMaps, type ToolDescriptor } from '@jini-ai/registry/tool-catalog-builder';
 import { EMPTY_COMMAND_INPUT_SCHEMA } from '@jini-ai/core/tool-command-validation';
 import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
-import { agentPluginUsageItemSchema, boundedJsonSchema, toolDisplayNameSchema, toolFailureDetails, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { agentPluginUsageItemSchema, appErrorSchema, boundedJsonSchema, toolDisplayNameSchema, toolFailureDetails, type CallContext, type Outcome } from '@open-marketing/contracts';
 import type { AddonGuideDefinition } from '../om-tools/addons.js';
+import type { RefusedToolRecord, UnknownToolRecord } from '../om-tools/tool-refusals.js';
 import { withPluginSearch, type PluginSearchMetadata } from './plugin-catalog-search.js';
 import { omInputExamples } from '../om-tools/input-examples.js';
 import type { OmToolDefinition, OmTools } from '../om-tool-types.js';
 import { createResultPages } from './om-result-pages.js';
 
-type Caller = { callContext: CallContext; operationId: string };
+type Caller = { callContext: CallContext; operationId: string; dispatched?: boolean };
 type Request = Parameters<OmTools['model']['call']>[0];
 export type SurfaceCommand = Parameters<CommandSurfaceHost<Caller>['dispatch']>[0]['command'];
 type Dependencies = Pick<OmTools, 'dispatch'> & {
     catalog(required: { context: CallContext; signal?: AbortSignal }): Promise<Outcome<readonly OmToolDefinition[]>>;
     pages?: ReturnType<typeof createResultPages>;
+    unknownTool?: UnknownToolRecord;
+    refusedTool?: RefusedToolRecord;
 };
 
 export function bindOmCommandSurface(required: CommandSurfaceHost<Caller>) {
@@ -98,10 +101,7 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
     const catalogs = new Map([['[]', empty]]);
     return { tools: empty.tools, async call({ callContext, operationId, ...request }: Request) {
         const found = await required.catalog({ context: callContext, signal: request.signal });
-        if (!found.ok) {
-            const { code, message } = found.error;
-            return { ...errorResult({ message }), structuredContent: { code, message } };
-        }
+        if (!found.ok) return catalogRefusal({ required, request, context: callContext, error: found.error, tools: empty.tools });
         const owner = pages.owner(callContext);
         const commands = [...found.value.map(toOmCommand), ...(pages.has({ owner }) ? [pages.command] : [])];
         const key = JSON.stringify(commands);
@@ -110,12 +110,48 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
         catalogs.set(key, entry);
         const oldest = catalogs.keys().next().value;
         if (catalogs.size > 8 && oldest !== undefined) catalogs.delete(oldest);
-        const reply = await entry.call(request, { context: { callContext, operationId } });
+        const caller: Caller = { callContext, operationId };
+        const reply = await entry.call(request, { context: caller });
+        if (reply.isError && !caller.dispatched) recordSurfaceRefusal({ required, request, reply, context: callContext, commands, tools: entry.tools });
         const definitions = found.value;
         const attributed = withToolPlugin({ request, callContext, definitions, reply });
         const projected = pages.project({ owner, name: request.name, reply: attributed });
         return withToolDisplayName({ request, definitions, reply: projected });
     } };
+}
+
+/** The tool a request names. A gateway call names it in `toolId`. */
+function requestedTool({ request }: { request: Omit<Request, 'callContext' | 'operationId'> }): string | undefined {
+    if (request.name !== META_TOOLS.execute && request.name !== META_TOOLS.executeReadonly) return request.name;
+    const input = request.input;
+    const asked = input && typeof input === 'object' && 'toolId' in input ? input.toolId : undefined;
+    return typeof asked === 'string' ? asked : undefined;
+}
+
+/** No tool can be asked for without a catalog. The request is still kept as a refused tool call. */
+function catalogRefusal({ required, request, context, error: { code, message }, tools }: {
+    required: Dependencies; request: Omit<Request, 'callContext' | 'operationId'>; context: CallContext;
+    error: Extract<Outcome<unknown>, { ok: false }>['error']; tools: readonly { name: string }[];
+}) {
+    const name = requestedTool({ request });
+    if (name && !tools.some(tool => tool.name === name)) required.refusedTool?.({ context, name, code });
+    return { ...errorResult({ message }), structuredContent: { code, message } };
+}
+
+/** The surface refuses some requests before any dispatch, so only this place sees them. Search and
+ * describe are not tool calls. */
+function recordSurfaceRefusal({ required, request, reply, context, commands, tools }: {
+    required: Dependencies; request: Omit<Request, 'callContext' | 'operationId'>;
+    reply: Awaited<ReturnType<OmTools['model']['call']>>; context: CallContext;
+    commands: readonly SurfaceCommand[]; tools: readonly { name: string }[];
+}): void {
+    const name = requestedTool({ request });
+    if (name === undefined) return;
+    if (commands.some(({ id }) => id === name)) {
+        const content = reply.structuredContent as { code?: unknown } | undefined;
+        const code = appErrorSchema.shape.code.safeParse(content?.code).data ?? 'invalid_input';
+        required.refusedTool?.({ context, name, code });
+    } else if (name !== request.name || !tools.some(tool => tool.name === name)) required.unknownTool?.({ context, name });
 }
 
 /** The describe response carries a presentation label alongside the Jini catalog reply. */
@@ -190,6 +226,7 @@ async function dispatchCommand(required: Pick<Dependencies, 'dispatch'> & {
         ? { ...call.input, operationId: context.operationId } : call.input;
     const checked = boundedJsonSchema.safeParse(input);
     if (!checked.success) throw new CommandRefusal({ code: 'invalid_input', message: 'The command input exceeds Open Marketing’s limits.' });
+    context.dispatched = true;
     const result = await required.dispatch({ context: context.callContext, signal: call.signal, requireReadOnly: call.requireReadOnly,
         call: { name: call.toolId, input: checked.data, operationId: context.operationId },
         onReceipt(value) { receipt = value; } });

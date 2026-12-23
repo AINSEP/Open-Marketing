@@ -1,4 +1,5 @@
-/** What a record may say: error text is cleaned before it is saved on this computer; text and host names are removed before one leaves it. */
+/** What a record may say: error text is cleaned by one function before it is saved on this computer or sent
+ * in an export, and host names are removed before a record leaves it. */
 import { homedir } from 'node:os';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { redactSecrets } from '@jini-ai/core/redaction';
@@ -11,15 +12,20 @@ const epoch = /(?<![\w.-])1[6-9]\d{8}(?:\d{3})?(?![\w-]|\.\d|:\w)/g;
 // The shared rules know North American numbers only. This adds any number written with a leading +.
 const phone = /\+\d(?:[\s().-]{0,2}\d){6,14}/g;
 const errorCode = /^[A-Za-z0-9_.-]{1,64}$/;
+// Any account's home folder, not only this one: the folder name is a person's name.
+const homeFolder = /(?<![\w.-])(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+(?:[^\\/:'"\s]+(?: [\w.'-]+){1,2}(?=[\\/])|[^\\/:\s'"()]+)/g;
+// A JSON parse error quotes the text it could not read, which may be chat text or a contact.
+const unreadJson = /(?:\.{3})?"[\s\S]{0,100}?"(?:\.{3})? is not valid JSON/g;
 
-/** The one masking function: keys, passwords, emails, phone numbers and the home folder.
+/** The one masking function: keys, passwords, emails, phone numbers, home folders and unreadable JSON.
  * To be replaced by the shared Jini one when it covers these. */
 export function maskErrorText({ text }: { text: string }, { exactSecrets = [], home = homedir() }: MaskOptions = {}): string {
     const known = redactSecrets({ input: text }, { exactSecrets, policy: 'exact-only' });
     const slashed = home.replaceAll('\\', '/');
     const local = home.length > 1
         ? [home, slashed, encodeURI(slashed)].reduce((rest, form) => rest.replaceAll(form, '~'), known) : known;
-    const dated = local.replace(epoch, value => new Date(Number(value.padEnd(13, '0'))).toISOString());
+    const unnamed = local.replace(homeFolder, '~').replace(unreadJson, '[text] is not valid JSON');
+    const dated = unnamed.replace(epoch, value => new Date(Number(value.padEnd(13, '0'))).toISOString());
     return redactSecrets({ input: dated.replace(phone, '[REDACTED:phone]') });
 }
 
@@ -28,22 +34,85 @@ function codeOf({ error }: { error: unknown }): string | undefined {
     return typeof code === 'string' && errorCode.test(code) ? code : undefined;
 }
 
+function messageOf({ error }: { error: unknown }): string {
+    if (error instanceof Error) return error.message;
+    return typeof error === 'string' ? error : 'not an error object';
+}
+
+/** The errors directly behind one error: its cause, and the members of a group. */
+function behind({ error }: { error: unknown }): unknown[] {
+    if (!(error instanceof Error)) return [];
+    const members: unknown[] = error instanceof AggregateError ? error.errors : [];
+    return [error.cause, ...members].filter(next => next !== undefined && next !== null);
+}
+
+const nestedLimit = 8;
+
+/** Every error behind this one, nearest first, each once. */
+function nestedErrors({ error }: { error: unknown }): unknown[] {
+    const found = [error];
+    for (let at = 0; at < found.length && found.length <= nestedLimit; at += 1) {
+        found.push(...behind({ error: found[at] }).filter(next => !found.includes(next)));
+    }
+    return found.slice(1, nestedLimit + 1);
+}
+
+function causeText({ error }: { error: unknown }): string {
+    const code = codeOf({ error });
+    const head = `Caused by: ${errorClass({ error })}${code ? ` [${code}]` : ''}: ${messageOf({ error })}`;
+    const frames = error instanceof Error ? (error.stack ?? '').split('\n').filter(line => /^\s+at /.test(line)) : [];
+    return [head, ...frames].join('\n');
+}
+
+/** The error's own stack, followed by its causes, so they are kept wherever the stack is. */
+function fullStack({ error }: { error: unknown }): string | undefined {
+    const own = error instanceof Error ? error.stack : undefined;
+    const causes = nestedErrors({ error }).map(cause => causeText({ error: cause }));
+    if (!causes.length) return own;
+    return [own ?? `${errorClass({ error })}: ${messageOf({ error })}`, ...causes].join('\n');
+}
+
 function maskedCopy({ error }: { error: unknown }, options: MaskOptions): Error {
     const saved = new Error(maskErrorText({ text: error instanceof Error ? error.message : String(error) }, options));
     saved.name = errorClass({ error });
-    if (error instanceof Error && error.stack) saved.stack = maskErrorText({ text: error.stack }, options);
+    const stack = fullStack({ error });
+    if (stack) saved.stack = maskErrorText({ text: stack }, options);
     else delete saved.stack;
-    return saved;
+    const code = codeOf({ error });
+    return code ? Object.assign(saved, { code }) : saved;
 }
 
-/** The local store keeps the type, the code and the masked message and stack. Every saved error passes here. */
-export function savedErrors({ port }: { port: ObservabilityPort }, { exactSecrets = [], home }: MaskOptions = {}): ObservabilityPort {
+/** The type, the code and the masked message and stack. Every error that is saved or exported passes here. */
+export function maskedErrors({ port }: { port: ObservabilityPort }, { exactSecrets = [], home }: MaskOptions = {}): ObservabilityPort {
     return { ...port, reportError: ({ error, context }) => {
         const secrets = [...exactSecrets, ...(context.exactSecrets ?? [])];
         const code = codeOf({ error });
         const attributes = { 'om.error': errorClass({ error }), ...(code ? { 'om.code': code } : {}), ...context.attributes };
         return port.reportError({ error: maskedCopy({ error }, { exactSecrets: secrets, ...(home ? { home } : {}) }),
             context: { ...context, attributes } });
+    } };
+}
+
+// The provider cuts each attribute at 256 characters, so long text goes out in numbered parts.
+function inParts({ name, text }: { name: string; text: string }): Record<string, string> {
+    const parts = (text.match(/[\s\S]{1,256}/g) ?? []).slice(0, 24);
+    return Object.fromEntries(parts.map((part, index) => [index ? `${name}.${index + 1}` : name, part]));
+}
+
+/** Temporary, until Jini's OpenTelemetry provider can export masked error text: it records the type only.
+ * Each error gets a short span of its own that carries the message and stack, and the provider's error
+ * event lands on that span. Give it only errors that `maskedErrors` has already cleaned. */
+export function describedErrors({ port }: { port: ObservabilityPort }): ObservabilityPort {
+    return { ...port, reportError: ({ error, context }) => {
+        const { trace, ...rest } = context;
+        const { message, stack = '' } = error as Error;
+        try {
+            const span = port.trackOperation({ name: `error ${context.operation}`, attributes: { ...context.attributes,
+                ...(trace ? { 'om.trace_id': trace.traceId } : {}),
+                ...inParts({ name: 'exception.message', text: message }), ...inParts({ name: 'exception.stacktrace', text: stack }) } });
+            try { return span.run(() => port.reportError({ error, context: rest })); }
+            finally { span.end({ outcome: errorClass({ error }), failed: true }); }
+        } catch { return false; /* A broken exporter must not turn a handled failure into another one. */ }
     } };
 }
 
@@ -61,16 +130,5 @@ export function hostlessCalls({ port }: { port: ObservabilityPort }): Observabil
     return { ...port, trackOutboundCall: ({ method }) => {
         const span = port.trackOperation({ name: 'http.outbound', attributes: { 'http.request.method': method } });
         return { run: work => span.run(work), end: ended => { span.end(callVerdict(ended)); } };
-    } };
-}
-
-/** An outside export gets the error's type and code only: no message and no stack, masked or not. */
-export function typeOnlyErrors({ port }: { port: ObservabilityPort }): ObservabilityPort {
-    return { ...port, reportError: ({ error, context }) => {
-        const bare = new Error(errorClass({ error }));
-        bare.name = bare.message;
-        delete bare.stack;
-        const code = codeOf({ error });
-        return port.reportError({ error: code ? Object.assign(bare, { code }) : bare, context });
     } };
 }

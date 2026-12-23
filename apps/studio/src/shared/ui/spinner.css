@@ -1,14 +1,5 @@
-/* Drop this file when Jini ships spinner styles: ui-kit draws a bare "◌" with no size, motion or words.
-   The words are the spinner's own label, so they are already in the user's language. */
-.jini-spinner { display:inline-flex; align-items:center; gap:var(--jini-space-2, 8px); font-size:0; color:var(--jini-muted) }
-.jini-spinner::before { content:''; box-sizing:border-box; inline-size:1.25rem; block-size:1.25rem; border:2px solid var(--jini-border); border-block-start-color:var(--jini-accent); border-radius:50%; animation:om-spin .8s linear infinite }
-.jini-spinner::after { content:attr(aria-label); font-size:var(--jini-font-size-sm, .875rem) }
-@keyframes om-spin { to { transform:rotate(360deg) } }
-@media (prefers-reduced-motion:reduce) { .jini-spinner::before { animation:none } }
-/* A spinner inside a button only spins: no added words. Sized from the root text, since .jini-spinner sets its own to 0. */
-button .jini-spinner::before { inline-size:var(--jini-font-size-sm, .875rem); block-size:var(--jini-font-size-sm, .875rem) }
-button .jini-spinner::after { content:none }
-/* Jini's other spinner prints its own words, but its icon stands still. */
+/* Jini's loading spinner prints its own words, but its icon stands still. */
 .jini-loading-spinner { display:inline-flex; align-items:center; gap:var(--jini-space-2, 8px) }
 .jini-loading-spinner > :first-child { animation:om-spin .8s linear infinite }
+@keyframes om-spin { to { transform:rotate(360deg) } }
 @media (prefers-reduced-motion:reduce) { .jini-loading-spinner > :first-child { animation:none } }

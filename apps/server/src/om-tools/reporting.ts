@@ -1,4 +1,5 @@
-import { parseBoundary, ratioResultSchema, timeWindowSchema } from '@open-marketing/contracts';
+import { parseBoundary, ratioResultSchema, syncProblemListSchema, syncProblemSchema, timeWindowSchema } from '@open-marketing/contracts';
+import type { CallContext, CallOptions, Outcome, SyncProblem } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { adResultsQuerySchema, adResultsSchema } from '../composition/ad-results.js';
 import { localDayStart } from '../composition/reporting.js';
@@ -15,12 +16,17 @@ import { serviceDefinition } from './service-definition.js';
 export const savedResultsToolName = 'om_measure_results';
 const reportingQuerySchema = z.strictObject({ query: adResultsQuerySchema.partial({ vendorAdId: true }).describe('Reporting account, date interval and optional ad ID.') });
 
+/** Reading may omit the query, to ask which accounts cannot be fetched at all. */
+const resultsReadSchema = z.strictObject({ query: reportingQuerySchema.shape.query.optional() });
+
 const reportActions = { export: false, schedule: false, share: false, browserImport: false } as const;
 const resultsOutput = campaignResultsSchema.extend({ leadWindow: timeWindowSchema.optional(),
     campaigns: campaignResultsSchema.shape.campaigns.element.extend({ cplMicros: ratioResultSchema }).array().max(5000),
     provenance: z.strictObject({ source: z.literal('saved_account'), currency: campaignResultsSchema.shape.currency,
         window: campaignResultsQuerySchema.shape.days, timezone: campaignResultsSchema.shape.timezone }),
-    reportActions: z.strictObject({ export: z.literal(false), schedule: z.literal(false), share: z.literal(false), browserImport: z.literal(false) }) });
+    reportActions: z.strictObject({ export: z.literal(false), schedule: z.literal(false), share: z.literal(false), browserImport: z.literal(false) }),
+    syncProblem: syncProblemSchema.optional() });
+const adOutput = adResultsSchema.extend({ syncProblem: syncProblemSchema.optional() });
 function leadWindow({ value }: { value: CampaignResults }) {
     if (!value.timezone) return undefined;
     const start = localDayStart({ day: value.query.days.start, timezone: value.timezone });
@@ -32,25 +38,50 @@ function withCostPerLead({ rows }: { rows: CampaignResults['campaigns'] }) {
     return rows.map(row => ({ ...row, cplMicros: costGoal({ spend: row.metrics.spend ?? null,
         leads: row.verifiedLeads.status === 'available' ? row.verifiedLeads.count : null, target: null }).cplMicros }));
 }
+type Reporting = NonNullable<OmFeatureServices['reporting']>;
+type ResultsQuery = z.infer<typeof reportingQuerySchema>['query'];
+
+async function accountProblems(required: { reporting: Reporting; context: CallContext }, options?: CallOptions): Promise<Outcome<{ problems: SyncProblem[] }>> {
+    if (!required.reporting.syncProblems) return localFailure({ code: 'unavailable', message: 'Result fetch status unavailable' });
+    const read = await required.reporting.syncProblems({ context: required.context }, options);
+    return read.ok ? { ok: true, value: { problems: read.value } } : read;
+}
+
+async function savedResults(required: { reporting: Reporting; context: CallContext; query: ResultsQuery }, options?: CallOptions): Promise<Outcome<object>> {
+    const { context } = required;
+    const { vendorAdId, ...account } = required.query;
+    if (vendorAdId !== undefined) return required.reporting.adResults?.({ context, query: { ...account, vendorAdId } }, options)
+        ?? localFailure({ code: 'unavailable', message: 'Ad reporting unavailable' });
+    const result = await required.reporting.results({ context, query: account }, options);
+    if (!result.ok) return result;
+    const window = leadWindow(result);
+    const { currency, timezone, query } = result.value;
+    return { ok: true, value: { ...result.value, campaigns: withCostPerLead({ rows: result.value.campaigns }), ...(window ? { leadWindow: window } : {}),
+        provenance: { source: 'saved_account' as const, currency, timezone, window: query.days }, reportActions } };
+}
+
+/** Saved numbers are returned even when the fetch status cannot be read. */
+async function withProblem(required: { reporting: Reporting; context: CallContext; query: ResultsQuery; value: object }, options?: CallOptions): Promise<Outcome<object>> {
+    const read = await required.reporting.syncProblems?.({ context: required.context }, options);
+    const { pluginId, connectionId, accountId } = required.query;
+    const syncProblem = read?.ok ? read.value.find(problem => problem.pluginId === pluginId
+        && problem.connectionId === connectionId && problem.accountId === accountId) : undefined;
+    return { ok: true, value: syncProblem ? { ...required.value, syncProblem } : required.value };
+}
+
 export function savedResultsDefinition(required: { reporting: NonNullable<OmFeatureServices['reporting']> }): OmToolDefinition {
     return { ...serviceDefinition({ name: savedResultsToolName, capability: `Read campaign results with attributed and unattributed verified lead counts for enquiries.
 Use when: You need saved clicks, impressions, spend or verified leads for an account or ad.
 Don't use when: You want to fetch new numbers from the ad platform — use om_measure_refresh instead.
-Arguments: Use the account identifiers and local reporting days. Provide vendorAdId for one ad's saved metrics and deployment plan.
-Returns: Campaign results with observations, missingDays, and attributed and unattributed verified lead counts for enquiries, or the saved ad result. Each campaign row has cplMicros, the exact cost per verified lead in account-currency micros. Leads the owner entered by hand are not verified and are not counted; they stay in the lead inbox. Check coverage and provenance before reporting totals.
+Arguments: Use the account identifiers and local reporting days. Provide vendorAdId for one ad's saved metrics and deployment plan. Omit query to list every account whose results can't be fetched.
+Returns: syncProblem (or problems, without a query) when new results can't be fetched: tell the person the reason and since when, and that they can reconnect or disconnect it under Add-ons > Agent Plugins. Otherwise campaign results with observations, missingDays, and attributed and unattributed verified lead counts for enquiries, or the saved ad result. Each campaign row has cplMicros, the exact cost per verified lead in account-currency micros. Leads the owner entered by hand are not verified and are not counted; they stay in the lead inbox. Check coverage and provenance before reporting totals.
 Side effects: None; read-only.
 Fails when: The reporting window or account inputs are invalid (invalid_input) or saved ad reporting is unavailable (unavailable)`, policy: 'read',
-        schema: reportingQuerySchema, outputSchema: z.union([resultsOutput, adResultsSchema]),
+        schema: resultsReadSchema, outputSchema: z.union([resultsOutput, adOutput, syncProblemListSchema]),
         async invoke({ context, value, signal }) {
-            const { vendorAdId, ...account } = value.query;
-            if (vendorAdId !== undefined) return required.reporting.adResults?.({ context, query: { ...account, vendorAdId } }, { signal })
-                ?? localFailure({ code: 'unavailable', message: 'Ad reporting unavailable' });
-            const result = await required.reporting.results({ context, query: account }, { signal });
-            if (!result.ok) return result;
-            const window = leadWindow(result);
-            const { currency, timezone, query } = result.value;
-            return { ok: true, value: { ...result.value, campaigns: withCostPerLead({ rows: result.value.campaigns }), ...(window ? { leadWindow: window } : {}),
-                provenance: { source: 'saved_account' as const, currency, timezone, window: query.days }, reportActions } };
+            if (!value.query) return accountProblems({ reporting: required.reporting, context }, { signal });
+            const result = await savedResults({ reporting: required.reporting, context, query: value.query }, { signal });
+            return result.ok ? withProblem({ reporting: required.reporting, context, query: value.query, value: result.value }, { signal }) : result;
         } }),
         search: { keywords: ['campaign performance', 'saved ad results', 'historical metrics', 'verified lead counts'],
             queries: ['How are my campaigns doing?', 'Summarize the clicks and spend already captured for these dates.'] } };

@@ -1,5 +1,5 @@
-/** Error rows in the local trace log. The thrown error is passed on whole: the local store masks its text
- * before saving it, and an outside export is given its type only (see error-text.ts). */
+/** Error rows in the local trace log. The thrown error is passed on whole: the local store and an outside
+ * export each mask its text with the same function before keeping it (see error-text.ts). */
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { CaptureEvent } from '@open-marketing/contracts';
 import { z } from 'zod';

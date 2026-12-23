@@ -683,7 +683,7 @@ it('passes on the native token counts and nothing about money', async () => {
   await f.emitNative({ event: 'agent', data: { type: 'usage', usage: { input_tokens: 12, output_tokens: 3 }, costUsd: 0.125 } } as Parameters<typeof f.emitNative>[0]);
   await f.emitText({ text: 'Done' }); await f.finish();
   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
-  expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3 } });
+  expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3 }, cliRun: { stages: expect.any(Array) } });
  } finally { await f.close(); }
 });
 
@@ -698,7 +698,23 @@ it('passes on the CLI model and every token count the CLI reports', async () => 
   await f.emitText({ text: 'Done' }); await f.finish();
   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
   expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3, cacheReadTokens: 4,
-   cacheWriteTokens: 0, reasoningTokens: 2 }, cliRun: { model: 'fixture-concrete' } });
+   cacheWriteTokens: 0, reasoningTokens: 2 }, cliRun: { model: 'fixture-concrete', stages: expect.any(Array) } });
+ } finally { await f.close(); }
+});
+
+it('reports when a CLI first thought, called a tool and answered, to explain the wait', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  await f.emitNative({ event: 'agent', data: { type: 'status', label: 'thinking' } });
+  await f.emitNative({ event: 'agent', data: { type: 'tool_use', id: 'call', name: 'fixture', input: {} } });
+  await f.emitText({ text: 'Done' }); await f.emitText({ text: ' again' }); await f.finish();
+  await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+  const { stages } = (f.publications.at(-1)?.payload as { cliRun: { stages: { name: string; at: number }[] } }).cliRun;
+  const names = stages.map(stage => stage.name);
+  expect(names).toEqual(expect.arrayContaining(['cli.launch', 'stream.first-event', 'stream.first-thinking', 'stream.first-tool', 'stream.first-text']));
+  expect(new Set(names).size).toBe(names.length);
+  expect(stages.map(stage => stage.at)).toEqual(stages.map(stage => stage.at).sort((a, b) => a - b));
  } finally { await f.close(); }
 });
 
@@ -710,7 +726,7 @@ it('keeps the reported token counts when a later usage report has none', async (
   await f.emitNative({ event: 'agent', data: { type: 'usage', costUsd: 0.125 } });
   await f.emitText({ text: 'Done' }); await f.finish();
   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
-  expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3 } });
+  expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3 }, cliRun: { stages: expect.any(Array) } });
  } finally { await f.close(); }
 });
 

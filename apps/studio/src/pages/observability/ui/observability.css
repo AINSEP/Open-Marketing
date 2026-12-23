@@ -1,27 +1,45 @@
 /* Theme tokens only, so light, dark and glass follow the app's theme. */
-.observability-page { display:grid; gap:var(--jini-space-3, 12px); min-width:0 }
+.observability-page { container:observability-page / inline-size; display:grid; gap:var(--jini-space-3, 12px); min-width:0 }
 .observability-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3, 12px) }
 .observability-toolbar h4 { margin:0 }
-.observability-page .om-tabs { margin:0 }
+/* Tabs and the time range share one row, the underline running across both. */
+.observability-page .om-tabs { display:grid; grid-template-columns:minmax(0, 1fr) auto; margin:0 }
+/* More tabs scroll sideways; they never squeeze or stack. */
+.observability-page .om-tabs .om-tabs-strip { flex-wrap:nowrap; min-width:0; overflow:auto hidden; scrollbar-width:thin }
+.observability-page .om-tabs-toolbar { display:flex; justify-content:flex-end; align-items:center; padding:0 0 var(--jini-space-1, 4px) var(--jini-space-5, 20px); border-bottom:var(--jini-border-width, 1px) solid var(--jini-panel-border) }
+.observability-page .om-tabs > .om-tabpanel { grid-column:1 / -1 }
+.observability-page .om-tabs:has(> .om-tabs-toolbar) > .om-tabpanel { padding-top:var(--jini-space-2, 8px) }
+/* Narrow (phone, or the chat open): the time range takes its own row. */
+@container observability-page (max-width:48rem) {
+  .observability-page .om-tabs-strip, .observability-page .om-tabs-toolbar { grid-column:1 / -1 }
+  .observability-page .om-tabs-toolbar { padding:var(--jini-space-2, 8px) 0 0; border-bottom:0 }
+}
 /* The time range is a select at the right end, so it does not read as more views. */
 .observability-controls { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:var(--jini-space-2, 8px) }
 .observability-controls > .jini-field { display:flex; flex-direction:row; align-items:center; gap:var(--jini-space-2, 8px); margin:0 }
 .observability-controls > .jini-field > .jini-field-label { margin:0; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm); white-space:nowrap }
 .observability-controls > .jini-field > select { width:auto }
-.observability-slowest button { border:var(--jini-border-width, 1px) solid var(--jini-border); border-radius:var(--jini-radius-pill, 999px); background:transparent; color:var(--jini-text); padding:var(--jini-space-1, 4px) var(--jini-space-3, 12px); cursor:pointer }
-.observability-slowest button[aria-pressed="true"] { background:var(--jini-accent-soft); border-color:var(--jini-accent) }
 .observability-help, .observability-kind { color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
-.observability-kind { display:block }
+.observability-kind { display:block; font-weight:var(--jini-font-weight-normal, 400) }
+.observability-empty { margin:0 }
+.observability-notes { display:inline-flex; align-items:center; gap:var(--jini-space-1, 4px); margin-inline-start:var(--jini-space-2, 8px); vertical-align:middle }
+.observability-notes .jini-ui-info-tip { margin:0 }
+/* The colour sits inside the trigger, so hover and focus don't recolour the warning. */
+.observability-warning { display:inline-flex; color:var(--jini-warning-icon) }
 .observability-failed { color:var(--jini-danger); margin-inline-start:var(--jini-space-2, 8px) }
 .observability-status { display:flex; flex-wrap:wrap; gap:var(--jini-space-1, 4px) var(--jini-space-2, 8px); margin:0; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 /* The dot trails its item, so a wrapped line never starts with one. */
 .observability-status span:not(:last-child)::after { content:"\00b7"; margin-inline-start:var(--jini-space-2, 8px) }
 .observability-scroll { overflow-x:auto; container-type:inline-size }
-.observability-table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
-.observability-table th, .observability-table td { padding:var(--jini-space-2, 8px); text-align:end; border-bottom:var(--jini-border-width, 1px) solid var(--jini-border); white-space:nowrap }
+/* The sidebar links' size and weight, so numbers and names read as the same type. */
+.observability-table { width:100%; border-collapse:collapse; font-size:var(--jini-font-size-sm); font-variant-numeric:tabular-nums }
+.observability-table th, .observability-table td { padding:var(--jini-space-2, 8px); text-align:end; font-weight:var(--jini-font-weight-medium, 500); border-bottom:var(--jini-border-width, 1px) solid var(--jini-border); white-space:nowrap }
+.observability-table thead th { color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 .observability-table tbody tr:last-child > * { border-bottom:0 }
 .observability-table tr > th:first-child, .observability-table td[colspan] { text-align:start; white-space:normal; overflow-wrap:anywhere }
-.observability-table button { display:inline-flex; align-items:center; gap:var(--jini-space-1, 4px); border:0; background:transparent; box-shadow:none; min-height:var(--jini-space-6); color:var(--jini-text); font:inherit; padding:0; cursor:pointer; text-align:start }
+/* Baseline, so a row's kind sits on the same line as its name; the chevron stays centred. */
+.observability-table th button { display:inline-flex; align-items:baseline; gap:var(--jini-space-1, 4px); border:0; background:transparent; box-shadow:none; min-height:0; color:inherit; font:inherit; line-height:var(--jini-space-6, 24px); padding:0; cursor:pointer; text-align:start }
+.observability-table th button i { align-self:center }
 /* One line per row keeps rows near 40px. */
 .observability-table .observability-kind { display:inline; margin-inline-start:var(--jini-space-2, 8px) }
 .observability-table th[aria-sort="descending"] button { color:var(--jini-accent-strong) }
@@ -32,14 +50,20 @@
   .observability-table tbody tr:last-child { border-bottom:0 }
   .observability-table th, .observability-table td { border-bottom:0; white-space:normal }
   .observability-table tr > th:first-child, .observability-table td[colspan] { grid-column:1 / -1; min-width:0; overflow-wrap:anywhere }
-  .observability-table thead th:first-child { display:none }
   .observability-table th, .observability-table td { text-align:start }
-  .observability-table td[data-label]::before { content:attr(data-label); display:block; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
+  .observability-table td[data-label]::before { content:attr(data-label); display:block; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm); font-weight:var(--jini-font-weight-normal, 400) }
 }
-.observability-detail { display:grid; gap:var(--jini-space-3, 12px) }
+/* Indented past the row's chevron, to line up with its name. */
+.observability-detail { display:grid; gap:var(--jini-space-3, 12px); padding-inline-start:calc(var(--jini-space-4, 16px) + var(--jini-space-1, 4px)) }
 .observability-detail h4 { margin:0 }
-.observability-slowest { display:flex; flex-wrap:wrap; gap:var(--jini-space-2, 8px); margin:0; padding:0; list-style:none }
-.observability-slowest button { display:inline-flex; gap:var(--jini-space-2, 8px) }
+/* One entry per line; the negative margin keeps the times in line with the heading. */
+.observability-slowest { max-width:30rem; margin-block:0; margin-inline:calc(-1 * var(--jini-space-2, 8px)) 0; padding:0; list-style:none }
+.observability-slowest li + li { border-top:var(--jini-border-width, 1px) solid var(--jini-border) }
+.observability-slowest button { display:grid; grid-template-columns:minmax(0, 1fr) auto 5rem auto; align-items:center; gap:var(--jini-space-2, 8px); width:100%; min-height:var(--jini-space-8, 32px); padding:var(--jini-space-1, 4px) var(--jini-space-2, 8px); border:0; border-radius:var(--jini-radius-sm); background:transparent; box-shadow:none; color:var(--jini-text); font:inherit; text-align:start; cursor:pointer }
+.observability-slowest button:hover:enabled { background:var(--jini-surface-hover, var(--jini-surface)); box-shadow:none }
+.observability-slowest button[aria-pressed="true"] { background:var(--jini-accent-soft) }
+.observability-slowest button:focus-visible { outline:2px solid var(--jini-accent-strong); outline-offset:-2px }
+.observability-slowest-duration { text-align:end }
 .observability-waterfall { display:grid; gap:var(--jini-space-1, 4px); margin:0; padding:0; list-style:none }
 .observability-waterfall li { display:grid; grid-template-columns:minmax(10rem, 1fr) 2fr minmax(5rem, auto); align-items:center; gap:var(--jini-space-2, 8px) }
 .observability-step-name { min-width:0; overflow-wrap:anywhere; padding-inline-start:calc(var(--observability-depth) * var(--jini-space-3, 12px)) }

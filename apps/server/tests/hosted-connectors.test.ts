@@ -72,6 +72,27 @@ it('stores a hosted connector, uses Jini DCR and signs in through a browser-boun
 });
 
 
+it('asks a catalog server that does not say how to sign in', async () => {
+    const native = new Database(':memory:');
+    try {
+        native.pragma('foreign_keys = ON');
+        const observer = { observe: vi.fn() };
+        const { kernel } = bindServerDatabase({ native, context, observer });
+        await migrateConnectorVault({ kernel, clock: { now: () => 1000 } });
+        native.exec(readFileSync(new URL('../migrations/0015_hosted_connectors.sql', import.meta.url), 'utf8'));
+        const fetchFn = vi.fn(async (_input: { url: URL | Request | string }, _init?: RequestInit) => new Response(null, { status: 200,
+            headers: { 'content-type': 'application/json' } }));
+        fetchFn.mockImplementationOnce(async () => Response.json({ jsonrpc: '2.0', id: 1,
+            result: { protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'fixture', version: '1' } } }));
+        const hosted = bindHostedConnectors({ kernel, workspaceId: 'workspace', principalId: 'owner', clock: { now: () => 1000 }, observer,
+            origin: () => 'http://127.0.0.1:4100', loadKey: async () => new Uint8Array(32).fill(42),
+            http: { fetchFn, guard: createOAuthUrlGuard({ assertAllowed() {} }, { allowLoopbackHttp: true }) } });
+        const added = await hosted.installer.connect({ listing: { ...listing, auth: 'unknown' } });
+        expect(added.status).toBe('connected');
+        expect(fetchFn).toHaveBeenCalledWith({ url: listing.remoteUrl }, expect.objectContaining({ method: 'POST' }));
+    } finally { native.close(); }
+});
+
 async function verifyOwnerApproval({ hosted, observer }: { hosted: ReturnType<typeof bindHostedConnectors>; observer: { observe(): void } }) {
     const clock = { now: () => 1000 };
     let sequence = 0;

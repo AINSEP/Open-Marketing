@@ -26,7 +26,8 @@ const toolsSchema = z.object({ allow: z.array(z.string()).max(100), read: z.arra
  */
 export function projectHostManifest(required: { manifest: Record<string, unknown>; overlay: HostOverlay }): Record<string, unknown> {
   const extensions = z.record(z.string(), z.unknown()).parse(required.manifest.extensions);
-  const source = z.object({ credentialCards: z.array(z.record(z.string(), boundedJsonSchema)).max(32),
+  const source = z.object({ providerPlugin: z.string().regex(/^[a-z0-9-]{1,64}$/).optional(), provides: z.array(z.string().max(128)).max(32).optional(),
+    credentialCards: z.array(z.record(z.string(), boundedJsonSchema)).max(32),
     mcpServers: z.record(z.string(), z.union([
       z.object({ authMode: z.enum(['oauth', 'none']), defaultTools: toolsSchema }),
       z.object({ tovuAuthMode: z.enum(['oauth', 'none']), tovuDefaultTools: toolsSchema })
@@ -42,6 +43,8 @@ export function projectHostManifest(required: { manifest: Record<string, unknown
   return { ...required.manifest, extensions: { ...extensions, 'io.github.ainsep.openmarketing': {
     hostedMcp: true, capabilities: required.overlay.capabilities, servers,
     credentialCards: source.credentialCards.map(card => projectCredentialCard({ card, overlay: required.overlay })),
+    // A plugin backed by a provider plugin keeps that link, so the host can find it by what it provides.
+    ...(source.providerPlugin ? { providerPlugin: source.providerPlugin, provides: source.provides ?? [] } : {}),
   } } };
 }
 

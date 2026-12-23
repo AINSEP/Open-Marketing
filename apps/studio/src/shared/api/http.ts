@@ -2,7 +2,8 @@ import { conversationMoveSchema } from '@open-marketing/contracts';
 import { observabilitySummaryPath, observabilitySummarySchema, observabilityTracesPath, observabilityWindowSchema, traceDetailSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccessStatusSchema, memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
-import { budgetAlertSettingsSchema, budgetAlertLinkSchema, tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
+import { productUsageSettingsSchema, usageSharingPath } from '@open-marketing/contracts';
+import { budgetAlertSettingsSchema, budgetAlertLinkSchema, tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema, syncProblemListSchema } from '@open-marketing/contracts';
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
 import { z } from 'zod';
 import { readFetchResponseText, ResponseLimitExceededError } from '@jini-ai/platform/fetch-with-timeout';
@@ -237,6 +238,11 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 parse: value => parseBoundary({ schema: localAccessLockSchema, input: value.input }) }),
             requestOpen: () => action({ name: localAccessSetTool, input: { localAccess: 'open' }, schema: localAccessStatusSchema }),
         },
+        usageSharing: {
+            read: ({ signal }) => request({ dependencies: required, origin, path: usageSharingPath, method: 'GET', signal,
+                parse: value => parseBoundary({ schema: productUsageSettingsSchema, input: value.input }) }),
+            write: ({ enabled }) => action({ name: 'om_usage_sharing_set', input: { enabled }, schema: productUsageSettingsSchema }),
+        },
         browserState: input => request({ dependencies: required, origin, path: '/api/browser/state', method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserOwnerStateSchema, input: value.input }) }),
         calendarPage: input => request({ dependencies: required, origin, path: '/api/addons/v1/calendar-page', method: 'GET', signal: input.signal,
@@ -285,6 +291,9 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             const method = readOnlyTools.has(call.value.name) ? 'READ_POST' : 'POST';
             return request({ ...common, path: '/api/tools/call', method, body });
         },
+        // A direct read: a failed status check must not become an unconfirmed operation to review.
+        syncProblems: input => api.tool!({ call: { name: 'om_measure_results', input: {}, operationId: required.runtime.ids.next({}) }, signal: input.signal })
+            .then(syncProblemsOutput),
         operation: input => addonRead({ dependencies: required, origin, path: '/api/tools/operations/' + encodeURIComponent(input.operationId), schema: toolOperationSchema,
             querySchema: z.strictObject({}), query: {}, signal: input.signal, trace: input.trace }).then(result => {
                 if (!result.ok) return result;
@@ -534,6 +543,12 @@ function* pageDeliveries(required: { events: readonly import('@open-marketing/co
 function parseToolReceipt({ input }: { input: unknown }) {
     const result = parseBoundary({ schema: toolResultSchema, input });
     return result.ok ? result : failure({ code: 'protocol_mismatch', message: 'Invalid tool response' });
+}
+
+function syncProblemsOutput(reply: Outcome<unknown>) {
+    if (!reply.ok) return reply;
+    const result = toolResultSchema.safeParse(reply.value);
+    return parseBoundary({ schema: syncProblemListSchema, input: result.success && result.data.status === 'completed' ? result.data.output : undefined });
 }
 
 function requestConnectorTool({ name, input, common }: {

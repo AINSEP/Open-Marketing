@@ -1,0 +1,18 @@
+import { useT } from '@jini-ai/ui';
+import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
+import { useUsageSharingSettings } from './UsageSharingSettings.hooks.js';
+import { LoadFailure } from '../../shared/ui/LoadFailure.js';
+
+export function UsageSharingSettings(props: { api: StudioApiPort; runtime: StudioRuntime }) {
+  const t = useT();
+  const settings = useUsageSharingSettings(props);
+  return <section className="settings-card" aria-labelledby="usage-sharing-title" aria-busy={settings.busy}>
+    <h2 id="usage-sharing-title">{t('Usage sharing')}</h2>
+    {settings.unavailable ? <LoadFailure message={t('Usage sharing could not be loaded')} onRetry={settings.retry} /> : <>
+      <label><input type="checkbox" checked={settings.enabled === true} disabled={settings.busy || settings.enabled === undefined} onChange={settings.toggle} />
+        {t('Share anonymous usage')}</label>
+      <p>{t('Counts which screens and actions you use, never what you type or who you are. Nothing is sent until you connect an analytics add-on.')}</p>
+      {settings.failed && <p role="status">{t('Not saved. Try again.')}</p>}
+    </>}
+  </section>;
+}

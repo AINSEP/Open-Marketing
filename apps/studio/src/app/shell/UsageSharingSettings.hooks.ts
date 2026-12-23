@@ -1,0 +1,37 @@
+import { useEffect, useState } from 'react';
+import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
+
+export function useUsageSharingSettings({ api, runtime }: { api: StudioApiPort; runtime: StudioRuntime }) {
+  const sharing = api.usageSharing;
+  const [enabled, setEnabled] = useState<boolean>();
+  const [busy, setBusy] = useState(false);
+  const [unavailable, setUnavailable] = useState(!sharing);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retry = (): void => { setUnavailable(!sharing); setAttempt(value => value + 1); };
+
+  useEffect(() => {
+    if (!sharing) return;
+    const controller = runtime.abort();
+    void sharing.read({ signal: controller.signal }).then(result => {
+      if (controller.signal.aborted) return;
+      setUnavailable(!result.ok);
+      if (result.ok) setEnabled(result.value.enabled);
+    }, () => { if (!controller.signal.aborted) setUnavailable(true); });
+    return () => controller.abort();
+  }, [sharing, runtime, attempt]);
+
+  async function toggle() {
+    if (!sharing || busy || enabled === undefined) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const result = await sharing.write({ enabled: !enabled });
+      if (result.ok) setEnabled(result.value.enabled);
+      else setFailed(true);
+    } catch { setFailed(true); }
+    finally { setBusy(false); }
+  }
+
+  return { enabled, busy, unavailable, failed, toggle, retry };
+}
