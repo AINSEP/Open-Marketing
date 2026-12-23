@@ -15,6 +15,9 @@ const unavailablePorts: ConnectorPorts = {
   installer: { list: unavailable, connect: unavailable, disconnect: unavailable },
 };
 
+/** The code in front of a connector failure is for the log, not for the screen. */
+const connectorCode = /^(?:CONNECTOR|OAUTH)_[A-Z_]+: /;
+
 /** Keep the Jini page mounted while reporting an unavailable server capability. */
 export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPorts; t: ReturnType<typeof useT>; host?: { api: StudioApiPort; runtime: StudioRuntime } }) {
   const api = host?.api;
@@ -30,7 +33,8 @@ export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPo
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [refresh]);
-  const codedError = /^(?:CONNECTOR|OAUTH)_[A-Z_]+: /.test(installation.error?.message ?? '') ? installation.error?.message : undefined;
+  const codedError = connectorCode.test(installation.error?.message ?? '') ? installation.error?.message : undefined;
+  useEffect(() => { if (codedError) console.warn('A connector request failed.', codedError); }, [codedError]);
   const uiPorts: ConnectorUiPorts = {
     catalog: catalogPort,
     installer,
@@ -62,7 +66,7 @@ export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPo
   const recovery = installation.installed.filter(row => row.status === 'needs_auth' || !catalog.listings.some(listing => listing.remoteUrl === row.url))
     .map(row => ({ ...row, remove: () => { void installation.disconnect(row.id).catch(onInstallerFailure); } }));
   return { uiPorts, recovery, useCatalog: () => catalog, useInstaller: () => codedError ? { ...installation, failure: undefined } : installation,
-    codedError, signInReady: latest?.status === 'needs_auth' && Boolean(latest.authUrl) };
+    failureText: codedError?.replace(connectorCode, ''), refresh, signInReady: latest?.status === 'needs_auth' && Boolean(latest.authUrl) };
 }
 
 

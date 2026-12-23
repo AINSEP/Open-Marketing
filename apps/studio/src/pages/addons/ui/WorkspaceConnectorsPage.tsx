@@ -3,6 +3,7 @@ import { useT } from '@jini-ai/ui';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import type { MouseEventHandler } from 'react';
 import { useWorkspaceConnectors } from './workspace-connectors.hooks.js';
+import { LoadFailure } from '../../../shared/ui/LoadFailure.js';
 
 export function WorkspaceConnectorsPage({ ports, host }: { ports?: Pick<ConnectorUiPorts, 'catalog' | 'installer'>; host?: { api: StudioApiPort; runtime: StudioRuntime } }) {
   const t = useT();
@@ -10,7 +11,7 @@ export function WorkspaceConnectorsPage({ ports, host }: { ports?: Pick<Connecto
   return <ConnectorUiProvider ports={page.uiPorts}>
     <ConnectorsPage useCatalogHook={page.useCatalog} useInstallerHook={page.useInstaller} />
     <SavedConnectorActions rows={page.recovery} />
-    {page.codedError && <p className="error-notice" role="alert">{page.codedError}</p>}
+    {page.failureText && <LoadFailure message={t(page.failureText)} onRetry={page.refresh} />}
     {page.signInReady && <p role="status">{t('Connector sign-in is ready. Open the sign-in link to continue.')}</p>}
   </ConnectorUiProvider>;
 }

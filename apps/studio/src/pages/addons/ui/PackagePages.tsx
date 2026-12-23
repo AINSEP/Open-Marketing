@@ -4,6 +4,7 @@ import { bundledSkillPaths, type PackageFileNode } from '../model/package-tree.r
 import { Badge, Select } from '@jini-ai/ui-kit/react';
 import { CodeWrapToggle, RemixIcon, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon, PluginLogo } from '../../../shared/ui/index.js';
+import { LoadFailure } from '../../../shared/ui/LoadFailure.js';
 import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
 /** Three named routes share the owner package list and upload controls. */
@@ -20,7 +21,7 @@ export function PackagePage(props: PackagePageProps) {
   const page = usePackages(props);
   return <section className="settings-card" data-page="addons-packages" aria-label={t('Installed add-ons')}>
     {page.busy && <p role="status">{t('Updating add-ons…')}</p>}
-    <PackageErrors packageError={page.error} integrationError={props.integrations?.error} />
+    <PackageErrors message={page.error || props.integrations?.error} onRetry={page.refresh} />
     {page.notice && <p role="status">{page.notice}</p>}
     <PageTabs key={props.kind} page={packageRoutes[props.kind]} tabs={[
       { id: 'installed', label: t('Installed'), icon: <PageTabIcon path="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5" />, content: <InstalledPackages page={page} kind={props.kind} integrations={props.integrations} onOpenChat={props.onOpenChat} hasOtherSkills={props.hasOtherSkills} /> },
@@ -32,11 +33,10 @@ export function PackagePage(props: PackagePageProps) {
     {page.inspection.addon && <PackageFiles inspection={page.inspection} />}
   </section>;
 }
-function PackageErrors({ packageError, integrationError }: { packageError: string; integrationError?: string }) {
-  return <>
-    {packageError && <p role="alert" className="error-notice">{packageError}</p>}
-    {integrationError && integrationError !== packageError && <p role="alert" className="error-notice">{integrationError}</p>}
-  </>;
+/** One message at a time: the list's own failure covers a connections failure from the same moment. */
+function PackageErrors({ message, onRetry }: { message?: string; onRetry: () => void }) {
+  const t = useT();
+  return message ? <LoadFailure message={t(message)} onRetry={onRetry} /> : null;
 }
 
 const packageRoutes = { plugin: '/addons/plugins', 'agent-plugin': '/addons/agent-plugins', skill: '/addons/skills' };
