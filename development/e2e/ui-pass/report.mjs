@@ -11,11 +11,17 @@ function leads({ row }) {
   return [...(row.findings ?? []), ...measured].join(', ');
 }
 
+function picture({ row }) {
+  if (!row.file) return '';
+  const source = escape({ text: row.file });
+  return '<a href="../' + source + '"><img loading="lazy" src="../' + source + '"></a>';
+}
+
 function figure({ row }) {
   const title = [row.look, row.size, row.dock ? 'chat open' : '', row.state].filter(Boolean).join(' ');
-  if (row.status !== 'photographed') return '<figure><figcaption><b>NOT SEEN</b> ' + escape({ text: title + ': ' + row.reason }) + '</figcaption></figure>';
-  const source = escape({ text: row.file });
-  return '<figure><a href="../' + source + '"><img loading="lazy" src="../' + source + '"></a><figcaption>' +
+  if (row.status !== 'photographed')
+    return '<figure>' + picture({ row }) + '<figcaption><b>NOT SEEN</b> ' + escape({ text: title + ': ' + row.reason }) + '</figcaption></figure>';
+  return '<figure>' + picture({ row }) + '<figcaption>' +
     escape({ text: title }) + '<br><small>' + escape({ text: leads({ row }) }) + '</small></figcaption></figure>';
 }
 

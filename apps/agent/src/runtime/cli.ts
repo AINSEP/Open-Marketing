@@ -340,6 +340,8 @@ type ExecutorDependencies = Pick<Dependencies, 'native' | 'lifecycle' | 'stdioRe
  createExecutor: typeof createAgentExecutor;
  executorRuntime: CreateAgentExecutorOptions['runtime'];
  agentRuntime: CreateAgentExecutorOptions['agentRuntime'];
+ /** UI testing: the server sets this from OM_FAULT in development and test only. */
+ injectRunStop?: boolean;
 };
 type ActiveAttempt = NativeAttempt & { bridge: CliBridge; signal: AbortSignal; failed: Failed; process: ReturnType<typeof nativeProcessFailure> };
 
@@ -474,6 +476,7 @@ export function createCliExecutors(deps: ExecutorDependencies) {
    const started = await deps.lifecycle.get({ runId });
    if (!started) throw { code: 'unavailable', category: 'cli_failed', detail: 'The CLI run was gone before the CLI could start.' };
    signal.throwIfAborted();
+   stopIfFaulted(deps);
    recent.set(runId, started);
    const oldest = recent.keys().next().value;
    if (recent.size > 64 && oldest !== undefined) recent.delete(oldest);
@@ -485,6 +488,10 @@ export function createCliExecutors(deps: ExecutorDependencies) {
    await Promise.all([http.closeLiveChats?.(input), inherited?.closeLiveChats?.(input)]);
   },
  };
+}
+
+function stopIfFaulted({ injectRunStop }: { injectRunStop?: boolean }): void {
+ if (injectRunStop) throw { code: 'unavailable', category: 'cli_failed', detail: 'Fault injected by OM_FAULT' };
 }
 
 /** Jini settles on pipe close. Once the process is gone, bound the drain even if an inherited

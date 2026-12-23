@@ -6,7 +6,7 @@ import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, Provide
 import { agentPluginUsageLimit, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
 import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliSession, ClockPort, IdPort, ServiceFailure, Outcome, RunEvent, StartRunRequest, ToolDescriptor, ToolResultPayload } from '@open-marketing/contracts';
 import { executeOmTool } from './om-tools.js';
-import { errorEventFailure } from './cli-failure.js';
+import { errorEventDetail, errorEventFailure } from './cli-failure.js';
 import { replyGuidance } from './reply-language.js';
 import { savedToolResult } from './saved-tool-result.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
@@ -20,7 +20,7 @@ interface ModelRun {
     redactor?: StreamingRedactor;
     usage?: { inputTokens?: number; outputTokens?: number; costUsdMicros?: string };
     replaceableEvents: Set<number>;
-    terminal: boolean; settled: boolean; bytes: number; savedToolBytes: number; limitReached?: string; serviceFailure?: ServiceFailure; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
+    terminal: boolean; settled: boolean; bytes: number; savedToolBytes: number; limitReached?: string; serviceDetail?: string; serviceFailure?: ServiceFailure; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }
 /** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
 export interface CliTurnRunner {
@@ -130,6 +130,8 @@ function providerEvent(required: { event: ProviderTurnEvent; state: ModelRun; de
     if (!active(required)) return;
     if (required.event.type === 'error') {
         required.state.serviceFailure ??= errorEventFailure({ payload: required.event });
+        required.state.serviceDetail ??= errorEventDetail({ payload: required.event,
+            exactSecrets: [required.state.request.runBearer, ...(required.exactSecrets ?? [])] });
         throw new Error('Model provider unavailable');
     }
     if (required.event.type === 'text_delta') {
@@ -376,10 +378,16 @@ async function executeRun(required: { state: ModelRun; deps: ModelDependencies }
 function runtimeFailure(required: { error: unknown; state: ModelRun }): RunEvent['payload'] {
  const limit: Record<string, string> = required.state.limitReached ? { detail: required.state.limitReached } : {};
  const { serviceFailure: category } = required.state;
- if (!required.state.request.grant.capabilities.includes('cli')) return { code: 'unavailable', ...(category ? { category } : {}), ...limit };
+ if (!required.state.request.grant.capabilities.includes('cli')) return { code: 'unavailable', ...(category ? { category } : {}), ...providerCause(required) };
  if (required.state.signal.aborted) return { code: 'unavailable', category: 'timeout' };
  const parsed = cliFailureSchema.safeParse(required.error);
  return { ...(parsed.success ? parsed.data : { code: 'unavailable', category: 'cli_failed' }), ...limit };
+}
+
+/** A server-model failure carries the limit it hit, else what the service said. */
+function providerCause({ state }: { state: ModelRun }): { detail?: string } {
+ const detail = state.limitReached ?? state.serviceDetail;
+ return detail ? { detail } : {};
 }
 
 /** Inert, instance-owned provider/CLI run owner, retaining at most 32 runs. No composition or service

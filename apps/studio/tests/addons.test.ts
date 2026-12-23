@@ -277,7 +277,7 @@ it('reads credential status only for the requested connection panel after list, 
   expect(oauthStatus).toHaveBeenCalledTimes(1);
   expect(oauthStatus).toHaveBeenCalledWith(expect.objectContaining({ query: { pluginId: 'sample-key-service' } }));
 });
-it('lays the add-on card out with the status next to the version and Connect at the top right', async () => {
+it('lays the add-on card out with the status next to the name, no raw version, and Connect at the top right', async () => {
   const host = testRuntime();
   const api = createSampleStudioApi({ runtime: host.runtime });
   const list = api.addons!.list;
@@ -290,6 +290,7 @@ it('lays the add-on card out with the status next to the version and Connect at 
   const card = connect.closest('li')!;
   const title = card.querySelector('.package-name')!;
   expect(title.querySelector('.integration-status')).not.toBeNull();
+  expect(title.textContent).not.toMatch(/\d+\.\d+\.\d+/);
   expect(connect.closest('.package-actions')).toBeNull();
   expect(connect.closest('.package-connect')).not.toBeNull();
   const actions = card.querySelector('.package-actions')!;

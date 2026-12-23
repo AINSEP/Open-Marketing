@@ -41,6 +41,13 @@ export function redactCliDetail({ text, exactSecrets }: { text?: string; exactSe
  return redactSecrets({ input: plain }, { exactSecrets: normalized, policy: 'aggressive' }).trim() || undefined;
 }
 
+/** The service's own wording from an error event, redacted and bounded. Without it a refusal Jini cannot
+ * classify (a rejected request body, say) reached chat with no cause at all. */
+export function errorEventDetail({ payload, exactSecrets }: { payload: unknown; exactSecrets: readonly (string | undefined)[] }): string | undefined {
+ const text = errorEventSchema.safeParse(payload).data?.message;
+ return redactCliDetail({ text, exactSecrets })?.slice(0, assistantFailureDetailMaxChars);
+}
+
 /** Redacted text of a caught error, so the detail says what stopped the answer. */
 export function redactedErrorText({ error, exactSecrets }: { error: unknown; exactSecrets: readonly (string | undefined)[] }): string | undefined {
  return redactCliDetail({ text: nativeErrorText({ error }), exactSecrets });

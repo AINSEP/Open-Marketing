@@ -43,9 +43,10 @@ export function cliCard({ runtime, t, settings }: RuntimeLabels & { settings?: A
   };
 }
 
+// Jini's card line already says Installed (or the version), so only the sign-in fact is added here.
 function cliFacts({ runtime, t }: RuntimeLabels) {
   if (runtime.discoveryPending || !runtime.installed) return [];
-  return runtime.authStatus === 'ok' ? [t('Signed in')] : [t('Installed')];
+  return runtime.authStatus === 'ok' ? [t('Signed in')] : [];
 }
 
 export function modelStatusLabel({ runtime, t }: RuntimeLabels) {

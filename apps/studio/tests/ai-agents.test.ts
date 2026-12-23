@@ -12,6 +12,7 @@ import { renderWithStudioUi as render } from './support/render.js';
 import { stubStudioDialogs } from './support/studio.js';
 import { testRuntime } from './support/runtime.js';
 import { currentRoute } from '../src/shared/ui/route-location.js';
+import { cliCard } from '../src/pages/ai-agents/runtime.rules.js';
 
 type Runtime = NonNullable<AssistantSettingsStatus['runtimes']>[number];
 const model = { id: 'fixture-model', label: 'Fixture model' };
@@ -222,4 +223,10 @@ it('shows each CLI brand mark instead of its first letter', async () => {
     const card = await screen.findByTestId(`jini-agent-select-${id}`);
     expect(card.querySelector('.jini-agent-card-icon .agent-icon:not(.agent-icon-fallback)')).not.toBeNull();
   }
+});
+
+it('says Installed once on a CLI card: the card line says it, the host badges do not repeat it', () => {
+  const runtime = { ...runtimes[0]!, installed: true, authStatus: 'unknown' as const, discoveryPending: false };
+  const card = cliCard({ runtime, t: key => key });
+  expect(card.badges).not.toContain('Installed');
 });

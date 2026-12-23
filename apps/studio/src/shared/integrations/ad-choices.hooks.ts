@@ -36,8 +36,8 @@ function limitedChoices(required: Read): Promise<Answer> {
   const controller = required.runtime.abort();
   return new Promise(resolve => {
     const handle = timers.schedule({ delayMs: timeLimitMs, callback: () => { controller.abort(); resolve(null); } });
-    const finish = (list: Answer) => { timers.cancel({ handle }); resolve(list); };
-    void callChoices({ ...required, signal: controller.signal }).then(finish, () => finish(null));
+    const finish = ({ list }: { list: Answer }) => { timers.cancel({ handle }); resolve(list); };
+    void callChoices({ ...required, signal: controller.signal }).then(list => finish({ list }), () => finish({ list: null }));
   });
 }
 

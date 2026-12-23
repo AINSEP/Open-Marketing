@@ -24,7 +24,10 @@ async function send({ page, prompt }) {
   const posted = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/runs',
     { timeout: 20_000 });
   const [request] = await Promise.all([posted, page.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 20_000 })]);
-  return request.postDataJSON().conversationId;
+  // A first message carries no conversation yet; the server makes one and names it in the receipt.
+  const { value, error } = await (await request.response()).json();
+  if (!value) throw new Error('Run did not start: ' + JSON.stringify(error).slice(0, 200));
+  return value;
 }
 
 /** A fixed title, so the photo run can open this transcript again. */
@@ -44,19 +47,28 @@ function expire({ ctx, cardId }) {
     .run(1, 1, cardId) });
 }
 
+/** The end of the run's own events, which say why no card was asked for. */
+async function runTail({ api, runId }) {
+  try {
+    const { status, events } = await api({ path: '/api/runs/' + encodeURIComponent(runId) + '/events?after=0' });
+    return status + ' ' + JSON.stringify(events).slice(-180);
+  } catch (error) { return error.message.slice(0, 180); }
+}
+
 async function newCard({ page, ctx, known }) {
   for (let step = 0; step < 60; step += 1) {
     const found = cardIds({ ctx }).find(id => !known.has(id));
     if (found) return found;
     await page.waitForTimeout(500);
   }
-  throw new Error('No approval card appeared');
+  return undefined;
 }
 
-async function cardRun({ run, ctx, answer, tool }) {
+async function cardRun({ run, api, ctx, answer, tool }) {
   const known = new Set(cardIds({ ctx }));
-  const conversationId = await send({ page: ctx.page, prompt: run.prompt });
+  const { conversationId, runId } = await send({ page: ctx.page, prompt: run.prompt });
   const cardId = await newCard({ page: ctx.page, ctx, known });
+  if (!cardId) throw new Error('No approval card appeared: ' + await runTail({ api, runId }));
   if (run.after === 'cancel') await answer({ cardId, choice: 'cancel' });
   if (run.after === 'expire') expire({ ctx, cardId });
   await ctx.page.waitForTimeout(2_000);
@@ -68,10 +80,10 @@ export async function chat({ api, ctx, answer, tool, many }) {
   await openChat(ctx);
   const plain = Object.keys(chatTurns).filter(prompt => !cardRuns.some(({ prompt: card }) => card === prompt));
   await many({ label: 'chat transcripts', count: plain.length, work: async ({ i }) => {
-    const conversationId = await send({ page: ctx.page, prompt: plain[i] });
+    const { conversationId } = await send({ page: ctx.page, prompt: plain[i] });
     // The run is over when the draft can be sent again; a failed run shows its error the same way.
     await ctx.page.waitForTimeout(6_000);
     await name({ tool, conversationId, prompt: plain[i] });
   } });
-  await many({ label: 'approval cards', count: cardRuns.length, work: ({ i }) => cardRun({ run: cardRuns[i], ctx, answer, tool }) });
+  await many({ label: 'approval cards', count: cardRuns.length, work: ({ i }) => cardRun({ run: cardRuns[i], api, ctx, answer, tool }) });
 }

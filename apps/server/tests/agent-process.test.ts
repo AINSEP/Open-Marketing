@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { CallContext, ClockPort, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import { startRunSchema, parseBoundary } from '@open-marketing/contracts';
-import { createLocalAgent, createNodeAgentEffects, agentHostEnvironment, agentProviderEnvironment, windowsRuntimeEnvironment, type AgentEffects } from '../src/composition/agent.js';
+import { createLocalAgent, createNodeAgentEffects, agentHostEnvironment, agentProviderEnvironment, windowsRuntimeEnvironment, agentFault, type AgentEffects } from '../src/composition/agent.js';
 import { bootFailureCause, bootServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
@@ -561,4 +561,11 @@ it('records every interrupted run before waiting on cleanup after the runtime ex
             expect(result.events.slice(-1)).toMatchObject([{ kind: 'error', runId, payload: { code: 'unavailable' } }]);
         }, { timeout: 500 });
     } finally { cleanup.resolve(); await f.close(); }
+});
+
+it('passes the CLI-stop fault to the agent only in development and test', () => {
+ const OM_FAULT = 'http.approval:unavailable,agent.runStop:unavailable';
+ expect(agentFault({ env: { NODE_ENV: 'development', OM_FAULT } })).toBe('run-stop');
+ expect(agentFault({ env: { NODE_ENV: 'production', OM_FAULT } })).toBeUndefined();
+ expect(agentFault({ env: { NODE_ENV: 'test', OM_FAULT: 'http.approval:unavailable' } })).toBeUndefined();
 });

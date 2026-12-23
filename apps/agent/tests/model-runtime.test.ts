@@ -271,6 +271,19 @@ it('names a provider usage limit on the failed run', async () => {
     } finally { await runtime.dispose({}); await f.dispose(); }
 });
 
+it('says what the service answered when it refuses a request for a reason with no category', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const rejected = () => Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'max_tokens is not supported with this model' } }, { status: 400 });
+    const adapters: ProviderTurnAdapters = { ...f.adapters,
+        anthropic: (input, options) => providerTurnAdapters.anthropic(input, { ...options, fetchImpl: async () => pinned({ response: rejected() }) }) };
+    const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'rejected-id' }, adapters, client: f.client });
+    try {
+        value({ result: await runtime.startRun(run({})) });
+        await vi.waitFor(async () => expect(value({ result: await runtime.events({ runId: 'run', after: 0, limit: 100 }) }).at(-1))
+            .toMatchObject({ kind: 'error', payload: { code: 'unavailable', detail: expect.stringContaining('max_tokens is not supported') } }), { timeout: 10_000 });
+    } finally { await runtime.dispose({}); await f.dispose(); }
+});
+
 it('refuses model context without a protocol before any model egress', async () => {
     const f = await fixture({ transport: 'memory' });
     f.client.load = async () => ({ ok: true, value: { settings: { mode: 'model', provider: 'anthropic', model: 'claude-sonnet-5-5', connectionId: 'connection' }, messages: [] } });

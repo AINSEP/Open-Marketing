@@ -3,7 +3,7 @@ import { arabic, body, email, japanese, longText, person, title, when } from './
 
 const consents = ['unknown', 'not_granted', 'reported_granted'];
 const kinds = ['manual', 'call', 'booking'];
-const stages = ['contacted', 'qualified', 'won', 'lost'];
+const stages = ['qualified', 'won', 'disqualified', 'spam'];
 
 function leadInput({ i }) {
   const kind = kinds[i % kinds.length];

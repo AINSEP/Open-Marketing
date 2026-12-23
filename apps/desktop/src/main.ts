@@ -24,6 +24,7 @@ import { showBootFailure } from "./boot-failure.js";
 import { createDesktopLog } from "./desktop-log.js";
 import { activateAction, quitsWhenLastWindowCloses } from "./lifecycle.js";
 import { markRun } from "./run-marker.js";
+import { announceStarting, type StartingWindow } from "./starting-window.js";
 import { boundsKey, createBoundsStore, rememberWindowBounds, startupBounds } from "./window-bounds.js";
 
 // Keep the origin stable: localStorage preferences are scoped to session AND origin.
@@ -302,9 +303,25 @@ async function start(): Promise<void> {
  }
  if (quitting || finished) return;
  desktop = composed.value;
+ const starting = announceStarting({ systemLocale: app.getLocale() }, { createWindow: createStartingWindow,
+  schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); } });
  const result = await desktop.start();
- if (!result.ok) { showError({ message: result.error.message }); requestQuit(); return; }
+ // A failure window opens first: closing the last window would quit before it appears.
+ if (!result.ok) { showError({ message: result.error.message }); starting.dismiss(); requestQuit(); return; }
+ starting.dismiss();
  updates.updater.startInBackground();
+}
+
+/** The "still starting" window: a plain local page with no preload that cannot navigate anywhere. */
+function createStartingWindow(required: { width: number; height: number; title: string }): StartingWindow {
+ const window = new BrowserWindow({ ...required, show: false, resizable: false, maximizable: false, fullscreenable: false,
+  webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false } });
+ window.webContents.on("will-navigate", event => { event.preventDefault(); });
+ return {
+  loadUrl: ({ url }) => window.loadURL(url),
+  show: () => window.show(),
+  destroy: () => { if (!window.isDestroyed()) window.destroy(); },
+ };
 }
 
 /** macOS dock click: focus the window, or reopen it after the user closed it. */
