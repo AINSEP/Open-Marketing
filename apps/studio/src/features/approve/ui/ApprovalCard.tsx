@@ -1,4 +1,5 @@
 import { useT } from '@jini-ai/ui';
+import type { ReactNode } from 'react';
 import { useApprovalText } from '../model/approval-text.js';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { useActivationSummary, useLaunchSummary } from "../model/rules.js";
@@ -20,7 +21,7 @@ export function ApprovalCard(props: CardProps) {
     <summary>{t(props.card.decision === 'approved' ? 'Approved' : 'Denied')} · {card.reviewTitle ?? props.preview?.title ?? card.title}</summary>
     {props.preview?.description && <p>{props.preview.description}</p>}
     {card.reviewFacts && <dl className="approval-review-facts">{card.reviewFacts.map(renderReviewFact)}</dl>}
-    <ReviewDetails card={card} compact expanded={false} />
+    <ReviewDetails card={card} />
   </details>;
   if (card.plain) return <article className="approval-card" aria-label={card.title}>
     <h3 id={props.titleId}>{card.title}</h3>
@@ -57,7 +58,7 @@ function ReadableReview({ card, titleId }: { card: Card; titleId?: string }) {
     {card.reviewFacts && <dl className="approval-review-facts">{card.reviewFacts.map(renderReviewFact)}</dl>}
     {card.draft && <PreviewDraft preview={{ content: card.draft.content, media: card.draft.media }} />}
     {!card.reviewFacts?.length && !card.draft && <ArgumentList args={card.readableArguments} />}
-    <ReviewDetails card={card} compact expanded={false} />
+    <ReviewDetails card={card} listed={!card.reviewFacts?.length || Boolean(card.draft)} />
     <Choices card={card} />
     {card.disabled && <DecisionStatus card={card} />}
   </article>;
@@ -68,13 +69,12 @@ type Activation = ReturnType<typeof useActivationSummary>;
 
 function ReviewBody({ card, preview, launch, activation }: { card: Card; preview?: Preview; launch: Launch; activation: Activation }) {
   const compact = Boolean(preview);
-  const summarized = Boolean(preview?.description || launch || activation);
   const list = listedArguments({ card, preview, summarized: Boolean(launch || activation) });
   return <>
     {launch ? <CampaignReview launch={launch} compact={compact} /> : preview && <PreviewDraft preview={preview} />}
     {activation && <ActivationReview activation={activation} capEdit={card.capEdit} />}
     <ArgumentList {...list} />
-    <ReviewDetails card={card} compact={compact || Boolean(launch)} expanded={!summarized} listed={Boolean(list.args)} />
+    <ReviewDetails card={card} listed={Boolean(list.args)} />
     <Choices card={card} compact={compact} />
     {(!compact || card.disabled) && <DecisionStatus card={card} />}
   </>;
@@ -129,15 +129,23 @@ function PreviewDraft({ preview }: { preview: Pick<Preview, 'destination' | 'con
 }
 const renderMediaName = ((name: string, index: number) => <li key={index}>{name}</li>) satisfies Parameters<ReadonlyArray<string>['map']>[0];
 
-/** With a readable list above, the exact arguments move behind a closed disclosure; nothing is removed. */
-function ReviewDetails({ card, compact, expanded, listed }: { card: Card; compact: boolean; expanded: boolean; listed?: boolean }) {
+/** Plain words come first: the card itself, then Details. The exact request and its ids stay one more step away,
+ * closed; nothing the decision is checked against is removed. Cards with no readable inputs (refused, or chat
+ * settings) already carry a plain sentence, which stays in view. `listed` means the card shows the inputs above. */
+function ReviewDetails({ card, listed }: { card: Card; listed?: boolean }) {
   const t = useApprovalText();
-  if (compact) return card.valid && <details data-agent-private open={(expanded && !listed) || undefined}><summary>{t('Details')}</summary>
-    <ExactArguments card={card} /><code>{card.operationId}</code><code>{card.digest}</code>
+  const args = card.readableArguments;
+  if (!args) return <><ExactArguments card={card} /><TechnicalDetails card={card} /></>;
+  const technical = <TechnicalDetails card={card} request={<ExactArguments card={card} />} />;
+  if (listed) return technical;
+  return <details data-agent-private><summary>{t('Details')}</summary><ArgumentList args={args} />{technical}</details>;
+}
+
+function TechnicalDetails({ card, request }: { card: Card; request?: ReactNode }) {
+  const t = useApprovalText();
+  return card.valid && <details data-agent-private><summary>{t('Technical details')}</summary>
+    {request}<code>{card.operationId}</code><code>{card.digest}</code>
   </details>;
-  return <>{listed ? <details data-agent-private><summary>{t('Details')}</summary><ExactArguments card={card} /></details>
-    : <><p className="muted">{t('Check exactly what will be sent before you decide.')}</p><ExactArguments card={card} /></>}
-    {card.valid && <details data-agent-private><summary>{t('Technical details')}</summary><code>{card.operationId}</code><code>{card.digest}</code></details>}</>;
 }
 
 function ExactArguments({ card }: { card: Card }) {
@@ -158,7 +166,7 @@ function Choices({ card, compact }: { card: Card; compact?: boolean }) {
   return <fieldset data-agent-private disabled={card.disabled}><legend className="sr-only">{t('Approval choices')}</legend>{buttons.map(renderApprovalButton)}</fieldset>;
 }
 function oneTimeOrRemembered(button: ApprovalButton) { return button.choice !== 'allow_chat'; }
-function renderApprovalButton(button: ApprovalButton) { return <button key={button.choice} type="button" className="approval-choice" data-choice={button.choice} onClick={button.onClick}>{button.label}</button>; }
+function renderApprovalButton(button: ApprovalButton) { return <button key={button.choice} type="button" className="approval-choice" data-choice={button.choice} data-irreversible={button.irreversible || undefined} onClick={button.onClick}>{button.label}</button>; }
 
 /** Narrow map callback for a parsed destination; exact JSON remains visible immediately below. */
 function renderDestination(item: LaunchDestinationSummary) { return <li key={item.key}><strong>{item.vendor}</strong><span>{item.account}</span><span>{item.connection}</span>

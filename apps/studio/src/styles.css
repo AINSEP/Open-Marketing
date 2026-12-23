@@ -419,6 +419,14 @@ select.jini-select.jini-input {
 .approval-choice[data-choice=allow]:hover:enabled {
   background:var(--jini-accent-hover)
 }
+.approval-choice[data-irreversible] {
+  background:var(--jini-danger-fill);
+  color:var(--jini-danger-fill-ink);
+  border:1px solid var(--jini-danger-fill)
+}
+.approval-choice[data-irreversible]:hover:enabled {
+  background:var(--jini-danger-fill-hover)
+}
 .approval-card .card-status {
   font-size:var(--jini-font-size-xs);
   line-height:var(--jini-line-normal);
