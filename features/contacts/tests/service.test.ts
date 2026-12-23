@@ -44,7 +44,7 @@ describe("contacts service identity", () => {
     expect(JSON.stringify(destination)).not.toContain("12133734253");
     expect(JSON.stringify(destination)).not.toContain("+12133734253");
   });
-  it.each(["memory", "sql"])("%s retires addresses without clearing a subject opt-out and allows restoration", async adapter => {
+  it.each([{ adapter: "memory" }, { adapter: "sql" }])("$adapter retires addresses without clearing a subject opt-out and allows restoration", async ({ adapter }) => {
     const sql = adapter === "sql" ? createSqlFixture({}) : undefined;
     try {
       const optedOut = new Set<string>();
@@ -57,10 +57,19 @@ describe("contacts service identity", () => {
       value({ outcome: await service.upsert({ context, identifiers: [occupied] }) });
       expect(await service.editAddress({ ...edit, newValue: occupied.raw })).toMatchObject({ ok: false, error: { code: "conflict" } });
       expect(value({ outcome: await repo.identifiersFor({ context, subjectId }) })).toHaveLength(1);
+      if (sql) {
+        sql.db.exec("CREATE TRIGGER fixture_deny_correction BEFORE INSERT ON contact_identifier WHEN NEW.normalized_value='rollback@example.test' BEGIN SELECT RAISE(ABORT, 'fixture write failed'); END;");
+        expect(await service.editAddress({ ...edit, newValue: "rollback@example.test" })).toMatchObject({ ok: false, error: { code: "conflict" } });
+        expect(value({ outcome: await repo.identifiersFor({ context, subjectId }) }).map(item => item.normalizedValue)).toEqual(["alice@example.test"]);
+      }
       optedOut.add(subjectId);
       value({ outcome: await service.editAddress({ ...edit, newValue: "alice.correct@example.test" }) });
       expect(value({ outcome: await repo.identifiersFor({ context, subjectId }) }).map(item => item.normalizedValue)).toEqual(["alice.correct@example.test"]);
       expect(await service.identifiersFor(sharing({ subjectId }))).toMatchObject({ ok: false, error: { code: "forbidden" } });
+      expect(await service.editAddress({ ...edit, newValue: "stale-edit@example.test" })).toMatchObject({ ok: false, error: { code: "conflict" } });
+      optedOut.delete(subjectId);
+      const sent = value({ outcome: await service.identifiersFor(sharing({ subjectId })) });
+      expect(sent.identifiers).toEqual({ email: value({ outcome: destinationIdentifierHash({ normalizedValue: "alice.correct@example.test" }) }) });
       expect(value({ outcome: await service.resolve({ context, identifier: email }) }).subjectId).toBe(subjectId);
       value({ outcome: await service.editAddress({ ...edit, oldValue: "alice.correct@example.test" }) });
       expect(value({ outcome: await repo.identifiersFor({ context, subjectId }) })).toEqual([]);

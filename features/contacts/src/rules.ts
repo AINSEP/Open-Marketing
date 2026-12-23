@@ -13,7 +13,11 @@ export const subjectSchema = z.strictObject({ scope: scopeSchema, subjectId: idS
 export const identifierSchema = z.strictObject({ identifierId: idSchema, subjectId: idSchema, kind: kindSchema, normalizedValue: z.string().min(1).max(2048), normalizationVersion: z.literal("v1"), identifierDigest: digestSchema, keyVersion: idSchema });
 export const storedIdentifiersSchema = z.array(identifierSchema).max(1000);
 export const upsertSchema = z.strictObject({ context: callContextSchema, identifiers: z.array(inputSchema).min(1).max(20), timezone: timezoneSchema.optional() });
-export const repoUpsertSchema = z.strictObject({ context: callContextSchema, subject: subjectSchema, identifiers: z.array(identifierSchema).max(20), retire: z.strictObject({ kind: z.enum(["email", "phone"]), digests: z.array(digestSchema).min(1).max(20) }).optional() }).refine(input => input.retire || input.identifiers.length > 0);
+export const repoUpsertSchema = z.strictObject({ context: callContextSchema, subject: subjectSchema, identifiers: z.array(identifierSchema).max(20), retire: z.strictObject({ kind: z.enum(["email", "phone"]), digests: z.array(digestSchema).min(1).max(20) }).optional() }).refine(input => input.retire ? distinctReplacement(input) : input.identifiers.length > 0);
+
+function distinctReplacement({ retire, identifiers }: { retire?: { kind: string; digests: readonly string[] }; identifiers: readonly Identifier[] }): boolean {
+  return identifiers.every(identifier => identifier.kind !== retire?.kind || !retire.digests.includes(identifier.identifierDigest));
+}
 export const getSchema = z.strictObject({ context: contextSchema, subjectId: idSchema });
 export const purgeSchema = getSchema.extend({ context: callContextSchema });
 /** Owner browsing: live canonical roots only, paged by immutable creation order. */

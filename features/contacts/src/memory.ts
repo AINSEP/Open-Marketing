@@ -75,26 +75,41 @@ function write(required: { store: Store; input: Parameters<ContactRepoPort["upse
   const previous = required.store.subjects.get(subjectKey);
   const writable = checkWritable({ previous, erased: required.store.erased.has(subjectKey), subject: input.subject });
   if (!writable.ok) return writable;
-  if (input.retire && !previous) return failure({ code: "conflict", message: "Subject no longer exists" });
   const collisions = checkIdentifiers({ store: required.store, input });
   if (!collisions.ok) return collisions;
+  const retained = ownedIdentifiers({ store: required.store, scope: input.context.scope, subjectId: input.subject.subjectId });
+  const retiring = retiringAddresses({ input, retained });
+  if (input.retire && !retiring.length) return failure({ code: "conflict", message: "Saved address has already changed" });
   const subject = previous ? { ...previous, timezone: input.subject.timezone ?? previous.timezone } : { ...input.subject, creationOrder: ++required.store.order };
   required.store.subjects.set(subjectKey, subject);
-  const scope = scopeKey({ scope: input.context.scope });
-  const retained = ownedIdentifiers({ store: required.store, scope: input.context.scope, subjectId: subject.subjectId });
-  for (const identifier of input.identifiers) {
-    const duplicate = retained.find(item => item.identifier.kind === identifier.kind && item.identifier.identifierDigest === identifier.identifierDigest);
-    const restored = duplicate ? { ...identifier, identifierId: duplicate.identifier.identifierId } : identifier;
-    required.store.identifiers.set(key({ scope: input.context.scope, id: restored.identifierId }), { scope, identifier: restored });
-    if (!duplicate) retained.push({ scope, identifier });
-  }
-  for (const item of retained) {
-    if (input.retire?.kind !== item.identifier.kind || !input.retire.digests.includes(item.identifier.identifierDigest)) continue;
-    required.store.identifiers.set(key({ scope: input.context.scope, id: item.identifier.identifierId }), {
-      scope, retired: true, identifier: { ...item.identifier, normalizedValue: "" },
+  saveIdentifiers({ store: required.store, input, retained, retiring });
+  return { ok: true, value: structuredClone(subject) };
+}
+
+function retiringAddresses({ input, retained }: { input: Parameters<ContactRepoPort["upsert"]>[0]; retained: readonly StoredIdentifier[] }) {
+  const { retire } = input;
+  if (!retire) return [];
+  return retained.filter(({ retired, identifier }) => !retired && identifier.kind === retire.kind && retire.digests.includes(identifier.identifierDigest));
+}
+
+function saveIdentifiers({ store, input, retained, retiring }: {
+  store: Store; input: Parameters<ContactRepoPort["upsert"]>[0]; retained: StoredIdentifier[]; retiring: readonly StoredIdentifier[];
+}) {
+  const { scope } = input.context;
+  const scopeId = scopeKey({ scope });
+  for (const { identifier } of retiring) {
+    store.identifiers.set(key({ scope, id: identifier.identifierId }), {
+      scope: scopeId, retired: true, identifier: { ...identifier, normalizedValue: "" },
     });
   }
-  return { ok: true, value: structuredClone(subject) };
+  for (const identifier of input.identifiers) {
+    const duplicate = retained.find(item => item.identifier.kind === identifier.kind && item.identifier.identifierDigest === identifier.identifierDigest);
+    if (duplicate && !duplicate.retired) continue;
+    const restored = duplicate ? { ...duplicate.identifier, normalizedValue: identifier.normalizedValue } : identifier;
+    const entry = { scope: scopeId, identifier: restored };
+    store.identifiers.set(key({ scope, id: restored.identifierId }), entry);
+    retained.push(entry);
+  }
 }
 function checkWritable(required: { previous?: Subject; erased: boolean; subject: Subject }): Outcome<void> {
   if (required.erased) return failure({ code: "forbidden", message: "Subject erased" });
@@ -110,12 +125,16 @@ function checkIdentifiers(required: { store: Store; input: Parameters<ContactRep
   for (const identifier of input.identifiers) {
     const identity = identifierIdentity({ identifier });
     const existing = required.store.identifiers.get(key({ scope: input.context.scope, id: identifier.identifierId }));
-    if (existing && identifierIdentity({ identifier: existing.identifier }) !== identity) return failure({ code: "conflict", message: "Identifier ID collision" });
+    if (existing && !matchingIdentity({ existing, identifier, identity })) return failure({ code: "conflict", message: "Identifier ID collision" });
     if (ids.has(identifier.identifierId) && ids.get(identifier.identifierId) !== identity) return failure({ code: "conflict", message: "Identifier batch collision" });
     ids.set(identifier.identifierId, identity);
     if (ownershipCollision({ scoped, identifier })) return failure({ code: "conflict", message: "Identifier already belongs to another subject" });
   }
   return { ok: true, value: undefined };
+}
+function matchingIdentity({ existing, identifier, identity }: { existing: StoredIdentifier; identifier: Identifier; identity: string }) {
+  const stored = existing.retired ? { ...existing.identifier, normalizedValue: identifier.normalizedValue } : existing.identifier;
+  return identifierIdentity({ identifier: stored }) === identity;
 }
 function identifierIdentity(required: { identifier: Identifier }): string {
   const item = required.identifier;

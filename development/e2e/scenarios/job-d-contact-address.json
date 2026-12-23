@@ -30,6 +30,7 @@
       "decisions": [
         {
           "choice": "allow",
+          "labels": ["Remove this contact address?", "new@example.test"],
           "card": {
             "classification": "destructive",
             "arguments": {
