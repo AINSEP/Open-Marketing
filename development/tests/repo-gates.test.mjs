@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pluginFingerprintErrors } from '../scripts/refresh-plugin-fingerprints.mjs';
@@ -44,7 +45,9 @@ it('names the stale manifest and the exact refresh command after a shared source
   const directory = 'content/agent-plugins/example';
   const namespace = 'io.github.ainsep.openmarketing';
   try {
-    await mkdir(join(root, 'development'));
+    const script = 'development/scripts/refresh-plugin-fingerprints.mjs';
+    await mkdir(join(root, 'development/scripts'), { recursive: true });
+    await copyFile(new URL('../scripts/refresh-plugin-fingerprints.mjs', import.meta.url), join(root, script));
     await mkdir(join(root, directory, namespace, 'src'), { recursive: true });
     await writeFile(join(root, 'development/plugin-source-fingerprints.json'), JSON.stringify({
       example: { 'commands.ts reporting.ts': ['report.v1'] },
@@ -61,5 +64,7 @@ it('names the stale manifest and the exact refresh command after a shared source
     expect(pluginFingerprintErrors({ root })).toEqual([
       'content/agent-plugins/example/plugin.json: stale fingerprint for commands.ts reporting.ts; run node development/scripts/refresh-plugin-fingerprints.mjs --registered example commands.ts reporting.ts',
     ]);
+    execFileSync(process.execPath, [script, '--registered', 'example', 'commands.ts', 'reporting.ts'], { cwd: root });
+    expect(pluginFingerprintErrors({ root })).toEqual([]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

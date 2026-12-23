@@ -16,6 +16,7 @@ function definitionFiles({ root, plugin }) {
 }
 
 function registeredGroups({ root }) {
+  /** @type {Record<string, Record<string, string[]>>} */
   const registry = JSON.parse(readFileSync(resolve(root, registryFile), 'utf8'));
   return Object.entries(registry).flatMap(([plugin, groups]) => Object.entries(groups)
     .map(([sources, ids]) => ({ plugin, sources: sources.split(' '), ids })));
@@ -28,6 +29,7 @@ function sourceDigest({ root, plugin, sources }) {
   return hash.digest('hex');
 }
 
+/** @returns {Array<{ capabilityId: string, schemaFingerprint: string }>} */
 function entries({ text }) {
   const manifest = JSON.parse(text);
   const body = manifest.extensions?.[extension] ?? manifest;
@@ -58,26 +60,26 @@ export function pluginFingerprintErrors({ root }) {
 function refreshRegistered({ plugin, sources }) {
   const group = registeredGroups({ root }).find(group => group.plugin === plugin && group.sources.join(' ') === sources.join(' '));
   if (!group) throw new Error('Unknown source group in ' + registryFile);
-  for (const { file, text, stale, digest } of staleFiles({ root, group })) {
-    const ids = new Set(stale.map(entry => entry.capabilityId));
-    // Capability entries are flat objects in the published manifests. Keep their existing formatting.
-    const updated = text.replace(/\{[^{}]*"capabilityId"\s*:\s*"([^"]+)"[^{}]*\}/g, (record, id) =>
-      ids.has(id) ? record.replace(/("schemaFingerprint"\s*:\s*")[a-f0-9]+"/, (_value, prefix) => prefix + digest + '"') : record);
-    if (entries({ text: updated }).some(entry => ids.has(entry.capabilityId) && entry.schemaFingerprint !== digest))
-      throw new Error(`${file}: could not update the registered capability fingerprint`);
+  const updates = staleFiles({ root, group }).map(updateFingerprintText);
+  for (const { file, updated } of updates) {
     writeFileSync(resolve(root, file), updated);
     console.log(file);
   }
 }
 
-function refreshFromBase({ base, plugin, sources }) {
-  if (!base || !/^[a-z0-9-]+$/.test(plugin ?? '') || !sources.length ||
-      sources.some(source => !/^[a-z0-9-]+\.ts$/.test(source))) {
-    throw new Error('Usage: node development/scripts/refresh-plugin-fingerprints.mjs <base> <plugin> <source.ts> [source.ts ...]');
-  }
+/** @param {{ file: string, text: string, stale: Array<{ capabilityId: string }>, digest: string }} input */
+function updateFingerprintText({ file, text, stale, digest }) {
+  const ids = new Set(stale.map(({ capabilityId }) => capabilityId));
+  // Capability entries are flat objects in the published manifests. Keep their existing formatting.
+  const updated = text.replace(/\{[^{}]*"capabilityId"\s*:\s*"([^"]+)"[^{}]*\}/g, (record, id) =>
+    ids.has(id) ? record.replace(/(?<prefix>"schemaFingerprint"\s*:\s*")[a-f0-9]+"/, '$<prefix>' + digest + '"') : record);
+  if (entries({ text: updated }).some(entry => ids.has(entry.capabilityId) && entry.schemaFingerprint !== digest))
+    throw new Error(`${file}: could not update the registered capability fingerprint`);
+  return { file, updated };
+}
 
-  const directory = `content/agent-plugins/${plugin}`;
-  const paths = sources.map(source => `${directory}/${extension}/src/${source}`);
+/** @param {{ base: string, paths: string[] }} input */
+function compareSource({ base, paths }) {
   const revision = execFileSync('git', ['rev-parse', '--verify', '--end-of-options', base + '^{commit}'], { cwd: root, encoding: 'utf8' }).trim();
   // Capability fingerprints hash the raw source bytes in the declared order.
   const before = createHash('sha256');
@@ -92,8 +94,19 @@ function refreshFromBase({ base, plugin, sources }) {
   }
   if (!changed.length) throw new Error('The supplied source group contains no changes from the base revision');
 
-  const previous = before.digest('hex');
-  const current = after.digest('hex');
+  return { previous: before.digest('hex'), current: after.digest('hex'), changed };
+}
+
+/** @param {{ base: string, plugin: string, sources: string[] }} input */
+function refreshFromBase({ base, plugin, sources }) {
+  if (!base || !/^[a-z0-9-]+$/.test(plugin ?? '') || !sources.length ||
+      sources.some(source => !/^[a-z0-9-]+\.ts$/.test(source))) {
+    throw new Error('Usage: node development/scripts/refresh-plugin-fingerprints.mjs <base> <plugin> <source.ts> [source.ts ...]');
+  }
+
+  const directory = `content/agent-plugins/${plugin}`;
+  const paths = sources.map(source => `${directory}/${extension}/src/${source}`);
+  const { previous, current, changed } = compareSource({ base, paths });
   const oldFingerprint = new RegExp(`(?<prefix>"schemaFingerprint"\\s*:\\s*")${previous}"`, 'g');
   const capabilities = `${directory}/${extension}/capabilities.json`;
   const files = [`${directory}/plugin.json`, capabilities, ...globSync(`${directory}/${extension}/bindings/*.json`, { cwd: root })];
