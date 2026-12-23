@@ -816,7 +816,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       const known = lastRun?.receipt.runId === runId;
       if (disposed || !idSchema.safeParse(runId).success) throw new Error('Invalid run.');
       if (lastRun?.receipt.runId !== runId) {
-        clearRun(); displayEvents = []; extensionIds.clear();
+        clearRun(); displayEvents = []; extensionIds.clear(); update({ turnOutcome: undefined });
         lastRun = { receipt: { runId, status: 'pending', expiresAt: required.runtime.clock.now({}) + reattachObservationMs }, controller: required.runtime.abort(), timer: null,
           sequence: 0, count: 0, bytes: 0, cardIds: new Set(), seen: new Map(), frontendSessionId: required.frontendSessionId?.() };
       }

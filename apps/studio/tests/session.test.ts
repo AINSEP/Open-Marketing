@@ -33,6 +33,14 @@ it("an event stream ending early does not masquerade as a completed response", a
   await session.send({ text: "a brief" }); expect(session.getSnapshot().status).toBe("unavailable");
   expect(session.getSnapshot().notice).toBe("Stream ended without a completion event. Outcomes are unconfirmed."); session.dispose();
 });
+it("drops one run's failure reason when another run is reattached", async () => {
+  const { session } = setup({ override: { async *events() { yield { ok: true, value: event({ sequence: 1, kind: "error", payload: { code: "unavailable", category: "RATE_LIMITED" } }) }; } } });
+  await session.send({ text: "a brief" });
+  expect(session.getSnapshot().turnOutcome).toEqual({ kind: "failed", service: "RATE_LIMITED" });
+  await session.reattachRun("run-2", { onEvent() {}, onDone() {}, onError() {} } as never);
+  expect(session.getSnapshot().turnOutcome?.service).toBeUndefined();
+  session.dispose();
+});
 it("records an empty completed turn so the dock can explain it", async () => {
   const { session } = setup({ override: { async *events() { yield { ok: true, value: event({ sequence: 1, kind: "ended", payload: { type: "status", text: "done" } }) }; } } });
   await session.send({ text: "a brief" });
