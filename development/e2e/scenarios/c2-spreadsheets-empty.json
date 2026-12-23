@@ -10,7 +10,7 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "List spreadsheet tables, then try to describe, query and export the synthetic missing table.",
+      "text": "List spreadsheet tables, then try to describe, query, export and find the strongest signals in the synthetic missing table.",
       "reply": "There are no loaded tables. The missing table could not be described, queried, or exported."
     },
     {
@@ -100,7 +100,24 @@
       "after": "mcp_d0866ce44d127dc9_spreadsheet_query"
     },
     {
-      "after": "mcp_d0866ce44d127dc9_spreadsheet_export",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "mcp_d0866ce44d127dc9_spreadsheet_signals",
+            "input": {
+              "arguments": {
+                "table": "fixture-missing",
+                "target": "fixture-outcome"
+              }
+            }
+          }
+        }
+      ],
+      "after": "mcp_d0866ce44d127dc9_spreadsheet_export"
+    },
+    {
+      "after": "mcp_d0866ce44d127dc9_spreadsheet_signals",
       "text": [
         "There are no loaded tables. The missing table could not be described, queried, or exported."
       ]
@@ -203,6 +220,30 @@
           "arguments": {
             "table": "fixture-missing",
             "format": "csv"
+          }
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "failed",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"error\":{\"code\":\"no_table\",\"message\":\"No table named \\\"fixture-missing\\\". Loaded: none.\"}}"
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "mcp_d0866ce44d127dc9_spreadsheet_signals",
+        "input": {
+          "arguments": {
+            "table": "fixture-missing",
+            "target": "fixture-outcome"
           }
         },
         "result": {
