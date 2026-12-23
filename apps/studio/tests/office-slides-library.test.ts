@@ -43,7 +43,7 @@ it("gives Jini's page nothing that needs Studio's React", async () => {
   const { files, report } = library();
   // The page has its own React, so a Studio hook here would blank it. Outside any render a hook throws.
   const dropped = vi.fn();
-  const { handlers } = files.ui.useFileDrop(dropped) as { handlers: { onDrop(event: unknown): void } };
+  const { handlers } = files.ui.useFileDrop(dropped) as { handlers: { onDrop(event: { preventDefault(): void; dataTransfer: object }): void } };
   const file = new File(['a'], 'a.pptx');
   handlers.onDrop({ preventDefault: () => undefined, dataTransfer: { types: ['Files'], files: [file] } });
   expect(dropped).toHaveBeenCalledWith([file]);
