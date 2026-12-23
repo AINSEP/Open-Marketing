@@ -101,7 +101,8 @@ function openSettings(): void {
  if (!primaryWindow || primaryWindow.isDestroyed()) return;
  focusPrimaryWindow();
  // Studio routes by hash; this only changes the page the already-loaded Studio shows.
- void primaryWindow.webContents.executeJavaScript('location.hash = "settings"', true).catch(() => {});
+ void primaryWindow.webContents.executeJavaScript('location.hash = "settings"', true)
+  .catch((error: unknown) => { console.log(`[om-desktop] could not open Settings: ${error instanceof Error ? error.message : 'unknown error'}`); });
 }
 
 /** Native quit waits for bounded owned-child cleanup; cleanup errors are shown explicitly. */
