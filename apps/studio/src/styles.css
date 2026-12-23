@@ -1046,3 +1046,4 @@ select:not([multiple]):not([size]):dir(rtl) { background-position:13px 50%, 18px
 .account-controls :is(.jini-input, .jini-btn) { box-sizing:border-box; block-size:var(--jini-space-8); min-height:0; margin:0 }
 .account-controls > form > :is(div, p) { flex-basis:100%; order:1 }
 .account-controls .allowance-action { margin-top:0 }
+@media (max-width:650px) { .account-controls { flex-direction:column; align-items:stretch } .account-controls .jini-btn, .account-controls > form > .jini-field { inline-size:100% } }
