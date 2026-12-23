@@ -20,6 +20,7 @@ import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarg
  * Slides: lucide-static-1.61.0/package/icons/presentation.svg
  * Marketplace creators, sponsorships, freelancers, plugins: lucide 0.525.0 (ISC) users, radio, briefcase, store
  * Planned pages: lucide-static-1.61.0/package/icons/link-2.svg (Connect), calendar-days.svg, contact.svg (Audience), inbox.svg, workflow.svg (Automations), file-chart-column.svg (Reports)
+ * Video edit: lucide-static-1.61.0/package/icons/scissors.svg
  * Rail toggle: lucide-static-1.61.0/package/icons/panel-left-close.svg
  * History: lucide-static-1.61.0/package/icons/arrow-left.svg, arrow-right.svg
  * Top bar settings gear: lucide-static-1.61.0/package/icons/settings.svg
@@ -102,6 +103,7 @@ export const NAV_ICONS = {
   "spreadsheet": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18m-18 6h18M9 3v18m6-18v18\"/>",
   "docs": "<path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z\"/><path d=\"M14 2v6h6M8 13h8M8 17h8\"/>",
   "slides": "<path d=\"M2 3h20\" />\n  <path d=\"M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3\" />\n  <path d=\"m7 21 5-5 5 5\" />",
+  "videoEdit": "<circle cx=\"6\" cy=\"6\" r=\"3\" />\n  <path d=\"M8.12 8.12 12 12\" />\n  <path d=\"M20 4 8.12 15.88\" />\n  <circle cx=\"6\" cy=\"18\" r=\"3\" />\n  <path d=\"M14.8 14.8 20 20\" />",
   "calendar": "<path d=\"M8 2v4\" />\n  <path d=\"M16 2v4\" />\n  <rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\" />\n  <path d=\"M3 10h18\" />\n  <path d=\"M8 14h.01\" />\n  <path d=\"M12 14h.01\" />\n  <path d=\"M16 14h.01\" />\n  <path d=\"M8 18h.01\" />\n  <path d=\"M12 18h.01\" />\n  <path d=\"M16 18h.01\" />",
   "audience": "<path d=\"M16 2v2\" />\n  <path d=\"M7 22v-2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2\" />\n  <path d=\"M8 2v2\" />\n  <circle cx=\"12\" cy=\"11\" r=\"3\" />\n  <rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"2\" />",
   "inbox": "<polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\" />\n  <path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\" />",
@@ -145,6 +147,7 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/marketplace/freelancers": { label: "Freelancers", description: "Editors, designers, writers and voice-over artists.", icon: NAV_ICONS.freelancers },
   "/marketplace/plugins": { label: "Plugins", description: "Plugins and agent plugins, free to download.", icon: NAV_ICONS.store },
   "/connect": { label: "Connectors", description: "Find apps to connect and manage the ones you use.", icon: NAV_ICONS.connect },
+  "/video-edit": { label: "Video edit", description: "Turn raw video into a clean cut, without the pauses and mistakes.", icon: NAV_ICONS.videoEdit },
   "/calendar": { label: "Calendar", description: "See which posts and launches go out when, across channels.", icon: NAV_ICONS.calendar },
   "/audience": { label: "Audience", description: "Your contacts, leads and customers.", icon: NAV_ICONS.audience },
   "/inbox": { label: "Inbox", description: "Comments, messages and replies in one place.", icon: NAV_ICONS.inbox },
@@ -178,7 +181,7 @@ export const NAV_TOP = ["workspaces", "/ai-agents", "/chat", "playground"] as co
 
 /** Literal sidebar destinations in display order. */
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
-  { label: "CREATE", targets: ["creative", "media-library", "campaigns", "/calendar", "/settings/brand"] },
+  { label: "CREATE", targets: ["creative", "media-library", "/video-edit", "campaigns", "/calendar", "/settings/brand"] },
   { label: "AUDIENCE", targets: ["/audience", "/inbox", "/settings/forms", "/settings/messaging"] },
   { label: "OFFICE", targets: ["/docs", "/slides", "/spreadsheets", "/pdf"] },
   { label: "INSIGHTS", targets: ["measure", "/reports", "activity"] },
