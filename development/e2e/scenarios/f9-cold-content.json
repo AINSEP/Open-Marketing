@@ -21,7 +21,7 @@
     "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_leads_add", "input": {"name": "Morgan Vale", "email": "morgan@example.test", "source": "Cold chat fixture", "consent": "unknown"}}}]
   }, {
     "after": "om_leads_add",
-    "text": ["Morgan Vale", " is saved as a local lead."],
+    "text": ["Morgan Vale is", " saved as a local lead."],
     "hold": true
   }],
   "expect": {
