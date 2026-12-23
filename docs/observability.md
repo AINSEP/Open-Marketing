@@ -34,9 +34,7 @@ A run through a command line AI also records, in the local log only, when the to
 model, and first thought, used a tool and wrote text. Each step lasts from the one before, to show where the wait was. A
 tool kept running from an earlier message has no start steps. A stopped run records none.
 
-A job a worker claims also records how long it had been due, which attempt it was and how many retries came before it.
-Its `om.trace_id` is the trace id saved with the job when it was queued. The request that queued it records the same
-id, so the two can be matched.
+A job a worker claims also records how long it had been due, which attempt it was and how many retries came before it. A job queued while a request or another job was being traced runs under that trace.
 
 ## On this computer (on by default)
 
