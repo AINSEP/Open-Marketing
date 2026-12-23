@@ -17,19 +17,52 @@ export function nativePrompt(required: { system: string; screen: string; drawing
  return { ...identity, prompt: [...instructions, ...history, current].join('\n\n') };
 }
 
-/** Keep as many complete recent messages as fit the runtime's UTF-8 argv budget. */
+const omittedHistory = 'Some earlier messages were left out to fit the size limit.';
+const shortenedMessage = '\n[... part of this message was left out ...]\n';
+
+function historyCost({ text }: { text: string }): number {
+ return Buffer.byteLength(text) + 2;
+}
+
+/** Reserve space for the omission note before refitting the newest contiguous messages. */
 function recentHistory({ messages, budget }: { messages: AssistantContext['messages']; budget: number }, { note }: { note?: string } = {}): string[] {
- const noteBytes = note ? Buffer.byteLength(note) + 2 : 0;
- const lead = note && noteBytes <= budget ? [note] : [];
+ const newestFirst = messages.map(message => message.role + ': ' + message.text).reverse();
+ const originalNoteCost = note ? historyCost({ text: note }) : 0;
+ const transcriptCost = newestFirst.reduce((total, text) => total + historyCost({ text }), 0);
+ if (transcriptCost + originalNoteCost <= budget) return [...(note ? [note] : []), ...newestFirst.reverse()];
+ const noteCost = historyCost({ text: omittedHistory });
+ if (noteCost + 16 > budget) return fitHistory({ newestFirst, budget });
+ return [omittedHistory, ...fitHistory({ newestFirst, budget: budget - noteCost })];
+}
+
+function fitHistory({ newestFirst, budget }: { newestFirst: string[]; budget: number }): string[] {
  const history: string[] = [];
- let remaining = lead.length ? budget - noteBytes : budget;
- for (const message of messages.toReversed()) {
-  const text = message.role + ': ' + message.text;
-  remaining -= Buffer.byteLength(text) + 2;
-  if (remaining < 0) break;
+ let remaining = budget;
+ for (const text of newestFirst) {
+  const cost = historyCost({ text });
+  if (cost > remaining) {
+   if (!history.length && remaining > 2) history.push(shortenHistory({ text, maxBytes: remaining - 2 }));
+   break;
+  }
   history.push(text);
+  remaining -= cost;
  }
- return [...lead, ...history.reverse()];
+ return history.reverse();
+}
+
+/** Preserve the start and end, cutting at UTF-8 character boundaries. */
+function shortenHistory({ text, maxBytes }: { text: string; maxBytes: number }): string {
+ const bytes = Buffer.from(text);
+ const spare = maxBytes - Buffer.byteLength(shortenedMessage);
+ if (spare < 16) return utf8Head({ bytes, end: maxBytes });
+ let start = bytes.length - Math.floor(spare / 2);
+ while ((bytes[start] & 0xc0) === 0x80) start++;
+ return utf8Head({ bytes, end: Math.ceil(spare / 2) }) + shortenedMessage + bytes.toString('utf8', start);
+}
+
+function utf8Head({ bytes, end }: { bytes: Buffer; end: number }): string {
+ while ((bytes[end] & 0xc0) === 0x80) end--;
+ return bytes.toString('utf8', 0, end);
 }
 
 function digest(required: { value: string }): string {
