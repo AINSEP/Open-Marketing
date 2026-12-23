@@ -6,6 +6,7 @@ const accountId = '123';
 const snapAccount = '11111111-1111-1111-1111-111111111111';
 const snapCampaign = '22222222-2222-2222-2222-222222222222';
 const bindings = {
+  '121-linkedin-accounts': { 'linkedin-ads': accountId },
   '120-tiktok-accounts': { 'tiktok-ads': accountId },
   '67-adstatus': { 'kakao-ads': accountId, 'line-ads': accountId, 'tiktok-ads': accountId },
   '69-adstatus': { 'pinterest-ads': accountId, 'reddit-ads': 'a2_fixture', 'snapchat-ads': snapAccount,
@@ -31,6 +32,8 @@ const reads = {
   [tiktok + 'advertiser/info/']: { code: 0, data: { list: [
     { advertiser_id: accountId, advertiser_name: 'Fixture advertiser', currency: 'USD', timezone: 'America/Los_Angeles' },
   ] } },
+  'https://api.linkedin.com/rest/adAccounts': { elements: [{ id: 123, name: 'Fixture account' }] },
+  'https://api.linkedin.com/rest/adAccounts/123/adCampaigns': { elements: [{ id: 456, name: 'Fixture campaign' }] },
   'https://api.pinterest.com/v5/ad_accounts/123/campaigns/456': { id: '456', ad_account_id: accountId, status: 'PAUSED' },
   'https://api.pinterest.com/v5/ad_accounts/123/ads': { items: [] },
   'https://ads-api.reddit.com/api/v3/campaigns/456': {

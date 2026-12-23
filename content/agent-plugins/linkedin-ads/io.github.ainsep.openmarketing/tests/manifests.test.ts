@@ -17,6 +17,8 @@ function fingerprintSource(required: { effect: string | undefined; capabilityId:
   if (required.capabilityId === "campaign.create-draft.v1") return "campaign-deployment.ts";
   if (required.effect === "halt_stop") return "transport.ts";
   if (required.effect === "conversion") return "capi.ts";
+  if (required.capabilityId === "accounts.discover.v1") return "account-discovery.ts";
+  if (required.capabilityId === "ad.choices.list.v1") return "ad-choices.ts";
   return required.capabilityId === "report.account-spend.v1" ? "reporting.ts" : "commands.ts";
 }
 describe("LinkedIn portable package", () => {
@@ -24,9 +26,9 @@ describe("LinkedIn portable package", () => {
     const manifest = manifestSchema.parse(readJson({ path: "plugin.json" }));
     expect(readJson({ path: "mcp.json" })).toEqual({ $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: {} });
     const capabilities = manifest.extensions["io.github.ainsep.openmarketing"].capabilities;
-    expect(capabilities).toHaveLength(13);
+    expect(capabilities).toHaveLength(15);
     expect(capabilities.every(value => value.admitted && value.pluginId === "linkedin-ads")).toBe(true);
-    expect(new Set(capabilities.map(value => value.capabilityId)).size).toBe(13);
+    expect(new Set(capabilities.map(value => value.capabilityId)).size).toBe(15);
   });
   it("declares effects consistently with actual tool schemas, excluding backend stop from agent tools", () => {
     const manifest = manifestSchema.parse(readJson({ path: "plugin.json" }));
