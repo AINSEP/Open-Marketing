@@ -88,7 +88,7 @@ const bundledChartVersion = '0.1.0';
  * @complexity <=1000 catalog entries, <=100 MCP rows; no vendor calls on disabled bundled load.
  */
 export function bindServerAddons(required: { context: CallContext; db: CredentialSqlPort; unit: UnitOfWork; stateRoot: string; projectRoot: string;
-    clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; hasFederationCatalogFailure?(input: { pluginId: string }): boolean; sessions: ExternalMcpSessions; audit: PluginAuditPort;
+    clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; federationCatalogFailed?(input: { context: CallContext; pluginId: string }): Promise<boolean>; sessions: ExternalMcpSessions; audit: PluginAuditPort;
     runningJobs: AddonDependencies['runningJobs']; changed?(input: { context: CallContext; pluginId: string }): void; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider?: SyncAddonOAuth; readChoices?: ReadAddonChoices; timeStep?: TimeBootStep }) {
     const scopeId = scopeKey({ context: required.context });
     const timeStep: TimeBootStep = required.timeStep ?? (({ run }) => run());
@@ -173,7 +173,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     const builtInCharts = new Set<string>();
     /** Every tool call lists the catalog; an installed revision's declarations are read once. */
     const catalogDisplays = createReadCache<Awaited<ReturnType<typeof agentCatalogDisplay>>>({ limit: 500 });
-    const failedCatalogs = new Set<string>();
+    const catalogChecks = new Map<string, () => boolean>();
     let bundledDefaults: ReadonlyMap<string, BundledDefault> = new Map();
     const addons: InspectableAddons = { ...service, list: listWithOrigin,
         install: (input, options) => publishChange({ context: input.context, result: service.install(input, options) }),
@@ -192,7 +192,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     const pageVerdicts = new Map<string, object>();
     let packageGeneration = 0;
     return { addons, packageDirectory, externalMcp, registry, charts, discoverAgentPlugins, readCredentialCards,
-        markCatalogFailed({ pluginId }: { pluginId: string }) { failedCatalogs.add(pluginId); },
+        checkCatalog({ pluginId, ready }: { pluginId: string; ready(): boolean }) { catalogChecks.set(pluginId, ready); },
         /** Optional installed OAuth metadata, including disabled packages; bounded to 16 KiB. */
         readOAuthMetadata: (input: { context: CallContext; pluginId: string }): Promise<Outcome<string | null>> => addonBoundary({ ...input, dependencies: required, operation: 'addons.oauth-metadata', run: async () => {
             assertScope(input);
@@ -340,12 +340,20 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 if (row.kind !== 'agent-plugin') return summary;
                 const display = await catalogDisplays.read({ key: JSON.stringify([row.id, row.revision]),
                     build: () => agentCatalogDisplay({ pluginId: row.id, catalog: row }) }).catch(() => undefined);
+                const catalogFailure = await readCatalogFailure({ context: input.context, row, display: Boolean(display) });
                 return { ...summary, hasCredentialCards: display?.hasCredentialCards ?? false,
-                    ...(row.enabled && (!display || failedCatalogs.has(row.id) || required.hasFederationCatalogFailure?.({ pluginId: row.id })) ? { catalogFailed: true as const } : {}),
+                    ...(catalogFailure ? { catalogFailed: true as const, catalogFailure } : {}),
                     ...declaredExtras({ display }) };
             }));
             return { ok: true, value: { ...page.value, items } };
         } }, options);
+    }
+
+    async function readCatalogFailure({ context, row, display }: { context: CallContext; row: AddonSummary; display: boolean }): Promise<AddonSummary['catalogFailure']> {
+        if (!row.enabled) return;
+        if (!display) return 'package';
+        if (catalogChecks.get(row.id)?.() === false) return 'tools';
+        if (await required.federationCatalogFailed?.({ context, pluginId: row.id })) return 'connection';
     }
 
     async function seedCharts(): Promise<void> {

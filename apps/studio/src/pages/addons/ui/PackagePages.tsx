@@ -104,9 +104,20 @@ function PackageRow(props: InstalledRowProps) {
     <PackageDetail addon={props.addon} connectionBadge={props.connectionBadge} description={description} expanded={row.expanded} expand={row.expand} />
     {props.connectionButton && <div className="package-connect">{props.connectionButton}</div>}
     <PackageActions props={props} row={row} />
+    {props.addon.catalogFailed && <PackageCatalogFailure {...props} />}
     <PackageDetails props={props} row={row} description={description} />
   </li>;
 }
+const catalogFailureText = {
+  package: 'Add-on files could not be read.',
+  tools: 'Add-on tools could not load.',
+  connection: 'The add-on did not answer.',
+} as const;
+function PackageCatalogFailure({ addon, retryCatalog }: Pick<PackageRowProps, 'addon' | 'retryCatalog'>) {
+  const t = useT();
+  return <div className="package-expanded"><LoadFailure message={t(catalogFailureText[addon.catalogFailure ?? 'tools'])} onRetry={retryCatalog} /></div>;
+}
+
 type PackageRowView = { props: InstalledRowProps; row: ReturnType<typeof usePackageRow> };
 function packageStatus({ addon }: Pick<PackageRowProps, 'addon'>) {
   if (addon.catalogFailed) return { label: 'Failed', tone: 'package-failed' };
@@ -175,7 +186,7 @@ function renderInstalledAgentAddons({ catalog, inspect }: { catalog: InstalledAd
     if (addon.kind === 'plugin') continue;
     const manageHref = addon.kind === 'skill' ? '#/addons/skills?tab=installed' : '#/addons/agent-plugins?tab=installed&setup=' + encodeURIComponent(addon.id);
     rows.push(<PackageRow key={addon.kind + ':' + addon.id} addon={{ ...addon, name: addonName(addon) }}
-      busy={catalog.loading} inspect={inspect} manageHref={manageHref} />);
+      busy={catalog.loading} retryCatalog={catalog.refresh} inspect={inspect} manageHref={manageHref} />);
   }
   return rows;
 }

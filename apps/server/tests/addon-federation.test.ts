@@ -650,8 +650,8 @@ it('isolates unreachable MCP discovery and retries on demand past the former att
   try {
     const definitions = value({ result: await sessions.definitions({ context: f.context }) });
     expect(definitions.filter(tool => tool.unavailableReason)).toHaveLength(1);
-    expect(sessions.hasCatalogFailure({ pluginId: 'broken-plugin' })).toBe(true);
-    expect(sessions.hasCatalogFailure({ pluginId: 'fixture-plugin' })).toBe(false);
+    expect(await sessions.catalogFailed({ context: f.context, pluginId: 'broken-plugin' })).toBe(true);
+    expect(await sessions.catalogFailed({ context: f.context, pluginId: 'fixture-plugin' })).toBe(false);
     expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'tool.catalog.mcp-discovery', outcome: 'unavailable' }));
     expect(failures).toBe(1);
     const healthy = definitions.find(tool => !tool.unavailableReason)!;

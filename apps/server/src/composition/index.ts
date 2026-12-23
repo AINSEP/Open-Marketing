@@ -1115,7 +1115,7 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
     binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,
         readChoices: readSqlAddonChoices(required),
         effects: required.io.addonEffects({ clock: required.clock, ids: required.ids }), yamlReader: required.io.addonYaml,
-        sessions: federation ?? unavailableAddonSessions(), hasFederationCatalogFailure: federation?.hasCatalogFailure,
+        sessions: federation ?? unavailableAddonSessions(), federationCatalogFailed: federation?.catalogFailed,
         audit: { async record(input) {
             const digest = digestArguments({ arguments: { operation: input.operation, pluginId: input.pluginId } });
             if (!digest.ok) return digest;
@@ -1215,7 +1215,7 @@ function bootRoutines(required: { routines: BootResources['routines']; addons: B
     const { routines, addons, reader } = required;
     if (!routines || !addons) return undefined;
     const pluginId = schedulerPluginId;
-    if (!routines.tools.ok) addons.markCatalogFailed({ pluginId });
+    if (!routines.tools.ok) addons.checkCatalog({ pluginId, ready: () => false });
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId });
     const page = reader && createSchedulerPage({ reader: { ...reader, findVerdict } });
     return {
@@ -1232,14 +1232,19 @@ function bootRoutines(required: { routines: BootResources['routines']; addons: B
 function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: BootResources['addons']; native: Database.Database; unit: UnitOfWork; timeZone: string; observer: ObserverPort }) {
     const addons = required.addons;
     if (!required.calendar || !addons) return undefined;
-    const tools = bindCalendarTools({ plugin: required.calendar.plugin, db: required.native, unit: required.unit, timeZone: required.timeZone });
+    const bind = () => bindCalendarTools({ plugin: required.calendar!.plugin, db: required.native, unit: required.unit, timeZone: required.timeZone });
+    let tools = bind();
+    const readTools = () => {
+        if (!tools.ok) tools = bind();
+        return tools;
+    };
     const pluginId = calendarPluginId;
-    if (!tools.ok) addons.markCatalogFailed({ pluginId });
+    addons.checkCatalog({ pluginId, ready: () => readTools().ok });
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId });
     const reader = required.calendar.page;
     const page = reader ? createCalendarPage({ reader: { ...reader, findVerdict }, timeZone: required.timeZone }) : undefined;
     return {
-        definitions: async (input: { context: CallContext }) => await findVerdict(input) ? tools : { ok: true as const, value: [] },
+        definitions: async (input: { context: CallContext }) => await findVerdict(input) ? readTools() : { ok: true as const, value: [] },
         handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleCalendarPageRequest({ ...input, calendar: page, observer: required.observer }) : undefined,
     };
 }

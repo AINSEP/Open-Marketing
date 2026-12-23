@@ -2,7 +2,15 @@ import type { Locale } from '@open-marketing/contracts';
 
 /** English source text is the lookup key and the English fallback. */
 export const packageDictionaries = {
+  en: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
+  },
   es: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "Todos los tipos",
     "Ad accounts": "Cuentas publicitarias",
     "Social accounts": "Cuentas sociales",
@@ -93,6 +101,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Salir de pantalla completa",
   },
   id: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "Semua jenis",
     "Ad accounts": "Akun iklan",
     "Social accounts": "Akun sosial",
@@ -183,6 +194,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Keluar dari layar penuh",
   },
   de: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "Alle Typen",
     "Ad accounts": "Werbekonten",
     "Social accounts": "Social-Media-Konten",
@@ -273,6 +287,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Vollbild verlassen",
   },
   "zh-CN": {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "全部类型",
     "Ad accounts": "广告账户",
     "Social accounts": "社交账号",
@@ -363,6 +380,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "退出全屏",
   },
   "zh-TW": {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "所有類型",
     "Ad accounts": "廣告帳戶",
     "Social accounts": "社群帳號",
@@ -453,6 +473,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "離開全螢幕",
   },
   "pt-BR": {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "Todos os tipos",
     "Ad accounts": "Contas de anúncios",
     "Social accounts": "Contas sociais",
@@ -543,6 +566,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Sair da tela cheia",
   },
   ru: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "Все типы",
     "Ad accounts": "Рекламные аккаунты",
     "Social accounts": "Аккаунты соцсетей",
@@ -633,6 +659,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Выйти из полноэкранного режима",
   },
   fa: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "همهٔ انواع",
     "Ad accounts": "حساب‌های تبلیغاتی",
     "Social accounts": "حساب‌های اجتماعی",
@@ -723,6 +752,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "خروج از حالت تمام‌صفحه",
   },
   ar: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "كل الأنواع",
     "Ad accounts": "الحسابات الإعلانية",
     "Social accounts": "حسابات التواصل الاجتماعي",
@@ -813,6 +845,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "الخروج من ملء الشاشة",
   },
   ja: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "すべての種類",
     "Ad accounts": "広告アカウント",
     "Social accounts": "ソーシャルアカウント",
@@ -903,6 +938,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "全画面を終了",
   },
   ko: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "모든 유형",
     "Ad accounts": "광고 계정",
     "Social accounts": "소셜 계정",
@@ -993,6 +1031,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "전체 화면 종료",
   },
   pl: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "Wszystkie typy",
     "Ad accounts": "Konta reklamowe",
     "Social accounts": "Konta społecznościowe",
@@ -1083,6 +1124,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Zakończ tryb pełnoekranowy",
   },
   hu: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "Minden típus",
     "Ad accounts": "Hirdetési fiókok",
     "Social accounts": "Közösségi fiókok",
@@ -1173,6 +1217,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Kilépés a teljes képernyőből",
   },
   fr: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "Tous les types",
     "Ad accounts": "Comptes publicitaires",
     "Social accounts": "Comptes sociaux",
@@ -1263,6 +1310,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Quitter le plein écran",
   },
   uk: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "Усі типи",
     "Ad accounts": "Рекламні облікові записи",
     "Social accounts": "Облікові записи соцмереж",
@@ -1353,6 +1403,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Вийти з повноекранного режиму",
   },
   tr: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "Tüm türler",
     "Ad accounts": "Reklam hesapları",
     "Social accounts": "Sosyal hesaplar",
@@ -1443,6 +1496,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Tam ekrandan çık",
   },
   th: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "ทุกประเภท",
     "Ad accounts": "บัญชีโฆษณา",
     "Social accounts": "บัญชีโซเชียล",
@@ -1533,6 +1589,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "ออกจากโหมดเต็มหน้าจอ",
   },
   it: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "Tutti i tipi",
     "Ad accounts": "Account pubblicitari",
     "Social accounts": "Account social",
@@ -1623,6 +1682,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Esci da schermo intero",
   },
   hi: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "सभी प्रकार",
     "Ad accounts": "विज्ञापन खाते",
     "Social accounts": "सोशल खाते",
@@ -1713,6 +1775,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "फ़ुल स्क्रीन से बाहर निकलें",
   },
   ur: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "تمام اقسام",
     "Ad accounts": "اشتہاری اکاؤنٹس",
     "Social accounts": "سوشل اکاؤنٹس",
@@ -1803,6 +1868,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "پوری اسکرین سے نکلیں",
   },
   bn: {
+    "Add-on files could not be read.": "Add-on files could not be read.",
+    "Add-on tools could not load.": "Add-on tools could not load.",
+    "The add-on did not answer.": "The add-on did not answer.",
     "All types": "সব ধরন",
     "Ad accounts": "বিজ্ঞাপন অ্যাকাউন্ট",
     "Social accounts": "সোশ্যাল অ্যাকাউন্ট",
@@ -1892,4 +1960,4 @@ export const packageDictionaries = {
     "Fullscreen": "পূর্ণ পর্দা",
     "Exit fullscreen": "পূর্ণ পর্দা থেকে বের হন",
   },
-} as const satisfies Readonly<Record<Exclude<Locale, 'en'>, Readonly<Record<string, string>>>>;
+} as const satisfies Readonly<Record<Locale, Readonly<Record<string, string>>>>;

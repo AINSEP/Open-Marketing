@@ -38,7 +38,7 @@ type Dependencies = { context: CallContext; effects: AddonFederationEffects; int
   hosted?(): { token(input: { connectionId: string }): Promise<string | undefined>;
     discovered(input: { connectionId: string; names: readonly string[] }): Promise<void> } | undefined };
 type VerifyOAuth = (required: Parameters<Integrations['access']>[0], optional?: CallOptions) => Promise<Outcome<OAuthVerification>>;
-type Sessions = ExternalMcpSessions & { hasCatalogFailure(input: { pluginId: string }): boolean; invalidateCatalog(input: { pluginId: string }): void; transport: McpTransportPort; verifyOAuth: VerifyOAuth;
+type Sessions = ExternalMcpSessions & { catalogFailed(input: { context: CallContext; pluginId: string }): Promise<boolean>; invalidateCatalog(input: { pluginId: string }): void; transport: McpTransportPort; verifyOAuth: VerifyOAuth;
   definitions(required: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>> };
 
 /** Own <=100 scoped bindings and dispose active sessions on disable, reload and uninstall.
@@ -62,8 +62,12 @@ export function bindAddonFederationSessions(required: Dependencies): Sessions {
   };
   const sessions: Sessions = {
     close,
-    hasCatalogFailure({ pluginId }) {
-      return [...bindings.values()].some(binding => binding.connection.pluginId === pluginId && binding.failures > 0);
+    async catalogFailed({ context, pluginId }) {
+      assertScope({ context, expected: required.context });
+      const failed = [...bindings.values()].filter(binding => binding.connection.pluginId === pluginId && binding.failures > 0);
+      // Refresh only failed discovery that has reached its existing cooldown.
+      await Promise.all(failed.map(binding => bindingDefinitions({ dependencies: required, context, bindings, binding })));
+      return failed.some(binding => binding.failures > 0);
     },
     invalidateCatalog({ pluginId }) {
       for (const binding of bindings.values()) {
@@ -241,18 +245,13 @@ async function bindingDefinitions(required: Parameters<typeof federationDefiniti
   const { binding } = required;
   if (!await currentBinding(required)) return [];
   if (required.bindings.get(binding.connection.connectionId) !== binding) return [];
-  if (binding.retryAfter?.aborted) retryInBackground(required);
+  if (binding.retryAfter?.aborted) {
+    binding.retryAfter = undefined;
+    binding.catalog = undefined;
+  }
   binding.catalog ??= discoverDefinitions(required);
   const tools = await withinFirstWait({ catalog: binding.catalog, late: () => [unreachableDefinition(required)] });
   return required.bindings.get(binding.connection.connectionId) === binding ? tools : [];
-}
-/** The last known list stays served while one retry runs; its result replaces the list when it arrives. */
-function retryInBackground(required: Parameters<typeof bindingDefinitions>[0]): void {
-  const { binding } = required;
-  const known = binding.catalog;
-  binding.retryAfter = undefined;
-  const next = discoverDefinitions(required);
-  void next.then(() => { if (binding.catalog === known) binding.catalog = next; });
 }
 /** A connection that is still answering counts as unreachable for this request only; discovery keeps running. */
 async function withinFirstWait(required: { catalog: Promise<OmToolDefinition[]>; late(): OmToolDefinition[] }): Promise<OmToolDefinition[]> {
