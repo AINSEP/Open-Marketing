@@ -33,6 +33,7 @@ export function useFormsSettings(host: SettingsHost) {
   const [slug, setSlug] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const active = host.runtime.abort();
     setLoading(true);
@@ -42,12 +43,12 @@ export function useFormsSettings(host: SettingsHost) {
       () => { if (!active.signal.aborted) { setError('Could not load your forms.'); setLoading(false); } },
     );
     return () => active.abort();
-  }, [host.api, host.runtime]);
+  }, [host.api, host.runtime, attempt]);
   const fields = useFieldCounts({ api: host.api, runtime: host.runtime, forms: items });
   function row(item: FormItem) {
     return { ...item, fields: fields[item.publicationId], title: formTitle({ slug: item.slug }), edit: () => setSlug(item.slug) };
   }
-  return { rows: items.map(row), slug, loading, error, close: () => setSlug('') };
+  return { rows: items.map(row), slug, loading, error, retry: () => setAttempt(count => count + 1), close: () => setSlug('') };
 }
 
 export function useFormEditor(host: SettingsHost & { slug: string }) {
