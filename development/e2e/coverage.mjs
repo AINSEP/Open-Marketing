@@ -106,6 +106,23 @@ async function connections({ scope, page }) {
   const dialog = page.getByRole('dialog', { name: 'Add connector' });
   await dialog.getByRole('searchbox', { name: 'Search connectors' }).waitFor();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await stillPage({ page });
+}
+
+// A page that moves while it loads makes an early click miss its button. The connecting message once pushed it down and back.
+async function stillPage({ page }) {
+  await page.locator('#studio-sidebar[data-connection-state="connected"]').waitFor();
+  const jumps = await page.evaluate(() => new Promise(resolve => {
+    const observer = new PerformanceObserver(list => {
+      observer.disconnect();
+      resolve(list.getEntries().flatMap(entry => entry.sources)
+        .filter(({ node }) => node instanceof Element && node.classList.contains('canvas-content'))
+        .map(({ previousRect, currentRect }) => Math.round(currentRect.y - previousRect.y)).filter(distance => Math.abs(distance) > 20));
+    });
+    observer.observe({ type: 'layout-shift', buffered: true });
+    setTimeout(() => { observer.disconnect(); resolve([]); }, 1000);
+  }));
+  assert.deepEqual(jumps, [], 'The page moved while it was loading');
 }
 
 const routeChecks = {
