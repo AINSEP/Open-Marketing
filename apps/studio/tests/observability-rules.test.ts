@@ -30,6 +30,7 @@ describe('observability screen rules', () => {
   });
   it('keeps the fixed label when a page has no sidebar name', () => {
     expect(spanTitle({ name: 'page.open', label: 'unknown-page', t: key => key })).toBe('unknown-page');
+    expect(spanTitle({ name: 'server.plugin.call', label: '', t: key => key })).toBe('Plugin');
   });
   it('indents children under their parent and places bars within the trace', () => {
     const rows = waterfall({ spans: [span({ spanId: 'child', parentSpanId: 'root', startedAt: 50, durationMs: 50 }),

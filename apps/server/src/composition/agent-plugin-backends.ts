@@ -781,9 +781,9 @@ async function pluginDependencies(required: Execution): Promise<Outcome<PluginCa
 /** Preserve host admission failures and report the deadline held by the host's outbound lane.
  * Work errors still propagate when native egress failed. No result is retried here. */
 async function pluginEgressOutcome<T extends Outcome<unknown>>(required: { execution: Execution; work(): Promise<T> }): Promise<T | Extract<Outcome<never>, { ok: false }>> {
-    const { context, dependencies: { trace } } = required.execution;
+    const { context, pluginId, contribution, dependencies: { trace } } = required.execution;
     const run = () => settlePluginEgress(required);
-    return trace ? trace({ context, name: 'server.plugin.call', run }) : run();
+    return trace ? trace({ context, name: 'server.plugin.call', run }, { label: pluginId + ' ' + contribution.name }) : run();
 }
 
 async function settlePluginEgress<T extends Outcome<unknown>>(required: { execution: Execution; work(): Promise<T> }): Promise<T | Extract<Outcome<never>, { ok: false }>> {

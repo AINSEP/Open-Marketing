@@ -295,7 +295,7 @@ export function createFormWorkers(required: {
     const registry = createJobHandlerRegistry({ maxHandlers: 12, maxActive: 1 });
     const repo = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
     const claims = noteClaims({ dispatcher: registry, clock: required.clock });
-    registerWorkers({ ...required, registry, outbox: repo.outbox, claimOf: claims.claimOf });
+    registerWorkers({ ...required, registry, outbox: claims.noteOutbox({ outbox: repo.outbox }), claimOf: claims.claimOf });
     const service = createJobService({ repo, dispatcher: claims.dispatcher, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy,
         authorization: { async authorize(input) {
             try { const job = decode({ ...input, expectedContext: required.context });
