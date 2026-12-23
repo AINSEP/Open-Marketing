@@ -3,30 +3,16 @@ import type { OutboxJob, EnqueueResult } from "./types.js";
 import { validateStoredJob } from "./schema.js";
 import { sameRequest } from "./store.js";
 import { JobStoreError } from "./errors.js";
-import { enqueueTraceparent, traceparentPattern } from "./trace-parent.js";
 /** Driver rows are parsed/detached before entering the core. @complexity O(p), p <=256KiB. */
 export function sqlJob(required: { row: Readonly<Record<string, unknown>> }): OutboxJob {
     const row = required.row;
     return validateStoredJob({ job: {
         id: row.id, tenantId: row.tenant_id, idempotencyKey: row.idempotency_key,
         requestDigest: row.request_digest, operation: row.operation, payload: row.payload,
-        ...storedContext({ value: row.context_json }), state: row.state, attempts: row.attempts,
+        context: readContext({ value: row.context_json }), state: row.state, attempts: row.attempts,
         availableAt: row.available_at, createdAt: row.created_at,
         leaseToken: row.lease_token, leaseExpiresAt: row.lease_expires_at,
     } });
-}
-/** The trace parent shares the context column but is not part of the context handlers receive. A bad
- * stored value only loses the link to its request. */
-function storedContext(required: { value: unknown }): { context: unknown; traceparent?: string } {
-    const stored = readContext(required);
-    if (typeof stored !== "object" || stored === null || !("traceparent" in stored)) return { context: stored };
-    const { traceparent, ...context } = stored;
-    return typeof traceparent === "string" && traceparentPattern.test(traceparent) ? { context, traceparent } : { context };
-}
-function contextColumn(required: { context: OutboxJob["context"] }): string | null {
-    if (required.context === undefined) return null;
-    const traceparent = enqueueTraceparent({});
-    return JSON.stringify(traceparent === undefined ? required.context : { ...required.context, traceparent });
 }
 /** Context is persisted data, never reparsed without a byte bound. @complexity O(c), c <=8KiB. */
 function readContext(required: { value: unknown }): unknown {
@@ -56,7 +42,7 @@ export async function enqueueSqlJob(required: { session: SqlSession; job: Outbox
     await checkCapacity({ session: required.session, maxJobs: required.maxJobs });
     const inserted = await required.session.query({
         text: "INSERT INTO job (id, tenant_id, idempotency_key, request_digest, operation, payload, context_json, state, attempts, available_at, created_at, lease_token, lease_expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',0,$8,$9,NULL,NULL) ON CONFLICT (id) DO NOTHING RETURNING *",
-        values: [job.id, job.tenantId, job.idempotencyKey, job.requestDigest, job.operation, job.payload, contextColumn({ context: job.context }), job.availableAt, job.createdAt],
+        values: [job.id, job.tenantId, job.idempotencyKey, job.requestDigest, job.operation, job.payload, job.context === undefined ? null : JSON.stringify(job.context), job.availableAt, job.createdAt],
     });
     if (inserted.rows.length !== 1) throw new JobStoreError({ code: "conflict", message: "Generated job ID already exists" });
     const snapshot = sqlJob({ row: inserted.rows[0] });

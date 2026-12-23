@@ -29,8 +29,7 @@ export function noteClaims({ dispatcher, clock }: { dispatcher: JobDispatchPort;
     const noted: JobDispatchPort = { ...dispatcher,
         async dispatchClaim(claim, options) {
             latest = { operationId: claim.job.operationId, jobId: claim.lease.id, attempt: claim.lease.attempts,
-                waitMs: Math.max(0, clock.now({}) - claim.lease.availableAt),
-                ...(claim.lease.traceparent ? { traceparent: claim.lease.traceparent } : {}) };
+                waitMs: Math.max(0, clock.now({}) - claim.lease.availableAt) };
             return await dispatcher.dispatchClaim?.(claim, options) ?? { ok: true, value: null };
         } };
     const claimOf = ({ operationId }: { operationId: string }) => latest?.operationId === operationId ? latest : undefined;
@@ -61,17 +60,18 @@ export function timedJob({ name, handler }: { name: string; handler: ReasonedJob
     const { job, claimOf } = optional;
     if (!job) return untimed({ handler });
     const claim = handler.handleClaim;
-    const seen = ({ operationId }: { operationId: string }) => ({ claim: claimOf?.({ operationId }) });
+    const seen = ({ context, job: { operationId } }: Parameters<JobHandler['handle']>[0]) =>
+        ({ claim: claimOf?.({ operationId }), traceId: context.traceId });
     const settledBadly = ({ operationId }: { operationId: string }) => {
         const settled = claimOf?.({ operationId })?.settled;
         return settled !== undefined && failedStates.has(settled);
     };
     return {
         handle: async (input, options) => transportResult({ result: await job({ kind: name, run: async () => handler.handle(input, options),
-            failed: ({ result }) => result.kind === 'failure' }, seen(input.job)) }),
+            failed: ({ result }) => result.kind === 'failure' }, seen(input)) }),
         ...(claim ? { handleClaim: (input: ClaimedJob, options?: RunOptions) =>
             job({ kind: name, run: async () => claim(input, options),
-                failed: ({ result }) => !result.ok || !!result.error || settledBadly(input.job) }, seen(input.job)) } : {}),
+                failed: ({ result }) => !result.ok || !!result.error || settledBadly(input.job) }, seen(input)) } : {}),
     };
 }
 

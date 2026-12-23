@@ -59,14 +59,18 @@ describe('job timing', () => {
         } });
         const handler = timedJob({ name: 'fixture.job', handler: { handle: async () => ({ kind: 'success' }) } },
             { job: timing.job, claimOf: claims.claimOf });
-        const input = { context: {}, job: { operationId: 'operation' }, lease: { attempts: 3, availableAt: 900 } } as unknown as
+        const input = { context: { traceId: 'caller-trace' }, job: { operationId: 'operation' }, lease: { attempts: 3, availableAt: 900 } } as unknown as
             Parameters<NonNullable<typeof claims.dispatcher.dispatchClaim>>[0];
         await claims.dispatcher.dispatchClaim!(input);
         await handler.handle(input);
         await handler.handle({ context: input.context, job: { ...input.job, operationId: 'unclaimed' } });
+        await timing.request({ request: { method: 'POST', path: '/api/campaigns', headers: { 'x-trace-id': 'caller-trace' } },
+            run: async () => ({ status: 200, body: {} }) });
         expect(seen).toEqual([
-            expect.objectContaining({ 'om.label': 'fixture.job', 'om.job.wait_ms': 100, 'om.job.attempt': 3, 'om.job.retries': 2 }),
+            expect.objectContaining({ 'om.label': 'fixture.job', 'om.job.wait_ms': 100, 'om.job.attempt': 3, 'om.job.retries': 2,
+                'om.trace_id': 'caller-trace' }),
             expect.not.objectContaining({ 'om.job.attempt': expect.anything() }),
+            expect.objectContaining({ 'om.trace_id': 'caller-trace' }),
         ]);
     });
 

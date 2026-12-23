@@ -55,16 +55,6 @@ describe('timing', () => {
         expect(timing.browser({ spans: [{ name: 'page.open', label: '/', startedAt: 1, durationMs: 2, outcome: 'ok', traceparent }] })).toBe(0);
     });
 
-    it('runs a queued job under the request that asked for it', async () => {
-        const trace = vi.fn(({ run }: { run: (span: { setOutcome(): void }) => unknown }, _options: unknown) => run({ setOutcome: () => {} }));
-        const timing = createTiming({ tracker: { trace } as never, port: createNoopObservabilityPort({}) });
-        const run = async () => 'done';
-        await timing.job({ kind: 'report', run, failed: () => false }, { claim: { waitMs: 1, attempt: 1, traceparent } });
-        await timing.job({ kind: 'report', run, failed: () => false }, { claim: { waitMs: 1, attempt: 1 } });
-        expect(trace.mock.calls[0]![1]).toMatchObject({ traceparent, attributes: { 'om.parent_span_id': '00f067aa0ba902b7' } });
-        expect(trace.mock.calls[1]![1]).not.toHaveProperty('traceparent');
-    });
-
     it('stores a page the person left as not failed, unlike an error or a timeout', () => {
         const ended = vi.fn();
         const local = { port: { trackOperation: () => ({ end: ended }) } as never,

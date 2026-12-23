@@ -13,6 +13,8 @@ leaving. Errors and timeouts count as failures.
 Names, route templates (such as `GET /api/campaigns/:id`), statement kinds and table names, times and outcomes.
 Never request bodies, query values, record ids in labels, access tokens, prompts, chat text, email addresses or client data.
 Error messages and stacks are the one kind of free text kept, masked, and also sent by an export when one is set up (see Errors and memory).
+Masking removes keys, passwords, email addresses, phone numbers and home folders. An error that quotes a sentence is kept,
+and sent, with that sentence.
 
 An outbound call records the other side's host and port and the reply status, never the path or query. This includes
 sign-ins and the sites the assistant searches and reads, so their host names are in the log on this computer. An export gets the method, status and time
@@ -25,7 +27,9 @@ A run through a command line AI also records, in the local log only, when the to
 model, and first thought, used a tool and wrote text. Each step lasts from the one before, to show where the wait was. A
 tool kept running from an earlier message has no start steps. A stopped run records none.
 
-A job a worker claims also records how long it had been due, which attempt it was and how many retries came before it. A job queued while a request or another job was being traced runs under that trace.
+A job a worker claims also records how long it had been due, which attempt it was and how many retries came before it.
+Its `om.trace_id` is the trace id saved with the job when it was queued. The request that queued it records the same
+id, so the two can be matched.
 
 ## On this computer (on by default)
 
