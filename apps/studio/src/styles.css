@@ -125,7 +125,7 @@
 .nav-groups::-webkit-scrollbar { display:none }
 .group-toggle {
   display:flex; align-items:center; justify-content:space-between; gap:8px;
-  width:100%; min-height:0; border:0; border-radius:0; box-shadow:var(--jini-shadow-xs);
+  width:100%; min-height:0; border:0; border-radius:0; box-shadow:none;
   background:transparent; color:var(--jini-text-faint);
   font-size:10px; font-weight:700; letter-spacing:.08em;
   padding:14px 10px 6px; text-align:left
