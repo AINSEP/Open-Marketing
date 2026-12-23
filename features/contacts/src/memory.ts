@@ -80,7 +80,8 @@ function write(required: { store: Store; input: Parameters<ContactRepoPort["upse
   const retained = ownedIdentifiers({ store: required.store, scope: input.context.scope, subjectId: input.subject.subjectId });
   const retiring = retiringAddresses({ input, retained });
   if (input.retire && !retiring.length) return failure({ code: "conflict", message: "Saved address has already changed" });
-  const subject = previous ? { ...previous, timezone: input.subject.timezone ?? previous.timezone } : { ...input.subject, creationOrder: ++required.store.order };
+  const timezone = input.retire ? previous?.timezone : input.subject.timezone ?? previous?.timezone;
+  const subject = previous ? { ...previous, timezone } : { ...input.subject, creationOrder: ++required.store.order };
   required.store.subjects.set(subjectKey, subject);
   saveIdentifiers({ store: required.store, input, retained, retiring });
   return { ok: true, value: structuredClone(subject) };

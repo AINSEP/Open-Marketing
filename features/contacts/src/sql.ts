@@ -151,7 +151,7 @@ async function write(required: { session: SqlSession; input: Parameters<ContactR
   const values = [...scopeValues(input), input.subject.subjectId];
   if (!previous.value) {
     await session.query({ text: "INSERT INTO contact_subject(owner_id,workspace_id,subject_id,created_at,timezone) VALUES($1,$2,$3,$4,$5)", values: [...values, input.subject.createdAt, input.subject.timezone ?? null] });
-  } else {
+  } else if (!input.retire) {
     await session.query({ text: "UPDATE contact_subject SET timezone=$4 WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3", values: [...values, input.subject.timezone ?? previous.value.subject.timezone ?? null] });
   }
   const attached = await attach({ session, input });

@@ -31,22 +31,31 @@ export function taggedChannel({ properties }: { properties: WebEvent["properties
 export function summarizeVisits({ events, window }: {
   events: readonly unknown[]; window: TimeWindow;
 }): Outcome<VisitSummary> {
-  const earliest = new Map<string, SummaryEvent>();
-  for (const raw of events.slice(0, visitScanLimit)) {
-    const row = rowSchema.safeParse(raw);
-    if (!row.success) return { ok: false, error: { code: "unavailable", message: "Stored visit summary row unavailable", retryable: true } };
-    const event = row.data;
-    if (event.occurredAt < window.start || event.occurredAt >= window.end) continue;
-    const person = event.subjectId ? "subject:" + event.subjectId : "anonymous:" + event.anonymousId;
-    const previous = earliest.get(person);
-    if (!previous || event.occurredAt <= previous.occurredAt) earliest.set(person, event);
-  }
+  const earliest = firstLandings({ events, window });
+  if (!earliest.ok) return earliest;
   const counts = new Map<VisitChannel, number>();
-  for (const { channel } of earliest.values()) {
+  for (const { channel } of earliest.value.values()) {
     const key = channel === null ? "Not tagged" : visitChannelSchema.safeParse(channel).data ?? "Other tagged";
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   const rows = [...counts].map(([channel, visitors]) => ({ channel, visitors }));
   rows.sort((left, right) => right.visitors - left.visitors || left.channel.localeCompare(right.channel, "en"));
   return { ok: true, value: { partial: events.length > visitScanLimit, rows } };
+}
+
+function firstLandings({ events, window }: { events: readonly unknown[]; window: TimeWindow }): Outcome<Map<string, SummaryEvent>> {
+  const earliest = new Map<string, SummaryEvent>();
+  for (const raw of events.slice(0, visitScanLimit)) {
+    const row = rowSchema.safeParse(raw);
+    if (!row.success) return { ok: false, error: { code: "unavailable", message: "Stored visit summary row unavailable", retryable: true } };
+    const event = row.data;
+    if (event.occurredAt >= window.start && event.occurredAt < window.end) keepEarlierLanding({ earliest, event });
+  }
+  return { ok: true, value: earliest };
+}
+
+function keepEarlierLanding({ earliest, event }: { earliest: Map<string, SummaryEvent>; event: SummaryEvent }) {
+  const person = event.subjectId ? "subject:" + event.subjectId : "anonymous:" + event.anonymousId;
+  const previous = earliest.get(person);
+  if (!previous || event.occurredAt <= previous.occurredAt) earliest.set(person, event);
 }
