@@ -9,7 +9,8 @@ import { serviceDefinition } from './service-definition.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { publicationSchema, type FormsService } from '@open-marketing/forms';
 import type { PrivacyService } from '@open-marketing/privacy';
-import { describeErasure, notSearched } from './erasure-status.js';
+import type { TextErasure } from '../composition/text-erasure.js';
+import { cleanedLater, describeErasure, notSearched } from './erasure-status.js';
 import { stageSchema as leadStageInputSchema, getSchema as leadGetInputSchema, listSchema as leadListInputSchema, historySchema as leadHistoryInputSchema, type LeadsService } from '@open-marketing/leads';
 
 const identifierInput = z.strictObject({ kind: z.enum(['email', 'phone', 'external_customer_id', 'fbclid', 'fbc', 'fbp', 'gclid', 'gbraid', 'wbraid']).describe('The kind of identifier supplied in raw.'), raw: z.string().min(1).max(2048).describe('The original email, phone number, external ID or click identifier.') });
@@ -229,7 +230,7 @@ Fails when: The publication is missing or the response page exceeds its bound (u
 }
 
 /** Privacy request blocks further processing; advance remains its server worker's responsibility. */
-export function privacyDefinitions(required: { privacy?: PrivacyService }) {
+export function privacyDefinitions(required: { privacy?: PrivacyService; textErasure?: Pick<TextErasure, 'progress'> }) {
     const service = required.privacy;
     if (!service) return [];
     return [
@@ -238,7 +239,7 @@ Use when: A verified contact has asked for their data to be removed.
 Don't use when: An erasure request is already recorded and you only need an update — use om_privacy_status instead.
 Arguments: Resolve the contact with om_contacts_resolve and use its subjectId.
 Returns: An erasure request with requestId, phase and status. Use requestId to follow progress.
-Side effects: Blocks processing, records the request and queues the erasure, which runs in the background. It is not finished when this call returns. It removes their name, email and phone from past alerts, and stays unfinished while scheduled reminder history still names them. Form submissions sent later are not turned into contacts or leads, and what was typed is erased when it carries the person\'s email or phone. ${notSearched}
+Side effects: Blocks processing, records the request and queues the erasure, which runs in the background. It is not finished when this call returns. It removes their name, email and phone from past alerts, and stays unfinished while scheduled reminder history still names them. Form submissions sent later are not turned into contacts or leads, and what was typed is erased when it carries the person\'s email or phone. ${cleanedLater} ${notSearched}
 Fails when: The subject identifier is invalid (invalid_input) or erasure participants or storage are unavailable (unavailable)`, policy: 'destructive', schema: z.strictObject({ subjectId: idSchema.describe('Contact subject ID returned by contact lookup.') }),
             invoke: ({ context, value, signal }) => service.requestErasure({ context, ...value }, { signal }) }),
             search: { keywords: ['forget me', 'erase data', 'privacy deletion'],
@@ -252,7 +253,9 @@ Side effects: None; read-only.
 Fails when: The request ID is malformed (invalid_input) or no matching erasure request can be loaded (unavailable)`, policy: 'read', schema: z.strictObject({ requestId: idSchema.describe('Request ID returned when starting an erasure.') }),
             async invoke({ context, value, signal }) {
                 const found = await service.status({ context, ...value }, { signal });
-                return found.ok ? { ok: true, value: { ...found.value, summary: describeErasure({ request: found.value }) } } : found;
+                if (!found.ok) return found;
+                const laterText = await required.textErasure?.progress({ context, ...value });
+                return { ok: true, value: { ...found.value, summary: describeErasure({ request: found.value, laterText }) } };
             } }),
             search: { keywords: ['erasure progress', 'deletion status', 'privacy'],
                 queries: ['Has that data deletion gone through?', 'Where is my erasure request up to?'] } },

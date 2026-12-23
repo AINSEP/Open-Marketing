@@ -24,6 +24,7 @@ import { reportingFailureEvent } from './sync-health.js';
 import type { EgressAttempt } from './egress-lane.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import type { bindBudgetPause } from './budget-pause.js';
+import type { TextErasure } from './text-erasure.js';
 import { budgetPauseJob, budgetPausePayloadSchema } from '../alerts/index.js';
 import { alertEvaluationJob, alertEvaluationPayloadSchema, evaluateAlerts, alertEmailJob, alertEmailPayloadSchema, dispatchAlertEmail,
     appendAlerts, resolveAlertSender, weeklyReportJob, weeklyReportPayloadSchema, generateWeeklyReport, type AlertEmailDependencies } from '../alerts/index.js';
@@ -315,6 +316,7 @@ export function createFormWorkers(required: {
     };
     organicSchedules?: Pick<ReturnType<typeof bindOrganicSchedules>, 'offerReview'>;
     privacy?: Pick<PrivacyService, 'advance'>;
+    textErasure?: Pick<TextErasure, 'advance'>;
     forms: Pick<ReturnType<typeof bindForms>, 'accept'>; schedule: SchedulerPort['schedule'];
     jobSpan?: Timing['job'];
 }) {
@@ -338,6 +340,7 @@ export function createFormWorkers(required: {
     let running = false;
     let creativeCursor: string | undefined;
     let creativeIdleUntil = 0;
+    let textErasureIdleUntil = 0;
     let outboxRestTicks = 0;
     let resuming: Promise<void> = Promise.resolve();
     /** Looking for work writes (recovery and claim), so the pump rests about a second after finding none.
@@ -361,9 +364,17 @@ export function createFormWorkers(required: {
         // Each poll opens several transactions, so wait when nothing was due and no page is left.
         if (!result.value.claimed && !creativeCursor) creativeIdleUntil = required.clock.now({}) + idlePollMs;
     }
+    /** One page a turn while an erasure is due, so other work keeps moving. A failure waits like an empty poll. */
+    async function pollTextErasure(): Promise<void> {
+        if (!required.textErasure || required.clock.now({}) < textErasureIdleUntil) return;
+        try {
+            if (await required.textErasure.advance({ context: required.context })) return;
+        } catch { observe({ ...required, outcome: 'text_erasure_unavailable' }); }
+        textErasureIdleUntil = required.clock.now({}) + idlePollMs;
+    }
     // Reuse Jini's serial cadence while preserving OM's durable job leases and retry semantics.
     const pump = createSerialPump({ scheduler: { schedule: input => ({ cancel: required.schedule(input) }) },
-        intervalMs: 250, callback: async () => { await pollOutbox(); await pollCreative(); } },
+        intervalMs: 250, callback: async () => { await pollOutbox(); await pollCreative(); await pollTextErasure(); } },
     { onError: () => observe({ ...required, outcome: 'unavailable' }) });
     return {
         processOne,

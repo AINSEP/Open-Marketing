@@ -564,7 +564,7 @@ export async function bootServer(required: {
                 clock: required.clock, ids: required.ids, observer: required.observer, audit, render: required.io.renderSandboxImage }),
             campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: services.campaigns, safety: services.safety, clock: required.clock, ids: required.ids, observer: required.observer, audit, media }),
             formSettings: { forms: forms.forms, publications: forms.publications, clock: required.clock, ids: required.ids },
-            audit, dataSchema: createSqliteDataSchemaReader({ reads: database.reads, collections }), contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadAddresses: identity.contactsRepo, webEvents: identity.webEvents, privacy: resources.privacy.privacy,
+            audit, dataSchema: createSqliteDataSchemaReader({ reads: database.reads, collections }), contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadAddresses: identity.contactsRepo, webEvents: identity.webEvents, privacy: resources.privacy.privacy, textErasure: resources.privacy.textErasure,
             measure: bindCatalogMeasure({ repo: measure, links: publicServices.links, reports: sandboxPlatformReports(required), clock: required.clock, observer: required.observer }),
         });
         // The assistant migrations supply these table types on the existing kernel; this assertion opens no second kernel.
@@ -653,7 +653,7 @@ export async function bootServer(required: {
             dispatch: input => resources.tools!.dispatch(input), operation: input => resources.tools!.operation(input) });
         services.organicSchedules = organicSchedules;
         services.postDrafts = bindPostDrafts({ unit: database.unit, clock: required.clock });
-        resources.workers = createFormWorkers({ privacy: resources.privacy.privacy, organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule, jobSpan: timing.job });
+        resources.workers = createFormWorkers({ privacy: resources.privacy.privacy, textErasure: resources.privacy.textErasure, organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule, jobSpan: timing.job });
         phase = phases.enter({ name: 'alert seeding' });
         await alerts.seed({ context });
         const authorize: Parameters<typeof createOmTools>[0]['authorize'] = input => input.context.principal.kind === 'owner'

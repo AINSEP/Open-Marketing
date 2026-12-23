@@ -20,7 +20,7 @@ function answeredNames(answers: Readonly<Record<string, unknown>>): string[] {
     return [fields.get('name'), fields.get('fullname'), split].filter((name): name is string => !!name);
 }
 
-async function namesOf(required: Sources & Subject): Promise<Outcome<string[]>> {
+export async function namesOf(required: Sources & Subject): Promise<Outcome<string[]>> {
     const names: string[] = [];
     for (const subjectId of required.subjectIds) {
         const answers = await required.subjects.answers({ context: required.context, subjectId });
@@ -34,7 +34,7 @@ async function namesOf(required: Sources & Subject): Promise<Outcome<string[]>> 
 }
 
 /** A corrected or removed address has no stored text left, so text is matched by its kept digest. */
-async function retiredAddresses(required: Sources & Subject & { active: ReadonlySet<string> }): Promise<Outcome<PersonDetails['retired']>> {
+export async function retiredAddresses(required: Pick<Sources, 'contacts' | 'addressDigest'> & Omit<Subject, 'subjectIds'> & { active: ReadonlySet<string> }): Promise<Outcome<PersonDetails['retired']>> {
     const kept = await required.contacts.retainedDigests({ context: required.context, subjectId: required.subjectId });
     if (!kept.ok) return kept;
     const retired = kept.value.filter(item => !required.active.has(item.identifierDigest) && (item.kind === 'email' || item.kind === 'phone'));

@@ -68,8 +68,14 @@ export function createSqlToolOperationStore(required: { unit: UnitOfWork }): Too
         },
         async archive(input): Promise<Outcome<void>> {
             try {
-                const operation = decode({ payload: JSON.stringify(compactToolOperation(input)), scope: input.context.scope });
+                const { scope } = input.context;
+                const given = decode({ payload: JSON.stringify(compactToolOperation(input)), scope });
                 return await required.unit.transaction<Outcome<void>>({ work: async ({ session }) => {
+                    // The stored ending wins: an erased person may have been removed from it since this copy was loaded.
+                    const ended = await session.query({ text: "SELECT payload FROM server_tool_operations WHERE owner_id=$1 AND workspace_id=$2 AND operation_id=$3 AND status NOT IN ('pending','dispatching')",
+                        values: [scope.ownerId, scope.workspaceId, input.operation.call.operationId] });
+                    const operation = ended.rows[0]
+                        ? compactToolOperation({ operation: decode({ payload: ended.rows[0].payload, scope }) }) : given;
                     await writeSnapshot({ session, context: input.context, operation, status: 'replay' });
                     return { ok: true, value: undefined };
                 } });
