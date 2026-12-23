@@ -79,7 +79,7 @@ jobs:
           name: e2e-build
       - run: tar -xzf e2e-dist.tgz
       - name: Install Chromium and system dependencies
-        timeout-minutes: 8
+        timeout-minutes: 16
         run: bash development/e2e/install-chromium.sh
       - run: node development/e2e/run.mjs --surface web --shard ${{ matrix.shard }}/3 --trace trace.sqlite
       - uses: actions/upload-artifact@v4
@@ -212,7 +212,7 @@ jobs:
         if: steps.key.outputs.present == 'true'
       - name: Install Chromium and system dependencies
         if: steps.key.outputs.present == 'true'
-        timeout-minutes: 8
+        timeout-minutes: 16
         run: bash development/e2e/install-chromium.sh
       - run: pnpm --filter @open-marketing/desktop exec install-electron
         if: steps.key.outputs.present == 'true'
