@@ -381,7 +381,10 @@ it('shows a plain failure for a named plugin while its sibling status is still l
     expect(dialog.getByRole('heading', { name: 'Later account' }).closest('li')?.getAttribute('aria-busy')).toBe('true');
 
     await act(async () => slow.resolve());
-    expect((await dialog.findByLabelText('Access key')).closest('li')?.textContent).toContain('Later account');
+    const key = await dialog.findByLabelText('Access key');
+    expect(key.closest('li')?.textContent).toContain('Later account');
+    // Save waits only for something typed, never for the sibling that failed.
+    fireEvent.change(key, { target: { value: 'fixture-key' } });
     expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Save' }).matches(':disabled')).toBe(false);
     expect(dialog.getByRole('heading', { name: 'Failed account' }).closest('li')).toBe(failedRow);
     expect(dialog.queryByText('API keys could not be loaded.')).toBeNull();

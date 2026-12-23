@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AddonSummary, AssistantSettingsStatus } from '@open-marketing/contracts';
 import { Shell } from '../src/app/shell/Shell.js';
+import { DOCK_OPEN_KEY } from '../src/app/shell/dock-open.hooks.js';
 import { browserRoutes } from '../src/composition/adapters/browser.js';
 import { createChatSession } from '../src/features/chat-run/index.js';
 import { createNavigationController } from '../src/features/navigate/index.js';
@@ -32,6 +33,8 @@ const runtimes: Runtime[] = [
 const disposed: (() => void)[] = [];
 afterEach(() => {
   cleanup();
+  // An earlier case's open dock must not carry over to the next one.
+  sessionStorage.removeItem(DOCK_OPEN_KEY);
   for (const dispose of disposed.splice(0)) dispose();
   window.history.replaceState(null, '', '#workspaces');
 });
