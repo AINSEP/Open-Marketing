@@ -40,12 +40,15 @@ export async function connectPdf(connection: PieceConnection) {
     };
 }
 
+/** Page counts survive leaving the page; library ids are unique and a file's pages never change. */
+const countedPages = new Map<string, number>();
+
 function pdfPorts({ changed, ...connection }: PieceConnection & { scope: PieceScope; changed: ReturnType<typeof librarySignals> }) {
     const viewChanged = librarySignals();
     const state = { current: initialPdfView };
     const counts = pdfPageCounts({
         inspect: ({ id }) => readOfficePiece({ ...connection, name: 'pdf.inspect', input: { id } }),
-        counted: changed.emit, signal: connection.signal,
+        counted: changed.emit, signal: connection.signal, known: countedPages,
     });
     const pdf = pdfBridge({ connection, changed, viewChanged, state, counts });
     return { pdf, library: { onChanged: changed.listen }, ui: {
@@ -133,27 +136,31 @@ const pageCount = z.object({ pageCount: z.number().int().positive() });
 
 /**
  * Library listings carry no page count, so each PDF is inspected once, a few at a time, after the list is shown.
- * Counts are kept by id because page edits always save a new file. A PDF that can't be read stays unknown.
+ * Counts are kept by id because page edits always save a new file, so `known` can outlive one page mount.
+ * A PDF that can't be read stays unknown until the next mount. The list is refreshed once, when all are
+ * counted: each refresh reads the whole Library again.
  */
-export function pdfPageCounts({ inspect, counted, signal }: {
-    inspect(input: { id: string }): Promise<unknown>; counted(): void; signal: AbortSignal;
+export function pdfPageCounts({ inspect, counted, signal, known = new Map() }: {
+    inspect(input: { id: string }): Promise<unknown>; counted(): void; signal: AbortSignal; known?: Map<string, number>;
 }) {
-    const known = new Map<string, number | null>();
+    const tried = new Set<string>();
     const count = async ({ id }: { id: string }) => {
         const result = pageCount.safeParse(await inspect({ id }).catch(() => undefined));
         if (result.success) known.set(id, result.data.pageCount);
         return result.success;
     };
     const countAll = async ({ files }: { files: { id: string }[] }) => {
+        let found = false;
         for (let start = 0; start < files.length && !signal.aborted; start += 4) {
-            const found = await Promise.all(files.slice(start, start + 4).map(count));
-            if (found.includes(true) && !signal.aborted) counted();
+            const batch = await Promise.all(files.slice(start, start + 4).map(count));
+            found ||= batch.includes(true);
         }
+        if (found && !signal.aborted) counted();
     };
     return {
         fill<File extends { id: string; pages: number | null }>({ files }: { files: File[] }): File[] {
-            const missing = files.filter(({ id }) => !known.has(id));
-            for (const { id } of missing) known.set(id, null);
+            const missing = files.filter(({ id }) => !known.has(id) && !tried.has(id));
+            for (const { id } of missing) tried.add(id);
             void countAll({ files: missing });
             return files.map(file => ({ ...file, pages: known.get(file.id) ?? file.pages }));
         },
