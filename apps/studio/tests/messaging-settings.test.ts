@@ -29,3 +29,16 @@ it('shows the connected email sender and the separate opt-out setup for SMS and 
   expect(within(chat).getByText('No opt-out address is available for this sender.').textContent).toBe('No opt-out address is available for this sender.');
   expect(screen.getByRole('link', { name: 'Open Forms' }).getAttribute('href')).toBe('#/settings/forms');
 });
+
+it('says the mail provider did not load and offers Try again instead of an empty form', async () => {
+  const { runtime } = testRuntime();
+  const sample = createSampleStudioApi({ runtime });
+  const api: StudioApiPort = { ...sample, addons: { ...sample.addons!,
+    async mailProviderSettings() { return { ok: false, error: { code: 'unavailable', message: 'Down', retryable: true } }; },
+  } };
+  render(createElement(MessagingSettings, { api, runtime }));
+  const card = within(await screen.findByRole('region', { name: 'Mail provider' }));
+  expect((await card.findByRole('alert')).textContent).toBe('Could not load the mail provider.');
+  expect(card.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  expect(card.queryByRole('textbox', { name: 'From address' })).toBeNull();
+});

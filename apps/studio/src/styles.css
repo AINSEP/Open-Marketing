@@ -661,6 +661,7 @@ select.jini-select.jini-input {
 .integration-status { display:inline-flex; align-self:flex-start; border:1px solid var(--jini-panel-border); border-radius:var(--jini-radius-pill); padding:3px 8px; font-size:var(--jini-font-size-xs); color:var(--jini-panel-muted) }
 .mail-provider-fields { display:grid; justify-items:start; gap:var(--jini-space-3) }
 .mail-provider-fields > :not(p, button) { justify-self:stretch }
+.messaging-card > a { display:inline-block; margin-block:var(--jini-space-2); color:var(--jini-link); text-decoration:underline }
 .integration-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px }
 .integration-actions a { color:var(--jini-link); text-decoration:underline; min-height:34px; display:inline-flex; align-items:center }
 .settings-card details { margin-top:12px }

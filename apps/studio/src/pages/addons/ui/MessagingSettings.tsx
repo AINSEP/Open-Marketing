@@ -1,6 +1,6 @@
-import { Button, Notice, Spinner } from '@jini-ai/ui-kit/react';
+import { Button, Spinner } from '@jini-ai/ui-kit/react';
 import { useT } from '@jini-ai/ui';
-import { RetryButton } from '../../../shared/ui/RetryButton.js';
+import { LoadFailure } from '../../../shared/ui/LoadFailure.js';
 import { MailProviderCard } from './IntegrationsPage.js';
 import { useMailProvider, type IntegrationsPageProps } from '../model/integrations.hooks.js';
 import type { MessageConnection } from '../model/message-composer.hooks.js';
@@ -11,21 +11,21 @@ export function MessagingSettings(props: IntegrationsPageProps) {
   const mail = useMailProvider(props);
   const messaging = useMessagingSenders(props);
   return <>
-    <section className="settings-card" aria-label={t('Email sender')}>
+    <section className="settings-card messaging-card" aria-label={t('Email sender')}>
       <h2>{t('Email sender')}</h2>
       <p>{t('Choose the address that sends your workspace emails.')}</p>
       <MailProviderCard mail={mail} showEmpty embedded />
       <a href="#/addons/agent-plugins">{t('Manage sender connections')}</a>
     </section>
-    <section className="settings-card" aria-label={t('Consent and opt-outs')}>
+    <section className="settings-card messaging-card" aria-label={t('Consent and opt-outs')}>
       <h2>{t('Consent and opt-outs')}</h2>
       <p>{t('Ask each person if they want marketing messages on that channel. Open Marketing checks their saved permission before sending SMS or WhatsApp messages and blocks messages when someone opts out.')}</p>
       <a href="#/settings/forms">{t('Open Forms')}</a>
     </section>
-    <section className="settings-card" aria-label={t('SMS and WhatsApp senders')}>
+    <section className="settings-card messaging-card" aria-label={t('SMS and WhatsApp senders')}>
       <h2>{t('SMS and WhatsApp senders')}</h2>
       {messaging.loading && <Spinner label={t('Loading senders…')} />}
-      {messaging.error && <><Notice tone="danger">{t('Could not load SMS and WhatsApp senders.')}</Notice><RetryButton onRetry={messaging.retry} /></>}
+      {messaging.error && <LoadFailure message={t('Could not load SMS and WhatsApp senders.')} onRetry={messaging.retry} />}
       {!messaging.loading && !messaging.error && !messaging.senders.length && <p>{t('No SMS or WhatsApp senders are connected.')}</p>}
       {messaging.senders.map(renderSender)}
     </section>

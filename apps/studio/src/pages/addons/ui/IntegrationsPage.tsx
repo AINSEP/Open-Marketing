@@ -12,6 +12,7 @@ import { ConversionGrants } from './ConversionGrants.js';
 import { DraftsAndReviews } from './DraftsAndReviews.js';
 import { MessageComposer } from './MessageComposer.js';
 import { PluginLogo } from '../../../shared/ui/index.js';
+import { LoadFailure } from '../../../shared/ui/LoadFailure.js';
 import type { PluginLogoAsset } from '../../../shared/ui/plugin-logo.rules.js';
 
 /** Advanced tools and saved mail selection are composed into Agent Plugins. */
@@ -44,17 +45,23 @@ export function MailProviderCard({ mail, showEmpty, embedded }: { mail: ReturnTy
   if (!showEmpty && !mail.hasSavedSettings && !mail.settings?.candidates.length) return null;
   // Inside the Email sender card it is a plain group: no second card, and no heading repeating the field label.
   return <section className={embedded ? 'mail-provider-fields' : 'settings-card mail-provider-fields'} aria-label={t('Mail provider')} {...agentHandle({ handle: 'mail-provider' }, { label: t('Mail provider'), role: 'region' })}>{!embedded && <h2>{t('Mail provider')}</h2>}
+    {mail.loadFailed ? <LoadFailure message={t('Could not load the mail provider.')} onRetry={mail.refresh} /> : <MailProviderFields mail={mail} />}
+  </section>;
+}
+function MailProviderFields({ mail }: { mail: ReturnType<typeof useMailProvider> }) {
+  const t = useT();
+  return <>
     <Select className="jini-input" label={t('Mail provider')} agentHandle={false} value={mail.selected} onValueChange={mail.change} disabled={mail.busy || !mail.settings}
       options={[{ value: '', label: t('None') }, ...mail.options]} />
     <TextField label={t('From address')} type="email" value={mail.alertFrom} onValueChange={mail.changeFrom} placeholder={t('Default from plugin')}
       ref={applyMailFromLimit} attrs={{ 'aria-describedby': 'mail-from-hint' }} disabled={mail.busy || !mail.settings} />
     <p id="mail-from-hint" className="muted">{t('Default from plugin when empty.')}</p>
-    <Button onPress={mail.resetFrom} disabled={mail.busy || !mail.settings}>{t('Use plugin default')}</Button>
+    <Button variant="secondary" onPress={mail.resetFrom} disabled={mail.busy || !mail.settings}>{t('Use plugin default')}</Button>
     <div className="integration-actions"><Button onPress={mail.save} disabled={mail.busy || !mail.canSave}>{t('Save mail provider')}</Button>
-      <Button onPress={mail.refresh} disabled={mail.busy}>{t('Refresh mail providers')}</Button></div>
+      <Button variant="secondary" onPress={mail.refresh} disabled={mail.busy}>{t('Refresh mail providers')}</Button></div>
     <AddonApproval operation={mail.operation} />
     {mail.status && <p role="status">{mail.status}</p>}
-  </section>;
+  </>;
 }
 /** Narrow list-render ABI; no credential fields exist in the list contract. */
 function renderConnection(logo: PluginLogoAsset | undefined, row: ConnectionRowProps) { return <ConnectionRow key={row.connection.connectionId} {...row} logo={logo} />; }
