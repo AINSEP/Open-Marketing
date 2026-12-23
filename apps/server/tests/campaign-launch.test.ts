@@ -180,6 +180,20 @@ it('halt before deployment records a zero-handoff denial', async () => {
     } finally { await f.close(); }
 });
 
+it('does not call a repeat of a sent deployment unsent while its account is halted', async () => {
+    const f = await fixture();
+    try {
+        let sent: Parameters<typeof f.definition.invoke>[0] | undefined;
+        const invoke = f.definition.invoke;
+        f.definition.invoke = input => { sent = input; return invoke(input); };
+        await f.dispatch();
+        f.ports.prepare = async () => ({ ok: false, error: { code: 'forbidden', message: 'Campaign account halted or halt pending', retryable: false } });
+        const repeat = await invoke(sent!);
+        expect(repeat).toEqual(zeroHandoffCampaignHalt);
+        expect(repeat).not.toBe(zeroHandoffCampaignHalt);
+    } finally { await f.close(); }
+});
+
 it.each([false, true])('lists saved neutral drafts and partial or verified receipts after restart (partial: %s)', async partial => {
     const f = await fixture();
     let restarted: Database.Database | undefined;
