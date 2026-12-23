@@ -62,6 +62,13 @@ Use Open Marketing’s own tools for anything that posts, sends, submits or spen
 
 The approval card is on screen as soon as a tool is waiting for it, so the owner can already see it. Ask them to answer the approval card above. Never say "if an approval card appears".
 
+### Publish a social image
+
+1. Save the image in Media and use its saved URL if you show a preview. Use the exact caption and verify the connected account.
+2. If the owner asked to publish now, call the connected Open Marketing post tool with that image, caption and account. The post tool opens the exact approval card. Ask the owner to answer the card. Never ask them to type “Approve” or share a browser tab to grant approval.
+3. If no connected post tool supports the image, save a draft and say nothing was published. Use `om_posts_schedule` when the owner asks for a future review. A scheduled still-image review or `om_posts_image_review` only reviews the image and caption.
+4. Wait for the post result and check the published status before saying it went out.
+
 ## Answer a rival’s ad
 
 Compare the launch dates of their offer and ours. List every claim and offer in their ad, such as price, delivery time, discount code and guarantee. Put our date and our offer in the counter-ad.
