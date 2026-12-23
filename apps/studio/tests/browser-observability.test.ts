@@ -148,10 +148,10 @@ it('sends a finished page open after five seconds, and one left too early as abo
 
 it('records a timed out call as a timeout and a left one as aborted', () => {
   const { spans, observability } = setup();
-  const end = (error: unknown) => observability.trackOutboundCall({ method: 'GET', url: 'http://localhost/api/item' }).end({ error });
-  end(new DOMException('left', 'AbortError'));
-  end(new DOMException('slow', 'TimeoutError'));
-  end('timeout');
+  const end = (ended: { error: unknown }) => observability.trackOutboundCall({ method: 'GET', url: 'http://localhost/api/item' }).end(ended);
+  end({ error: new DOMException('left', 'AbortError') });
+  end({ error: new DOMException('slow', 'TimeoutError') });
+  end({ error: 'timeout' });
   observability.flush();
   expect(spans.map(span => span.outcome)).toEqual(['aborted', 'timeout', 'timeout']);
 });
