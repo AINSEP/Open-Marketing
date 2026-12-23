@@ -1,6 +1,6 @@
 {
   "id": "60-scheduler",
-  "why": "Create, change, pause, resume and cancel schedules through the assistant.",
+  "why": "Create, change, pause, resume and delete schedules through the assistant, and refuse to stop a run that is not going.",
   "guards": "Synthetic reminders in a disposable workspace. Nothing is posted, sent or spent.",
   "surfaces": [
     "web"
@@ -31,7 +31,7 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Remind me on January 8, 2027 at 9:00 UTC to send the invoice. Then rename my weekly review to Monday review, pause and resume it, show its history and delete it.",
+      "text": "Remind me on January 8, 2027 at 9:00 UTC to send the invoice. Then rename my weekly review to Monday review, pause and resume it, show its history, stop its run if one is still going, and delete it.",
       "decisions": [{
         "choice": "allow", "exact": true,
         "card": {
@@ -147,6 +147,22 @@
         {
           "name": "execute_delegated_tool",
           "input": {
+            "toolId": "om_scheduler_cancel",
+            "input": {
+              "id": "{{weekly.saved.id}}",
+              "runId": "no-such-run"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_scheduler_cancel",
+      "resultIncludes": ["ROUTINE_RUN_NOT_ACTIVE"],
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
             "toolId": "om_scheduler_delete",
             "input": {
               "id": "{{weekly.saved.id}}"
@@ -170,7 +186,7 @@
     {
       "after": "om_scheduler_list",
       "text": [
-        "I set the invoice reminder and cancelled the Monday review."
+        "I set the invoice reminder and deleted the Monday review. It had no run going to stop."
       ]
     }
   ],
@@ -237,6 +253,19 @@
         },
         "receipt": {
           "status": "completed"
+        }
+      },
+      {
+        "name": "om_scheduler_cancel",
+        "input": {
+          "id": "{{weekly.saved.id}}",
+          "runId": "no-such-run"
+        },
+        "result": {
+          "status": "failed",
+          "error": {
+            "code": "invalid_input"
+          }
         }
       },
       {
