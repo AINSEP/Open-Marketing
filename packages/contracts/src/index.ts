@@ -60,8 +60,8 @@ export type { AssistantProvider, AssistantUsage, ModelProtocol } from './api/ind
 export { cliSessionRefSchema, cliSessionSchema, type CliSession } from './api/index.js';
 export { modelProviderSchema } from './addons/index.js';
 export type { ModelProvider } from './addons/index.js';
-export { metricGrainSchema, metricValuesSchema, metricMappingSchema, metricBatchSchema, ratioResultSchema, deriveMetricRatios, decimalToMicros } from './metrics/index.js';
-export type { MetricGrain, MetricValues, MetricMapping, MetricBatch, RatioResult, MetricRatios } from './metrics/index.js';
+export { metricGrainSchema, metricValuesSchema, metricMappingSchema, metricBatchSchema, ratioResultSchema, deriveMetricRatios, decimalToMicros, syncProblemSchema, syncProblemListSchema } from './metrics/index.js';
+export type { MetricGrain, MetricValues, MetricMapping, MetricBatch, RatioResult, MetricRatios, SyncProblem } from './metrics/index.js';
 export { adChoicesInputSchema, adChoicesOutputSchema, leadSubmissionsInputSchema, leadFormsListOutputSchema, leadSubmissionsOutputSchema, campaignValidateInputSchema, campaignValidateOutputSchema, campaignValidationEvidenceSchema, capabilityIdSchema, capabilityCatalog, reportMetricsInputSchema, campaignStatusInputSchema, campaignStatusOutputSchema, trackingDestinationUrlSchema, trackingTagInputSchema, trackingTagOutputSchema, effectiveCapabilityEffects, pluginConfigurationSchema, pluginConnectionConfigurationSchema } from './capabilities/index.js';
 export type { CampaignValidateOutput, CampaignValidationEvidence, CapabilityId, CallableCapabilityId, CapabilityInput, CapabilityOutput, PluginCapability, PluginCapabilityDependencies, PluginCapabilities, PluginCapabilitiesFactory, PluginConfiguration, PluginConnectionConfiguration, ReportMetricsInput, CampaignStatusOutput, TrackingTagInput, TrackingTagOutput } from './capabilities/index.js';
 export { campaignKeySchema, encodeCampaignKey, parseCampaignKey, approverRefSchema, dispatchDecisionSchema, serviceContextSchema, parseExactIntegerJson, canonicalizeArguments, secretFieldName } from './values/index.js';
