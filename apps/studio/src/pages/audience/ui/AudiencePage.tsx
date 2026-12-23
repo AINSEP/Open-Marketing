@@ -158,8 +158,7 @@ function SendFields({ send }: { send: ReturnType<typeof useSendTarget> }) {
       text={{ label: t('Ad account'), numberLabel: t('Ad account number'), choose: t('Choose an ad account'), loading: t('Loading…'),
         failed: t('The list could not be loaded. Type the number instead.'), empty: t('The list is empty. Type the number instead.'),
         shortened: t('The list is shortened. If yours is missing, type its number.') }} />
-    <AccountCheck check={send.accountCheck} accountId={send.accountId} text={{ checking: t('Loading…'), missing: t('This sign-in cannot find that account. Check the number.'),
-      failed: t('The account could not be checked.'), found: ({ name }) => t('Account found: {name}', { name }) }} />
+    <AccountCheck check={send.accountCheck} accountId={send.accountId} translate={t} />
     <AdChoiceField choices={send.audiences} value={send.audienceId} change={send.changeAudience} name="audienceId" required className="jini-input"
       agentHandle="audience-send-audience" hintId="audience-id-help" translate={t}
       hint={t('Find it in your ad platform’s audience list, next to the audience or in its details.')}

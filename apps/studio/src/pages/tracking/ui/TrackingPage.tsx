@@ -109,8 +109,7 @@ function CampaignKeyFields({ index, tracking }: { index: number; tracking: Track
         text={{ label: t("Ad account"), numberLabel: t("Ad account number"), choose: t("Choose an ad account"), loading: t("Loading…"),
           failed: t("The list could not be loaded. Type the number instead."), empty: t("The list is empty. Type the number instead."),
           shortened: t("The list is shortened. If yours is missing, type its number.") }} />
-      <AccountCheck check={choices.accountCheck} accountId={value.accountId} text={{ checking: t('Loading…'), missing: t('This sign-in cannot find that account. Check the number.'),
-        failed: t('The account could not be checked.'), found: ({ name }) => t('Account found: {name}', { name }) }} />
+      <AccountCheck check={choices.accountCheck} accountId={value.accountId} translate={t} />
       <AdChoiceField choices={choices.campaigns} value={value.vendorCampaignId} change={tracking.keyChanges[index]!.vendorCampaignId}
         agentHandle={"tracking-vendorCampaignId-" + index} hintId={help} translate={t}
         hint={t("Find it in your ad platform’s campaign list, next to the campaign or in its details.")}

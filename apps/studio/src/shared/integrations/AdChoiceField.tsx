@@ -3,7 +3,7 @@ import type { ChangeEvent, ReactNode } from 'react';
 import { Select } from '@jini-ai/ui/admin-widgets';
 import type { SelectProps } from '@jini-ai/ui/admin-widgets';
 import { selectChange } from '../ui/select-change.js';
-import type { AdChoices } from './ad-choices.hooks.js';
+import { accountCheckSentence, type AdChoices, type Translate } from './ad-choices.hooks.js';
 import { keepSelected, type NamedOption } from './ad-connections.hooks.js';
 
 export type AdChoiceText = { label: string; numberLabel: string; choose: string; loading: string; failed: string; empty: string; shortened: string };
@@ -54,18 +54,8 @@ function ListedChoice({ choices, value, change, text, hintId, agentHandle, name,
   </>;
 }
 
-export type AccountCheckText = { checking: string; found(input: { name: string }): string; missing: string; failed: string };
-
-function checkSentence({ check, accountId, text }: { check: AdChoices; accountId: string; text: AccountCheckText }): string {
-  if (check.status === 'idle') return '';
-  if (check.status === 'loading') return text.checking;
-  if (check.status === 'failed') return check.reason ?? text.failed;
-  const found = check.items.find(item => item.id === accountId);
-  return found ? text.found({ name: found.label }) : text.missing;
-}
-
 /** Says whether a typed account ID works, or why not. */
-export function AccountCheck({ check, accountId, text }: { check: AdChoices; accountId: string; text: AccountCheckText }) {
-  const sentence = checkSentence({ check, accountId, text });
+export function AccountCheck(props: { check: AdChoices; accountId: string; translate: Translate }) {
+  const sentence = accountCheckSentence(props);
   return sentence ? <p className="measure-help" role="status">{sentence}</p> : null;
 }

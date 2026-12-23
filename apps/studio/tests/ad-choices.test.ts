@@ -81,24 +81,31 @@ describe('choosing by name', () => {
 });
 
 describe('checking a typed account ID', () => {
-  const checkText = { checking: 'Loading…', missing: 'Not found.', failed: 'Not checked.', found: ({ name }: { name: string }) => 'Found: ' + name };
-  const check = (state: AdChoices, accountId: string) => render(createElement(AccountCheck, { check: state, accountId, text: checkText }));
+  const check = (state: AdChoices, accountId: string) => render(createElement(AccountCheck, { check: state, accountId,
+    translate: (key: string, params?: Record<string, string>) => key.replace('{name}', params?.name ?? '') }));
+  const refused = (code: 'invalid_input' | 'unavailable') => apiWith(vi.fn(async () => ({ ok: false as const,
+    error: { code, message: 'Enter the advertiser ID.', retryable: false } })));
+  const asked = { ...query, accountId: '9' };
 
   it('names the account for a right ID', () => {
     check({ status: 'ready', items: list.items, hasMore: false }, '42');
-    expect(screen.getByRole('status').textContent).toBe('Found: Main account');
+    expect(screen.getByRole('status').textContent).toBe('Account found: Main account');
   });
-  it('keeps what the platform said for a wrong ID and shows it above the field', async () => {
-    const host = testRuntime();
-    const tool = vi.fn(async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Enter the advertiser ID.', retryable: false } }));
-    const asked = { ...query, accountId: '9' };
-    expect(await readAdChoices({ api: apiWith(tool), runtime: host.runtime, query: asked })).toEqual({ reason: 'Enter the advertiser ID.' });
+  it('says a wrong ID is not found', () => {
+    check({ status: 'ready', items: [], hasMore: false }, '9');
+    expect(screen.getByRole('status').textContent).toBe('This sign-in cannot find that account. Check the number.');
+  });
+  it('shows the instruction from account discovery above the field', async () => {
+    expect(await readAdChoices({ api: refused('invalid_input'), runtime: testRuntime().runtime, query: asked }))
+      .toEqual({ reason: 'Enter the advertiser ID.' });
     show({ status: 'failed', items: [], hasMore: false, reason: 'Enter the advertiser ID.' });
     expect(screen.getByText('Enter the advertiser ID.')).toBeTruthy();
     expect(screen.queryByText(text.failed)).toBeNull();
-    cleanup();
-    check({ status: 'ready', items: [], hasMore: false }, '9');
-    expect(screen.getByRole('status').textContent).toBe(checkText.missing);
+  });
+  it('keeps any other failure message to itself and uses the translated sentence', async () => {
+    expect(await readAdChoices({ api: refused('unavailable'), runtime: testRuntime().runtime, query: asked })).toBeNull();
+    check({ status: 'failed', items: [], hasMore: false }, '9');
+    expect(screen.getByRole('status').textContent).toBe('The account could not be checked.');
   });
   it('says nothing when the platform lists the account', () => {
     check({ status: 'idle', items: [], hasMore: false }, '42');

@@ -6,7 +6,7 @@ import type { StudioApiPort, StudioRuntime } from '../api/index.js';
 
 export type AdChoiceQuery = { pluginId: string; connectionId: string; accountId: string | null; kind: 'account' | 'audience' | 'campaign' };
 export type AdChoiceList = z.infer<typeof adChoicesOutputSchema>;
-/** `reason` is what the platform's plugin said when it could not list or check ad accounts. */
+/** `reason` is what the platform's plugin asked the person to do before it can list or check ad accounts. */
 export type AdChoices = { status: 'idle' | 'loading' | 'failed' | 'ready'; items: AdChoiceList['items']; hasMore: boolean; reason?: string };
 type Refusal = { reason: string };
 type Answer = AdChoiceList | Refusal | null;
@@ -23,7 +23,8 @@ const caches = new WeakMap<StudioApiPort, Map<string, { at: number; list: Promis
 async function callChoices({ api, runtime, query, signal }: Read & { signal: AbortSignal }): Promise<Answer> {
   const result = await api.tool?.({ call: { name: 'om_ad_choices', operationId: runtime.ids.next({}), input: query }, signal });
   if (!result) return null;
-  if (!result.ok) return query.kind === 'account' ? { reason: result.error.message } : null;
+  // Only invalid_input is written for the person; other messages are for developers and get the translated sentence.
+  if (!result.ok) return query.kind === 'account' && result.error.code === 'invalid_input' ? { reason: result.error.message } : null;
   if (result.value.status !== 'completed') return null;
   return adChoicesOutputSchema.safeParse(result.value.output).data ?? null;
 }
@@ -89,4 +90,15 @@ export function useAccountCheck({ api, runtime, connection, accounts, accountId 
   const unlisted = answered && !accounts.items.some(item => item.id === accountId);
   const query = connection && accountId && unlisted ? { ...connection, accountId, kind: 'account' as const } : null;
   return useAdChoices({ api, runtime, query });
+}
+
+export type Translate = (key: string, params?: Record<string, string>) => string;
+
+/** What to say under a typed account ID; empty when there is nothing to check. */
+export function accountCheckSentence({ check, accountId, translate }: { check: AdChoices; accountId: string; translate: Translate }): string {
+  if (check.status === 'idle') return '';
+  if (check.status === 'loading') return translate('Loading…');
+  if (check.status === 'failed') return check.reason ?? translate('The account could not be checked.');
+  const found = check.items.find(item => item.id === accountId);
+  return found ? translate('Account found: {name}', { name: found.label }) : translate('This sign-in cannot find that account. Check the number.');
 }
