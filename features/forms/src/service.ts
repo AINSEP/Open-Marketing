@@ -76,8 +76,8 @@ export function createFormsService(required: { definitions: FormDefinitionRepoPo
       const rows = unwrap({ outcome: await required.publications.listLatest(input, optional) });
       if (rows.length > publishedFormLimit) return deny({ code: "unavailable", message: "Published forms exceed the listing bound" });
       return { ok: true, value: rows.map(row => {
-        const { slug, publicationId } = requirePublication({ context: input.context, publication: row });
-        return { slug, publicationId };
+        const { slug, publicationId, fields } = requirePublication({ context: input.context, publication: row });
+        return { slug, publicationId, fieldCount: fields.length };
       }) };
     } }); },
     countSubmissions(input, optional) { return formsBoundary<number>({ work: async () => {

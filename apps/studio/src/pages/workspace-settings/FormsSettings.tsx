@@ -26,7 +26,7 @@ type FormRow = ReturnType<typeof useFormsSettings>['rows'][number];
 
 function formKey({ slug }: FormRow) { return slug; }
 function formName({ title }: FormRow) { return title; }
-function fieldCount({ fields }: FormRow) { return fields; }
+function fieldCount({ fieldCount }: FormRow) { return fieldCount; }
 function responseCount({ responseCount }: FormRow) { return responseCount; }
 
 function renderForm(row: FormRow) {

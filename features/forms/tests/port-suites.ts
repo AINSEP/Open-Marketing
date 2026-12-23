@@ -33,6 +33,15 @@ export function formsStorageSuite(required: { name: string; create: () => Fixtur
       expect(await fixture.publications.listLatest({ context })).toEqual({ ok: true, value: [second] });
       expect(await fixture.publications.listLatest({ context: otherContext })).toEqual({ ok: true, value: [] });
     });
+    it("lists more than ten published forms", async () => {
+      for (let index = 1; index <= 12; index += 1) {
+        const form = { ...publication(), publicationId: `form-${index}`, formDefinitionId: `form-${index}`, slug: `form-${index}` };
+        await fixture.prepare({ publication: form });
+        expect(await append({ publication: form })).toMatchObject({ ok: true });
+      }
+      const listed = await fixture.publications.listLatest({ context });
+      expect(listed.ok && listed.value).toHaveLength(12);
+    });
 
     it("hides erased and foreign submissions from point reads and pages", async () => {
       const published = publication();

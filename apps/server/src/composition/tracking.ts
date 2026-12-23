@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { campaignKeySchema, parseBoundary, trackingDestinationUrlSchema as destinationUrl, trackingTagOutputSchema } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, CampaignKey, Outcome, TrackingTagOutput } from '@open-marketing/contracts';
 import { destinationReadinessSchema, webEventInstallSource, type WebEventService } from '@open-marketing/web-events';
-import type { FormsService } from '@open-marketing/forms';
+import { publishedFormLimit, type FormsService } from '@open-marketing/forms';
 import type { AccountBindingLookupPort } from '@open-marketing/workspaces';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { localFailure } from './local-auth.js';
@@ -21,7 +21,7 @@ const testQuery = z.string().min(1).max(1024).regex(/^(?:[A-Za-z0-9_.~!$&()*+,;=
 export const trackingReadinessInputSchema = z.strictObject({ destinationUrl: destinationUrl.max(2048).describe('Landing page URL where the consented tracking will run.'), fallbackSlug: formSlug.optional().describe('Slug of an already published fallback form.'), testQuery: testQuery.optional().describe('Exact encoded query string for the read-only form test link.') });
 const publishedFormSchema = z.strictObject({ slug: formSlug, publicationId: z.string().max(256), url: destinationUrl });
 export const trackingReadinessOutputSchema = destinationReadinessSchema.extend({ fallbackUrl: destinationUrl.nullable(),
-    publishedForms: publishedFormSchema.array().max(10), testUrl: destinationUrl.nullable() });
+    publishedForms: publishedFormSchema.array().max(publishedFormLimit), testUrl: destinationUrl.nullable() });
 const publicOriginSchema = destinationUrl.refine(value => {
     const url = new URL(value);
     return url.pathname === '/' && !url.search && !url.hash;
@@ -72,7 +72,7 @@ async function publishedFallback(input: Pick<Dependencies, 'forms' | 'publicOrig
     const published = await input.forms.listPublished({ context: input.context, preferredSlug: input.fallbackSlug }, options);
     if (!published.ok) return published;
     const publishedForms = published.value.filter(form => formSlug.safeParse(form.slug).success)
-        .map(form => ({ ...form, url: origin.data + '/f/' + form.slug }));
+        .map(({ slug, publicationId }) => ({ slug, publicationId, url: origin.data + '/f/' + slug }));
     const selected = input.fallbackSlug ? publishedForms.find(form => form.slug === input.fallbackSlug)
         : publishedForms.length === 1 ? publishedForms[0] : undefined;
     const fallbackUrl = selected?.url ?? null;
