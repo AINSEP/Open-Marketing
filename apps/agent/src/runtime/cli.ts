@@ -1,3 +1,4 @@
+import type { CliFailure } from '@open-marketing/contracts';
 import { attachmentPrompt, studioDrawingPrompt, studioScreenPrompt, workspaceTimePrompt } from './model.js';
 /** Native CLI transport for OM's existing run owner. Jini owns argv, parsing and process cleanup. */
 import { z } from 'zod';
@@ -21,7 +22,7 @@ import { replyGuidance } from './reply-language.js';
 import { nativeBrowserGuidance, nativeBrowserOptions, supportsNativeBrowserExtension } from './cli-browser.js';
 import type { AttachmentFiles } from './cli-attachments.js';
 import { executeNativeAttempt } from './cli-attempt.js';
-import type { CliProgress } from './cli-attempt.js';
+import type { CliAttemptProgress } from './cli-attempt.js';
 import { nativeProcessFailure, redactedErrorText, type Failed } from './cli-failure.js';
 import { nativePrompt, nativeSessionKey } from './cli-session.js';
 import { cliStdioEnvironment, type CliStdioRegistration } from './cli-stdio-registration.js';
@@ -265,9 +266,9 @@ type NativeTurn = { deps: Dependencies; input: CliInput; launches: CliLaunchAudi
 type NativeAttempt = NativeTurn & { runId: string; cwd: string; launch: CliLaunch; browser: ReturnType<typeof nativeBrowserOptions>; sessionKey: string;
  attachments?: Awaited<ReturnType<typeof prepareCliAttachments>>; resume?: CliSession; exactSecrets: string[] };
 
-function traceCli({ input, deps, outcome }: NativeTurn & { outcome: CliProgress }): void {
+function traceCli({ input, deps, outcome, detail }: NativeTurn & CliAttemptProgress): void {
  const { correlationId, traceId } = input.run.context;
- try { deps.observer?.observe({ operation: 'agent.cli.progress', outcome, correlationId, traceId, runId: input.run.runId }); }
+ try { deps.observer?.observe({ operation: 'agent.cli.progress', outcome, correlationId, traceId, runId: input.run.runId, ...(detail ? { vendorMessage: detail } : {}) }); }
  catch { /* Diagnostics cannot change execution or tool authority. */ }
 }
 
@@ -291,7 +292,7 @@ async function executeNative(required: NativeTurn): Promise<CliSession | undefin
    const native = { ...attempt, runId, resume, exactSecrets };
    return executeNativeAttempt({
     input, runId, resume, exactSecrets, detail: process.detail, lifecycle: deps.lifecycle, prepareBridge: deps.prepareBridge,
-    trace: ({ outcome }) => traceCli({ ...required, outcome }),
+    trace: event => traceCli({ ...required, ...event }),
     async launch({ bridge, failed, signal }) {
      exactSecrets.push(bridge.token);
      return deps.executors.launch({ ...native, bridge, failed, signal, process });
@@ -300,18 +301,18 @@ async function executeNative(required: NativeTurn): Promise<CliSession | undefin
   };
   const first = await runAttempt({ runId: input.run.runId, resume });
   if (!first.retry) return first.session;
-  return await retryNative({ runAttempt, runId: input.run.runId, detail: first.detail });
+  return await retryNative({ runAttempt, runId: input.run.runId, prior: first });
  } finally { await attachments?.close(); }
 }
 
-async function retryNative({ runAttempt, runId, detail }: { runAttempt: (input: { runId: string; resume?: CliSession }) => ReturnType<typeof executeNativeAttempt>; runId: string; detail?: string }): Promise<CliSession | undefined> {
+async function retryNative({ runAttempt, runId, prior }: { runAttempt: (input: { runId: string; resume?: CliSession }) => ReturnType<typeof executeNativeAttempt>; runId: string; prior: { detail?: string; category?: CliFailure['category'] } }): Promise<CliSession | undefined> {
  try {
   const fresh = await runAttempt({ runId: runId + ':fresh' });
   return fresh.retry ? undefined : fresh.session;
  } catch (error) {
-  if (!detail) throw error;
+  if (!prior.detail) throw error;
   const failure = cliFailureSchema.safeParse(error);
-  throw { code: 'unavailable', category: 'cli_failed', ...failure.data, detail };
+  throw { code: 'unavailable', ...failure.data, category: prior.category ?? failure.data?.category ?? 'cli_failed', detail: prior.detail };
  }
 }
 

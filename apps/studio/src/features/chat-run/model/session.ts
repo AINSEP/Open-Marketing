@@ -344,8 +344,9 @@ export function createChatSession(required: Dependencies): ChatSession {
       case "text_delta": {
         const id = input.run.receipt.runId + '-reply';
         const prior = state.messages.find(message => message.id === id)?.text ?? '';
-        if (prior.length + payload.text.length > 65536) throw new Error('Assistant message bound exceeded');
-        update({ messages: mergeMessage({ messages: state.messages, message: { id, role: 'assistant', text: prior + payload.text } }) });
+        const combined = prior + payload.text;
+        const text = combined.length > 65_536 ? combined.slice(0, 65_536).replace(/[\uD800-\uDBFF]$/u, '') : combined;
+        update({ messages: mergeMessage({ messages: state.messages, message: { id, role: 'assistant', text } }) });
         return;
       }
       case "tool_requested": update({ tools: [...state.tools.filter(tool => tool.operationId !== payload.call.operationId), { operationId: payload.call.operationId, name: payload.call.name, status: 'running' as const }].slice(-100) }); return;

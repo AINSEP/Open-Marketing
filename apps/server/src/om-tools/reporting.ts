@@ -61,7 +61,7 @@ export function reportingDefinitions(required: { reporting?: OmFeatureServices['
     if (!service) return [];
     return [
         savedResultsDefinition({ reporting: service }),
-        ...(service.defaultAccount ? [serviceDefinition({ name: 'om_measure_account_default', schema: z.strictObject({}), policy: 'read',
+        ...(service.defaultAccount ? [{ ...serviceDefinition({ name: 'om_measure_account_default', schema: z.strictObject({}), policy: 'read',
             capability: `Find the single connected account eligible for default reporting.
 Use when: You have no selected reporting account or want to discover its name and IDs.
 Don't use when: You already know which account to read — use om_measure_results instead.
@@ -69,7 +69,9 @@ Arguments: The active workspace determines eligible reporting accounts.
 Returns: A default account result if there is exactly one eligible binding. Use its IDs in the reporting query.
 Side effects: None; read-only.
 Fails when: The lookup is cancelled (cancelled) or the connected reporting inventory cannot be read`,
-            invoke: ({ context, signal }) => service.defaultAccount!({ context }, { signal }) })] : []),
+            invoke: ({ context, signal }) => service.defaultAccount!({ context }, { signal }) }),
+            search: { keywords: ['default reporting account', 'selected ad reporting account', 'metrics account'],
+                queries: ['Which ad account is selected by default for reporting?'] } }] : []),
         { ...serviceDefinition({ name: 'om_measure_refresh', capability: `Queue a refresh of advertising metrics from the platform.
 Use when: You need newer observations in Open Marketing for a particular account and date range.
 Don't use when: You only want to read numbers already saved — use om_measure_results instead.

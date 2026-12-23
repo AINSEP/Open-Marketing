@@ -483,8 +483,10 @@ async function projectMessage(required: { deps: Dependencies; context: CallConte
  const store = required.deps.conversations.store(required);
  const saved = await required.deps.durable.find({ runId: required.row.run_id, principalId: required.context.scope.ownerId }, {});
  if (!saved) throw new Error('Missing accepted assistant turn');
- const content = saved.message.content + deltaText({ event: required.event });
- if (content.length > 65536) throw new Error('Assistant message bound exceeded');
+ // Current agents append a localized cutoff notice within the message bound.
+ // Clamp older agents' output too so an overlong delta cannot roll back its event or the turn.
+ const combined = saved.message.content + deltaText({ event: required.event });
+ const content = combined.length > 65_536 ? combined.slice(0, 65_536).replace(/[\uD800-\uDBFF]$/u, '') : combined;
  const usage = await runUsage(required);
  if (!usage.ok) throw new Error('Model usage storage unavailable');
  const durationMs = Math.max(0, required.deps.clock.now({}) - (saved.message.startedAt ?? saved.message.createdAt ?? required.deps.clock.now({})));
