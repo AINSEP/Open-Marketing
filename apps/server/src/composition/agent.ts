@@ -131,6 +131,7 @@ export function createNodeAgentEffects(required: { projectRoot: string; stateRoo
                 cwd: directory, env: { ...hostEnvironment, OM_MODE: 'local-sandbox', OM_AGENT_SERVER_URL: input.serverUrl,
                     OM_AGENT_CODEX_STORE: join(required.stateRoot, 'codex-state'),
                     OM_AGENT_EXTERNAL_DRIVER_DIR: required.externalDriverDirectory,
+                    OM_AGENT_FAULT: agentFault({ env: required.hostEnvironment ?? {} }),
                     OM_AGENT_INSTANCE_ID: input.instanceId, OM_AGENT_CONTROL_TOKEN: input.controlToken, OM_AGENT_GRANT_KEY: input.grantKey },
                 stdio: ['ignore', 'pipe', 'pipe'], shell: false,
             });
@@ -521,6 +522,16 @@ export function createLocalAgent(required: {
             return stopping;
         },
     };
+}
+
+/** The fault that has to happen inside the agent process. `OM_FAULT=agent.runStop:unavailable` makes every
+ * local CLI run stop, in development and test only, so that error state can be shown without a real outage.
+ * @example agentFault({ env: { NODE_ENV: 'development', OM_FAULT: 'agent.runStop:unavailable' } }) // 'run-stop'
+ */
+export function agentFault(required: { env: Readonly<Record<string, string | undefined>> }): 'run-stop' | undefined {
+    const { NODE_ENV: mode, OM_FAULT: faults } = required.env;
+    if (mode !== 'development' && mode !== 'test') return undefined;
+    return faults?.split(',').some(entry => entry.trim().startsWith('agent.runStop:')) ? 'run-stop' : undefined;
 }
 
 /** Project injected host identity through the same schema used by the agent composition. */
