@@ -46,6 +46,26 @@ it('puts calls made while a page opens into the page trace', async () => {
   expect(api.parentSpanId).toBe(opened.traceparent.split('-')[2]);
 });
 
+it('sends one batch at a time while the page stays, reading each answer and without keepalive', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.stubGlobal('requestIdleCallback', undefined);
+  let answer: (value: Response) => void = () => undefined;
+  const send = vi.fn((_url: unknown, _init?: RequestInit) => new Promise<Response>(resolve => { answer = resolve; }));
+  const observability = createStudioObservability({ host: window, send: send as typeof fetch, url: 'http://localhost/spans' });
+  const call = () => observability.trackOutboundCall({ method: 'GET', url: 'http://localhost/api/item' }).end({ statusCode: 200 });
+  call();
+  vi.advanceTimersByTime(1000);
+  call();
+  vi.advanceTimersByTime(60_000);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0]![1]).not.toHaveProperty('keepalive');
+  const first = new Response('{}');
+  answer(first);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(first.bodyUsed).toBe(true);
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
 it('keeps at most 500 spans, dropping the oldest, and survives a failing send', async () => {
   const bodies: string[] = [];
   const observability = createStudioObservability({ host: window, url: 'http://localhost/spans',
