@@ -32,16 +32,22 @@ const lookDeadlineMs = 20_000;
 
 /** Include backend resolution and media saving in the deadline. An explicit wait keeps its own budget. */
 async function boundedLook<T>(input: { request: BrowserLookRequest; work(options: CallOptions): Promise<Outcome<T>> }, options?: CallOptions): Promise<Outcome<T>> {
+  if (options?.signal?.aborted) return browserRefusal({ reason: "stopped" });
   const extra = input.request.op === "wait" ? input.request.timeoutMs : 0;
   const deadline = new AbortController();
   const signal = options?.signal ? AbortSignal.any([options.signal, deadline.signal]) : deadline.signal;
   const expired = Promise.withResolvers<Outcome<T>>();
+  const stopped = () => expired.resolve(browserRefusal({ reason: "stopped" }));
+  options?.signal?.addEventListener("abort", stopped, { once: true });
   const timer = setTimeout(() => {
     expired.resolve({ ok: false, error: { code: "unavailable", message: "browser.look_timeout: The browser took too long. Try a fresh snapshot or list tabs.", retryable: true } });
     deadline.abort();
   }, lookDeadlineMs + extra);
   try { return await Promise.race([expired.promise, input.work({ signal })]); }
-  finally { clearTimeout(timer); }
+  finally {
+    clearTimeout(timer);
+    options?.signal?.removeEventListener("abort", stopped);
+  }
 }
 
 function explainLookConflict({ result }: { result: Extract<Outcome<never>, { ok: false }> }): Outcome<never> {
@@ -175,7 +181,7 @@ export function createBrowserService(required: BrowserServiceDeps) {
 
   /** Reads (read policy). Screenshots always mask the secret fields seen in the last snapshot. */
   function look(input: { context: CallContext; request: BrowserLookRequest }, options?: CallOptions): Promise<Outcome<BrowserLookView>> {
-    return boundedLook({ request: input.request, work: bounded => guarded({ work: call => readLook(input, call) }, bounded) }, options);
+    return guarded({ work: call => boundedLook({ request: input.request, work: bounded => readLook(input, bounded) }, call) }, options);
   }
 
   async function readLook(input: { context: CallContext; request: BrowserLookRequest }, call: CallOptions): Promise<Outcome<BrowserLookView>> {
