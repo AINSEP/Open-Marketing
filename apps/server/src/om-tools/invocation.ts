@@ -66,7 +66,7 @@ export function createToolInvocation(required: {
                 return;
             }
             const run = () => invokeDefinition({ ...input, context });
-            const result = await (required.trace ? required.trace({ context, name: 'server.tool.call', run }) : run());
+            const result = await (required.trace ? required.trace({ context, name: 'server.tool.call', run }, { label: operation.call.name }) : run());
             settleInvocation({ ...input, result, activationRefusal: !!input.definition.activationDispatch && result !== activationOutcomeUnknown });
         } catch (thrown) {
             settleInvocation({ ...input, threw: true, result: localFailure({ code: 'unavailable', message: 'Tool outcome unknown; reconcile before another attempt' }) });

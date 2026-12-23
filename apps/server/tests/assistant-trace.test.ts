@@ -51,7 +51,23 @@ it('records a CLI model, each reported token count, retries and both waits', () 
     expect(f.of({ kind: 'model_turn' }).at(-1)).toMatchObject({ model: 'fixture-concrete', stopReason: 'stop',
         usage: { inputTokens: 12, outputTokens: 3, reasoningTokens: 2, cacheReadTokens: null, cacheWriteTokens: null } });
     expect(f.ends).toEqual([{ outcome: 'succeeded', failed: false, attributes: { 'om.ai.provider': 'anthropic', 'om.ai.model': 'fixture-concrete',
-        'om.ai.cli': 'claude', 'om.ai.retries': 1, 'om.queue_wait_ms': 25, 'om.approval_wait_ms': 300 } }]);
+        'om.ai.cli': 'claude', 'om.ai.retries': 1, 'om.queue_wait_ms': 25, 'om.approval_wait_ms': 300,
+        'om.ai.input_tokens': 12, 'om.ai.output_tokens': 3, 'om.ai.reasoning_tokens': 2 } }]);
+});
+
+it('adds up the reported counts of a run that made several model requests, apart from any other run', () => {
+    const first = fixture({ ai: { provider: 'openai', model: 'fixture-model' } });
+    const second = fixture({ ai: { provider: 'openai', model: 'fixture-model' } });
+    const request = { model: 'fixture-model', provider: 'openai', apiKey: 'fixture-key' };
+    first.run.modelTrace.requesting(request);
+    second.run.modelTrace.requesting(request);
+    first.run.modelTrace.usage({ usage: { inputTokens: 10, outputTokens: 1 } });
+    second.run.modelTrace.usage({ usage: { inputTokens: 500 } });
+    first.run.modelTrace.usage({ usage: { inputTokens: 20, cacheReadTokens: 0 } });
+    for (const { observe } of [second, first]) observe({ after: 5, kind: 'ended', payload: {} });
+    const ai = { 'om.ai.provider': 'openai', 'om.ai.model': 'fixture-model' };
+    expect(first.ends.map(({ attributes }) => attributes)).toEqual([{ ...ai, 'om.ai.input_tokens': 30, 'om.ai.output_tokens': 1, 'om.ai.cache_read_tokens': 0 }]);
+    expect(second.ends.map(({ attributes }) => attributes)).toEqual([{ ...ai, 'om.ai.input_tokens': 500 }]);
 });
 
 it('leaves out what was never reported or waited for', () => {

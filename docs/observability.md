@@ -11,12 +11,15 @@ leaving. Errors and timeouts count as failures.
 ## What is recorded
 
 Names, route templates (such as `GET /api/campaigns/:id`), statement kinds and table names, times and outcomes.
-Never request bodies, query values, record ids in labels, tokens, prompts, chat text, email addresses or client data.
+Never request bodies, query values, record ids in labels, access tokens, prompts, chat text, email addresses or client data.
 Error messages are the one kind of free text kept, on this computer only and masked (see Errors and memory).
 
 An outbound call records the other side's host and port and the reply status, never the path or query. This includes
 sign-ins and the sites the assistant searches and reads, so their host names are in the log on this computer. An export gets the method, status and time
 of an outbound call, never its host.
+
+An assistant run records its provider, model, retries, waiting times and the token counts the provider reported, and each
+tool call records the tool's name. A count nobody reported is left out. An export gets these too.
 
 A job a worker claims also records how long it had been due, which attempt it was and how many retries came before it.
 
