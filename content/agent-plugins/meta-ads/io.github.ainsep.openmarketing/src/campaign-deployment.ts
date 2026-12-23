@@ -20,7 +20,9 @@ const targetingSchema = z.strictObject({
   flexible_spec: z.array(z.strictObject({ interests: z.array(z.strictObject({ id: vendorIdSchema })).min(1).max(10) })).length(1).optional(),
   age_min: commandSchema.options[1].shape.targeting.shape.age_min,
   age_max: commandSchema.options[1].shape.targeting.shape.age_max,
-}).refine(value => [value.countries, value.zips, value.custom_locations].filter(item => item !== undefined).length === 1 && value.age_min <= value.age_max)
+}).refine(value => [value.countries, value.zips, value.custom_locations].filter(item => item !== undefined).length === 1,
+  { params: { requiredFields: ["countries", "zips", "custom_locations"] } })
+  .refine(value => value.age_min <= value.age_max, { path: ["age_max"] })
   .describe("Include exactly one of countries, zips, or custom_locations. Give age_min and age_max in order.");
 
 /** Closed website traffic/leads/sales plan with one geography and an explicit destination.

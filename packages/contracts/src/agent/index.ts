@@ -109,7 +109,7 @@ export const toolFailureDetailSchema = z.union([
   z.enum(['must not be empty', 'is below the minimum', 'exceeds the maximum', 'use a supported value',
    'has the wrong type or is missing', 'has an invalid format', phoneValidationReason]),
  ]),
- z.templateLiteral([failureField, ': choose one of ', z.string().regex(/^[A-Za-z0-9_-]{1,48}(?:, [A-Za-z0-9_-]{1,48}){0,11}$/)]),
+ z.templateLiteral([failureField, z.enum([': choose one of ', ': provide exactly one of ']), z.string().regex(/^[A-Za-z0-9_-]{1,48}(?:, [A-Za-z0-9_-]{1,48}){0,11}$/)]),
  studioToolFailureReasonSchema,
  browserFailureReasonSchema,
  z.templateLiteral([`${toolFailureDetails.platform_refused} `, failureLine]),

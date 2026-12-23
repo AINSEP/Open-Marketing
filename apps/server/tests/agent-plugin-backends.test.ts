@@ -2290,6 +2290,9 @@ it('accepts the direct deployment example and reports the supported objectives f
         const invalid = { ...input, arguments: { plan: { ...plan, campaign: { ...plan.campaign, objective: 'traffic' } } } };
         expect(deploy.parse({ input: invalid })).toMatchObject({ ok: false, error: { code: 'invalid_input',
             message: 'campaign.objective: choose one of OUTCOME_TRAFFIC, OUTCOME_LEADS, OUTCOME_SALES' } });
+        const noLocation = { ...input, arguments: { plan: { ...plan, adset: { ...plan.adset, targeting: { age_min: 18, age_max: 65 } } } } };
+        expect(deploy.parse({ input: noLocation })).toMatchObject({ ok: false, error: { code: 'invalid_input',
+            message: 'adset.targeting: provide exactly one of countries, zips, custom_locations' } });
         expect(f.calls).toEqual([]);
     } finally { f.close(); }
 });

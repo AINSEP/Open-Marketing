@@ -38,9 +38,14 @@ export function parseToolInput<T>({ schema, inputSchema, input }: { schema: z.Zo
 }
 
 function acceptedValues({ issue }: { issue: z.core.$ZodIssue }): string | undefined {
-    if (issue.code !== 'invalid_value' || issue.values.length > 12) return;
-    if (!issue.values.every(value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,48}$/.test(value))) return;
-    return 'choose one of ' + issue.values.join(', ');
+    if (issue.code === 'invalid_value') return choiceDetail({ prefix: 'choose one of ', values: issue.values });
+    if (issue.code === 'custom') return choiceDetail({ prefix: 'provide exactly one of ', values: issue.params?.requiredFields });
+}
+
+function choiceDetail({ prefix, values }: { prefix: string; values: unknown }): string | undefined {
+    if (!Array.isArray(values) || !values.length || values.length > 12) return;
+    if (!values.every(value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,48}$/.test(value))) return;
+    return prefix + values.join(', ');
 }
 
 function declaredPath({ schema, parts }: { schema: unknown; parts: readonly PropertyKey[] }): string {
