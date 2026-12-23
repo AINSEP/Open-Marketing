@@ -43,7 +43,7 @@
 
 /* Phones, or an open chat: one card per person instead of columns that run out of sight. */
 .audience-page .measure-table-scroll { container-type:inline-size }
-@container (max-width: 640px) {
+@container (max-width: 52rem) {
   .audience-page .measure-table, .audience-page .measure-table tbody { display:block }
   .audience-page .measure-table thead { position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%) }
   .audience-page .measure-table tbody tr { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-1, 4px) var(--jini-space-3, 12px); padding:var(--jini-space-3, 12px); border-bottom:var(--jini-border-width, 1px) solid var(--jini-border) }

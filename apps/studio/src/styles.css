@@ -729,6 +729,12 @@ select.jini-select.jini-input {
 }
 .measure-panel .measure-filters { margin-top:var(--jini-space-5) }
 .measure-panel label { gap:var(--jini-space-2); color:var(--jini-panel-text) }
+.measure-panel input:not([type=checkbox]),.measure-panel textarea {
+  border:var(--jini-border-width) solid var(--jini-control-border);
+  border-radius:var(--jini-radius-sm);
+  background:var(--jini-control-bg);
+  color:var(--jini-text)
+}
 .measure-panel input,.measure-panel textarea {
   width:100%;
   min-width:0;

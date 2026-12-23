@@ -51,8 +51,8 @@
 .canvas-card .campaign-card-headline { font-weight:var(--jini-font-weight-semibold); }
 /* Compact list card: one status chip, the title, an optional headline and one line of facts. */
 .workspace-canvas .campaign-card .canvas-card-body { padding:var(--jini-space-4) }
-.workspace-canvas .campaign-card .row-status { margin-bottom:var(--jini-space-2); padding-inline-end:calc(var(--jini-space-8) * 2) }
-.workspace-canvas .campaign-card:has(.campaign-card-thumb) .row-status { padding-inline-end:var(--jini-space-3) }
+.workspace-canvas .campaign-card .row-status { margin-bottom:var(--jini-space-2); margin-inline-end:calc(var(--jini-space-8) * 2) }
+.workspace-canvas .campaign-card:has(.campaign-card-thumb) .row-status { margin-inline-end:0 }
 .workspace-canvas .campaign-card h3 { margin-bottom:var(--jini-space-1); font-size:var(--jini-font-size-base) }
 .workspace-canvas .campaign-card:not(:has(.campaign-card-thumb)) h3 { padding-inline-end:calc(var(--jini-space-8) * 2) }
 .canvas-card .campaign-card-facts { display:flex; flex-wrap:wrap; column-gap:var(--jini-space-2); margin-top:var(--jini-space-1) }
