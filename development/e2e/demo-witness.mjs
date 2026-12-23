@@ -31,12 +31,24 @@ export async function screenshotFreeDock({ page }) {
   const message = reply.locator('.jini-message-content').last();
   const chip = dock.locator('[data-chat-addons]');
   const title = dock.getByRole('heading', { level: 2 }).first();
-  const boxes = await Promise.all([copy, message, chip, title, footer].map(el => el.boundingBox()));
+  const mic = dock.locator('.jini-composer-footer .jini-push-to-talk');
+  const picker = dock.locator('.jini-composer-footer .jini-runtime-trigger').first();
+  const boxes = await Promise.all([copy, message, chip, title, footer, picker].map(el => el.boundingBox()));
   assert(boxes.every(Boolean), 'Dock controls, context, reply and usage need visible bounds');
+  // A browser without speech input draws no microphone.
+  boxes.push(await mic.count() ? await mic.boundingBox() : null);
   assert(boxes[0].y + boxes[0].height <= boxes[4].y + 2, 'Copy follows the status or usage footer');
-  for (const [first, second] of [[1, 2], [1, 3], [2, 3], [1, 4], [2, 4], [3, 4]]) {
-    assert(!overlaps({ a: boxes[first], b: boxes[second] }), 'Dock chip, title or reply overlap');
-  }
+  const hit = [[1, 2], [1, 3], [2, 3], [1, 4], [2, 4], [3, 4], [5, 6]]
+    .find(([first, second]) => boxes[first] && boxes[second] && overlaps({ a: boxes[first], b: boxes[second] }));
+  if (hit) assert.fail(await overlapReport({ dock, boxes, hit }));
+}
+
+/** Names the two parts and says where the transcript was scrolled, so a CI log is enough to find the cause. */
+async function overlapReport({ dock, boxes, hit }) {
+  const names = ['copy', 'reply', 'context chip', 'title', 'usage line', 'AI picker', 'microphone'];
+  const list = await dock.locator('.jini-message-list').evaluate((/** @type {Element} */ element) =>
+    ({ scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }));
+  return `Dock parts overlap: ${hit.map(index => `${names[index]} ${JSON.stringify(boxes[index])}`).join(' and ')}; transcript ${JSON.stringify(list)}`;
 }
 
 function overlaps({ a, b }) {
