@@ -321,11 +321,14 @@ const workspaceTimeSchema = z.strictObject({
 });
 
 /** Text context stays within 40 messages/128 KiB; four current-turn images add at most 100 MB. */
+export const assistantContextMaxBytes = 128 * 1024;
 export const assistantContextSchema = z.strictObject({ settings: assistantSettingsSchema, cliLaunch: cliLaunchSchema.optional(), protocol: modelProtocolSchema.optional(), messages: z.array(chatMessageSchema).max(40),
+ /** Older saved messages were left out of `messages` to fit the limits. */
+ earlierOmitted: z.literal(true).optional(),
  locale: localeSchema.optional(), workspaceTime: workspaceTimeSchema.optional(), attachments: chatAttachmentsSchema.optional(), cliSession: cliSessionSchema.optional(),
  images: z.array(z.strictObject({ mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
   data: z.string().min(4).max(4 * Math.ceil(chatImageMaxBytes / 3)).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(value => value.length % 4 === 0) })).max(chatMaxImages).optional() })
- .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined, cliSession: undefined })).length <= 131072, "Context exceeds 128 KiB");
+ .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined, cliSession: undefined })).length <= assistantContextMaxBytes, "Context exceeds 128 KiB");
 export type AssistantContext = z.infer<typeof assistantContextSchema>;
 
 /** Discovery data only; effects are classified and authority is rechecked by the server. */

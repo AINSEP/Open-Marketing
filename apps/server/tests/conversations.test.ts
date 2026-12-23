@@ -165,6 +165,18 @@ it.each([{ locale: 'es' }, { locale: undefined }])('builds model context for loc
  } finally { f.close(); }
 });
 
+it('accepts the next message in a chat of long replies and keeps the whole saved chat', async () => {
+ const f = await fixture({});
+ try {
+  const { conversationId } = value({ result: await f.conversations.create({ context }) });
+  const store = f.conversations.store({ context });
+  for (const id of ['first', 'second', 'third']) await store.appendMessage({ conversationId, message: { id, role: 'assistant', content: '語'.repeat(44_000) } });
+  value({ result: await f.runs.start({ context, prompt: 'next', conversationId, async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
+  const saved = value({ result: await f.conversations.read({ context, conversationId, query: { limit: 100 } }) }).messages;
+  expect(saved.slice(0, 3).map(message => message.text.length)).toEqual([44_000, 44_000, 44_000]);
+ } finally { f.close(); }
+});
+
 for (const adapter of ['memory', 'sqlite'] as const) describe('owner transcript / ' + adapter, () => {
  it('history is scoped, and repeated stable message IDs replace one turn', async () => {
   const f = await fixture({ adapter });

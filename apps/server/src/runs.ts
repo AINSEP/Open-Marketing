@@ -201,8 +201,9 @@ function runReadable(required: { deps: Dependencies; grant: RunGrantMetadata; ro
 }
 
 /** Resolve saved scope/settings before reserving a conversation slot; model failures never fall back. */
-async function prepareRun(required: { deps: Dependencies; context: CallContext; requestedConversationId?: string }): Promise<Outcome<{ conversationId: string; modelContext: AssistantContext }>> {
- const { deps, context, requestedConversationId } = required;
+async function prepareRun(required: { deps: Dependencies; context: CallContext }, options: { requestedConversationId?: string; attachmentCount?: number } = {}): Promise<Outcome<{ conversationId: string; modelContext: AssistantContext }>> {
+ const { deps, context } = required;
+ const { requestedConversationId, attachmentCount } = options;
 
    const configuration = await deps.conversations.runConfiguration({ context });
    if (!configuration.ok) return configuration;
@@ -211,7 +212,7 @@ async function prepareRun(required: { deps: Dependencies; context: CallContext; 
    const created = conversation ? { ok: true as const, value: { conversationId: conversation.id } } : await deps.conversations.create({ context });
    if (!created.ok) return created;
    const conversationId = created.value.conversationId;
-   const contextResult = await deps.conversations.modelContext({ context, conversationId, settings: configuration.value.settings }, { configuration: configuration.value });
+   const contextResult = await deps.conversations.modelContext({ context, conversationId, settings: configuration.value.settings }, { configuration: configuration.value, attachmentCount });
    if (!contextResult.ok) return contextResult;
    const workspaceTime = deps.workspaceClock && readWorkspaceTime(deps.workspaceClock);
    return { ok: true, value: { conversationId, modelContext: { ...contextResult.value, ...(workspaceTime ? { workspaceTime } : {}) } } };
@@ -256,7 +257,7 @@ async function acceptRun(required: { deps: Dependencies; context: CallContext; p
    return dispatch!;
 }
 async function startAssistantRun(required: { deps: Dependencies } & Parameters<AssistantRuns['start']>[0]): Promise<Receipt> {
- const prepared = await prepareRun({ deps: required.deps, context: required.context, requestedConversationId: required.conversationId });
+ const prepared = await prepareRun({ deps: required.deps, context: required.context }, { requestedConversationId: required.conversationId, attachmentCount: required.attachments?.length });
  if (!prepared.ok) return prepared;
  const accept = async (): Promise<Outcome<LaunchInput>> => {
   const attachments = await acceptAttachments({ ...required, mode: prepared.value.modelContext.settings.mode });

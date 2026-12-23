@@ -5,7 +5,7 @@ import type { AssistantContext, CliLaunch, CliSession, ToolDescriptor } from '@o
 import type { nativeBrowserOptions } from './cli-browser.js';
 
 /** Fresh launches carry a bounded transcript. The current turn and system instructions are never clipped. */
-export function nativePrompt(required: { system: string; screen: string; drawing: string; userTurn: string; attachments: string; messages: AssistantContext['messages']; resume?: CliSession; maxBytes?: number }) {
+export function nativePrompt(required: { system: string; screen: string; drawing: string; userTurn: string; attachments: string; messages: AssistantContext['messages']; historyNote?: string; resume?: CliSession; maxBytes?: number }) {
  const { system, screen, userTurn, attachments, messages, resume } = required;
  const identity = { systemDigest: digest({ value: system }), screenDigest: digest({ value: screen }) };
  const instructions = system && identity.systemDigest !== resume?.systemDigest ? [system] : [];
@@ -13,21 +13,23 @@ export function nativePrompt(required: { system: string; screen: string; drawing
  const current = 'user: ' + userTurn + screenUpdate + required.drawing + attachments;
  const budget = (required.maxBytes ?? Infinity) - Buffer.byteLength([...instructions, current].join('\n\n'));
  if (budget < 0) throw { code: 'unavailable', category: 'cli_failed' };
- const history = resume ? [] : recentHistory({ messages, budget });
+ const history = resume ? [] : recentHistory({ messages, budget }, { note: required.historyNote });
  return { ...identity, prompt: [...instructions, ...history, current].join('\n\n') };
 }
 
 /** Keep as many complete recent messages as fit the runtime's UTF-8 argv budget. */
-function recentHistory({ messages, budget }: { messages: AssistantContext['messages']; budget: number }): string[] {
+function recentHistory({ messages, budget }: { messages: AssistantContext['messages']; budget: number }, { note }: { note?: string } = {}): string[] {
+ const noteBytes = note ? Buffer.byteLength(note) + 2 : 0;
+ const lead = note && noteBytes <= budget ? [note] : [];
  const history: string[] = [];
- let remaining = budget;
+ let remaining = lead.length ? budget - noteBytes : budget;
  for (const message of messages.toReversed()) {
   const text = message.role + ': ' + message.text;
   remaining -= Buffer.byteLength(text) + 2;
   if (remaining < 0) break;
   history.push(text);
  }
- return history.reverse();
+ return [...lead, ...history.reverse()];
 }
 
 function digest(required: { value: string }): string {

@@ -53,7 +53,7 @@ export interface SqlSession extends UnitOfWork {
 }
 
 export { mediaStatusSchema, mediaItemSchema, mediaPageSchema, mediaDetailsSchema } from './api/index.js';
-export { addonPackageMaxBytes, addonZipExtension, chatAttachmentsSchema, chatDocumentExtension, chatDocumentMaxBytes, uploadRequestMaxMs, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages, chatUploadKind, modelBrokerMaxBytes } from './api/index.js';
+export { assistantContextMaxBytes, addonPackageMaxBytes, addonZipExtension, chatAttachmentsSchema, chatDocumentExtension, chatDocumentMaxBytes, uploadRequestMaxMs, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages, chatUploadKind, modelBrokerMaxBytes } from './api/index.js';
 export type { MediaItem, MediaPage, MediaDetails } from './api/index.js';
 export { assistantUsageSchema, assistantProviderSchema, modelProtocolSchema } from './api/index.js';
 export type { AssistantProvider, AssistantUsage, ModelProtocol } from './api/index.js';

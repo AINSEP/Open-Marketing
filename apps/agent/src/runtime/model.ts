@@ -297,7 +297,8 @@ async function performModelTurn(required: Turn): Promise<void> {
     const current = { role: 'user' as const, content: run.prompt + workspaceTimePrompt(required.context) + studioScreenPrompt({ run }) + studioDrawingPrompt({ run }) + attachmentPrompt({ context: required.context }), ...(required.context.images?.length ? { images: required.context.images } : {}) };
     const messages = [...required.context.messages.slice(-39).map(message => ({ role: message.role, content: message.text })), current];
     const tools = state.tools.map(tool => ({ id: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
-    const system = [deps.client.system, ...replyGuidance({ locale: required.context.locale, replyLength: run.replyLength })].filter(Boolean).join('\n\n');
+    // Only the newest 39 saved messages travel with the current one.
+    const system = [deps.client.system, ...replyGuidance({ locale: required.context.locale, replyLength: run.replyLength }), earlierHistoryNote({ context: required.context }, { sent: 39 })].filter(Boolean).join('\n\n');
     if (required.documents?.length) {
         const budget = modelBrokerMaxBytes - 256 * 1024 - Buffer.byteLength(JSON.stringify({ messages, tools, system }));
         current.content += inlineDocuments({ documents: required.documents, budget });
@@ -320,6 +321,12 @@ async function performModelTurn(required: Turn): Promise<void> {
     }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: agentPluginUsageLimit, signal: state.signal, datePrompt });
     if (!active(required)) throw new Error('Model run interrupted');
     if (result.stopReason !== 'stop') throw new Error('Model turn interrupted');
+}
+
+/** Tell the model when it sees only the newer part of a chat. */
+export function earlierHistoryNote({ context }: { context: Pick<AssistantContext, 'earlierOmitted' | 'messages'> }, { sent = context.messages.length }: { sent?: number } = {}): string {
+ if (!context.earlierOmitted && context.messages.length <= sent) return '';
+ return 'Note: earlier messages in this chat were left out to fit the size limit. The chat did not start with the first message you see.';
 }
 
 /** The host clock and zone are authoritative for relative references in both agent runtimes. */
