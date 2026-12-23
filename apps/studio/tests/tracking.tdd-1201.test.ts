@@ -8,6 +8,7 @@ import { TrackingPage } from '../src/pages/tracking/index.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
+import { TestStudioUi } from './support/studio.js';
 import { adAddons } from './support/ad-addons.js';
 
 type Tool = NonNullable<StudioApiPort['tool']>;
@@ -30,7 +31,7 @@ function trackingFixture({ tool }: { tool: Tool }) {
   const addons = adAddons({ addons: sample.addons!, connections: [{ pluginId: campaign.pluginId, name: 'Fixture Ads', connectionId: 'main' }] });
   const api = { ...sample, addons, tool: (async input => input.call.name === 'om_measure_account_default'
     ? complete({ output: { account: null } }) : tool(input)) as Tool };
-  const view = render(createElement(TrackingPage, { api: api, runtime: host.runtime }));
+  const view = render(createElement(TrackingPage, { api: api, runtime: host.runtime }), { wrapper: TestStudioUi });
   setInput({ label: 'Destination URL', value: destinationUrl });
   return { host, view, api };
 }

@@ -1,3 +1,4 @@
+/** @vitest-environment jsdom */
 import { cleanup, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +8,7 @@ import { connectionFor, type AdConnections } from '../src/entities/integrations/
 import { withChoice } from '../src/pages/tracking/model/tracking.hooks.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
+import { TestStudioUi } from './support/studio.js';
 
 afterEach(cleanup);
 
@@ -23,7 +25,7 @@ function apiWith({ tool }: { tool: NonNullable<StudioApiPort['tool']> }): Studio
 
 function show(choices: AdChoices) {
   return render(createElement(AdChoiceField, { choices, value: '', change: vi.fn(), text, hint: 'Look in the audience list.',
-    hintId: 'help', agentHandle: 'audience', translate: (key: string) => key }));
+    hintId: 'help', agentHandle: 'audience', translate: (key: string) => key }), { wrapper: TestStudioUi });
 }
 
 describe('reading ad choices', () => {
@@ -83,7 +85,7 @@ describe('choosing by name', () => {
 
 describe('checking a typed account ID', () => {
   const check = ({ state, accountId }: { state: AdChoices; accountId: string }) => render(createElement(AccountCheck, { check: state, accountId,
-    translate: (key, vars) => key.replace('{name}', String(vars?.name ?? '')) }));
+    translate: (key, vars) => key.replace('{name}', String(vars?.name ?? '')) }), { wrapper: TestStudioUi });
   const refused = ({ code }: { code: 'invalid_input' | 'unavailable' }) => apiWith({ tool: vi.fn(async () => ({ ok: false as const,
     error: { code, message: 'Enter the advertiser ID.', retryable: false } })) });
   const asked = { ...query, accountId: '9' };
