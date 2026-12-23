@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 /** Owner-scoped Jini history; OM settings contain identifiers, never provider credentials. */
-import { deriveConversationTitle } from '@jini-ai/chat';
+import { buildForkSeed, deriveConversationTitle } from '@jini-ai/chat';
 import type { ChatHistoryStore, ChatStore, ChatOwnerScope, ChatConversation } from '@jini-ai/chat/store';
 import { a2uiSurfacePayloadSchema, assistantContextSchema, assistantSettingsSchema, conversationListSchema, conversationSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
 import type { A2uiSurfacePayload, ClockPort, AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, ConversationDisposition, ConversationMove, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
@@ -28,7 +28,7 @@ export interface Conversations {
  rename(required: { context: CallContext; conversationId: string; title: string }): Promise<Outcome<ConversationSummary>>;
  delete(required: { context: CallContext; conversationId: string }): Promise<Outcome<{ deleted: true }>>;
  move?(required: ConversationMove & { context: CallContext }): Promise<Outcome<{ moved: true }>>;
- create(required: { context: CallContext }): Promise<Outcome<ConversationSummary>>;
+ create(required: { context: CallContext; seed?: { title: string; summary: string } }): Promise<Outcome<ConversationSummary>>;
  list(required: { context: CallContext; query: PageQuery & { query?: string; disposition?: ConversationDisposition } }): Promise<Outcome<ConversationList>>;
  read(required: { context: CallContext; conversationId: string; query: PageQuery }): Promise<Outcome<Conversation>>;
  cliLaunches?(required: { context: CallContext }): Promise<Outcome<import('@open-marketing/contracts').CliLaunchAudit[]>>;
@@ -170,7 +170,9 @@ export function createConversations(required: Dependencies): Conversations {
   },
   usage: input => boundary({ ...input, operation: 'assistant.usage.read', work: async () => ({ ok: true, value: await readUsage({ eventReads: required.eventReads, runId: input.runId, ...input.context.scope }) }) }),
   create: input => boundary({ ...input, operation: 'assistant.conversations.create', work: async () => {
-   const conversation = await store(input).create({ id: required.ids.next({}), title: 'New chat' });
+   const id = required.ids.next({});
+   const conversation = await store(input).create({ id, title: input.seed?.title ?? 'New chat' });
+   if (input.seed) await store(input).appendMessage({ conversationId: id, message: buildForkSeed({ summary: input.seed.summary, conversationId: id }) });
    return { ok: true, value: summary({ conversation }) };
   } }),
   rename: input => boundary({ ...input, operation: 'assistant.conversations.rename', work: async () => {

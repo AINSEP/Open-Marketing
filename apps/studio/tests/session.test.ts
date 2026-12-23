@@ -362,3 +362,18 @@ it.each([
   expect(sent[0]?.message.text).toBe("Show my results.");
   session.dispose();
 });
+
+it("opens the new chat it splits off, and stays put when that chat cannot be made", async () => {
+  const summary = { conversationId: "split-1", title: "Continue: a brief", createdAt: 1, updatedAt: 1 };
+  const seeds: { title: string; summary: string }[] = [];
+  const { session } = setup({ override: {
+    async forkConversation(seed) { seeds.push(seed); return seeds.length === 1 ? { ok: true, value: summary } : { ok: false, error: { code: "unavailable", message: "Down", retryable: true } }; },
+    async conversation() { return { ok: true, value: { conversation: summary, messages: [], cards: [], cursor: null } }; },
+  } });
+  await session.forkConversation({ title: summary.title, summary: "You: a brief" });
+  expect(session.getSnapshot().conversationId).toBe("split-1");
+  await session.forkConversation({ title: summary.title, summary: "You: a brief" });
+  expect(session.getSnapshot().notice).toBe("The assistant could not switch chats. Your current chat is still open.");
+  expect(session.getSnapshot().conversationId).toBe("split-1");
+  session.dispose();
+});

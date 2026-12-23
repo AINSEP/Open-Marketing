@@ -386,6 +386,8 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         cancel: ({ runId, reason, ...options }) => reason === 'owner'
             ? action({ ...options, name: 'om_runs_cancel', target: runId, input: { runId }, schema: cancellationSchema.refine(receipt => receipt.runId === runId) })
             : Promise.resolve(failure({ code: 'expired', message: 'Run observation expired' })),
+        forkConversation: seed => request({ dependencies: required, origin, path: '/api/conversations', method: 'POST', body: { seed },
+            parse: value => parseBoundary({ schema: conversationSchema.shape.conversation, input: value.input }) }),
         renameConversation: input => action({ ...input, name: 'om_conversation_rename', input: { conversationId: input.conversationId, title: input.title },
             schema: conversationSchema.shape.conversation.refine(summary => summary.conversationId === input.conversationId) }),
         deleteConversation: input => action({ ...input, name: 'om_conversations_delete', input: { conversationId: input.conversationId }, schema: z.strictObject({ deleted: z.literal(true) }) }),

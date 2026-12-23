@@ -72,6 +72,7 @@ export interface ChatSession {
   newConversation(): Promise<void>;
   searchConversations(required: { query: string }): Promise<ChatState['conversations']>;
   renameConversation(required: { conversationId: string; title: string }): Promise<void>;
+  forkConversation(required: { title: string; summary: string }): Promise<void>;
   deleteConversation(required: { conversationId: string }): Promise<boolean>;
   archiveConversation(required: { conversationId: string }): Promise<boolean>;
   selectRuntime(required: RuntimeSelection, optional?: { ifUnset?: boolean }): Promise<boolean>;
@@ -892,6 +893,14 @@ export function createChatSession(required: Dependencies): ChatSession {
       const parsed = result?.ok && conversationListSchema.safeParse(result.value);
       if (!parsed || !parsed.success) throw new Error('Chat search unavailable. Try again.');
       return parsed.data.items;
+    },
+    async forkConversation(input) {
+      if (disposed || isActive({ status: state.status })) return;
+      const result = await required.api.forkConversation?.(input);
+      if (disposed) return;
+      if (!result?.ok) { update({ notice: 'The assistant could not switch chats. Your current chat is still open.' }); return; }
+      await refresh();
+      await selectConversation({ conversationId: result.value.conversationId });
     },
     async renameConversation(input) {
       if (disposed || isActive({ status: state.status })) return;

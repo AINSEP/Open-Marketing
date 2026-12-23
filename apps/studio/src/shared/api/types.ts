@@ -124,6 +124,8 @@ export interface StudioApiPort {
     integrations(required: { query: { limit: number; cursor?: string }; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').IntegrationList>>;
     connect(required: { request: import('@open-marketing/contracts').ConnectIntegrationToken; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').IntegrationSummary>>;
   };
+  /** A new chat seeded with excerpts of an earlier one. */
+  forkConversation?(required: { title: string; summary: string }): Promise<Outcome<Conversation['conversation']>>;
   renameConversation?(required: { conversationId: string; title: string }): Promise<Outcome<Conversation['conversation']>>;
   deleteConversation?(required: { conversationId: string }): Promise<Outcome<{ deleted: true }>>;
   moveConversation?(required: ConversationMove & { trace?: StudioTrace }): Promise<Outcome<{ moved: true }>>;

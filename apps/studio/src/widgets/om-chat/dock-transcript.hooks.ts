@@ -64,7 +64,8 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
     project: ({ message }) => readableAssistantMessage({ message: displayPluginNames({ message: displayFailure(message), resolveName: binding.resolveName }) }),
   }), [binding.resolveName]);
   const displayed = useMemo(() => projectTranscript({ messages: visible }), [visible, projectTranscript]);
-  return { ...pane, sendBlocker: pane.sendBlocker === 'model-resolving' ? null : pane.sendBlocker, composer, cancelQueuedMessage, conversation: { ...pane.conversation, messages: displayed, cancel,
+  // The pane itself is not bound to a stored chat, so name it here; without a name there is no split button.
+  return { ...pane, sendBlocker: pane.sendBlocker === 'model-resolving' ? null : pane.sendBlocker, composer, cancelQueuedMessage, conversation: { ...pane.conversation, conversationId: state.conversationId, messages: displayed, cancel,
     sendError: retained ? null : pane.conversation.sendError } };
 }
 

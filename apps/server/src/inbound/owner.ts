@@ -589,11 +589,13 @@ async function conversationList(required: OwnerInput): Promise<HttpResponse> {
  const outcome = required.services.conversations ? await required.services.conversations.list({ context: required.context, query: query.value }) : localFailure({ message: 'Conversation storage unavailable' });
  return respond({ outcome, schema: routes.conversations.schema });
 }
+/** A chat split from another one starts with the earlier excerpts; a plain new chat sends nothing. */
+const newConversationSchema = z.strictObject({ seed: z.strictObject({ title: z.string().trim().min(1).max(200), summary: z.string().min(1).max(60_000) }).optional() });
 async function conversationCreate(required: OwnerInput): Promise<HttpResponse> {
  const body = await requestBody(required);
- const parsed = body.ok ? parseBoundary({ schema: z.strictObject({}), input: body.value }) : body;
+ const parsed = body.ok ? parseBoundary({ schema: newConversationSchema, input: body.value }) : body;
  if (!parsed.ok) return respond({ outcome: parsed, schema: routes.createConversation.schema });
- const outcome = required.services.conversations ? await required.services.conversations.create({ context: required.context }) : localFailure({ message: 'Conversation storage unavailable' });
+ const outcome = required.services.conversations ? await required.services.conversations.create({ context: required.context, seed: parsed.value.seed }) : localFailure({ message: 'Conversation storage unavailable' });
  return respond({ outcome, schema: routes.createConversation.schema });
 }
 async function conversationRead(required: OwnerInput): Promise<HttpResponse> {

@@ -1018,3 +1018,16 @@ it('stages a large ZIP, confines it to the accepting turn, and installs once wit
         expect(install).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ request: { kind: undefined, upload: { kind: 'zip', base64: Buffer.from(zip).toString('base64') } } }), expect.anything());
     } finally { await tools.dispose({}); await f.close(); }
 });
+
+it('creates a split chat that already holds the earlier excerpts', async () => {
+    const fixture = await attachmentRunFixture();
+    fixture.services.conversations = fixture.conversations;
+    try {
+        const created = await fixture.post({ path: '/api/conversations', body: { seed: { title: 'Continue: plan a launch', summary: 'You: plan a launch' } } });
+        expect(created.status).toBe(200);
+        const { conversationId, title } = (await created.json()).value;
+        expect(title).toBe('Continue: plan a launch');
+        const saved = value({ result: await fixture.conversations.read({ context: fixture.context, conversationId, query: { limit: 10 } }) });
+        expect(saved.messages).toEqual([expect.objectContaining({ id: 'fork-' + conversationId, role: 'assistant', text: expect.stringContaining('You: plan a launch') })]);
+    } finally { await fixture.close(); }
+});
