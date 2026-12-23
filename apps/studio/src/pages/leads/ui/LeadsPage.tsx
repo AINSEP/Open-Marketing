@@ -18,7 +18,7 @@ export function LeadsPage(props: LeadsProps) {
   const t = useT();
   const inbox = useLeads(props);
   const { visible, filter } = useListFilter({ items: inbox.rows, fieldsOf: leadFields, labelOf: stageLabel, element: 'leads-search' });
-  return <section className="settings-card" aria-label={t("Lead inbox")}>
+  return <section className="settings-card lead-inbox" aria-label={t("Lead inbox")}>
     <h2>{t("Lead inbox")}</h2>
     <p>{t("First 50 enquiries. Attribution uses the last observed paid touch within 30 days.")}</p>
     <p><a className="leads-audience-link" href="#/audience">{t("Open Audience to search, segment and tag")}</a></p>

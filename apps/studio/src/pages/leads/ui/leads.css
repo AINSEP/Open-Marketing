@@ -4,3 +4,12 @@
 .leads-tag-filter :is(input,button) { min-block-size:var(--jini-space-8) }
 .settings-card .leads-tag-filter label input[name=tag] { width:15ch }
 .leads-tag-filter button { display:inline-flex; align-items:center; gap:var(--jini-space-2) }
+/* A narrow card (phone, or beside the assistant) stacks each lead: name and stage first, then chips and date. */
+.lead-inbox { container-type:inline-size }
+.lead-inbox .lead-name { min-inline-size:0; overflow-wrap:anywhere }
+@container (max-width: 36rem) {
+  .lead-inbox .lead-row { grid-template-columns:minmax(0, 1fr) auto }
+  .lead-inbox .lead-stage { grid-column:2; grid-row:1 }
+  .lead-inbox :is(.lead-chips,.lead-date) { grid-column:1 / -1 }
+}
+.lead-inbox > p:has(> .leads-audience-link) { margin-block-end:var(--jini-space-3) }
