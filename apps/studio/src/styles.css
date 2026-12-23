@@ -4,6 +4,10 @@
 @import "@jini-ai/ui-kit/react/native/styles.css";
 @import "./themes/index.css";
 @import "./themes/charts.css";
+@import "@jini-ai/ui-kit/react/native/dialog.css" layer(jini-plugin.vendor);
+@import "@jini-ai/admin/react/data-table.css" layer(jini-plugin.vendor);
+@import "@jini-ai/admin/media/react/media.css" layer(jini-plugin.vendor);
+@import "@jini-ai/ui/styles/resource-table.css" layer(jini-plugin.vendor);
 @import "./shared/ui/native-dialog.css";
 @import "./shared/ui/icon-button.css";
 @import "./shared/ui/data-table.css";
@@ -176,7 +180,6 @@
 .memory-dialog-body { min-block-size:0; overflow:auto }
 .memory-dialog-note { margin:0 0 var(--jini-space-3); font-size:var(--jini-font-size-sm); color:var(--jini-muted) }
 .memory-dialog-close { position:absolute; top:8px; right:8px; border:0; background:transparent; color:inherit; cursor:pointer }
-.memory-dialog .jini-resources-table { width:100%; border-collapse:collapse; font-size:var(--jini-font-size-sm) }
 .memory-dialog .jini-resources-table th, .memory-dialog .jini-resources-table td { padding:4px 8px; text-align:left }
 .memory-dialog .jini-resources-table__num { text-align:right }
 .visually-hidden { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0 }

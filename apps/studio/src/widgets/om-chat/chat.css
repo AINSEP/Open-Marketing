@@ -70,10 +70,11 @@
 /* Chat page: the shell topbar and the chat header both pad 12px, which stacked into a tall gap. */
 .workspace-main:has(.om-jini-chat.chat-page) > .topbar { padding-bottom:var(--jini-space-1); }
 .om-jini-chat.chat-page .jini-chat-pane--workspace > .jini-chat-pane__header { padding-top:0; }
-.om-jini-chat .jini-chat-pane__heading { flex:1; min-width:0; }
-.om-jini-chat .jini-conv-title-button { flex:1 1 9em; min-width:0; max-width:100%; overflow:hidden; text-align:start; white-space:nowrap; text-overflow:ellipsis; }
 /* The header buttons move under the title before it gets narrower than the title button's basis. */
-.om-jini-chat .jini-chat-pane__title { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-2); font-size:var(--jini-font-size-base); }
+.om-jini-chat .jini-chat-pane__header { flex-wrap:wrap; }
+.om-jini-chat .jini-chat-pane__heading { flex:1 1 9em; min-width:0; }
+.om-jini-chat .jini-conv-title-button { flex:1 1 9em; min-width:0; max-width:100%; overflow:hidden; text-align:start; white-space:nowrap; text-overflow:ellipsis; }
+.om-jini-chat .jini-chat-pane__title { display:flex; align-items:center; gap:var(--jini-space-2); font-size:var(--jini-font-size-base); }
 .om-jini-chat .jini-chat-pane__title > .jini-conv-rename { flex:1; min-width:0; }
 .om-jini-chat .om-chat-header-actions { display:flex; flex-shrink:0; gap:var(--jini-space-2); margin-inline-start:auto; }
 .om-jini-chat .dock-header-tip { display:inline-flex; flex-shrink:0; }
