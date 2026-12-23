@@ -81,6 +81,8 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "om_leads_import_commit": {"rows": [{"name": "Example Contact","source": "Sample import"}],"tag": "example-import","previewToken": "example.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
     "om_leads_qualify_verified": {"leadId": "record_123","expectedRevision": 1,"evidence": {"grain": "campaign","campaign": {"pluginId": "example-plugin","accountId": "123","vendorCampaignId": "201"}}},
     "om_leads_set_stage": {"leadId": "record_123","expectedRevision": 1,"to": "qualified","changeId": "change_123"},
+    "om_leads_rename": {"leadId": "record_123","name": "Riley Finch"},
+    "om_leads_delete": {"leadId": "record_123"},
     "om_leads_tag_add": {"leadIds": ["record_123"],"tag": "December follow-up","changeId": "change_123"},
     "om_leads_tag_remove": {"leadIds": ["record_123"],"tag": "Trade show","changeId": "change_123"},
     "om_leads_tag_undo": {"changeId": "change_123"},

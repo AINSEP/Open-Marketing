@@ -1,6 +1,6 @@
 import type { CallContext, Outcome, Page } from "@open-marketing/contracts";
 import type { LeadsRepoPort } from "./ports.js";
-import { appendSchema, changeTagSchema, undoTagSchema, checkAppend, checkCapture, cohortSchema, failure, getSchema, historySchema, listSchema, parseInput, purgeSchema, repoCaptureSchema } from "./schemas.js";
+import { appendSchema, changeTagSchema, undoTagSchema, checkAppend, checkCapture, checkRename, cohortSchema, failure, getSchema, historySchema, listSchema, parseInput, purgeSchema, renameSchema, repoCaptureSchema } from "./schemas.js";
 import type { Lead, LeadCohortCounts, LeadCohortInput, LeadStageEvent } from "./schemas.js";
 import { planTagChange, planTagUndo, type TagEvent } from "./tag-rules.js";
 import { matchesCampaign, matchesInbox } from "./lead-filters.js";
@@ -35,6 +35,16 @@ export function createMemoryLeadsRepo(_required: Record<string, never>): LeadsRe
     if (!all || lead.erased) return lead;
     const tags = [...all.values()].filter(event => event.present).map(event => event.tag).sort();
     return tags.length ? { ...lead, tags } : lead;
+  }
+  function eraseLeads({ context, matches }: { context: CallContext; matches: (lead: Lead) => boolean }) {
+    let count = 0;
+    for (const [id, lead] of leads) {
+      if (!sameScope({ context, value: lead }) || !matches(lead)) continue;
+      const { manual: _manual, ...erased } = lead;
+      leads.set(id, { ...erased, subjectId: null, erased: true });
+      count += 1;
+    }
+    return count;
   }
   return {
     async capture(input, options) {
@@ -107,14 +117,26 @@ export function createMemoryLeadsRepo(_required: Record<string, never>): LeadsRe
       rows.sort((left, right) => left.revision - right.revision);
       return { ok: true, value: page({ rows, limit: query.limit, cursors: rows.map(event => String(event.revision)) }) };
     },
+    async rename(input, options) {
+      const parsed = parseInput({ schema: renameSchema, input }, options);
+      if (!parsed.ok) return parsed;
+      const { context, leadId, name } = parsed.value;
+      const checked = checkRename({ current: leads.get(key({ context, id: leadId })) ?? null, name });
+      if (!checked.ok) return checked;
+      leads.set(key({ context, id: leadId }), checked.value);
+      return { ok: true, value: structuredClone(withTags({ context, lead: checked.value })) };
+    },
+    async purgeLead(input, options) {
+      const parsed = parseInput({ schema: getSchema, input }, options);
+      if (!parsed.ok) return parsed;
+      const { context, leadId } = parsed.value;
+      return eraseLeads({ context, matches: lead => lead.leadId === leadId }) ? { ok: true, value: undefined } : failure({ code: "unavailable" });
+    },
     async purgeSubject(input, options) {
       const parsed = parseInput({ schema: purgeSchema, input }, options);
       if (!parsed.ok) return parsed;
-      for (const [id, lead] of leads) {
-        if (!sameScope({ context: parsed.value.context, value: lead }) || lead.subjectId !== parsed.value.subjectId) continue;
-        const { manual: _manual, ...erased } = lead;
-        leads.set(id, { ...erased, subjectId: null, erased: true });
-      }
+      const { context, subjectId } = parsed.value;
+      eraseLeads({ context, matches: lead => lead.subjectId === subjectId });
       return { ok: true, value: undefined };
     },
     async readCohort(input, options) {

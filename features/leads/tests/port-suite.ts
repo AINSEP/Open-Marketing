@@ -78,6 +78,21 @@ export function leadsRepoSuite(required: { name: string; create: () => { repo: L
       expect(value(await repo.list({ context, query: { ...query, tag: "Acme" } })).items).toEqual([]);
       expect(value(await repo.get({ context, leadId: lead.leadId }))?.tags).toBeUndefined();
     });
+    it("renames a hand-entered lead and deletes only the one asked for", async () => {
+      const manual = { name: "Riley Finch", source: "Trade show", consent: "unknown" as const };
+      const typed = value(await fixture.repo.capture(record({ lead: { source: { kind: "manual", ref: "typed" }, manual } })));
+      const form = value(await fixture.repo.capture(record({ lead: { leadId: "lead-2", lastEventId: "initial-2" } })));
+      expect(value(await fixture.repo.rename({ context, leadId: typed.leadId, name: "Riley Moss" })))
+        .toEqual({ ...typed, manual: { ...manual, name: "Riley Moss" } });
+      expect(await fixture.repo.rename({ context, leadId: form.leadId, name: "Anyone" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+      expect(await fixture.repo.purgeLead({ context: otherWorkspace, leadId: typed.leadId })).toMatchObject({ ok: false, error: { code: "unavailable" } });
+      value(await fixture.repo.purgeLead({ context, leadId: typed.leadId }));
+      const erased = value(await fixture.repo.get({ context, leadId: typed.leadId }));
+      expect(erased).toMatchObject({ erased: true, subjectId: null, revision: 1 });
+      expect(erased?.manual).toBeUndefined();
+      expect(value(await fixture.repo.get({ context, leadId: form.leadId }))).toEqual(form);
+      expect(await fixture.repo.rename({ context, leadId: typed.leadId, name: "Riley Finch" })).toMatchObject({ ok: false, error: { code: "unavailable" } });
+    });
     it("links spam to its predecessor and appends a correction without changing history", async () => {
       const lead = value(await fixture.repo.capture(record()));
       const spam = value(await fixture.repo.appendStage(stage({ lead, to: "spam", changeId: "spam" })));

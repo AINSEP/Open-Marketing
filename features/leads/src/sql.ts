@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { CallContext, CallOptions, Outcome, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { LeadsRepoPort } from "./ports.js";
-import { appendSchema, changeTagSchema, undoTagSchema, leadTagsSchema, checkAppend, checkCapture, cohortSchema, failure, getSchema, historySchema, leadCohortCountsSchema, leadSchema, leadStageEventSchema, listSchema, parseInput, purgeSchema, repoCaptureSchema } from "./schemas.js";
+import { appendSchema, changeTagSchema, undoTagSchema, leadTagsSchema, checkAppend, checkCapture, checkRename, cohortSchema, failure, getSchema, historySchema, leadCohortCountsSchema, leadSchema, leadStageEventSchema, listSchema, parseInput, purgeSchema, renameSchema, repoCaptureSchema } from "./schemas.js";
 import type { Lead, LeadCohortCounts, LeadStageEvent } from "./schemas.js";
 
 import { changeTag, undoTag } from "./sql-tags.js";
@@ -42,8 +42,13 @@ export function createSqlLeadsRepo(required: { unitOfWork: UnitOfWork }): LeadsR
       const rows = result.rows.map(row => decodeEvent({ context: value.context, row }));
       return { ok: true, value: { items: rows.slice(0, value.page.limit), cursor: rows.length > value.page.limit ? String(rows[value.page.limit - 1].revision) : null } };
     } }, options),
+    rename: (input, options) => run({ schema: renameSchema, value: input, work: renameLead }, options),
+    purgeLead: (input, options) => run({ schema: getSchema, value: input, work: async ({ session, input: value }) => {
+      const erased = await eraseLeads({ session, context: value.context, column: "lead_id", value: value.leadId });
+      return erased ? { ok: true, value: undefined } : failure({ code: "unavailable" });
+    } }, options),
     purgeSubject: (input, options) => run({ schema: purgeSchema, value: input, work: async ({ session, input: value }) => {
-      await session.query({ text: "UPDATE lead SET subject_id=NULL,erased=1,manual_profile=NULL WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3", values: [...scope(value), value.subjectId] });
+      await eraseLeads({ session, context: value.context, column: "subject_id", value: value.subjectId });
       return { ok: true, value: undefined };
     } }, options),
     readCohort: (input, options) => run({ schema: cohortSchema, value: input, work: readCohort }, options),
@@ -111,6 +116,19 @@ async function appendStage(required: { session: SqlSession; input: z.infer<typeo
   const updated = await session.query({ text: "UPDATE lead SET stage=$4,revision=$5,last_event_id=$6 WHERE owner_id=$1 AND workspace_id=$2 AND lead_id=$3 AND revision=$7 AND erased=0", values: [...scope(input), input.leadId, lead.stage, lead.revision, lead.lastEventId, input.expectedRevision] });
   if (updated.rowCount !== 1) return failure({ code: "conflict" });
   await insertEvent({ session, context: input.context, event: input.event });
+  return checked;
+}
+/** The one irreversible lead write. The column is a private constant; returns the rows matched. */
+async function eraseLeads(required: { session: SqlSession; context: CallContext; column: "lead_id" | "subject_id"; value: string }): Promise<number> {
+  const result = await required.session.query({ text: `UPDATE lead SET subject_id=NULL,erased=1,manual_profile=NULL WHERE owner_id=$1 AND workspace_id=$2 AND ${required.column}=$3`, values: [...scope(required), required.value] });
+  return result.rowCount ?? 0;
+}
+async function renameLead(required: { session: SqlSession; input: z.infer<typeof renameSchema> }): Promise<Outcome<Lead>> {
+  const { session, input } = required;
+  const current = await loadLead({ session, context: input.context, where: "lead_id=$3", values: [input.leadId] });
+  const checked = checkRename({ current, name: input.name });
+  if (!checked.ok) return checked;
+  await session.query({ text: "UPDATE lead SET manual_profile=$4 WHERE owner_id=$1 AND workspace_id=$2 AND lead_id=$3", values: [...scope(input), input.leadId, JSON.stringify(checked.value.manual)] });
   return checked;
 }
 /** SQL identifiers/predicates are private constants; all caller data is parameterized. */

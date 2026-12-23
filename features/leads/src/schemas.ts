@@ -24,6 +24,7 @@ export type LeadStageEvent = z.infer<typeof leadStageEventSchema>;
 export const captureSchema = z.strictObject({ context: callContextSchema, subjectId: opaqueId, source: leadSourceSchema, occurredAt: epochSchema, attribution: leadAttributionSchema, manual: manualLeadProfileSchema.optional() });
 export const stageSchema = z.strictObject({ context: callContextSchema, leadId: opaqueId.describe("Lead ID from the inbox."), to: leadStageSchema.describe("Stage to move the lead to."), expectedRevision: epochSchema.min(1).max(Number.MAX_SAFE_INTEGER - 1).describe("Current revision returned by the lead lookup."), changeId: opaqueId.describe("Stable ID for this stage change.") });
 export const getSchema = z.strictObject({ context: callContextSchema, leadId: opaqueId.describe("Lead ID from the inbox or a lead creation result.") });
+export const renameSchema = getSchema.extend({ name: manualLeadProfileSchema.shape.name.describe("The person's corrected name.") });
 export const inboxPageSchema = pageQuerySchema.safeExtend({ cursor: opaqueId.optional().describe("Cursor from the previous inbox page.") });
 export const listSchema = z.strictObject({ context: callContextSchema, query: z.strictObject({
   stage: leadStageSchema.optional().describe("Only leads in this stage."), page: inboxPageSchema.describe("Pagination for the filtered results."), tag: leadTagSchema.optional().describe("Only leads with this tag."), leadId: opaqueId.optional().describe("Only the lead with this exact ID."),
@@ -91,6 +92,13 @@ export function checkCapture(required: { input: z.infer<typeof repoCaptureSchema
 function sameCapture(required: { existing: Lead; lead: Lead }): boolean {
   if (required.lead.manual) return JSON.stringify(required.existing.manual) === JSON.stringify(required.lead.manual);
   return !required.existing.manual && required.existing.occurredAt === required.lead.occurredAt;
+}
+/** Only a present, hand-entered lead has a stored name. Source, consent and revision are carried over. */
+export function checkRename(required: { current: Lead | null; name: string }): Outcome<Lead> {
+  const { current, name } = required;
+  if (!current || current.erased) return failure({ code: "unavailable" });
+  if (!current.manual) return failure({ code: "invalid_input" });
+  return { ok: true, value: { ...current, manual: { ...current.manual, name } } };
 }
 /** CAS and stable change IDs protect retries; replay never reapplies an old stage.
  * O(1), pure; returns the current projection or the next projection, or typed failure. */

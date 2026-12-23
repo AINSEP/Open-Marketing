@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { CallOptions, Outcome, Page } from "@open-marketing/contracts";
-import type { appendSchema, changeTagSchema, undoTagSchema, captureSchema, cohortSchema, getSchema, historySchema, listSchema, purgeSchema, repoCaptureSchema, stageSchema, Lead, LeadCohortCounts, LeadStageEvent } from "./schemas.js";
+import type { appendSchema, changeTagSchema, undoTagSchema, captureSchema, cohortSchema, getSchema, historySchema, listSchema, purgeSchema, renameSchema, repoCaptureSchema, stageSchema, Lead, LeadCohortCounts, LeadStageEvent } from "./schemas.js";
 
 /** Atomic projection + ledger repository; failures leave both unchanged.
  * Reads are scope-bound; inbox order is ascending lead ID, history ascending revision.
@@ -16,6 +16,10 @@ export interface LeadsRepoPort {
   /** Non-spam leads created in [start, end): per attributed campaign of this plugin/account, plus
    * the workspace-wide unattributed count. Erased/disqualified leads count. >5,000 groups → limit_exceeded. */
   readCohort(required: z.infer<typeof cohortSchema>, optional?: CallOptions): Promise<Outcome<LeadCohortCounts>>;
+  /** Correct the stored name of a hand-entered lead. A lead without one fails invalid_input. */
+  rename(required: z.infer<typeof renameSchema>, optional?: CallOptions): Promise<Outcome<Lead>>;
+  /** The purgeSubject write for one lead: the contact and their other leads are untouched. */
+  purgeLead(required: z.infer<typeof getSchema>, optional?: CallOptions): Promise<Outcome<void>>;
   /** Detach subject links and prohibit revival; callers traverse contact lineage. */
   purgeSubject(required: z.infer<typeof purgeSchema>, optional?: CallOptions): Promise<Outcome<void>>;
 }

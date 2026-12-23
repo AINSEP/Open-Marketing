@@ -75,7 +75,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...experimentDefinitions(),
         ...safetyDefinitions(required),
         ...brandDefinitions({ brand: services.brand }),
-        ...leadDefinitions({ leads: services.leads }),
+        ...leadDefinitions({ leads: services.leads, addresses: services.leadAddresses }),
         ...leadEntryDefinitions(services),
         ...leadFormDefinitions(services),
         ...organicPostDefinitions(services),
