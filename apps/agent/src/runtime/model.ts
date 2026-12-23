@@ -3,12 +3,13 @@ import { addonZipExtension } from '@open-marketing/contracts';
 import { runProviderToolTurn } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { createStreamingRedactor, type StreamingRedactor } from '@jini-ai/core/redaction';
 import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
-import { agentPluginUsageLimit, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
+import { agentPluginUsageLimit, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
 import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliSession, ClockPort, IdPort, ServiceFailure, Outcome, RunEvent, StartRunRequest, ToolDescriptor, ToolResultPayload } from '@open-marketing/contracts';
 import { executeOmTool } from './om-tools.js';
 import { errorEventDetail, errorEventFailure } from './cli-failure.js';
 import { replyGuidance } from './reply-language.js';
-import { savedToolResult } from './saved-tool-result.js';
+import { savedToolRequest, savedToolResult } from './saved-tool-result.js';
+import { createReplyLimit } from './reply-limit.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
 
 export type { ModelClient } from '../ports.js';
@@ -18,9 +19,10 @@ interface ModelRun {
     usedPlugins: Map<string, AgentPluginUsageItem>;
     reply: { started: boolean; breakBeforeText: boolean };
     redactor?: StreamingRedactor;
+    replyLimit?: ReturnType<typeof createReplyLimit>;
     usage?: { inputTokens?: number; outputTokens?: number; costUsdMicros?: string };
     replaceableEvents: Set<number>;
-    terminal: boolean; settled: boolean; bytes: number; savedToolBytes: number; limitReached?: string; serviceDetail?: string; serviceFailure?: ServiceFailure; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
+    terminal: boolean; settled: boolean; bytes: number; savedToolBytes: number; savedInputBytes: number; limitReached?: string; serviceDetail?: string; serviceFailure?: ServiceFailure; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }
 /** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
 export interface CliTurnRunner {
@@ -62,7 +64,7 @@ function brokerConfigured(required: { client: ModelClient }): boolean {
 }
 
 function active(required: { state: ModelRun; deps: ModelDependencies }): boolean {
-    return !required.state.terminal && !required.state.signal.aborted && admitted({ run: required.state.request, clock: required.deps.clock });
+    return !required.state.terminal && !required.state.replyLimit?.truncated() && !required.state.signal.aborted && admitted({ run: required.state.request, clock: required.deps.clock });
 }
 
 /** Every limit that can end an answer names itself, so the owner and the trace see why it stopped. */
@@ -72,7 +74,7 @@ function historyLimit({ state, bytes }: { state: ModelRun; bytes: number }): str
 }
 
 /** Append before publication for control polling. Reserve one terminal slot and 2 KiB;
- * big tool results are shortened in saved history once their share is used, never sent short to the assistant;
+ * big tool inputs and results are shortened in saved history once their share is used;
  * callback publication is ordered and bounded by the same retained-event limits.
  * @complexity O(b) per event serialization; <=8,192 events and <=2 MiB retained data/run.
  */
@@ -80,16 +82,21 @@ function append(required: { state: ModelRun; deps: ModelDependencies; kind: RunE
     const { state, deps } = required;
     const tool = completedToolPayload(required);
     const saved = tool && savedToolResult({ payload: tool, usedBytes: state.savedToolBytes });
+    const request = required.kind === 'tool_requested' ? toolRequestedPayloadSchema.safeParse(required.payload).data : undefined;
+    const savedRequest = request && savedToolRequest({ payload: request, usedBytes: state.savedInputBytes });
     const event: RunEvent = { protocolVersion: 1, eventId: deps.ids.next({}), runId: state.request.runId,
         sequence: state.events.length + 1, correlationId: state.request.context.correlationId, traceId: state.request.context.traceId,
-        kind: required.kind, payload: saved?.payload ?? required.payload };
+        kind: required.kind, payload: saved?.payload ?? savedRequest?.payload ?? required.payload };
     const bytes = new TextEncoder().encode(JSON.stringify(event)).length;
     const limit = required.terminal ? undefined : historyLimit({ state, bytes });
     if (limit) {
         state.limitReached = limit;
         throw new Error(limit);
     }
-    state.bytes += bytes; state.savedToolBytes += saved?.bytes ?? 0; state.events.push(event);
+    state.bytes += bytes;
+    state.savedToolBytes += saved?.bytes ?? 0;
+    state.savedInputBytes += savedRequest?.bytes ?? 0;
+    state.events.push(event);
     if (tool) state.replaceableEvents.add(event.sequence);
     const publication = state.publications.then(() => publishEvent({ state, deps, event, tool, bytes }))
         .finally(() => { state.replaceableEvents.delete(event.sequence); });
@@ -151,18 +158,39 @@ function redactReply({ state, text, exactSecrets = [] }: { state: ModelRun; text
 
 /** The redactor returns nothing while a piece could still be the start of a secret. */
 function appendText({ state, deps, text }: { state: ModelRun; deps: ModelDependencies; text: string }): void {
-    if (text) append({ state, deps, kind: 'delta', payload: { text } });
+    if (!text) return;
+    const clipped = state.replyLimit?.push({ text }) ?? text;
+    publishReplyText({ state, deps, text: clipped });
+    if (state.replyLimit?.truncated()) throw new Error('Assistant message bound reached');
+}
+
+/** Keep serialized delta events small even when every character requires JSON escaping. */
+function publishReplyText({ state, deps, text }: { state: ModelRun; deps: ModelDependencies; text: string }): void {
+    let offset = 0;
+    while (offset < text.length) {
+        const chunk = text.slice(offset, offset + 16_384);
+        const safe = offset + chunk.length < text.length ? chunk.replace(/[\uD800-\uDBFF]$/u, '') : chunk;
+        append({ state, deps, kind: 'delta', payload: { text: safe } });
+        offset += safe.length;
+    }
 }
 
 /** Releases the text still held before the run's last event. */
+function flushRedactor(required: { state: ModelRun; deps: ModelDependencies }): void {
+    const { state } = required;
+    const text = state.redactor?.flush() ?? '';
+    state.redactor = undefined;
+    appendText({ ...required, text });
+}
+
 function flushReply(required: { state: ModelRun; deps: ModelDependencies }): void {
-    appendText({ ...required, text: required.state.redactor?.flush() ?? '' });
+    flushRedactor(required);
+    publishReplyText({ ...required, text: required.state.replyLimit?.flush() ?? '' });
 }
 
 /** A tool step: held text is released ahead of it, and the next piece starts a new paragraph and redactor. */
 function markTextBoundary(required: { state: ModelRun; deps: ModelDependencies }): void {
-    flushReply(required);
-    required.state.redactor = undefined;
+    flushRedactor(required);
     required.state.reply.breakBeforeText = required.state.reply.started;
 }
 
@@ -199,15 +227,14 @@ async function performTurn(required: { state: ModelRun; deps: ModelDependencies 
     if (!discovery.ok || !active(required)) throw new Error('Model discovery unavailable');
     const tools = toolDescriptorSchema.array().max(100).parse(discovery.value);
     state.tools = tools;
+    state.replyLimit = createReplyLimit({ locale: parsed.value.locale });
     const turn = { ...required, context: parsed.value, documents };
     const cliSession = parsed.value.settings.mode === 'cli' ? await performCliTurn(turn) : await performModelTurn(turn);
     await state.publications;
     // Stop may land while the final delta is still publishing; it already owns the terminal slot.
     if (!active(required)) throw new Error('Model run interrupted');
     flushReply(required);
-    state.terminal = true;
-    append({ ...required, kind: 'ended', payload: { ...(state.usage ? { usage: state.usage } : {}), ...(cliSession ? { cliSession } : {}) }, terminal: true });
-    await state.publications;
+    await finishReply({ ...required, cliSession: cliSession || undefined });
 }
 
 /** Grant mode must agree with the durable snapshot; never route a CLI through the broker. */
@@ -222,6 +249,11 @@ async function callOmTool(required: { call: ProviderToolCall; state: ModelRun; d
  const results: Promise<ProviderToolResult | undefined>[] = [];
  const output = await executeOmTool({ ...required, state: { ...required.state, signal }, isActive: () => !signal.aborted && active(required),
   emit(event) {
+   if (event.kind === 'delta' && typeof event.payload === 'object' && event.payload !== null
+    && !Array.isArray(event.payload) && typeof event.payload.text === 'string') {
+    appendText({ ...required, text: event.payload.text });
+    return;
+   }
    const publication = append({ ...required, ...event });
    if (event.kind === 'tool_result') results.push(publication);
   },
@@ -240,6 +272,13 @@ function publishPlugins(required: { state: ModelRun; deps: ModelDependencies }):
  const payload: AgentPluginsPayload = { type: 'agent_plugins', conversationId: request.grant.conversationId,
   state: { decision: null, excluded: [] }, plugins: [...usedPlugins.values()] };
  append({ ...required, kind: 'agent_plugins', payload });
+}
+
+async function finishReply(required: { state: ModelRun; deps: ModelDependencies; cliSession?: CliSession }): Promise<void> {
+ const { state, cliSession } = required;
+ state.terminal = true;
+ append({ ...required, kind: 'ended', payload: { ...(state.usage ? { usage: state.usage } : {}), ...(cliSession ? { cliSession } : {}) }, terminal: true });
+ await state.publications;
 }
 
 type Turn = { state: ModelRun; deps: ModelDependencies; context: AssistantContext; documents?: readonly RunDocument[] };
@@ -361,21 +400,31 @@ function boundedDocumentText(required: { text: string; budget: number }): string
  * a publication outage retains local terminal evidence recoverable through control polling.
  */
 async function executeRun(required: { state: ModelRun; deps: ModelDependencies }): Promise<void> {
+    const { state } = required;
     try { await performTurn(required); }
-    catch (error) {
-        const payload = { ...runtimeFailure({ error, state: required.state }) as object, ...(required.state.usage ? { usage: required.state.usage } : {}) };
-        if (!required.state.terminal) {
-            required.state.terminal = true;
-            flushStoppedReply(required);
-            append({ ...required, kind: 'error', payload, terminal: true });
+    catch (error) { await finishStoppedRun({ ...required, error }); }
+    finally { state.terminal = true; state.releaseDeadline(); state.settled = true; }
+}
+
+async function finishStoppedRun(required: { state: ModelRun; deps: ModelDependencies; error: unknown }): Promise<void> {
+    const { state } = required;
+    if (!state.terminal) {
+        const truncated = state.replyLimit?.truncated();
+        flushStoppedReply(required);
+        if (truncated && !state.limitReached && !state.signal.aborted) {
+            await finishReply(required).catch(() => undefined);
+            return;
         }
-        await required.state.publications.catch(() => undefined);
-        required.state.controller.abort();
-    } finally { required.state.terminal = true; required.state.releaseDeadline(); required.state.settled = true; }
+        state.terminal = true;
+        const payload = { ...runtimeFailure(required), ...(state.usage ? { usage: state.usage } : {}) };
+        append({ ...required, kind: 'error', payload, terminal: true });
+    }
+    await state.publications.catch(() => undefined);
+    state.controller.abort();
 }
 
 /** Only our closed CLI failure envelope crosses the process boundary. */
-function runtimeFailure(required: { error: unknown; state: ModelRun }): RunEvent['payload'] {
+function runtimeFailure(required: { error: unknown; state: ModelRun }) {
  const limit: Record<string, string> = required.state.limitReached ? { detail: required.state.limitReached } : {};
  const { serviceFailure: category } = required.state;
  if (!required.state.request.grant.capabilities.includes('cli')) return { code: 'unavailable', ...(category ? { category } : {}), ...providerCause(required) };
@@ -415,7 +464,7 @@ export function createModelRuntime(required: ModelDependencies): JiniRuntimePort
             const deadline = required.client.deadline({ timeoutMs: deadlineAt - required.clock.now({}) });
             const controller = new AbortController();
             const state: ModelRun = { request: structuredClone(parsed.value), events: [], controller, signal: AbortSignal.any([controller.signal, deadline.signal]),
-                terminal: false, settled: false, bytes: 0, savedToolBytes: 0, replaceableEvents: new Set(), tools: [], usedPlugins: new Map(), reply: { started: false, breakBeforeText: false }, publications: Promise.resolve(), releaseDeadline: deadline.dispose };
+                terminal: false, settled: false, bytes: 0, savedToolBytes: 0, savedInputBytes: 0, replaceableEvents: new Set(), tools: [], usedPlugins: new Map(), reply: { started: false, breakBeforeText: false }, publications: Promise.resolve(), releaseDeadline: deadline.dispose };
             runs.set(input.runId, state);
             state.work = executeRun({ state, deps: required });
             return { ok: true, value: { runId: input.runId, status: 'pending' } };
