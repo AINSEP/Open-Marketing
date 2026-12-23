@@ -14,7 +14,7 @@ const descriptor: ToolDescriptor = { name: 'execute_delegated_tool', description
 /** One MCP client on the run's listener. Each keeps its own session, as a CLI and its helper agent do. */
 function mcpClient(required: { endpoint: { url: string; token: string }; signal: AbortSignal }) {
  let session: string | undefined; let rpcId = 0;
- async function send(message: object) {
+ async function send(message: { method: string; params?: unknown; id?: number }) {
   const response = await fetch(required.endpoint.url, { method: 'POST', headers: { authorization: 'Bearer ' + required.endpoint.token,
    'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(session ? { 'mcp-session-id': session } : {}) },
    body: JSON.stringify({ jsonrpc: '2.0', ...message }), signal: required.signal });

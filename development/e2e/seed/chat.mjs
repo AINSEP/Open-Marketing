@@ -23,6 +23,7 @@ async function send({ page, prompt }) {
   await page.locator('[data-agent-label="Message draft"]').fill(prompt);
   // Chrome can drop a response body before it is read, so take the receipt on its way through.
   let receipt;
+  /** @param {import('playwright-core').Route} route */
   const keep = async route => {
     if (route.request().method() !== 'POST') return route.fallback();
     const response = await route.fetch();

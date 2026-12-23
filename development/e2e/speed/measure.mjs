@@ -9,21 +9,21 @@ const quietTimeoutMs = 10_000;
 const ignored = /\/(?:stream|events)$|\/observability\//;
 
 // Only short identifiers leave a request or response body: a tool's name and an error code.
-const identifier = value => typeof value === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(value) ? value : undefined;
+const identifier = ({ value }) => typeof value === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(value) ? value : undefined;
 const toolCall = ({ path }) => path === '/api/tools/call';
 
 /** The tool a call names, never its arguments. */
 function toolName({ request }) {
   try {
     const body = request.postDataJSON();
-    return identifier(body?.call?.name ?? body?.name);
+    return identifier({ value: body?.call?.name ?? body?.name });
   } catch { return undefined; }
 }
 
 async function toolErrorCode({ request }) {
   try {
     const body = await (await request.response()).json();
-    return identifier(body?.error?.code ?? body?.value?.error?.code);
+    return identifier({ value: body?.error?.code ?? body?.value?.error?.code });
   } catch { return undefined; }
 }
 

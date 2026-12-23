@@ -36,13 +36,15 @@ async function setDock({ page, open }) {
   return page.locator(draft).waitFor({ state: open ? 'visible' : 'hidden', timeout: 10_000 }).then(() => true, () => false);
 }
 
-/** A detached frame has nothing left to wait for. */
+/** A detached frame has nothing left to wait for.
+ * @param {{ frame: import('playwright-core').Frame }} required */
 async function stillLoading({ frame }) {
-  const count = locator => locator.filter({ visible: true }).count().catch(() => 0);
-  return await count(frame.locator(spinners)) + await count(frame.getByText(busy)) > 0;
+  const count = ({ locator }) => locator.filter({ visible: true }).count().catch(() => 0);
+  return await count({ locator: frame.locator(spinners) }) + await count({ locator: frame.getByText(busy) }) > 0;
 }
 
-/** The page and its embedded frames; a screen still loading at the limit is not photographed as a normal one. */
+/** The page and its embedded frames; a screen still loading at the limit is not photographed as a normal one.
+ * @param {{ page: import('playwright-core').Page }} required */
 async function waitLoaded({ page }) {
   const until = Date.now() + loadingMs;
   for (;;) {

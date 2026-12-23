@@ -18,18 +18,19 @@ function byRequest({ samples }) {
     .filter(({ n }) => n).sort(({ p95: left }, { p95: right }) => right - left);
 }
 
+/** What went wrong on one page open: the open itself, a lost request, each tool error. */
+function sampleProblems({ outcome, requests }) {
+  return [
+    ...(outcome === 'ok' ? [] : [outcome]),
+    ...(Array.from(requests).some(({ failed }) => failed) ? ['failed request'] : []),
+    ...Array.from(requests).filter(({ error }) => error).map(({ label, error }) => label.split(' ').at(-1) + ' ' + error),
+  ];
+}
+
 function screenResult({ screen, cold, warm }) {
   const all = [...(cold ? [cold] : []), ...warm];
   const problems = {};
-  for (const sample of all) {
-    if (sample.outcome !== 'ok') problems[sample.outcome] = (problems[sample.outcome] ?? 0) + 1;
-    if (Array.from(sample.requests).some(({ failed }) => failed)) problems['failed request'] = (problems['failed request'] ?? 0) + 1;
-    for (const { label, error } of sample.requests) {
-      if (!error) continue;
-      const problem = label.split(' ').at(-1) + ' ' + error;
-      problems[problem] = (problems[problem] ?? 0) + 1;
-    }
-  }
+  for (const problem of all.flatMap(sampleProblems)) problems[problem] = (problems[problem] ?? 0) + 1;
   return { screen, cold: cold && { usableMs: cold.usableMs, quietMs: cold.quietMs, outcome: cold.outcome, requests: cold.requests },
     warm: stats({ values: Array.from(warm, ({ usableMs }) => usableMs) }),
     quiet: stats({ values: Array.from(warm, ({ quietMs }) => quietMs) }),
