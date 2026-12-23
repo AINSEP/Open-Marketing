@@ -1,4 +1,4 @@
-/** How error text is treated: cleaned before it is saved on this computer, removed before it leaves it. */
+/** What a record may say: error text is cleaned before it is saved on this computer; text and host names are removed before one leaves it. */
 import { homedir } from 'node:os';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { redactSecrets } from '@jini-ai/core/redaction';
@@ -44,6 +44,23 @@ export function savedErrors({ port }: { port: ObservabilityPort }, { exactSecret
         const attributes = { 'om.error': errorClass({ error }), ...(code ? { 'om.code': code } : {}), ...context.attributes };
         return port.reportError({ error: maskedCopy({ error }, { exactSecrets: secrets, ...(home ? { home } : {}) }),
             context: { ...context, attributes } });
+    } };
+}
+
+type OutboundEnd = Parameters<ReturnType<ObservabilityPort['trackOutboundCall']>['end']>[0];
+
+function callVerdict({ statusCode, error }: OutboundEnd) {
+    return { outcome: error === undefined ? String(statusCode ?? 'completed') : errorClass({ error }),
+        failed: error !== undefined || (statusCode ?? 0) >= 400,
+        ...(statusCode === undefined ? {} : { attributes: { 'http.response.status_code': statusCode } }) };
+}
+
+/** An outside export gets an outbound call's method, status and time. The other side's host stays on this computer:
+ * it says which sites the assistant read and which services are in use. */
+export function hostlessCalls({ port }: { port: ObservabilityPort }): ObservabilityPort {
+    return { ...port, trackOutboundCall: ({ method }) => {
+        const span = port.trackOperation({ name: 'http.outbound', attributes: { 'http.request.method': method } });
+        return { run: work => span.run(work), end: ended => { span.end(callVerdict(ended)); } };
     } };
 }
 

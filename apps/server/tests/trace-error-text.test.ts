@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
-import { maskErrorText, savedErrors, typeOnlyErrors } from '../src/observability/error-text.js';
+import { hostlessCalls, maskErrorText, savedErrors, typeOnlyErrors } from '../src/observability/error-text.js';
 
 type Report = Parameters<ObservabilityPort['reportError']>[0];
 
@@ -48,4 +48,26 @@ it('gives an outside export the type and code, never a message or stack', () => 
     expect(seen.map(({ error }) => { const sent = error as Error & { code?: string };
         return { message: sent.message, stack: sent.stack, code: sent.code }; }))
         .toEqual([{ message: 'TypeError', stack: undefined, code: 'timeout' }, { message: 'Error', stack: undefined, code: undefined }]);
+});
+
+it('exports an outbound call without the host it went to, and hands its result and error back unchanged', async () => {
+    const calls: unknown[] = [];
+    const port = { trackOutboundCall() { throw new Error('The host reached the export'); }, trackOperation: (input: unknown) => {
+        calls.push(input);
+        return { run: <T>(work: () => T) => work(), end: (verdict: unknown) => { calls.push(verdict); } };
+    } } as unknown as ObservabilityPort;
+    const { trackOutboundCall } = hostlessCalls({ port });
+    const url = 'https://private-site.example.test:8443/people?email=person@example.test';
+    const read = trackOutboundCall({ method: 'GET', url });
+    expect(read.run(() => 'page')).toBe('page');
+    read.end({ statusCode: 404 });
+    const failed = trackOutboundCall({ method: 'POST', url });
+    const thrown = new TypeError('could not reach private-site.example.test');
+    await expect(failed.run(() => Promise.reject(thrown))).rejects.toBe(thrown);
+    failed.end({ error: thrown });
+    trackOutboundCall({ method: 'GET', url }).end({});
+    const get = { name: 'http.outbound', attributes: { 'http.request.method': 'GET' } };
+    expect(calls).toEqual([get, { outcome: '404', failed: true, attributes: { 'http.response.status_code': 404 } },
+        { name: 'http.outbound', attributes: { 'http.request.method': 'POST' } }, { outcome: 'TypeError', failed: true },
+        get, { outcome: 'completed', failed: false }]);
 });

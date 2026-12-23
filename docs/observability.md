@@ -15,7 +15,8 @@ Never request bodies, query values, record ids in labels, tokens, prompts, chat 
 Error messages are the one kind of free text kept, on this computer only and masked (see Errors and memory).
 
 An outbound call records the other side's host and port and the reply status, never the path or query. This includes
-sign-ins and the sites the assistant searches and reads, so their host names are in the log, and in an export if you set one up.
+sign-ins and the sites the assistant searches and reads, so their host names are in the log on this computer. An export gets the method, status and time
+of an outbound call, never its host.
 
 A job a worker claims also records how long it had been due, which attempt it was and how many retries came before it.
 
