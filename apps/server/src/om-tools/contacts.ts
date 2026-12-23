@@ -9,7 +9,7 @@ import { serviceDefinition } from './service-definition.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { publicationSchema, type FormsService } from '@open-marketing/forms';
 import type { PrivacyService } from '@open-marketing/privacy';
-import { describeErasure } from './erasure-status.js';
+import { describeErasure, notSearched } from './erasure-status.js';
 import { stageSchema as leadStageInputSchema, getSchema as leadGetInputSchema, listSchema as leadListInputSchema, historySchema as leadHistoryInputSchema, type LeadsService } from '@open-marketing/leads';
 
 const identifierInput = z.strictObject({ kind: z.enum(['email', 'phone', 'external_customer_id', 'fbclid', 'fbc', 'fbp', 'gclid', 'gbraid', 'wbraid']).describe('The kind of identifier supplied in raw.'), raw: z.string().min(1).max(2048).describe('The original email, phone number, external ID or click identifier.') });
@@ -238,7 +238,7 @@ Use when: A verified contact has asked for their data to be removed.
 Don't use when: An erasure request is already recorded and you only need an update — use om_privacy_status instead.
 Arguments: Resolve the contact with om_contacts_resolve and use its subjectId.
 Returns: An erasure request with requestId, phase and status. Use requestId to follow progress.
-Side effects: Blocks processing, records the request and queues the erasure, which runs in the background. It is not finished when this call returns. It removes their name, email and phone from past alerts, and stays unfinished while scheduled reminder history still names them. Form submissions sent later are not turned into contacts or leads, and what was typed is erased when it carries the person\'s email or phone.
+Side effects: Blocks processing, records the request and queues the erasure, which runs in the background. It is not finished when this call returns. It removes their name, email and phone from past alerts, and stays unfinished while scheduled reminder history still names them. Form submissions sent later are not turned into contacts or leads, and what was typed is erased when it carries the person\'s email or phone. ${notSearched}
 Fails when: The subject identifier is invalid (invalid_input) or erasure participants or storage are unavailable (unavailable)`, policy: 'destructive', schema: z.strictObject({ subjectId: idSchema.describe('Contact subject ID returned by contact lookup.') }),
             invoke: ({ context, value, signal }) => service.requestErasure({ context, ...value }, { signal }) }),
             search: { keywords: ['forget me', 'erase data', 'privacy deletion'],

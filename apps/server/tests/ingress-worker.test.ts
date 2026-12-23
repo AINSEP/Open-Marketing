@@ -1134,6 +1134,10 @@ it('removes the person from past alerts and completes, leaving other people\'s a
         for (let turn = 0; turn < 8; turn++) await tick({ f, workers });
 
         expect(stored({ f, requestId })).toEqual({ phase: 'attest', status: 'complete' });
+        const done = await f.adapters().privacy.privacy.status({ context: f.context, requestId });
+        if (!done.ok) throw new Error('Missing request');
+        expect(describeErasure({ request: done.value }).state).toBe('Erasure is complete. A keyed do-not-process record is kept. '
+            + 'Erasure does not search assistant chats, email and post drafts, saved reports or activity records.');
         expect(noticeWords({ f })).toEqual([{ title: 'Call back', body: 'Write to [—] today' },
             { title: 'Call back', body: 'Write to other@example.test today' }]);
         expect(count({ fixture: f, table: 'server_alert_redaction' })).toBe(0);
@@ -1170,7 +1174,8 @@ it('finishes a request whose addresses were already purged, by their kept digest
         const request = await f.adapters().privacy.privacy.status({ context: f.context, requestId });
         if (!request.ok) throw new Error('Missing request');
         expect(describeErasure({ request: request.value }).waiting).toEqual([{ participantId: 'schedules',
-            reason: 'Scheduled reminder history still names this person, or past alerts and reminders could not be checked.' }]);
+            reason: 'Scheduled reminder history still names this person, or past alerts and reminders could not be checked. '
+                + 'Their name is already removed from their records, so text that only uses their name can no longer be found.' }]);
         expect(erasureJobs({ f })).toEqual([{ state: 'retry' }]);
 
         // The name is gone by now, so their address marks the whole reminder as theirs.
