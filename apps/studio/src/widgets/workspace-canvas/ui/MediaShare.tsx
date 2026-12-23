@@ -24,7 +24,7 @@ export function MediaShareDialog(input: ShareDialogInput) {
             onValueChange={state.choose} disabled={state.busy} options={choices.map(providerOption)} />}
         {input.item.active && !state.provider && destination && <ShareConnection key={destination.id} {...input} provider={destination} onConnected={state.connectedAccount} />}
         {input.item.active && state.provider && !state.existing && <ShareCreate state={state} />}
-        {emptyShare({ active: input.item.active, state }) && <p role="status">{t('Unavailable')}</p>}
+        {emptyShare({ active: input.item.active, state }) && <EmptyShare active={input.item.active} close={input.close} />}
         {state.busy && <p role="status">{t('Loading…')}</p>}
         </div>
         <DialogClose onClose={input.close} />
@@ -33,6 +33,16 @@ export function MediaShareDialog(input: ShareDialogInput) {
 
 function emptyShare({ active, state }: { active: boolean; state: ReturnType<typeof useMediaShare> }) {
     return !state.busy && state.status && (active ? !state.destination : !state.status.shares.length);
+}
+
+/** Says why there is nothing to do here, and where to go when a sharing service is what is missing. */
+function EmptyShare({ active, close }: { active: boolean; close(): void }) {
+    const t = useT();
+    if (!active) return <p role="status">{t('There are no share links for this file.')}</p>;
+    return <div role="status">
+        <p>{t('No sharing service is available yet. Turn one on in Agent Plugins, then open Share again.')}</p>
+        <a href="#/addons/agent-plugins" onClick={close}>{t('Agent Plugins')}</a>
+    </div>;
 }
 
 function ShareCreate({ state }: { state: ReturnType<typeof useMediaShare> }) {
