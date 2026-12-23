@@ -70,7 +70,7 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  # Three round-robin slices of the scripted web lane; two outgrew the 45-minute timeout on a slow runner.
+  # Six round-robin slices of the scripted web lane; the slowest slice sets how long a full run takes.
   web:
     if: github.event_name != 'workflow_dispatch'
     needs: build
@@ -79,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -94,7 +94,7 @@ jobs:
       - name: Install Chromium and system dependencies
         timeout-minutes: 16
         run: bash development/e2e/install-chromium.sh
-      - run: node development/e2e/run.mjs --surface web --shard ${{ matrix.shard }}/3 --trace trace.sqlite
+      - run: node development/e2e/run.mjs --surface web --shard ${{ matrix.shard }}/${{ strategy.job-total }} --trace trace.sqlite
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -110,7 +110,7 @@ jobs:
           retention-days: 7
 
   desktop:
-    needs: [build, web]
+    needs: build
     if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -161,7 +161,7 @@ jobs:
           node-version: 24.2.0
       - uses: actions/download-artifact@v4
         with:
-          pattern: e2e-{web-1,web-2,web-3,desktop}
+          pattern: e2e-{web-1,web-2,web-3,web-4,web-5,web-6,desktop}
           path: tool-evidence
       - name: Compare catalog, behavior evidence, and prior exceptions
         env:
