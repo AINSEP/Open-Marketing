@@ -71,7 +71,7 @@ function renderWebhook(webhook: ReturnType<typeof useConnectionRow>['webhooks'][
 }
 function Webhook({ webhook }: { webhook: ReturnType<typeof useConnectionRow>['webhooks'][number] }) {
   const t = useT();
-  if (!webhook.url) return <p className="muted">{t('Webhook URL unavailable: set OM_PUBLIC_ORIGIN / bind the account')}</p>;
+  if (!webhook.url) return <p className="muted">{t('Replies can’t arrive here yet, because Open Marketing has no public web address. You can still send messages.')}</p>;
   return <p data-agent-private="true">{t('Inbound webhook URL')} <code>{webhook.url}</code> <button type="button" onClick={webhook.copy}>{t('Copy webhook URL')}</button></p>;
 }
 /** Existing credential cards and connection actions, now inside their Agent Plugin row. */
