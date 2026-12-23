@@ -1,10 +1,12 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { CallContext, Outcome } from "@open-marketing/contracts";
-import { createContactService, createMemoryContactRepo, destinationIdentifierHash, identifierDigest, normalizePhoneE164 } from "../index.js";
+import { createContactService, createMemoryContactRepo, createSqlContactRepo, destinationIdentifierHash, identifierDigest, normalizePhoneE164 } from "../index.js";
 import type { ContactRepoPort, ContactSuppressionPort, IdentifierInput, Subject } from "../index.js";
 import { canonicalPair } from "../src/rules.js";
 import { context, subject, value } from "./contract/port-suites.js";
+
+import { createSqlFixture } from "./sql-fixture.js";
 
 const keys = { v1: new Uint8Array([1, 2, 3, 4]), v2: new Uint8Array([5, 6, 7, 8]) };
 const email: IdentifierInput = { kind: "email", raw: " Alice@Example.TEST " };
@@ -41,6 +43,30 @@ describe("contacts service identity", () => {
     expect(JSON.stringify(destination)).not.toContain("alice@example.test");
     expect(JSON.stringify(destination)).not.toContain("12133734253");
     expect(JSON.stringify(destination)).not.toContain("+12133734253");
+  });
+  it.each(["memory", "sql"])("%s retires addresses without clearing a subject opt-out and allows restoration", async adapter => {
+    const sql = adapter === "sql" ? createSqlFixture({}) : undefined;
+    try {
+      const optedOut = new Set<string>();
+      const { service, repo } = fixture({ repo: sql ? createSqlContactRepo({ uow: sql.uow }) : undefined, suppression: { async assess({ subjectId }) {
+        return { ok: true, value: { allowed: !optedOut.has(subjectId) } };
+      } } });
+      const { subjectId } = value({ outcome: await service.upsert({ context, identifiers: [email] }) });
+      const edit = { context, subjectId, kind: "email" as const, oldValue: email.raw };
+      const occupied = { kind: "email" as const, raw: "occupied@example.test" };
+      value({ outcome: await service.upsert({ context, identifiers: [occupied] }) });
+      expect(await service.editAddress({ ...edit, newValue: occupied.raw })).toMatchObject({ ok: false, error: { code: "conflict" } });
+      expect(value({ outcome: await repo.identifiersFor({ context, subjectId }) })).toHaveLength(1);
+      optedOut.add(subjectId);
+      value({ outcome: await service.editAddress({ ...edit, newValue: "alice.correct@example.test" }) });
+      expect(value({ outcome: await repo.identifiersFor({ context, subjectId }) }).map(item => item.normalizedValue)).toEqual(["alice.correct@example.test"]);
+      expect(await service.identifiersFor(sharing({ subjectId }))).toMatchObject({ ok: false, error: { code: "forbidden" } });
+      expect(value({ outcome: await service.resolve({ context, identifier: email }) }).subjectId).toBe(subjectId);
+      value({ outcome: await service.editAddress({ ...edit, oldValue: "alice.correct@example.test" }) });
+      expect(value({ outcome: await repo.identifiersFor({ context, subjectId }) })).toEqual([]);
+      expect(value({ outcome: await service.upsert({ context, identifiers: [email] }) }).subjectId).toBe(subjectId);
+      expect(value({ outcome: await repo.identifiersFor({ context, subjectId }) }).map(item => item.normalizedValue)).toEqual(["alice@example.test"]);
+    } finally { sql?.close(); }
   });
   it("keeps email aliases/dots and opaque customer ID case distinct", async () => {
     const { service } = fixture();

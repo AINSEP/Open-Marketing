@@ -6,7 +6,7 @@ import type { Identifier, IdentifierKind, Subject, SubjectPage } from "./types.j
 export interface ContactRepoPort {
   findByDigest(required: { context: CallContext; kind: IdentifierKind; identifierDigest: string }, optional?: CallOptions): Promise<Outcome<Subject | null>>;
   get(required: { context: CallContext | ServiceContext; subjectId: string }, optional?: CallOptions): Promise<Outcome<Subject | null>>;
-  upsert(required: { context: CallContext; subject: Subject; identifiers: readonly Identifier[] }, optional?: CallOptions): Promise<Outcome<Subject>>;
+  upsert(required: { context: CallContext; subject: Subject; identifiers: readonly Identifier[]; retire?: { kind: "email" | "phone"; digests: readonly string[] } }, optional?: CallOptions): Promise<Outcome<Subject>>;
   merge(required: { context: CallContext; sourceSubjectId: string; targetSubjectId: string; mergedAt: number }, optional?: CallOptions): Promise<Outcome<Subject>>;
   identifiersFor(required: { context: CallContext | ServiceContext; subjectId: string }, optional?: CallOptions): Promise<Outcome<readonly Identifier[]>>;
   /** Live canonical roots (not merged, not erased) by creation order; cursor is the last creationOrder.

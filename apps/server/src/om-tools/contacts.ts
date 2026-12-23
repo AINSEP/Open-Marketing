@@ -60,9 +60,44 @@ Fails when: An input ID is malformed (invalid_input) or a required contact canno
             invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.merge({ context, ...value }, { signal }) }) }),
             search: { keywords: ['merge people', 'duplicates', 'same person'],
                 queries: ['Can you merge these two contacts?', 'Those profiles are the same person. Can you combine them?'] } },
+        ...addressDefinitions({ service, language: required.language }),
     ];
 }
 type ToolPhone = { context: CallContext; language?: Parameters<typeof workspacePhone>[0]['language'] };
+const savedAddress = z.strictObject({
+    subjectId: idSchema.describe('Contact ID from contact lookup or the lead record.'),
+    kind: z.enum(['email', 'phone']).describe('Which type of address to change.'),
+    oldValue: z.string().min(1).max(2048).describe('The saved email address or phone number.'),
+});
+
+function addressDefinitions({ service, language }: { service: ContactService; language?: ToolPhone['language'] }) {
+    return [
+        { ...serviceDefinition({
+            name: 'om_contacts_correct_address', policy: 'write',
+            capability: 'Correct a saved email address or phone number. Supply the contact ID, kind, old value and replacement. If the replacement belongs to another contact, suggest merging if both records are the same person. Existing consent and opt-outs stay with the contact.',
+            schema: savedAddress.extend({ newValue: z.string().min(1).max(2048).describe('The corrected email address or phone number.') }),
+            invoke: ({ context, value, signal }) => editToolAddress({ service, context, language, value, signal }),
+        }), search: { queries: ['Fix the typo in this contact’s email.', 'Correct this lead’s phone number.'] } },
+        { ...serviceDefinition({
+            name: 'om_contacts_remove_address', policy: 'destructive',
+            capability: 'Remove a saved email address or phone number from a contact after approval. Supply the contact ID, kind and exact saved value. The contact and its opt-outs remain.',
+            schema: savedAddress,
+            invoke: ({ context, value, signal }) => editToolAddress({ service, context, language, value, signal }),
+        }), search: { queries: ['Remove this contact’s old email address.', 'Delete this phone number from the contact.'] } },
+    ];
+}
+
+async function editToolAddress({ service, context, language, value, signal }: ToolPhone & {
+    service: ContactService; value: z.infer<typeof savedAddress> & { newValue?: string }; signal?: AbortSignal;
+}) {
+    const { subjectId, kind } = value;
+    const old = await toolIdentifier({ context, language, path: 'oldValue', identifier: { kind, raw: value.oldValue } });
+    if (!old.ok) return old;
+    const updated = value.newValue === undefined ? undefined : await toolIdentifier({ context, language, path: 'newValue', identifier: { kind, raw: value.newValue } });
+    if (updated && !updated.ok) return updated;
+    return contactOutput({ outcome: await service.editAddress({ context, subjectId, kind, oldValue: old.value.raw, newValue: updated?.value.raw }, { signal }) });
+}
+
 async function toolIdentifier({ identifier, path, context, language }: ToolPhone & { identifier: IdentifierInput; path: string }): Promise<Outcome<IdentifierInput>> {
     if (identifier.kind !== 'phone') return { ok: true, value: identifier };
     const phone = await workspacePhone({ raw: identifier.raw, path, scope: context.scope, language });

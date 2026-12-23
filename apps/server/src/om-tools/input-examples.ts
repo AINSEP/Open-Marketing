@@ -51,6 +51,8 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "om_campaign_save_local": {"schemaVersion": 2,"operationId": "example-draft-intent","name": "Example campaign","objective": "traffic","schedule": {"window": {"start": 1911945600000,"end": 1912032000000},"timezone": "UTC"},"audience": {"countries": ["US"]},"ads": [{"creativeId": "example-asset","destinationUrl": "https://example.com/landing","headline": "Example headline","primaryText": "Example primary text.","callToAction": "learn_more"}],"creativeDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","targets": [{"pluginId": "example-plugin","connectionId": "connection_123","accountId": "account_123","dailyBudget": {"minorUnits": 500,"currency": "USD"},"expectedExposure": {"minorUnits": 500,"currency": "USD"}}]},
     "om_campaign_update": {"campaignId": "campaign_123","expectedRevision": 0,"patch": {"dailySpendCap": {"minorUnits": 800,"currency": "USD"}}},
     "om_campaigns_get": {"id": "record_123"},
+    "om_contacts_correct_address": {"subjectId": "record_123", "kind": "email", "oldValue": "old@example.test", "newValue": "new@example.test"},
+    "om_contacts_remove_address": {"subjectId": "record_123", "kind": "email", "oldValue": "old@example.test"},
     "om_contacts_merge": {"sourceSubjectId": "record_123","targetSubjectId": "record_123"},
     "om_contacts_resolve": {"identifier": {"kind": "email","raw": "name@example.com"}},
     "om_contacts_upsert": {"identifiers": [{"kind": "email","raw": "name@example.com"}],"timezone": "America/Los_Angeles"},
