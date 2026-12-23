@@ -1,6 +1,8 @@
 /** Finds and removes one person's details in free text. Only a full email, phone or two-word name counts:
  * a lone first name also occurs in ordinary sentences. */
-export type PersonDetails = { emails: readonly string[]; phones: readonly string[]; names: readonly string[] };
+export type PersonDetails = { emails: readonly string[]; phones: readonly string[]; names: readonly string[];
+    /** True for an address the person used to have. Its text is not stored, so each candidate is asked about. */
+    retired?: (required: { kind: 'email' | 'phone'; value: string }) => boolean };
 export type PersonMatcher = ReturnType<typeof createPersonMatcher>;
 /** Stands where the details were; needs no translation. */
 export const erasedMark = '[—]';
@@ -22,12 +24,28 @@ function phonePatterns({ phone }: { phone: string }): RegExp[] {
     return forms.map(form => new RegExp(`(?<![\\p{L}\\p{N}])(?:\\+|\\()?${form.split('').join('[\\s().-]{0,2}')}(?![\\p{L}\\p{N}])`, 'gu'));
 }
 
+const emailLike = /[^\s@<>()",;:]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+const phoneLike = /(?<![\p{L}\p{N}])(?:\+|\()?\d(?:[\s().-]{0,2}\d){6,14}(?![\p{L}\p{N}])/gu;
+
+function scrubRetired({ text, retired }: { text: string; retired: NonNullable<PersonDetails['retired']> }): string {
+    const phone = ({ found }: { found: string }) => {
+        const digits = found.replace(/\D/g, '');
+        const forms = digits.length === 10 ? [`+${digits}`, `+1${digits}`] : [`+${digits}`];
+        return forms.some(value => retired({ kind: 'phone', value })) ? erasedMark : found;
+    };
+    return text.replace(emailLike, found => retired({ kind: 'email', value: found }) ? erasedMark : found).replace(phoneLike, found => phone({ found }));
+}
+
 /** @example createPersonMatcher({ emails: ['a@b.test'], phones: [], names: ['Ada King'] }).scrub({ text: 'Call Ada King' }) */
 export function createPersonMatcher(details: PersonDetails) {
     // Emails first, so a name inside an address never leaves half of it behind.
     const patterns = [...details.emails.map(email => emailPattern({ email })),
         ...details.phones.flatMap(phone => phonePatterns({ phone })), ...details.names.flatMap(name => namePatterns({ name }))];
-    const scrub = ({ text }: { text: string }) => patterns.reduce((result, pattern) => result.replace(pattern, erasedMark), text);
+    const { retired } = details;
+    function scrub({ text }: { text: string }): string {
+        const known = patterns.reduce((result, pattern) => result.replace(pattern, erasedMark), text);
+        return retired ? scrubRetired({ text: known, retired }) : known;
+    }
     function scrubValue<T>({ value }: { value: T }): T {
         if (typeof value === 'string') return scrub({ text: value }) as T;
         if (Array.isArray(value)) return value.map(item => scrubValue<unknown>({ value: item })) as T;
@@ -35,5 +53,5 @@ export function createPersonMatcher(details: PersonDetails) {
         return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, scrubValue<unknown>({ value: item })])) as T;
     }
     const mentions = ({ value }: { value: unknown }) => JSON.stringify(scrubValue({ value })) !== JSON.stringify(value);
-    return { empty: patterns.length === 0, scrub, scrubValue, mentions };
+    return { empty: patterns.length === 0 && !retired, scrub, scrubValue, mentions };
 }

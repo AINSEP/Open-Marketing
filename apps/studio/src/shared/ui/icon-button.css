@@ -8,3 +8,9 @@
 }
 .jini-row-menu-trigger:disabled, .om-icon-button:disabled { opacity:.4; cursor:default }
 .jini-row-menu-trigger .jini-icon { inline-size:var(--jini-space-4); block-size:var(--jini-space-4) }
+/* ui-kit positions the row-menu popup but ships no look for it. */
+.jini-row-menu-popup { z-index:var(--jini-z-modal); display:flex; flex-direction:column; min-inline-size:10rem; max-inline-size:calc(100vw - var(--jini-space-6)); padding:var(--jini-space-2); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-md); background:var(--jini-surface); color:var(--jini-text); box-shadow:var(--jini-shadow-lg) }
+.jini-row-menu-popup[hidden] { display:none }
+.jini-row-menu-popup > .jini-row-menu-item { justify-content:flex-start; text-align:start; overflow-wrap:anywhere; border-color:transparent; background:transparent; box-shadow:none }
+.jini-row-menu-popup > .jini-row-menu-item:hover:enabled { background:var(--jini-surface-hover, var(--jini-surface)) }
+.jini-row-menu-popup > .jini-btn-danger { color:var(--jini-danger) }

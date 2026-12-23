@@ -1,8 +1,8 @@
 import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { z } from "zod";
-import { callContextSchema, digestSchema, effectEnvelopeSchema, epochSchema, idSchema, parseBoundary, parseExactIntegerJson, pluginConfigurationSchema, scopeSchema } from "@open-marketing/contracts";
-import type { AppError, CallOptions, EffectEnvelope, Outcome, PluginCapabilityDependencies, PluginToolsFactory } from "@open-marketing/contracts";
-import { encodeLinkedInCommand, invocationSchema, linkedInDigest, parseTool, vendorIdSchema } from "./commands.js";
+import { digestSchema, effectEnvelopeSchema, epochSchema, idSchema, parseBoundary, parseExactIntegerJson, scopeSchema } from "@open-marketing/contracts";
+import type { AppError, CallOptions, EffectEnvelope, Outcome } from "@open-marketing/contracts";
+import { encodeLinkedInCommand, invocationSchema, linkedInDigest, vendorIdSchema } from "./commands.js";
 import type { LinkedInCommand } from "./commands.js";
 import type { LinkedInAdsAdapter, LinkedInConfiguration, LinkedInDependencies, LinkedInInvocation, LinkedInResult, LinkedInWireRequest } from "./ports.js";
 import { decodeLinkedInReport } from "./reporting.js";
@@ -107,7 +107,7 @@ function checkSpendMetadata(required: { effect: EffectEnvelope; currency: string
   return { ok: true, value: undefined };
 }
 
-function sameScope(required: { first: LinkedInConfiguration["scope"]; second: LinkedInConfiguration["scope"] }): boolean { return required.first.ownerId === required.second.ownerId && required.first.workspaceId === required.second.workspaceId; }
+export function sameScope(required: { first: LinkedInConfiguration["scope"]; second: LinkedInConfiguration["scope"] }): boolean { return required.first.ownerId === required.second.ownerId && required.first.workspaceId === required.second.workspaceId; }
 
 
 /** Catch tainted JSON at the boundary, including cycles, before reaching schemas. @complexity O(b), <=64KiB. */
@@ -356,24 +356,4 @@ export async function readAccountCurrency(required: Pick<LinkedInDependencies, "
   if (!metadata.success) return failure({ code: "protocol_mismatch" });
   if (metadata.data.id !== required.accountId) return failure({ code: "forbidden" });
   return { ok: true, value: metadata.data.currency };
-}
-
-/** Inert fixed tool ABI; the host owns approval and guarded fetch. Each call resolves currency
- * and credentials afresh. O(b<=1MiB), one metadata GET plus one bounded vendor call, no retries.
- * @example createTools({ configuration, credentials, fetch, clock, observer, wait }).invoke(call) */
-export function createTools(required: PluginCapabilityDependencies): ReturnType<PluginToolsFactory> {
-  return { async invoke(call, optional) {
-    try {
-      const command = parseTool({ name: call.name, input: call.input });
-      if (!command.ok) return command;
-      const configuration = pluginConfigurationSchema.extend({ accountId: vendorIdSchema }).safeParse(required.configuration);
-      const context = callContextSchema.safeParse(call.context);
-      if (!configuration.success || !context.success) return failure({ code: "invalid_input" });
-      const binding = configuration.data;
-      if (call.connection.accountId !== binding.accountId || call.connection.connectionId !== binding.connectionId || !sameScope({ first: context.data.scope, second: binding.scope })) return failure({ code: "forbidden" });
-      const currency = await readAccountCurrency({ ...required, connectionId: binding.connectionId, accountId: binding.accountId }, optional);
-      if (!currency.ok) return currency;
-      return createLinkedInAdsAdapter({ ...required, configuration: { scope: binding.scope, connectionId: binding.connectionId, accountId: binding.accountId, pluginDigest: binding.pluginDigest, currency: currency.value, apiVersion: linkedInApiVersion, bindingId: "linkedin-ads.stop.v1" }, gateway: { dispatch: call => call.execute() } }).invoke({ context: context.data, operationId: call.operationId, command: command.value as LinkedInCommand, moneyExposure: call.moneyExposure, requiredLimit: call.requiredLimit }, optional);
-    } catch { return failure({ code: optional?.signal?.aborted ? "cancelled" : "unavailable" }); }
-  } };
 }

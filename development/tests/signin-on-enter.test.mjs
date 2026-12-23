@@ -60,4 +60,3 @@ it('hands SIGINT and SIGTERM on to the server', () => {
     signals.emit('SIGINT');
     expect(server.kill.mock.calls).toEqual([['SIGTERM'], ['SIGINT']]);
 });
-

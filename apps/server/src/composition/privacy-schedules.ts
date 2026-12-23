@@ -5,11 +5,11 @@ import type { FormSubjectPort } from '@open-marketing/forms';
 import type { LeadsRepoPort } from '@open-marketing/leads';
 import { listAlerts } from '../alerts/index.js';
 import type { bindIdentity } from './identity.js';
-import { createPersonMatcher, type PersonMatcher } from './person-matcher.js';
+import { createPersonMatcher, type PersonDetails, type PersonMatcher } from './person-matcher.js';
 
 export type ScheduleErasurePort = (input: { matcher: PersonMatcher }) => Promise<{ left: number }>;
 type Sources = { contacts: ReturnType<typeof bindIdentity>['contactsRepo']; leads: Pick<LeadsRepoPort, 'list'>;
-    subjects: Pick<FormSubjectPort, 'answers'> };
+    subjects: Pick<FormSubjectPort, 'answers'>; addressDigest: ReturnType<typeof bindIdentity>['addressDigest'] };
 type Subject = { context: CallContext; subjectId: string; subjectIds: readonly string[] };
 
 function answeredNames(answers: Readonly<Record<string, unknown>>): string[] {
@@ -32,13 +32,25 @@ async function namesOf(required: Sources & Subject): Promise<Outcome<string[]>> 
     return { ok: true, value: names };
 }
 
+/** A corrected or removed address has no stored text left, so text is matched by its kept digest. */
+async function retiredAddresses(required: Sources & Subject & { active: ReadonlySet<string> }): Promise<Outcome<PersonDetails['retired']>> {
+    const kept = await required.contacts.retainedDigests({ context: required.context, subjectId: required.subjectId });
+    if (!kept.ok) return kept;
+    const retired = kept.value.filter(item => !required.active.has(item.identifierDigest) && (item.kind === 'email' || item.kind === 'phone'));
+    if (!retired.length) return { ok: true, value: undefined };
+    return { ok: true, value: ({ kind, value }) => retired.some(item =>
+        item.kind === kind && required.addressDigest({ kind, value, keyVersion: item.keyVersion }) === item.identifierDigest) };
+}
+
 async function personMatcher(required: Sources & Subject): Promise<Outcome<PersonMatcher>> {
     const identifiers = await required.contacts.identifiersFor({ context: required.context, subjectId: required.subjectId });
     if (!identifiers.ok) return identifiers;
     const names = await namesOf(required);
     if (!names.ok) return names;
+    const retired = await retiredAddresses({ ...required, active: new Set(identifiers.value.map(item => item.identifierDigest)) });
+    if (!retired.ok) return retired;
     const values = ({ kind }: { kind: string }) => identifiers.value.filter(item => item.kind === kind).map(item => item.normalizedValue);
-    return { ok: true, value: createPersonMatcher({ emails: values({ kind: 'email' }), phones: values({ kind: 'phone' }), names: names.value }) };
+    return { ok: true, value: createPersonMatcher({ emails: values({ kind: 'email' }), phones: values({ kind: 'phone' }), names: names.value, retired: retired.value }) };
 }
 
 /** The alert feed is append-only in the database, so a notice naming the person can only be counted. */

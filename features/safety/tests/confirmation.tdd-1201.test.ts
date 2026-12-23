@@ -36,6 +36,14 @@ async function answered(required: {
 }
 
 describe("exact confirmation", () => {
+ it("keeps the irreversible mark on the stored card only when asked", async () => {
+  const port = createMemoryConfirmationExchange(timing());
+  const request = writeRequest();
+  const marked = unwrap({ outcome: await port.present({ context, request, irreversible: true }) });
+  const plain = unwrap({ outcome: await port.present({ context, request, irreversible: false }) });
+  expect(unwrap({ outcome: await port.get({ context, cardId: marked.cardId }) })?.irreversible).toBe(true);
+  expect(unwrap({ outcome: await port.get({ context, cardId: plain.cardId }) })).not.toHaveProperty("irreversible");
+ });
  it("binds canonical object ordering and changed array values to the reviewed digest", async () => {
   const port = createMemoryConfirmationExchange(timing());
   let seed = 1201;

@@ -14,7 +14,7 @@ export function OperationsCanvas(props: { readonly model: OperationsModel; reado
   return <>
     {props.target === "measure" && <>
       <div className="section-heading"><h2>{t("Three views of evidence")}</h2></div>
-      <p className="muted domain-note">{t("OM ledger costs, platform reports and OM attribution have separate truth models. CAC availability and reasons come from the API; platform totals are not summed here.")}</p>
+      <p className="muted domain-note">{t("Your recorded costs, the ad platforms’ reports and Open Marketing’s own tracking count differently, so their totals are not added together.")}</p>
       <div className="canvas-grid">{props.model.reports.map(renderReport)}</div>
       {props.model.reports.length === 0 && <p>{t("Your measurement reports will appear here. Connect an account in Integrations to begin.")}</p>}
       <section className="settings-card domain-section" aria-label={t("Measurement grant")}><h2>{t("Measurement grant")}</h2><p>{t('Status: {status}', { status: t(grantStatuses[props.model.measurementGrant.status]) })}</p>

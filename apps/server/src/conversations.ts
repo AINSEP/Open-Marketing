@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 /** Owner-scoped Jini history; OM settings contain identifiers, never provider credentials. */
-import { deriveConversationTitle } from '@jini-ai/chat';
+import { buildForkSeed, deriveConversationTitle } from '@jini-ai/chat';
 import type { ChatHistoryStore, ChatStore, ChatOwnerScope, ChatConversation } from '@jini-ai/chat/store';
 import { a2uiSurfacePayloadSchema, assistantContextSchema, assistantSettingsSchema, conversationListSchema, conversationSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
 import type { A2uiSurfacePayload, ClockPort, AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, ConversationDisposition, ConversationMove, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
@@ -17,6 +17,7 @@ import { readUsage } from './model-usage.js';
 import { readOwnerLanguage } from './owner-language.js';
 import { localFailure } from './composition/local-auth.js';
 import { conversationScope, conversationTransitions, moveStoredConversation } from './conversation-disposition.js';
+import { fitContext } from './context-history.js';
 
 type ConversationStore = ChatHistoryStore & Pick<ChatStore, 'pageConversations' | 'pageMessages'>;
 type RunConfiguration = Pick<AssistantContext, 'settings' | 'protocol' | 'cliLaunch'>;
@@ -28,14 +29,14 @@ export interface Conversations {
  rename(required: { context: CallContext; conversationId: string; title: string }): Promise<Outcome<ConversationSummary>>;
  delete(required: { context: CallContext; conversationId: string }): Promise<Outcome<{ deleted: true }>>;
  move?(required: ConversationMove & { context: CallContext }): Promise<Outcome<{ moved: true }>>;
- create(required: { context: CallContext }): Promise<Outcome<ConversationSummary>>;
+ create(required: { context: CallContext; seed?: { title: string; summary: string } }): Promise<Outcome<ConversationSummary>>;
  list(required: { context: CallContext; query: PageQuery & { query?: string; disposition?: ConversationDisposition } }): Promise<Outcome<ConversationList>>;
  read(required: { context: CallContext; conversationId: string; query: PageQuery }): Promise<Outcome<Conversation>>;
  cliLaunches?(required: { context: CallContext }): Promise<Outcome<import('@open-marketing/contracts').CliLaunchAudit[]>>;
  settings(required: { context: CallContext; refresh?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
  setSettings(required: { context: CallContext; settings: AssistantSettings; ifUnset?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
  runConfiguration(required: { context: CallContext }): Promise<Outcome<RunConfiguration>>;
- modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }, options?: { configuration: RunConfiguration }): Promise<Outcome<AssistantContext>>;
+ modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }, options?: { configuration?: RunConfiguration; attachmentCount?: number }): Promise<Outcome<AssistantContext>>;
 }
 interface Dependencies {
  closeLiveChat?(required: { context: CallContext; conversationId: string }): Promise<Outcome<void>>;
@@ -170,7 +171,9 @@ export function createConversations(required: Dependencies): Conversations {
   },
   usage: input => boundary({ ...input, operation: 'assistant.usage.read', work: async () => ({ ok: true, value: await readUsage({ eventReads: required.eventReads, runId: input.runId, ...input.context.scope }) }) }),
   create: input => boundary({ ...input, operation: 'assistant.conversations.create', work: async () => {
-   const conversation = await store(input).create({ id: required.ids.next({}), title: 'New chat' });
+   const id = required.ids.next({});
+   const conversation = await store(input).create({ id, title: input.seed?.title ?? 'New chat' });
+   if (input.seed) await store(input).appendMessage({ conversationId: id, message: buildForkSeed({ summary: input.seed.summary, conversationId: id }) });
    return { ok: true, value: summary({ conversation }) };
   } }),
   rename: input => boundary({ ...input, operation: 'assistant.conversations.rename', work: async () => {
@@ -248,18 +251,19 @@ export function createConversations(required: Dependencies): Conversations {
   } }),
   runConfiguration: input => boundary({ ...input, operation: 'assistant.run.configuration', work: () => runConfiguration({ ...input, deps: required }) }),
   modelContext: (input, options) => boundary({ ...input, operation: 'assistant.context', work: async () => {
-   const configuration = options ? { ok: true as const, value: options.configuration } : await contextConfiguration({ ...input, deps: required });
+   const configuration = options?.configuration ? { ok: true as const, value: options.configuration } : await contextConfiguration({ ...input, deps: required });
    if (!configuration.ok) return configuration;
    const owned = store(input);
    if (!await owned.get({ id: input.conversationId })) return localFailure({ code: 'forbidden', message: 'Conversation unavailable' });
    // Jini's history reader returns the tail when fromPosition is omitted; omit the current queued turn.
    const page = await owned.history?.read({ chatId: input.conversationId }, { limit: 42 });
    if (!page) return localFailure({ message: 'Bounded conversation history unavailable' });
-   const messages = page.messages.filter(message => !['queued', 'running'].includes(message.runStatus ?? ''))
-    .slice(-40).map(message => ({ id: message.id, role: message.role, text: message.content }));
+   const history = page.messages.filter(message => !['queued', 'running'].includes(message.runStatus ?? ''))
+    .map(message => ({ id: message.id, role: message.role, text: message.content }));
    const locale = await readOwnerLanguage({ db: required.db, scope: input.context.scope });
    if (!locale.ok) return locale;
-   return parseBoundary({ schema: assistantContextSchema, input: { ...configuration.value, messages, locale: locale.value } });
+   const fitted = fitContext({ context: { ...configuration.value, locale: locale.value }, history }, { attachmentCount: options?.attachmentCount });
+   return parseBoundary({ schema: assistantContextSchema, input: fitted });
   } }),
  };
 }

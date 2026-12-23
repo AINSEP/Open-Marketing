@@ -17,6 +17,7 @@ export function createSqlHarness(required: Record<string, never>): {
     "../migrations/0001_workspaces.sql",
     "../../credentials/migrations/0001_credentials.sql",
     "../../../apps/server/migrations/0007_workspace_account_identity.sql",
+    "../migrations/0002_binding_login_account.sql",
   ].map(path => readFileSync(new URL(path, import.meta.url), "utf8")) });
   const database = fixture.native;
   for (const scope of workspaces) database.prepare("INSERT INTO workspace (owner_id, workspace_id) VALUES (?, ?)").run(scope.ownerId, scope.workspaceId);

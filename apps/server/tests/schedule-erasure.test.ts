@@ -58,10 +58,16 @@ const remind = (required: { routines: Routines; text: string; at: string }) =>
 /** The stored records erasure reads: one contact with an email, a phone and the name given on a manual lead. */
 const sources = {
     contacts: { identifiersFor: async () => ({ ok: true, value: [{ kind: 'email', normalizedValue: 'mark.hale@example.test' },
-        { kind: 'phone', normalizedValue: '+14155550100' }] }) },
+        { kind: 'phone', normalizedValue: '+14155550100' }] }),
+        // Two addresses the contact no longer has: only their digests are kept.
+        retainedDigests: async () => ({ ok: true, value: [{ kind: 'email', identifierDigest: 'old@example.test', keyVersion: 'v1' },
+            { kind: 'phone', identifierDigest: '+14155550123', keyVersion: 'v1' }] }) },
+    // Like the real digests: an email keeps its dots, a phone drops its spacing.
+    addressDigest: ({ kind, value }: { kind: string; value: string }) =>
+        kind === 'email' ? value.toLowerCase() : value.replace(/[\s().-]/g, ''),
     leads: { list: async () => ({ ok: true, value: { items: [{ manual: { name: 'Mark Hale' } }], cursor: null } }) },
     subjects: { answers: async () => ({ ok: true, value: [] }) },
-} as unknown as Pick<Parameters<typeof eraseScheduledMentions>[0], 'contacts' | 'leads' | 'subjects'>;
+} as unknown as Pick<Parameters<typeof eraseScheduledMentions>[0], 'contacts' | 'leads' | 'subjects' | 'addressDigest'>;
 const erase = (required: { routines: Routines }) => eraseScheduledMentions({ ...sources, context, subjectId: 'subject',
     subjectIds: ['subject'], unit: unit() }, { schedules: required.routines.erase });
 
@@ -87,6 +93,14 @@ it('removes the name, email and phone from schedules and leaves other text alone
     expect(start).not.toHaveBeenCalled();
     await routines.stop({});
 }, 30_000);
+
+it('also removes an address the contact no longer has, matched by its digest', async () => {
+    const routines = await open();
+    await remind({ routines, text: 'Chase Old@example.test or +1 (415) 555-0123', at: '2027-02-01T09:00:00Z' });
+    expect(await erase({ routines })).toBe('clear');
+    expect(await call({ routines, name: 'om_scheduler_list', input: {} })).not.toMatch(/old@example|555-0123/i);
+    await routines.stop({});
+});
 
 it('stays unfinished while a fired reminder and its notice still name the person', async () => {
     const routines = await open();

@@ -13,6 +13,7 @@ import type { WorkspaceMemory } from './workspace-memory.js';
 import type { ReadLocalImport } from '../composition/local-import.js';
 import type { LeadEntry } from './lead-entry.js';
 import type { LeadsService } from '@open-marketing/leads';
+import type { LeadAddresses } from './lead-edit.js';
 import type { bindTracking } from '../composition/tracking.js';
 import type { bindLeadForms } from '../composition/lead-forms.js';
 import type { pauseSentCampaign } from '../composition/campaign-pause.js';
@@ -21,16 +22,17 @@ import type { WebEventService } from '@open-marketing/web-events';
 import type { PrivacyService } from '@open-marketing/privacy';
 import type { MeasureService } from '@open-marketing/measure';
 import type { CampaignService } from '@open-marketing/campaigns';
-import type { AccountBindingLookupPort, WorkspaceListing } from '@open-marketing/workspaces';
+import type { AccountBindingListPort, AccountBindingLookupPort, WorkspaceListing } from '@open-marketing/workspaces';
 import type { ScopedJobs } from '@open-marketing/jobs';
 import type { AuditService } from '@open-marketing/audit';
 import type { BrandRepoPort } from '@open-marketing/brand';
-import type { MediaLibrary, createMediaSharing } from '@open-marketing/media-library';
+import type { MediaLibrary } from '@open-marketing/media-library';
 import type { CreativeToolBinding, OmToolDefinition } from '../om-tool-types.js';
 import type { CollectionsHost } from '../collections/types.js';
 import type { DataSchemaReader } from './data-describe.js';
 import type { SavedReports } from '../composition/saved-reports.js';
 import type { Audience } from '../composition/audience-segments.js';
+import type { MediaShareService } from './media-share.js';
 
 /** Composition supplies public feature services. The catalog lists tools for the supplied services. */
 export interface OmFeatureServices {
@@ -41,12 +43,13 @@ export interface OmFeatureServices {
     readLocalImport?: ReadLocalImport;
     workspaceMemory?: WorkspaceMemory;
     web?: WebReader;
-    mediaSharing?: ReturnType<typeof createMediaSharing>;
+    mediaSharing?: MediaShareService;
     creative?: CreativeToolBinding;
     contacts?: ContactService;
     forms?: FormsService;
     formSettings?: FormSettings;
     leads?: LeadsService;
+    leadAddresses?: LeadAddresses;
     leadEntry?: LeadEntry;
     leadForms?: ReturnType<typeof bindLeadForms>;
     organicSchedules?: ReturnType<typeof bindOrganicSchedules>;
@@ -60,7 +63,7 @@ export interface OmFeatureServices {
     campaignDeployment?: OmToolDefinition;
     /** Pause a sent campaign at its ad platform (hand control and `om_campaign_pause`). */
     campaignPause?(input: { context: CallContext; campaignId: string; operationId: string }, optional?: CallOptions): ReturnType<typeof pauseSentCampaign>;
-    accountBindings?: AccountBindingLookupPort;
+    accountBindings?: AccountBindingLookupPort & Partial<AccountBindingListPort>;
     audit?: AuditService;
     workspaces?: WorkspaceListing;
     jobs?: ScopedJobs;

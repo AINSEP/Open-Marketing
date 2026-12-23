@@ -7,7 +7,7 @@ description: Inspect TikTok advertisers, build disabled website traffic ads, act
 
 Use the ONE OM server tool catalog/dispatcher. Tokens, OAuth configuration and direct vendor calls stay on the server. Bundled capabilities are enabled by default. Use the live catalog to check current availability, and verify the saved connection with an authorized read. Fixture results establish behavior against synthetic data only.
 
-Save a Marketing API advertiser access token from the approved TikTok for Business app in OM Integrations and use the server-bound advertiser. App permissions and account and pixel eligibility remain unverified. [TikTok advertiser authorization](https://business-api.tiktok.com/gateway/docs/index?doc_id=1738373141733378&identify_key=c0138ffadd90a955c1f0670a56fe348d1d40680b3c89461e09f78ed26785164b)
+Save a Marketing API advertiser access token from the approved TikTok for Business app in OM Integrations and use the server-bound advertiser. To link it, ask for the advertiser ID shown in TikTok Ads Manager, check it with `accounts_discover` and link it with `om_account_bind`. App permissions and account and pixel eligibility remain unverified. [TikTok advertiser authorization](https://business-api.tiktok.com/gateway/docs/index?doc_id=1738373141733378&identify_key=c0138ffadd90a955c1f0670a56fe348d1d40680b3c89461e09f78ed26785164b)
 
 The v1.3 advertiser read and Events 2.0 field evidence was inspected 2026-10-13. [TikTok account management SDK](https://github.com/tiktok/tiktok-business-api-sdk/blob/main/python_sdk/docs/AccountManagementApi.md), [Events API parameters](https://business-api.tiktok.com/gateway/docs/index?doc_id=1771100865818625&identify_key=c0138ffadd90a955c1f0670a56fe348d1d40680b3c89461e09f78ed26785164b&language=ENGLISH)
 

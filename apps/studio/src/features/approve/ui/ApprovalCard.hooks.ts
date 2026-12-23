@@ -9,7 +9,7 @@ import { useBudgetCapEdit } from "./BudgetCap.hooks.js";
 import { reconcileApproval, type CardStatus } from "../model/reconcile.js";
 
 export interface ApprovalCardProps { readonly card: ConfirmationCard; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly humanOnly?: boolean; readonly allowLabel?: string; onDecision?(required: { recorded: boolean }): void }
-export interface ApprovalButton { readonly choice: ApprovalResponse["choice"]; readonly label: string; readonly onClick: (event?: MouseEvent<HTMLButtonElement>) => Promise<void> }
+export interface ApprovalButton { readonly choice: ApprovalResponse["choice"]; readonly label: string; readonly irreversible: boolean; readonly onClick: (event?: MouseEvent<HTMLButtonElement>) => Promise<void> }
 /** Keep deadline/submission effects out of markup; a synchronous ref prevents double-click writes. */
 export function useApprovalCard(required: ApprovalCardProps) {
   const t = useApprovalText();
@@ -68,12 +68,12 @@ export function useApprovalCard(required: ApprovalCardProps) {
     required.onDecision?.({ recorded: result?.ok === true });
     // An unknown write outcome is read back from the server, never blindly retried.
   };
-  const buttons: readonly ApprovalButton[] = parsed.ok ? [...new Set(parsed.value.allowedChoices)].map(choice => ({ choice, label: labels[choice], onClick: async event => { if (!humanOnly || event?.nativeEvent.isTrusted) await submit({ choice }); } })) : [];
+  const buttons: readonly ApprovalButton[] = parsed.ok ? [...new Set(parsed.value.allowedChoices)].map(choice => ({ choice, label: labels[choice], irreversible: isIrreversible({ choice, card: parsed.value }), onClick: async event => { if (!humanOnly || event?.nativeEvent.isTrusted) await submit({ choice }); } })) : [];
   const reviewed = parsed.ok ? parsed.value : undefined;
   const draft = reviewed?.arguments.tool === postGuardName ? postGuardSchema.safeParse(reviewed.arguments.input).data : undefined;
   const expired = parsed.ok && now >= parsed.value.expiresAt;
   return {
-    valid: parsed.ok, buttons, capEdit, draft, reviewTitle: reviewed?.reviewTitle, reviewFacts: reviewed?.reviewFacts, plain: Boolean(shareReview),
+    valid: parsed.ok, buttons, capEdit, draft, readableArguments: readableArguments({ card: reviewed }), reviewTitle: reviewed?.reviewTitle, reviewFacts: reviewed?.reviewFacts, plain: Boolean(shareReview),
     title: resolvedTitle({ parsed, shareReview, t }),
     classification: t(parsed.ok ? parsed.value.classification : "unavailable"), argumentsText: approvalArgumentsText({ card: parsed.ok ? parsed.value : undefined, t }),
     operationId: parsed.ok ? parsed.value.operationId : "", digest: parsed.ok ? parsed.value.argumentsDigest : "",
@@ -82,6 +82,16 @@ export function useApprovalCard(required: ApprovalCardProps) {
     statusText: statusText({ status, expired, sample: required.sample, t }),
   };
 }
+/** What cannot be taken back: deleting, spending, and what the server marks (posting, sending). */
+function isIrreversible({ choice, card }: { choice: ApprovalResponse['choice']; card: ConfirmationCard }) {
+  return choice !== 'cancel' && (card.irreversible === true || card.classification === 'destructive' || card.classification === 'spend');
+}
+
+/** Chat settings are already summarized in plain words by approvalArgumentsText. */
+function readableArguments({ card }: { card?: ConfirmationCard }) {
+  return card && card.arguments.tool !== 'om_assistant_settings_set' ? card.arguments : undefined;
+}
+
 function decisionStatus({ result }: { result: Awaited<ReturnType<StudioApiPort['approve']>> | undefined }) {
   if (result?.ok) return 'recorded';
   return result?.error.code === 'unauthenticated' ? 'signed_out' : 'failed';

@@ -10,6 +10,8 @@ import type { AccountBinding, CredentialPort, GoogleTransportPort, HttpPort, Htt
 
 const dailyOperationsLimitSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).default(2880);
 const dayMs = 86400000;
+/** Largest search reply accepted, for the lead search: 10,000 rows with their answers. */
+export const maxSearchPageBytes = 32 * 1048576;
 const dailyLimitMessage = "daily Google Ads limit reached, resumes at ";
 const maxMutateOperations = 10000;
 const dataManagerScope = "https://www.googleapis.com/auth/datamanager";
@@ -26,7 +28,8 @@ export function createCallTransport(required: { dependencies: PluginCapabilityDe
   const { dependencies } = required;
   const configuration = parseBoundary({ schema: pluginConfigurationSchema, input: dependencies.configuration });
   if (!configuration.ok) return configuration;
-  const manager = managerSchema.safeParse(configuration.value.settings.loginCustomerId);
+  // The linked account's own manager wins over the install-wide one.
+  const manager = managerSchema.safeParse(configuration.value.settings.loginAccountId ?? configuration.value.settings.loginCustomerId);
   if (!manager.success) return failure<never>({ code: "invalid_input", message: "Invalid Google manager setting" });
   const limit = parseBoundary({ schema: dailyOperationsLimitSchema, input: configuration.value.settings.dailyOperationsLimit });
   if (!limit.ok) return limit;
@@ -69,17 +72,26 @@ async function restRequest(required: { binding: Pick<AccountBinding, "scope" | "
   const headers = credentialHeaders({ credential: credential.value, manager });
   const response = await sendRequest({ ...required, binding: binding.value, headers });
   if (!response.ok) return response;
-  return classifyReply({ response: response.value, method: required.input.method, manager, pacing: required.pacing });
+  return classifyReply({ response: response.value, request: required.input, manager, pacing: required.pacing });
 }
 
 type AdsPacing = Pick<PluginCapabilityDependencies, "clock" | "pace"> & { dailyOperationsLimit?: number };
 
-function classifyReply(required: { response: { status: number; body: unknown }; method: VendorRequest["method"]; manager: boolean; pacing?: AdsPacing }): Outcome<unknown> {
-  const { response, method, manager, pacing } = required;
+/** A 4xx answer to a validate-only mutate is Google refusing the plan, so nothing was created. A timeout or a quota
+ * reply says nothing about the plan. */
+function refusedCheck(required: { request: VendorRequest; status: number }): boolean {
+  const { request, status } = required;
+  return request.body.validateOnly === true && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+function classifyReply(required: { response: { status: number; body: unknown }; request: VendorRequest; manager: boolean; pacing?: AdsPacing }): Outcome<unknown> {
+  const { response, request, manager, pacing } = required;
+  const { method } = request;
   if (!manager && deferQuota({ response, pacing })) {
     return { ok: false, error: { code: "limit_exceeded", retryable: method === "search",
       message: method === "search" ? "Google Ads asked OM to wait before another read" : "Google Ads mutate failed; reconciliation may be required" } };
   }
+  if (refusedCheck({ request, status: response.status })) return { ok: false, error: { code: "invalid_input", reason: "platform_refused", retryable: false, message: "Google Ads rejected the request during validation." } };
   if (response.status < 200 || response.status >= 300) return failure({ code: "unavailable", message: "Google request failed; reconciliation may be required" });
   return success({ value: response.body });
 }
@@ -200,7 +212,7 @@ async function sendRequest(required: { binding: Pick<AccountBinding, "scope" | "
   const developerToken = required.headers["developer-token"];
   const admit = developerToken && required.pacing?.pace?.reserveQuota
     ? () => reserveDailyOperations({ pacing: required.pacing, developerToken, units: units.value }) : undefined;
-  return required.http.post({ ...bounds, url, body, admit });
+  return required.http.post({ ...bounds, url, body, admit, maxResponseBytes: required.input.maxResponseBytes });
 }
 function endpoint(required: { binding: Pick<AccountBinding, "scope" | "connectionId" | "customerId">; method: Exclude<VendorRequest["method"], "request_status"> }): string {
   switch (required.method) {
@@ -218,6 +230,8 @@ type HttpDependencies = { fetch: typeof fetch; pacedFetch?: NonNullable<AdsPacin
   observer: ObserverPort; signal?: AbortSignal; retainCallerSignal?: boolean };
 type HttpReply = { status: number; body: unknown; requestId?: string };
 
+export const accessibleCustomersUrl = "https://googleads.googleapis.com/v26/customers:listAccessibleCustomers";
+
 export function createHttpAdapter(required: HttpDependencies): HttpPort {
   return {
     post: input => httpRequest({ ...required, input }, { method: "POST" }),
@@ -227,6 +241,7 @@ export function createHttpAdapter(required: HttpDependencies): HttpPort {
 /** Method-specific allowlist; fixed diagnostics path with one bounded receipt ID. */
 function permittedDestination(required: { url: string; method: "POST" | "GET" }): boolean {
   if (required.method === "POST") return /^https:\/\/googleads\.googleapis\.com\/v26\/customers\/[0-9]{10}\/googleAds:(search|mutate)$/.test(required.url) || required.url === "https://datamanager.googleapis.com/v1/events:ingest";
+  if (required.url === accessibleCustomersUrl) return true;
   if (!required.url.startsWith("https://datamanager.googleapis.com/v1/requestStatus:retrieve?")) return false;
   const url = new URL(required.url);
   if (url.hash || url.searchParams.size !== 1 || !url.searchParams.has("requestId")) return false;
@@ -243,7 +258,8 @@ async function httpRequest(required: HttpDependencies & { input: HttpRequest & {
   // JINI gap: disposing the HTTP deadline detaches its parent. The canonical host keeps observing caller cancellation.
   const signal = required.retainCallerSignal && required.signal ? AbortSignal.any([deadline.signal, required.signal]) : deadline.signal;
   try {
-    outcome = await fetchAdmitted({ ...required, url: input.url, admit: input.admit, maxBytes,
+    outcome = await fetchAdmitted({ ...required, url: input.url, admit: input.admit,
+      maxBytes: Math.min(input.maxResponseBytes ?? maxBytes, maxSearchPageBytes),
       init: { method: optional.method, headers: input.headers, body: input.body, redirect: "error", signal } });
   } catch { outcome = failure({ code: "unavailable", message: "Google transport outcome is unknown" }); }
   finally { deadline.dispose(); }
@@ -283,7 +299,7 @@ async function readBody(required: { response: Response; maxBytes: number; signal
   if (!response.body) return failure({ code: "invalid_input", message: "Empty Google response" });
   try {
     const { text } = await readFetchResponseText({ response, maxResponseBytes: maxBytes, signal, result: "details" });
-    return parseExactIntegerJson({ text }, { numericTextKeys: ["conversions", "conversionsValue"] });
+    return parseExactIntegerJson({ text }, { numericTextKeys: ["conversions", "conversionsValue"], maxBytes });
   } catch (error) {
     if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded", message: "Google response exceeds payload bound" });
     throw error;
@@ -325,9 +341,17 @@ export async function readAccount(required: { dependencies: ReadDependencies; co
 
 /** One bounded search through the existing transport, preserving cancellation and typed failures. */
 export async function search(required: { dependencies: ReadDependencies; context: CallContext; query: string }, optional?: CallOptions): Promise<ReturnType<typeof metricSearchRows>> {
+  const result = await requestSearch(required, optional);
+  return result.ok ? metricSearchRows({ value: result.value }) : result;
+}
+
+export async function requestSearch(required: { dependencies: ReadDependencies; context: CallContext; query: string; pageToken?: string; maxResponseBytes?: number },
+  optional?: CallOptions): Promise<Outcome<unknown>> {
   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Google read cancelled" });
-  const result = await required.dependencies.transport.request({ method: "search", context: required.context, operationId: required.context.correlationId, body: { query: required.query } });
+  const { query, pageToken, maxResponseBytes } = required;
+  const result = await required.dependencies.transport.request({ method: "search", context: required.context,
+    operationId: required.context.correlationId, body: { query, ...(pageToken ? { pageToken } : {}) },
+    ...(maxResponseBytes ? { maxResponseBytes } : {}) });
   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Google read cancelled" });
-  if (!result.ok) return result;
-  return metricSearchRows({ value: result.value });
+  return result;
 }

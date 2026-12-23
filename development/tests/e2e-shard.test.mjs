@@ -21,7 +21,9 @@ it('runs every web slice in CI and hands each slice evidence to tool coverage', 
   const { jobs } = parse(readFileSync(new URL('../../.github/workflows/e2e.yml', import.meta.url), 'utf8'));
   const shards = jobs.web.strategy.matrix.shard;
   expect(shards).toEqual(Array.from({ length: shards.length }, (_, index) => index + 1));
-  expect(jobs.web.steps.some(({ run }) => run?.includes('--shard ${{ matrix.shard }}/' + shards.length + ' '))).toBe(true);
+  // The slice count comes from the job total, which equals the shard list only while it is the sole matrix axis.
+  expect(Object.keys(jobs.web.strategy.matrix)).toEqual(['shard']);
+  expect(jobs.web.steps.some(({ run }) => run?.includes('--shard ${{ matrix.shard }}/${{ strategy.job-total }} '))).toBe(true);
   const pattern = jobs['tool-coverage'].steps.find(({ with: options }) => options?.pattern)?.with.pattern;
   for (const shard of shards) expect(pattern).toContain('web-' + shard);
 });

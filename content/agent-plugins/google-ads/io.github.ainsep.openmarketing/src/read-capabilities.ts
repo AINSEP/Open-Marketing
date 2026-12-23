@@ -10,12 +10,12 @@ import type { ReadDependencies as Dependencies } from "./transport.ts";
 export { readAccount, readContext } from "./transport.ts";
 import { stopScopeMatches, transmitStop } from "./stop.ts";
 import { validateCampaignDeployment } from "./hosted.ts";
+import { readChoices } from "./ad-choices.ts";
+import { listLeadForms, readLeadSubmissions } from "./lead-forms.ts";
 
 type ReadBinding = Dependencies["binding"];
-/** Google serves no lead forms; every other callable capability must have a handler. */
-type ServedId = Exclude<CallableCapabilityId, "lead.forms-list.v1" | "lead.submissions-read.v1">;
-type ReadId = Exclude<ServedId, "campaign.validate.v1">;
-type Reads = { [K in ServedId]: PluginCapability<K> } & { "campaign.halt-stop.v1": PluginCapability<"campaign.halt-stop.v1"> };
+type ReadId = Exclude<CallableCapabilityId, "campaign.validate.v1">;
+type Reads = { [K in CallableCapabilityId]: PluginCapability<K> } & { "campaign.halt-stop.v1": PluginCapability<"campaign.halt-stop.v1"> };
 const connectionSchema = campaignKeySchema.pick({ accountId: true }).extend({ connectionId: idSchema });
 
 /** Canonical server ABI; validate configuration and bind existing adapters per call for cancellation.
@@ -26,6 +26,9 @@ export const createCapabilities = ((required: PluginCapabilityDependencies): Rea
   "report.metrics.v1": (call, options) => configuredRead({ dependencies: required, id: "report.metrics.v1", call }, options),
   "campaign.status.v1": (call, options) => configuredRead({ dependencies: required, id: "campaign.status.v1", call }, options),
   "tracking.tag.v1": (call, options) => configuredRead({ dependencies: required, id: "tracking.tag.v1", call }, options),
+  "ad.choices.list.v1": (call, options) => configuredRead({ dependencies: required, id: "ad.choices.list.v1", call }, options),
+  "lead.forms-list.v1": (call, options) => configuredRead({ dependencies: required, id: "lead.forms-list.v1", call }, options),
+  "lead.submissions-read.v1": (call, options) => configuredRead({ dependencies: required, id: "lead.submissions-read.v1", call }, options),
   "campaign.validate.v1": (call, options) => protect({ work: () => validateCampaignDeployment({ dependencies: required, call }, options) }),
   "campaign.halt-stop.v1": (call, options) => protect({ work: () => configuredStop({ dependencies: required, call }, options) }),
 })) satisfies PluginCapabilitiesFactory;
@@ -71,6 +74,9 @@ export function createReadCapabilities(required: Dependencies): Pick<Reads, Read
     "report.metrics.v1": (input, options) => invokeRead({ ...required, call: input, id: "report.metrics.v1" }, options),
     "campaign.status.v1": (input, options) => invokeRead({ ...required, call: input, id: "campaign.status.v1" }, options),
     "tracking.tag.v1": (input, options) => invokeRead({ ...required, call: input, id: "tracking.tag.v1" }, options),
+    "ad.choices.list.v1": (input, options) => invokeRead({ ...required, call: input, id: "ad.choices.list.v1" }, options),
+    "lead.forms-list.v1": (input, options) => invokeRead({ ...required, call: input, id: "lead.forms-list.v1" }, options),
+    "lead.submissions-read.v1": (input, options) => invokeRead({ ...required, call: input, id: "lead.submissions-read.v1" }, options),
   };
 }
 /** Validate context and ownership before any effect; preserve all trace IDs when adapting service contexts. */
@@ -94,15 +100,19 @@ async function invokeRead<K extends ReadId>(required: Dependencies & { call: Par
     return success({ value: output.data as CapabilityOutput<K> });
   } });
 }
-async function executeRead(required: { dependencies: Dependencies; context: CallContext; id: ReadId; input: CapabilityInput<ReadId> }, optional?: CallOptions): Promise<Outcome<unknown>> {
-  const { dependencies, context, input } = required;
-  if (required.id === "report.metrics.v1" && "grain" in input) {
-    return readMetrics({ dependencies, context, input }, optional);
-  }
-  if (required.id === "campaign.status.v1" && "vendorCampaignIds" in input) return readStatus({ dependencies, context, ids: input.vendorCampaignIds }, optional);
-  if (required.id === "tracking.tag.v1" && "campaignKey" in input) return readTag({ dependencies, context, input }, optional);
-  return failure({ code: "invalid_input", message: "Invalid Google read capability" });
+function executeRead(required: { dependencies: Dependencies; context: CallContext; id: ReadId; input: CapabilityInput<ReadId> },
+  optional?: CallOptions): Promise<Outcome<unknown>> {
+  const { dependencies, context } = required;
+  if (required.id === "lead.forms-list.v1") return listLeadForms(required, optional);
+  // The catalog already parsed the input for this ID. Each remaining schema has its own required key.
+  const input = required.input as CapabilityInput<Exclude<ReadId, "lead.forms-list.v1">>;
+  if ("formId" in input) return readLeadSubmissions({ ...required, input }, optional);
+  if ("grain" in input) return readMetrics({ dependencies, context, input }, optional);
+  if ("vendorCampaignIds" in input) return readStatus({ dependencies, context, ids: input.vendorCampaignIds }, optional);
+  if ("campaignKey" in input) return readTag({ dependencies, context, input }, optional);
+  return readChoices({ dependencies, context, input }, optional);
 }
+
 /** Consecutive half-open windows; splitting replaces saturated parents, never sums them.
  * O(d) time/space, d<=366 dates. No I/O or ambient clock reads.
  */

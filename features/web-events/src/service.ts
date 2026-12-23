@@ -3,7 +3,7 @@ import { campaignKeySchema, encodeCampaignKey, epochSchema, parseCampaignKey } f
 import type { CallContext, CallOptions, ClockPort, IdPort, Outcome } from "@open-marketing/contracts";
 import type { CollectionAuthorityPort, ObservedCampaignPort, VisitTokenPort, WebEventRepoPort } from "./ports.js";
 import type { AttributionTouch, DestinationReadiness, WebEventService } from "./types.js";
-import { bindVisit, boundary, destinationIdentity, failure, mapTouch, touchSchema, validateContext, validateEvent, validateRead, validateSubject, validateVisit } from "./rules.js";
+import { bindVisit, boundary, destinationIdentity, failure, mapTouch, touchSchema, validateContext, validateEvent, validateRead, validateSummary, validateSubject, validateVisit } from "./rules.js";
 
 /** Collect one first-party landing, authenticate visit binding and expose scoped attribution.
  * Factory is inert. Authority/token/storage failures are sanitized typed Outcomes.
@@ -12,6 +12,11 @@ import { bindVisit, boundary, destinationIdentity, failure, mapTouch, touchSchem
  */
 export function createWebEventService(required: { repo: WebEventRepoPort; tokens: VisitTokenPort; collectionAuthority: CollectionAuthorityPort; observedCampaigns: ObservedCampaignPort; clock: ClockPort; ids: IdPort }): WebEventService {
   return {
+    async visitSummary(input, options) {
+      const invalid = validateSummary({ ...input, options });
+      if (invalid) return invalid;
+      return boundary({ options, work: () => required.repo.visitSummary(structuredClone(input), options) });
+    },
     async recordTouch(input, options) {
       return boundary({ options, work: async () => {
         const invalid = validateContext({ context: input.context, options });

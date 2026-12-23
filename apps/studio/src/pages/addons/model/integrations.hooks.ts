@@ -6,7 +6,7 @@ import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js'
 import { setConversionSettingsSchema, conversionSettingsStatusSchema, connectIntegrationTokenSchema, pluginSecretSaveSchema, pluginSecretStatusSchema,
   mailProviderSelectionSchema, integrationSummarySchema } from '@open-marketing/contracts';
 import { usePluginOAuth } from '../../../shared/api/plugin-oauth.hooks.js';
-import { cardFields, connectionPlaintext, readCardForm, resetCredentialForm, submitOAuthClient } from '../../../shared/integrations/credential-form.js';
+import { cardFields, connectionPlaintext, readCardForm, resetCredentialForm, submitOAuthClient } from '../../../entities/integrations/index.js';
 import type { ConversionSettingsDeclaration, ConversionSettingsStatus, ConversionSettingsValues, AddonSummary, CredentialCard, IntegrationSummary, MailProviderSettings, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { addonName } from './presentation.rules.js';

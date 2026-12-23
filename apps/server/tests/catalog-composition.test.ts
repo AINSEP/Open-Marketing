@@ -56,6 +56,7 @@ import type { OwnerServices } from '../src/inbound/owner.js';
 import { bindAgentPluginBackends, bindAgentPluginJobs } from '../src/composition/agent-plugin-backends.js';
 import { toolSideEffects, type OmToolDefinition } from '../src/om-tool-types.js';
 import { bindAccountTool } from '../src/composition/account-binding.js';
+import { adChoicesTool } from '../src/composition/ad-choices.js';
 import { bindCampaignActivation } from '../src/composition/campaign-activation.js';
 import { createIntegrationConnectionCard } from '../src/integration-connection-card.js';
 import { siteGuideDefinition } from '../src/site-guide.js';
@@ -532,7 +533,7 @@ function bootOnlyDefinitions({ fixture: f }: { fixture: Awaited<ReturnType<typeo
     const connection = createIntegrationConnectionCard({ ids: f.ids, readCredentialCards: unavailable,
         integrations: { connect: unavailable, list: unavailable, setOAuthClient: unavailable, setPluginSecret: unavailable },
         addons: { setEnabled: unavailable }, frontend: { async surface() { throw new Error('Unexpected fixture surface'); } }, surfaceExchanges });
-    return [activation.definition, connection, bindAccountTool({ ...f, context: f.owner, repo: f.services.accountBindings! as Parameters<typeof bindAccountTool>[0]['repo'] })];
+    return [activation.definition, connection, adChoicesTool({ context: f.owner, ids: f.ids }), bindAccountTool({ ...f, context: f.owner, repo: f.services.accountBindings! as Parameters<typeof bindAccountTool>[0]['repo'] })];
 }
 
 async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeof fixture>> }): Promise<{
@@ -1422,7 +1423,7 @@ it('imports a verified XLSX worksheet and erases the local profile with its cont
         const erased = await f.forms.leads.purgeSubject({ context: f.owner, subjectId: subject.subjectId });
         expect(erased.ok).toBe(true);
         const list = await f.call({ name: 'om_leads_list', input: { query: { page: { limit: 50 } } } });
-        expect(list).toMatchObject({ output: { items: [{ erased: true, subjectId: null }] } });
+        expect(list).toMatchObject({ output: { items: [], cursor: null } });
         expect(JSON.stringify(list)).not.toContain('Cameron Doe');
     } finally { await f.close(); }
 });

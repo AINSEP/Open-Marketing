@@ -10,13 +10,15 @@ const root = new URL("../../", import.meta.url);
 /** Fixture reader consumes the files the plugin host actually installs. */
 function readJson(required: { path: string }): unknown { return JSON.parse(readFileSync(new URL(required.path, root), "utf8")) as unknown; }
 const capability = capabilityEnvelopeSchema.omit({ pluginDigest: true });
-const manifestSchema = z.object({ $schema: z.literal("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"), name: z.literal("linkedin-ads"), version: z.literal("0.1.0"), license: z.literal("Apache-2.0"), extensions: z.strictObject({ "io.github.ainsep.openmarketing": z.strictObject({ displayName: z.literal("LinkedIn Ads"), version: z.literal(1), enabled: z.literal(true), admitted: z.literal(true), capabilities: z.array(capability), credentialCards: z.array(z.record(z.string(), z.unknown())).max(32), credentialSetupUrl: credentialSetupUrlSchema, toolInputSchemas: z.record(z.string(), z.object({ examples: z.array(boundedJsonSchema).max(4) })).optional(), credentialAssets: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)) }) }) });
+const manifestSchema = z.object({ $schema: z.literal("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"), name: z.literal("linkedin-ads"), version: z.literal("0.1.0"), license: z.literal("Apache-2.0"), extensions: z.strictObject({ "io.github.ainsep.openmarketing": z.strictObject({ displayName: z.literal("LinkedIn Ads"), version: z.literal(1), enabled: z.literal(true), admitted: z.literal(true), capabilities: z.array(capability), credentialCards: z.array(z.record(z.string(), z.unknown())).max(32), credentialSetupUrl: credentialSetupUrlSchema, toolKeywords: z.record(z.string(), z.string()), toolInputSchemas: z.record(z.string(), z.object({ examples: z.array(boundedJsonSchema).max(4) })).optional(), credentialAssets: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)) }) }) });
 /** Source file whose bytes back a capability's schema fingerprint. */
 function fingerprintSource(required: { effect: string | undefined; capabilityId: string }): string {
   if (["report.metrics.v1", "campaign.status.v1"].includes(required.capabilityId)) return "capabilities.ts";
   if (required.capabilityId === "campaign.create-draft.v1") return "campaign-deployment.ts";
   if (required.effect === "halt_stop") return "transport.ts";
   if (required.effect === "conversion") return "capi.ts";
+  if (required.capabilityId === "accounts.discover.v1") return "account-discovery.ts";
+  if (required.capabilityId === "ad.choices.list.v1") return "ad-choices.ts";
   return required.capabilityId === "report.account-spend.v1" ? "reporting.ts" : "commands.ts";
 }
 describe("LinkedIn portable package", () => {
@@ -24,9 +26,9 @@ describe("LinkedIn portable package", () => {
     const manifest = manifestSchema.parse(readJson({ path: "plugin.json" }));
     expect(readJson({ path: "mcp.json" })).toEqual({ $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: {} });
     const capabilities = manifest.extensions["io.github.ainsep.openmarketing"].capabilities;
-    expect(capabilities).toHaveLength(13);
+    expect(capabilities).toHaveLength(15);
     expect(capabilities.every(value => value.admitted && value.pluginId === "linkedin-ads")).toBe(true);
-    expect(new Set(capabilities.map(value => value.capabilityId)).size).toBe(13);
+    expect(new Set(capabilities.map(value => value.capabilityId)).size).toBe(15);
   });
   it("declares effects consistently with actual tool schemas, excluding backend stop from agent tools", () => {
     const manifest = manifestSchema.parse(readJson({ path: "plugin.json" }));

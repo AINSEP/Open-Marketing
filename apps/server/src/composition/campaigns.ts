@@ -13,6 +13,7 @@ import type { MediaLibrary } from '@open-marketing/media-library';
 import { catalogAuditPort } from './catalog.js';
 import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
+import { neverDispatched, refusedBeforeJob } from '../om-tools/unsent-refusal.js';
 import { bindAgentPluginJobs, checkDestinationReview, zeroHandoffCampaignHalt } from './agent-plugin-backends.js';
 import { bindCampaignEditGuard, bindCampaignEditRepo } from './campaign-edit.js';
 import type { DestinationReview } from './agent-plugin-backends.js';
@@ -277,18 +278,30 @@ export function bindPausedCampaignDeployment(required: {
         if (!prepared.ok) return prepared.error.message === 'Campaign account halted or halt pending' ? zeroHandoffCampaignHalt : prepared;
         return matchesReviewedPlugins({ review: review.data, calls: prepared.value.pausedCampaignCalls ?? [] }) ? prepared : changedExecutable();
     }
-    /** Immutable intent and enqueue are one outbox row; claimed/unknown identities never replay. */
-    async function deploy(input: Parameters<OmToolDefinition['invoke']>[0]): Promise<Outcome<unknown>> {
+    /** Every check that runs before the job is dispatched. Nothing has been created while this runs. */
+    async function checkedLaunch(input: Parameters<OmToolDefinition['invoke']>[0]) {
         const prepared = await reviewedPlan(input);
         if (!prepared.ok) return prepared;
         const validated = parseBoundary({ schema: effectRequestSchema, input: prepared.value });
         if (!validated.ok) return validated;
         const request = validated.value;
         const payload = boundedJsonSchema.safeParse(request);
-        if (!payload.success) return localFailure({ code: 'limit_exceeded', message: 'Frozen campaign payload exceeds operation bounds' });
+        if (!payload.success) return localFailure<never>({ code: 'limit_exceeded', message: 'Frozen campaign payload exceeds operation bounds' });
         const draft = await reviewedDraft({ context: input.context, request });
         if (!draft.ok) return draft;
-        return jobs.dispatch({ context: input.context, pluginId: 'om-campaigns', input: { operationId: request.envelope.operationId, connectionId: name, accountId: null, arguments: { intent: 'deploy-paused', request: payload.data } },
+        return { ok: true as const, value: { request, payload: payload.data } };
+    }
+    async function refusedLaunch({ result }: { result: Extract<Outcome<unknown>, { ok: false }> }, input: Parameters<OmToolDefinition['invoke']>[0]): Promise<Outcome<unknown>> {
+        if (result !== zeroHandoffCampaignHalt) return refusedBeforeJob({ result, history: jobs.history }, input);
+        // The halt proves nothing was sent only on a first attempt; a copy is reported as unknown.
+        return await neverDispatched({ history: jobs.history }, input) ? result : { ...result };
+    }
+    /** Immutable intent and enqueue are one outbox row; claimed/unknown identities never replay. */
+    async function deploy(input: Parameters<OmToolDefinition['invoke']>[0]): Promise<Outcome<unknown>> {
+        const launch = await checkedLaunch(input);
+        if (!launch.ok) return refusedLaunch({ result: launch }, input);
+        const { request, payload } = launch.value;
+        return jobs.dispatch({ context: input.context, pluginId: 'om-campaigns', input: { operationId: request.envelope.operationId, connectionId: name, accountId: null, arguments: { intent: 'deploy-paused', request: payload } },
             execute: async ({ jobId }) => {
                 const expected: string[] = [];
                 for (const [index, call] of request.pausedCampaignCalls!.entries()) {

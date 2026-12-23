@@ -18,11 +18,24 @@ on:
         type: choice
         options: [http, opencode]
         default: http
+      photos:
+        description: Photograph every screen for people to review, instead of the live AI lane
+        type: boolean
+        default: false
+      photo_set:
+        description: "With photos on: pilot (5 screens), core (all screens), full (also glass, empty, error, loading)"
+        type: choice
+        options: [pilot, core, full]
+        default: pilot
+      speed:
+        description: Time every main page on seeded data (report only), instead of the live AI lane
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && 'live' || 'ci' }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && (inputs.photos && 'photos' || inputs.speed && 'speed' || 'live') || 'ci' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 defaults:
   run:
@@ -57,7 +70,7 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  # Three round-robin slices of the scripted web lane; two outgrew the 45-minute timeout on a slow runner.
+  # Six round-robin slices of the scripted web lane; the slowest slice sets how long a full run takes.
   web:
     if: github.event_name != 'workflow_dispatch'
     needs: build
@@ -66,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -81,7 +94,7 @@ jobs:
       - name: Install Chromium and system dependencies
         timeout-minutes: 16
         run: bash development/e2e/install-chromium.sh
-      - run: node development/e2e/run.mjs --surface web --shard ${{ matrix.shard }}/3 --trace trace.sqlite
+      - run: node development/e2e/run.mjs --surface web --shard ${{ matrix.shard }}/${{ strategy.job-total }} --trace trace.sqlite
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -97,7 +110,7 @@ jobs:
           retention-days: 7
 
   desktop:
-    needs: [build, web]
+    needs: build
     if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -148,7 +161,7 @@ jobs:
           node-version: 24.2.0
       - uses: actions/download-artifact@v4
         with:
-          pattern: e2e-{web-1,web-2,web-3,desktop}
+          pattern: e2e-{web-1,web-2,web-3,web-4,web-5,web-6,desktop}
           path: tool-evidence
       - name: Compare catalog, behavior evidence, and prior exceptions
         env:
@@ -173,7 +186,7 @@ jobs:
           retention-days: 7
 
   live:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.photos && !inputs.speed
     needs: build
     environment: e2e-live
     runs-on: ubuntu-latest
@@ -255,4 +268,97 @@ jobs:
         with:
           name: e2e-live
           path: test-results/e2e/ci/
+          retention-days: 7
+
+  # On demand only (`-f photos=true`). Photos are judged by people; a green job never means the screens passed.
+  # Page timings: after a merge to main, or on demand. Report only until speed/limits.json says 'fail'.
+  speed:
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.speed)) }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    # A broken timing run must not hold up a release.
+    continue-on-error: ${{ github.event_name == 'push' }}
+    concurrency:
+      group: speed-${{ github.ref_name }}
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-build
+      - run: tar -xzf e2e-dist.tgz
+      - name: Install Chromium and system dependencies
+        timeout-minutes: 16
+        run: bash development/e2e/install-chromium.sh
+      - name: Time every page
+        run: node development/e2e/speed/run.mjs --out test-results/speed
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: page-speed
+          path: test-results/speed/
+          retention-days: 90
+
+  photos:
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.photos && needs.build.result == 'success' }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: ${{ fromJSON(inputs.photo_set == 'pilot' && '[1]' || '[1,2,3,4,5,6,7,8]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-build
+      - run: tar -xzf e2e-dist.tgz
+      - name: Install Chromium and system dependencies
+        timeout-minutes: 16
+        run: bash development/e2e/install-chromium.sh
+      - name: Photograph the screens
+        env:
+          PHOTO_SET: ${{ inputs.photo_set }}
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: node development/e2e/ui-pass/capture.mjs --set "$PHOTO_SET" --shard "$SHARD" --out test-results/ui-pass
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: ui-photos-${{ matrix.shard }}
+          path: test-results/ui-pass/
+          retention-days: 7
+
+  photos-report:
+    needs: photos
+    if: ${{ !cancelled() && needs.photos.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ui-photos-*
+          path: ui-pass
+          merge-multiple: true
+      - run: node development/e2e/ui-pass/report.mjs ui-pass
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-pass-review
+          path: ui-pass/
           retention-days: 7

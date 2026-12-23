@@ -120,7 +120,8 @@ async function main(): Promise<void> {
     const stdioRegistration = createCliStdioRegistration({ profileRoot: dirname(config.value.OM_AGENT_CODEX_STORE), home: homedir(), platform: process.platform,
         command: process.execPath, entry: fileURLToPath(new URL('./cli-stdio-entry.js', import.meta.url)), electron: Boolean(process.versions.electron),
         install: installOwnedJsonAgent, files: { fileLock: executorRuntime.fileLock, writer: executorRuntime.writer } });
-    const executors = createCliExecutors({ native, lifecycle, createExecutor: createAgentExecutor, agentRuntime, executorRuntime, stdioRegistration });
+    const executors = createCliExecutors({ native, lifecycle, createExecutor: createAgentExecutor, agentRuntime, executorRuntime, stdioRegistration,
+        injectRunStop: process.env.OM_AGENT_FAULT === 'run-stop' });
     const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: join(dirname(config.value.OM_AGENT_CODEX_STORE), 'cli-workspaces'), system: modelClient.system,
         observer, exitDeadline: modelClient.deadline, executors, stdioRegistration,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),

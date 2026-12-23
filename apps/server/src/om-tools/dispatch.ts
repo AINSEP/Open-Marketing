@@ -14,7 +14,7 @@ import { delegatedReceipt, operationKey, sameRun, unknownState, freezeOperation,
 import { prepareExactReview } from './prepare-review.js';
 import { createToolInvocation } from './invocation.js';
 import { createToolApproval } from './approval.js';
-import type { WorkTrace } from '../composition/work-trace.js';
+import { traceStep, type WorkTrace } from '../composition/work-trace.js';
 import { createOperationLifecycle } from './operation-lifecycle.js';
 import { observeOperationFailure } from './operation-observation.js';
 
@@ -39,7 +39,7 @@ const answerInputSchema = z.strictObject({ context: callContextSchema, response:
  */
 export function createOmTools(required: Dependencies): OmTools {
     const { operations, operationSignal, persist, retain, lookup, restore, owned, interrupt, state,
-        releaseRevokedRuns, beginDispatch, reserve, cancel, dispose } = createOperationLifecycle({
+        releaseRevokedRuns, beginDispatch, admit, cancel, dispose } = createOperationLifecycle({
         store: required.store, confirmations: required.confirmations, clock: required.clock, observer: required.observer,
         authorize: input => required.authorize(input), admitted,
     });
@@ -119,13 +119,13 @@ export function createOmTools(required: Dependencies): OmTools {
             return policy;
         }
         const operation = freezeOperation({ ...input, policy: policy.value, clock: required.clock });
-        const retained = await retain({ operation });
-        if (!retained.ok) return retained;
-        const prior = reserve({ context: input.context, operation });
-        if (prior) return replay({ ...input, prior });
+        const admitted = await admit({ context: input.context, operation });
+        if (!admitted.ok) return admitted;
+        if (admitted.value) return replay({ ...input, prior: admitted.value });
         if (!await persist({ operation })) return resultOf({ operation });
         if (definition.prepareReview) {
-            const review = await prepareExactReview({ ...input, operation, persist, signal: operationSignal({ ...input, operation }) });
+            const review = await traceStep({ trace: required.trace, context: input.context, label: 'tool.run.review',
+                run: () => prepareExactReview({ ...input, operation, persist, signal: operationSignal({ ...input, operation }) }) });
             if (!review.ok) return review;
         }
         const prepared = await prepareFinancial({ operation, definition, signal: input.signal });

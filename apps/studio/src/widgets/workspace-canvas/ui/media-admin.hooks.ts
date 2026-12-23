@@ -1,4 +1,4 @@
-import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo } from 'react';
+import { createContext, createElement, Fragment, useContext, useEffect, useLayoutEffect, useMemo } from 'react';
 import type { ComponentType, LazyExoticComponent } from 'react';
 import { createPortal } from 'react-dom';
 import { createAdmin } from '@jini-ai/admin/core/module';
@@ -11,6 +11,7 @@ import type { AdminKit, BadgeProps, ButtonProps, MenuProps, SelectProps, TextFie
 import type { ModulePageProps } from '@jini-ai/core/contracts/admin-module';
 import type { ControllerStore } from '@jini-ai/core/admin-runtime';
 import { RemixIcon, useT } from '@jini-ai/ui';
+import { IconButton } from '@jini-ai/ui-kit/react';
 import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 import { MediaLightbox } from './media-lightbox.hooks.js';
 
@@ -106,9 +107,17 @@ function MediaSelect(props: SelectProps) {
 function MediaMenu(props: MenuProps) {
   const t = useT();
   // The trigger is a bare icon, so its label doubles as the tooltip.
-  return createElement(Menu, { ...props, attrs: { ...props.attrs, 'data-tooltip': props.label }, items: props.items.map(item => ({
+  const menu = createElement(Menu, { ...props, attrs: { ...props.attrs, 'data-tooltip': props.label }, items: props.items.map(item => ({
     ...item, label: item.id === 'edit' ? t('Edit details') : item.label, attrs: { ...item.attrs, 'data-om-media-action': item.id },
   })) });
+  // Only a trashed card offers Restore; show it on the card instead of only inside the menu.
+  const restore = props.items.find(item => item.id === 'restore');
+  if (!restore) return menu;
+  const label = t('Restore');
+  return createElement(Fragment, null, createElement(IconButton, {
+    label, className: 'om-icon-button', variant: 'ghost', disabled: Boolean(props.disabled || restore.disabled), onPress: restore.onPress,
+    children: createElement(RemixIcon, { name: 'arrow-go-back-line', size: 16 }),
+  }), menu);
 }
 
 const omDetailFields = new Set(['media.editor.title', 'media.editor.alt', 'media.editor.caption', 'media.editor.credit']);

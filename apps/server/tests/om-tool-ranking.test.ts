@@ -107,6 +107,15 @@ async function expectIntendedInTopThree({ surface }: { surface: Surface }) {
     console.info(`Top three: ${passed}/${queries.length}`);
 }
 
+/** Scope coverage to first-party commands while ranking every declared example. */
+function commandsWithoutQueries({ commands }: { commands: readonly SurfaceCommand[] }): string[] {
+    return commands
+        .filter(({ id, metadata }) => /^(om_|assistant_)/u.test(id)
+            && !(metadata as ToolMetadata | undefined)?.search?.queries?.some(query => query.trim()))
+        .map(({ id }) => id)
+        .sort();
+}
+
 /** Every command's own declared example requests must find it in the first three results. */
 async function declaredExampleMisses({ surface, commands }: { surface: Surface; commands: readonly SurfaceCommand[] }) {
     const misses: string[] = [];
@@ -149,6 +158,7 @@ it('ranks the intended built-in commands in the top three of the boot catalog', 
             dispatch() { throw new Error('Discovery must not dispatch'); },
         });
         await expectIntendedInTopThree({ surface });
+        expect.soft(commandsWithoutQueries({ commands })).toEqual([]);
         expect.soft(await declaredExampleMisses({ surface, commands })).toEqual([]);
     } finally {
         if (running.ok) await running.value.stop({});

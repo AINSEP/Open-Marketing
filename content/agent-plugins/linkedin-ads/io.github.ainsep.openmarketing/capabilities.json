@@ -2,11 +2,13 @@
   "version": 1,
   "admitted": true,
   "capabilities": [
+    {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "24afdc32e9d9574dd3b5bb0e7625f8529de587ba37390d72c16698d366e22596", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "ad.choices.list.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "6dc28b381088fca69bb090be30750728838bb6ec07dd4f3d2c8c2947541c8a4a", "admitted": true, "effects": ["read"]},
     {
       "capabilityId": "campaign.read.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
+      "schemaFingerprint": "1f9e4c8324eba51da1b7ea80e50752953cc8c9ee4b1e2bc9859609d37907fc37",
       "admitted": true,
       "effects": [
         "read"
@@ -26,7 +28,7 @@
       "capabilityId": "campaign.create-paused.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
+      "schemaFingerprint": "1f9e4c8324eba51da1b7ea80e50752953cc8c9ee4b1e2bc9859609d37907fc37",
       "admitted": true,
       "effects": [
         "write"
@@ -36,7 +38,7 @@
       "capabilityId": "campaign.activate-exact.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
+      "schemaFingerprint": "1f9e4c8324eba51da1b7ea80e50752953cc8c9ee4b1e2bc9859609d37907fc37",
       "admitted": true,
       "effects": [
         "ad_spend"
@@ -46,7 +48,7 @@
       "capabilityId": "campaign.pause.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
+      "schemaFingerprint": "1f9e4c8324eba51da1b7ea80e50752953cc8c9ee4b1e2bc9859609d37907fc37",
       "admitted": true,
       "effects": [
         "write"
@@ -56,7 +58,7 @@
       "capabilityId": "campaign.stop-only.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "3d7966ed1dd563dc53cda8e184aae8196b5f9a167c8652acc0572d7fe556b3d3",
+      "schemaFingerprint": "790c77940013472d7cdf56f48cc726db293dab6ca7131a59dabb4231a93d9c62",
       "admitted": true,
       "effects": [
         "halt_stop"
@@ -76,7 +78,7 @@
       "capabilityId": "conversion.rules-read.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
+      "schemaFingerprint": "1f9e4c8324eba51da1b7ea80e50752953cc8c9ee4b1e2bc9859609d37907fc37",
       "admitted": true,
       "effects": [
         "read"
@@ -86,7 +88,7 @@
       "capabilityId": "conversion.setup.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
+      "schemaFingerprint": "1f9e4c8324eba51da1b7ea80e50752953cc8c9ee4b1e2bc9859609d37907fc37",
       "admitted": true,
       "effects": [
         "write"
@@ -106,14 +108,14 @@
       "capabilityId": "lead.forms-read.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
+      "schemaFingerprint": "1f9e4c8324eba51da1b7ea80e50752953cc8c9ee4b1e2bc9859609d37907fc37",
       "admitted": true,
       "effects": [
         "read"
       ]
     },
-    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "53b2d6e5f5298c23cee93324e1512277629dd4ad9cd8f284fe096390d9576116", "admitted": true, "effects": ["read"]},
-    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "53b2d6e5f5298c23cee93324e1512277629dd4ad9cd8f284fe096390d9576116", "admitted": true, "effects": ["read"]}
+    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "4b682e26440b856fa9c2fe3234726169204604c448679d5725a2bb240dced917", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "4b682e26440b856fa9c2fe3234726169204604c448679d5725a2bb240dced917", "admitted": true, "effects": ["read"]}
   ],
   "tools": [
     {
@@ -227,7 +229,8 @@
         "read"
       ],
       "capabilityId": "lead.forms-read.v1"
-    }
+    },
+    {"name": "accounts_discover", "effects": ["read"], "capabilityId": "accounts.discover.v1"}
   ],
   "backendStop": {
     "capabilityId": "campaign.stop-only.v1",

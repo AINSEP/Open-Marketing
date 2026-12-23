@@ -28,9 +28,10 @@ export interface StudioObservability extends ObservabilityPort {
 function traceparent(ids: SpanIds): string { return `00-${ids.traceId}-${ids.spanId}-01`; }
 
 function callOutcome(required: { statusCode?: number; error?: unknown }): Outcome {
-  const name = required.error instanceof Error ? required.error.name : undefined;
+  // By name, not `instanceof Error`: a DOMException from another realm is not this realm's Error.
+  const name = (required.error as { name?: unknown } | null | undefined)?.name;
   if (name === 'AbortError') return 'aborted';
-  if (name === 'TimeoutError') return 'timeout';
+  if (name === 'TimeoutError' || required.error === 'timeout') return 'timeout';
   return required.error !== undefined || (required.statusCode ?? 0) >= 400 ? 'error' : 'ok';
 }
 

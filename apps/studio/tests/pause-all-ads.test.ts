@@ -63,7 +63,7 @@ it('shows the current halt and resumes its exact epoch through the shared tool',
     render(createElement(PauseAllAds, { api: f.api, runtime: f.runtime }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Ad account ID' }), '123');
     expect(await screen.findByText('Halted')).toBeDefined();
-    expect(screen.getByText('Account dispatch is halted by the owner.')).toBeDefined();
+    expect(screen.getByText('You paused all ads for this account. Nothing new is sent until you resume them.')).toBeDefined();
     expect((screen.getByRole('button', { name: 'Pause all ads' }) as HTMLButtonElement).disabled).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: 'Resume ads' }));
     expect(await screen.findByText('Account resumed. Paused campaigns stay paused until you turn them on.')).toBeDefined();

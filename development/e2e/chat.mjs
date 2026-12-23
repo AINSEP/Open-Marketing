@@ -10,7 +10,9 @@ import { cardPresentation, replySelector as reply, streamingComposition } from '
 const draft = '[data-agent-label="Message draft"]';
 
 export async function openChat({ page }) {
-  if (!(await page.locator(draft).isVisible()))
+  // A reload keeps the dock open and shows its composer only once loaded: toggling then would close it.
+  const open = await page.locator('.shell[data-chat-open]').getAttribute('data-chat-open');
+  if (open !== 'true' && !(await page.locator(draft).isVisible()))
     await page.locator('[data-agent-element="chat-dock-toggle"]').click();
   await page.locator(draft).waitFor();
 }

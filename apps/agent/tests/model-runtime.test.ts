@@ -258,6 +258,32 @@ it('rejects expired, revoked, misbound, missing-token and sandbox-only grants wi
     } finally { await f.dispose(); }
 });
 
+it('names a provider usage limit on the failed run', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const limited = () => Response.json({ type: 'error', error: { type: 'rate_limit_error', message: 'Number of requests has exceeded your rate limit' } }, { status: 429 });
+    const adapters: ProviderTurnAdapters = { ...f.adapters,
+        anthropic: (input, options) => providerTurnAdapters.anthropic(input, { ...options, fetchImpl: async () => pinned({ response: limited() }) }) };
+    const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'limit-id' }, adapters, client: f.client });
+    try {
+        value({ result: await runtime.startRun(run({})) });
+        await vi.waitFor(async () => expect(value({ result: await runtime.events({ runId: 'run', after: 0, limit: 100 }) }).at(-1))
+            .toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'RATE_LIMITED' } }), { timeout: 10_000 });
+    } finally { await runtime.dispose({}); await f.dispose(); }
+});
+
+it('says what the service answered when it refuses a request for a reason with no category', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const rejected = () => Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'max_tokens is not supported with this model' } }, { status: 400 });
+    const adapters: ProviderTurnAdapters = { ...f.adapters,
+        anthropic: (input, options) => providerTurnAdapters.anthropic(input, { ...options, fetchImpl: async () => pinned({ response: rejected() }) }) };
+    const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'rejected-id' }, adapters, client: f.client });
+    try {
+        value({ result: await runtime.startRun(run({})) });
+        await vi.waitFor(async () => expect(value({ result: await runtime.events({ runId: 'run', after: 0, limit: 100 }) }).at(-1))
+            .toMatchObject({ kind: 'error', payload: { code: 'unavailable', detail: expect.stringContaining('max_tokens is not supported') } }), { timeout: 10_000 });
+    } finally { await runtime.dispose({}); await f.dispose(); }
+});
+
 it('refuses model context without a protocol before any model egress', async () => {
     const f = await fixture({ transport: 'memory' });
     f.client.load = async () => ({ ok: true, value: { settings: { mode: 'model', provider: 'anthropic', model: 'claude-sonnet-5-5', connectionId: 'connection' }, messages: [] } });
@@ -502,7 +528,7 @@ it('reserves a terminal error at the event cap and rejects duplicate run IDs', a
     } finally { await runtime.dispose({}); await f.dispose(); }
 });
 
-it('bounds retained bytes and keeps a terminal error when a provider floods large deltas', async () => {
+it('cuts a flood of large deltas at the reply limit and ends the answer', async () => {
     const f = await fixture({ transport: 'memory' });
     const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id' }, client: f.client,
         adapters: { ...f.adapters, async anthropic(input) {
@@ -513,9 +539,10 @@ it('bounds retained bytes and keeps a terminal error when a provider floods larg
         value({ result: await runtime.startRun(run({})) });
         await vi.waitFor(async () => {
             const events = value({ result: await runtime.events({ runId: 'run', after: 0, limit: 1000 }) });
-            expect(events.at(-1)).toMatchObject({ kind: 'error',
-                payload: { code: 'unavailable', detail: 'This answer reached the limit of 2,097,152 bytes of saved history for one answer.' } });
-            expect(events.reduce((total, event) => total + new TextEncoder().encode(JSON.stringify(event)).length, 0)).toBeLessThanOrEqual(2097152);
+            expect(events.at(-1)).toMatchObject({ kind: 'ended' });
+            const reply = events.filter(event => event.kind === 'delta').map(event => (event.payload as { text: string }).text).join('');
+            expect(reply.length).toBeLessThanOrEqual(65536);
+            expect(reply).toContain('reached the 65,536-character limit');
         });
     } finally { await runtime.dispose({}); await f.dispose(); }
 });

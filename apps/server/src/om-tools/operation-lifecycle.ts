@@ -69,6 +69,18 @@ export function createOperationLifecycle(required: {
         }
         return { ok: true, value: undefined };
     }
+    let admissions: Promise<unknown> = Promise.resolve();
+    /** Retain then reserve one call at a time. Parallel calls would otherwise all see the same free
+     * slot, overfill the bounded records and fail their first save.
+     */
+    function admit(input: { context: CallContext; operation: Operation }): Promise<Outcome<Operation | undefined>> {
+        const admitted = admissions.then(async (): Promise<Outcome<Operation | undefined>> => {
+            const retained = await retain(input);
+            return retained.ok ? { ok: true, value: reserve(input) } : retained;
+        });
+        admissions = admitted.catch(() => undefined);
+        return admitted;
+    }
     /** A single scoped archive lookup never restores a callback or dispatch authority. */
     async function archived(input: { context: CallContext; operationId: string }): Promise<Outcome<Operation | null>> {
         if (required.store) return required.store.replay(input);
@@ -245,7 +257,7 @@ export function createOperationLifecycle(required: {
     }
 
     return { operations: operations as ReadonlyMap<string, Operation>, operationSignal, persist, retain, lookup, restore,
-        owned, interrupt, state, releaseRevokedRuns, beginDispatch, reserve, cancel, dispose };
+        owned, interrupt, state, releaseRevokedRuns, beginDispatch, admit, cancel, dispose };
 }
 
 /** Unknown outcomes and scoped Always allow authority remain observable until instance disposal. */

@@ -1,10 +1,12 @@
-import { idSchema, phoneValidationReason, type CallContext, type Outcome, pageQuerySchema } from '@open-marketing/contracts';
+import { idSchema, phoneValidationReason, type CallContext, type Locale, type Outcome, pageQuerySchema } from '@open-marketing/contracts';
 import { z } from 'zod';
 import type { ContactService, IdentifierInput, Subject } from '@open-marketing/contacts';
 import { workspacePhone } from '../owner-language.js';
 import { leadTagDefinitions } from './lead-tags.js';
 import { leadEvidenceDefinitions } from './lead-evidence.js';
+import { leadEditDefinitions, type LeadAddresses } from './lead-edit.js';
 import { serviceDefinition } from './service-definition.js';
+import type { OmToolDefinition } from '../om-tool-types.js';
 import { publicationSchema, type FormsService } from '@open-marketing/forms';
 import type { PrivacyService } from '@open-marketing/privacy';
 import { describeErasure } from './erasure-status.js';
@@ -35,7 +37,7 @@ Fails when: The identifier is invalid or click-only (invalid_input), or the cont
                 queries: ['Do we already have a contact for this email?', 'Who has this phone number?'] } },
         { ...serviceDefinition({ name: 'om_contacts_upsert', capability: `Save a new contact or add identifiers to an existing contact.
 Use when: You have an email, phone number or external customer ID and want to save it for a person.
-Don't use when: You have two existing records to combine — use om_contacts_merge instead. Names and tags are kept on the lead — use om_leads_add for a name and om_leads_tag_add for a tag.
+Don't use when: You have two existing records to combine — use om_contacts_merge instead. Names and tags are kept on the lead — use om_leads_add for a name (om_leads_rename to correct one) and om_leads_tag_add for a tag.
 Arguments: Include at least one stable identifier such as email. Omit timezone to retain the saved value.
 Returns: A contact record with subjectId for later lookup, merge or privacy requests.
 Side effects: Creates or updates a contact and saves its identifiers. No name or tag is saved. Separate contacts are never merged by this call.
@@ -59,9 +61,103 @@ Fails when: An input ID is malformed (invalid_input) or a required contact canno
             invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.merge({ context, ...value }, { signal }) }) }),
             search: { keywords: ['merge people', 'duplicates', 'same person'],
                 queries: ['Can you merge these two contacts?', 'Those profiles are the same person. Can you combine them?'] } },
+        ...addressDefinitions({ service, language: required.language }),
     ];
 }
 type ToolPhone = { context: CallContext; language?: Parameters<typeof workspacePhone>[0]['language'] };
+const removalReview: Record<Locale, readonly [title: string, address: string]> = {
+    en: ['Remove this contact address?', 'Address'],
+    es: ['¿Eliminar este dato de contacto?', 'Dato de contacto'],
+    id: ['Hapus alamat kontak ini?', 'Alamat kontak'],
+    de: ['Diese Kontaktdaten entfernen?', 'Kontaktdaten'],
+    'zh-CN': ['移除此联系方式？', '联系方式'],
+    'zh-TW': ['移除此聯絡方式？', '聯絡方式'],
+    'pt-BR': ['Remover este dado de contato?', 'Dado de contato'],
+    ru: ['Удалить эти контактные данные?', 'Контактные данные'],
+    fa: ['این اطلاعات تماس حذف شود؟', 'اطلاعات تماس'],
+    ar: ['إزالة بيانات الاتصال هذه؟', 'بيانات الاتصال'],
+    ja: ['この連絡先情報を削除しますか？', '連絡先情報'],
+    ko: ['이 연락처 정보를 삭제할까요?', '연락처 정보'],
+    pl: ['Usunąć te dane kontaktowe?', 'Dane kontaktowe'],
+    hu: ['Eltávolítod ezt az elérhetőséget?', 'Elérhetőség'],
+    fr: ['Supprimer cette coordonnée ?', 'Coordonnée'],
+    uk: ['Видалити ці контактні дані?', 'Контактні дані'],
+    tr: ['Bu iletişim bilgisi kaldırılsın mı?', 'İletişim bilgisi'],
+    th: ['ลบข้อมูลติดต่อรายการนี้หรือไม่', 'ข้อมูลติดต่อ'],
+    it: ['Rimuovere questo recapito?', 'Recapito'],
+    hi: ['यह संपर्क पता हटाएँ?', 'संपर्क पता'],
+    ur: ['یہ رابطے کی تفصیل ہٹائیں؟', 'رابطے کی تفصیل'],
+    bn: ['এই যোগাযোগের তথ্য সরাবেন?', 'যোগাযোগের তথ্য'],
+};
+
+const savedAddress = z.strictObject({
+    subjectId: idSchema.describe('Contact ID from contact lookup or the lead record.'),
+    kind: z.enum(['email', 'phone']).describe('Which type of address to change.'),
+    oldValue: z.string().min(1).max(2048).describe('The saved email address or phone number.'),
+});
+
+function addressDefinitions({ service, language }: { service: ContactService; language?: ToolPhone['language'] }) {
+    return [
+        { ...serviceDefinition({
+            name: 'om_contacts_correct_address', policy: 'write',
+            capability: `Correct a saved email address or phone number on a contact.
+Use when: a saved address has a typo or the person's address has changed.
+Don't use when: adding a second address (use om_contacts_upsert) or removing one (use om_contacts_remove_address).
+Arguments: the contact ID, kind, saved old value and replacement.
+Returns: the updated contact; existing consent and opt-outs stay with it.
+Side effects: the old value is no longer shown or used for sending.
+Fails when: the old value is no longer saved, the contact already has the replacement (remove the old one instead), or another contact owns it (suggest merging if they are one person)`,
+            schema: savedAddress.extend({ newValue: z.string().min(1).max(2048).describe('The corrected email address or phone number.') }),
+            invoke: ({ context, value, signal }) => editToolAddress({ service, context, language, value, signal }),
+        }), search: { keywords: ['correct email', 'correct phone', 'contact address typo'], queries: ['Fix the typo in this contact’s email.', 'Correct this lead’s phone number.'] } },
+        bindReviewedAddress({ ...serviceDefinition({
+            name: 'om_contacts_remove_address', policy: 'destructive',
+            capability: `Remove a saved email address or phone number from a contact after approval.
+Use when: the user asks to delete one address from a contact.
+Don't use when: replacing a mistyped address (use om_contacts_correct_address).
+Arguments: the contact ID, kind and exact saved value.
+Returns: the updated contact; the contact and its opt-outs remain.
+Side effects: the saved value is deleted and no longer used for sending.
+Fails when: the address is not saved on that contact, approval is declined, or the contact was erased`,
+            schema: savedAddress,
+            prepareReview: ({ context, value }) => addressReview({ context, language, value }),
+            invoke: ({ context, value, signal }) => editToolAddress({ service, context, language, value, signal }),
+        }), search: { keywords: ['remove email', 'remove phone', 'delete address'], queries: ['Remove this contact’s old email address.', 'Delete this phone number from the contact.'] } }),
+    ];
+}
+
+const reviewedAddress = z.object({ reviewFacts: z.array(z.object({ value: z.string() })).min(1) });
+
+/** Remove exactly the address shown on the approved card: a language changed since then could read
+ * the same national-format number as another country's. */
+function bindReviewedAddress(definition: OmToolDefinition): OmToolDefinition {
+    return { ...definition, invoke: request => {
+        const card = reviewedAddress.safeParse(request.reviewed?.arguments);
+        return definition.invoke(card.success
+            ? { ...request, input: { ...(request.input as Record<string, unknown>), oldValue: card.data.reviewFacts[0].value } }
+            : request);
+    } };
+}
+
+async function addressReview({ context, language, value }: ToolPhone & { value: z.infer<typeof savedAddress> }) {
+    const locale = await language?.read({ scope: context.scope });
+    const identifier = await toolIdentifier({ context, language, path: 'oldValue', identifier: { kind: value.kind, raw: value.oldValue } });
+    if (!identifier.ok) return identifier;
+    const [reviewTitle, label] = removalReview[locale?.ok ? locale.value : 'en'];
+    return { ok: true as const, value: { reviewTitle, reviewFacts: [{ label, value: identifier.value.raw.slice(0, 500) }] } };
+}
+
+async function editToolAddress({ service, context, language, value, signal }: ToolPhone & {
+    service: ContactService; value: z.infer<typeof savedAddress> & { newValue?: string }; signal?: AbortSignal;
+}) {
+    const { subjectId, kind } = value;
+    const old = await toolIdentifier({ context, language, path: 'oldValue', identifier: { kind, raw: value.oldValue } });
+    if (!old.ok) return old;
+    const updated = value.newValue === undefined ? undefined : await toolIdentifier({ context, language, path: 'newValue', identifier: { kind, raw: value.newValue } });
+    if (updated && !updated.ok) return updated;
+    return contactOutput({ outcome: await service.editAddress({ context, subjectId, kind, oldValue: old.value.raw, newValue: updated?.value.raw }, { signal }) });
+}
+
 async function toolIdentifier({ identifier, path, context, language }: ToolPhone & { identifier: IdentifierInput; path: string }): Promise<Outcome<IdentifierInput>> {
     if (identifier.kind !== 'phone') return { ok: true, value: identifier };
     const phone = await workspacePhone({ raw: identifier.raw, path, scope: context.scope, language });
@@ -165,7 +261,7 @@ Fails when: The request ID is malformed (invalid_input) or no matching erasure r
 
 const manualStage = leadStageInputSchema.omit({ context: true });
 /** Manual lifecycle changes and evidence-scoped changes are distinct local tools. */
-export function leadDefinitions(required: { leads?: LeadsService }) {
+export function leadDefinitions(required: { leads?: LeadsService; addresses?: LeadAddresses }) {
     const leads = required.leads;
     if (!leads) return [];
     return [
@@ -211,5 +307,6 @@ Fails when: The lead is missing (unavailable) or its revision changed (conflict)
                 queries: ['Can you move this lead to contacted?', 'Mark this prospect as lost.'] } },
         ...leadTagDefinitions({ leads }),
         ...leadEvidenceDefinitions({ leads }),
+        ...leadEditDefinitions({ leads }, { addresses: required.addresses }),
     ];
 }

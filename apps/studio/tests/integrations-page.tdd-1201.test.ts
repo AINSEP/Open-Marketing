@@ -135,6 +135,23 @@ it('keeps the token form private without advertising a stale catalog action', as
   expect(container.textContent).not.toContain('new-fixture-token');
 });
 
+it('keeps Save token off while the field is empty or only spaces', async () => {
+  const { api, host } = await fixture();
+  render(createElement(AgentPluginsPage, { api, runtime: host.runtime }));
+  const user = userEvent.setup();
+  const row = await openConnection(user);
+  const save = await row.findByRole<HTMLButtonElement>('button', { name: 'Save token' });
+  const token = row.getByLabelText('Access token');
+  await waitFor(() => expect(token.matches(':disabled')).toBe(false));
+  expect(save.disabled).toBe(true);
+  await user.type(token, '   ');
+  expect(save.disabled).toBe(true);
+  await user.type(token, 'fixture-token');
+  expect(save.disabled).toBe(false);
+  await user.clear(token);
+  expect(save.disabled).toBe(true);
+});
+
 it.each(['list', 'integrations'] as const)('shows the integration load error from %s', async endpoint => {
   const { api, addons, host } = await fixture();
   const message = 'Fixture storage could not read ' + endpoint + '.';

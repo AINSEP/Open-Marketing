@@ -1,0 +1,7 @@
+{
+  "mode": "report",
+  "howToUpdate": "Times are milliseconds until a page is usable. 'report' only warns; 'fail' fails the job when a page is over a limit. After a few runs on main, download speed.json from the job artifacts, set each limit to about twice the worst value seen (cloud machines vary), add per-screen entries under 'screens' as {\"audience\": {\"coldMs\": 0, \"warmP90Ms\": 0}}, then change mode to 'fail'. Keep this small: it is to be replaced by the Jini load-time tool when that ships.",
+  "coldMs": 15000,
+  "warmP90Ms": 5000,
+  "screens": {}
+}

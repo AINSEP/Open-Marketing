@@ -24,6 +24,23 @@
 /* A white PDF page on a white viewer needs its own edge. */
 .om-office__plugin .jini-office-pdf-paper { outline: var(--jini-border-width, 1px) solid var(--jini-border) }
 
-.om-office__controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jini-space-3, 12px); margin-block-end: var(--jini-space-4, 16px) }
-.om-office__controls label { display: grid; gap: var(--jini-space-1, 4px) }
+/* One row of controls: same height, border and corners, sitting on one line under their labels. */
+.om-office__controls { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--jini-space-3, 12px); margin-block-end: var(--jini-space-4, 16px) }
+/* The PDF page spaces its own parts. */
+header.om-office__controls { margin-block-end: 0 }
+.om-office__controls label { display: grid; flex: 1 1 9rem; gap: var(--jini-space-1, 4px); min-inline-size: 0; max-inline-size: 16rem }
+/* The Library list and its Import button wrap together. */
+.om-office__import { display: flex; flex: 1 1 18rem; align-items: flex-end; gap: var(--jini-space-3, 12px) }
+.om-office__controls :is(input, select, button) {
+  box-sizing: border-box; block-size: var(--jini-control-height, 35px); margin: 0;
+  border: var(--jini-border-width, 1px) solid var(--jini-control-border); border-radius: var(--jini-radius-sm);
+}
+.om-office__controls :is(input, select) { inline-size: 100%; max-inline-size: 100%; background-color: var(--jini-control-bg); color: var(--jini-text) }
+.om-office__controls input { padding-block: 0; padding-inline: var(--jini-space-3, 12px) }
+.om-office__controls [role=status] { flex-basis: 100%; margin: 0 }
 .om-office__controls [role=status]:empty { display: none }
+.om-office__dialog { max-inline-size:min(32rem,calc(100% - var(--jini-space-6))); padding:var(--jini-space-5); overflow-wrap:anywhere }
+@media (max-width: 650px) {
+  .om-office__controls label, .om-office__import { flex-basis: 100%; max-inline-size: 100% }
+  .om-office__import label { flex-basis: 0 }
+}

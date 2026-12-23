@@ -4,7 +4,7 @@ import { activationOutcomeUnknown } from '../composition/campaign-activation-job
 import { zeroHandoffCampaignHalt } from '../composition/agent-plugin-backends.js';
 import { toolPolicy, type ActivationGuard, type StoredToolOperation as Operation, type OmToolDefinition } from '../om-tool-types.js';
 import { checkedDigest, financialToolInput, unknownState } from './dispatch-operation.js';
-import type { WorkTrace } from '../composition/work-trace.js';
+import { traceStep, type WorkTrace } from '../composition/work-trace.js';
 import { observeOperationFailure } from './operation-observation.js';
 import { isUnsentRefusal } from './unsent-refusal.js';
 import { readRunAttachmentToolName } from './run-attachments.js';
@@ -38,7 +38,8 @@ export function createToolInvocation(required: {
         const { operation, definition } = input;
         if (!definition.preflight) return true;
         const args = { context: input.context, input: structuredClone(operation.call.input), signal: operationSignal(input) };
-        const checked = await definition.preflight(args).catch(() => localFailure<void>({ message: 'Tool preflight unavailable' }));
+        const checked = await traceStep({ trace: required.trace, context: input.context, label: 'tool.run.preflight',
+            run: () => definition.preflight!(args).catch(() => localFailure<void>({ message: 'Tool preflight unavailable' })) });
         if (operation.state.status !== 'pending') return false;
         if (!admitted({ context: operation.context, signal: args.signal }).ok) {
             await interrupt({ operation, status: 'interrupted' });
@@ -97,7 +98,7 @@ export function createToolInvocation(required: {
             operation.classification = 'spend';
             return { ok: true, value: undefined };
         }
-        try { return await verifiedFinancialRequest(input); }
+        try { return await traceStep({ trace: required.trace, context: operation.context, label: 'tool.run.quote', run: () => verifiedFinancialRequest(input) }); }
         catch { return localFailure({ code: 'protocol_mismatch', message: 'Financial binding failed before dispatch; request fresh verified authority' }); }
     }
     /** Validate the binding against frozen tool arguments, then ask the owning quote verifier. */

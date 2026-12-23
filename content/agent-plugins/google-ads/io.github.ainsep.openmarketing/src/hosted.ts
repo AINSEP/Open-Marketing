@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { callContextSchema, campaignDeploymentReceiptSchema, campaignValidateInputSchema, definePluginTools, idSchema, parseBoundary } from "@open-marketing/contracts";
-import type { CallContext, CallOptions, CampaignDeploymentReceipt, CampaignDeploymentRequired, CampaignValidateOutput, EffectCategory, Outcome, PluginCapability, PluginCapabilityDependencies, PluginConfiguration, PluginTool, PluginToolInvocation, PluginToolsFactory } from "@open-marketing/contracts";
+import type { AccountDiscoveryInput, CallContext, CallOptions, CampaignDeploymentReceipt, CampaignDeploymentRequired, CampaignValidateOutput, EffectCategory, Outcome, PluginCapability, PluginCapabilityDependencies, PluginConfiguration, PluginTool, PluginToolInvocation, PluginToolsFactory } from "@open-marketing/contracts";
+import { accountsDiscoverTool, discoverAccounts } from "./account-discovery.ts";
 import { createGooglePlugin, prepareCreation } from "./plugin.ts";
 import { addNegativeKeyword, negativeKeywordInputSchema } from "./negative-keywords.ts";
 import { asRecord } from "./readback.ts";
@@ -102,6 +103,7 @@ Arguments: Use the campaign and optional ad-group IDs from verified account evid
 Returns: created, already_present or unknown, with the exact target and resourceName when available. Reconcile unknown before another request.
 Side effects: Creates an exact-match exclusion only when no matching exclusion exists. It does not rewrite the ad or raise spend.
 Fails when: The phrase is malformed (invalid_input), account membership cannot be verified (forbidden), or negative keyword evidence is incomplete (unavailable).`, inputSchema: negativeKeywordInputSchema.describe("Exact negative keyword and its advertising target."), effects: ["write"], capabilityId: "add.negative.keyword.v1" },
+  accountsDiscoverTool,
 ] });
 export const tools: PluginTool[] = defined.tools;
 export const parseTool: (required: { name: string; input: unknown }) => Outcome<unknown> = defined.parseTool;
@@ -116,7 +118,15 @@ const extraTools: Record<string, (required: Parameters<typeof searchTermsReport>
  * @complexity One metadata search plus the selected handler's bounded reads; no retries.
  */
 export function createTools(required: PluginCapabilityDependencies): ReturnType<PluginToolsFactory> {
-  return { invoke: (call, optional) => protect({ work: () => invokeTool({ dependencies: required, call }, optional) }) };
+  return { invoke: (call, optional) => protect({ work: () => call.name === accountsDiscoverTool.name
+    ? discover({ dependencies: required, call }, optional) : invokeTool({ dependencies: required, call }, optional) }) };
+}
+
+/** Listing accounts needs no linked account, so it runs before the account-scoped transport is built. */
+async function discover({ dependencies, call }: { dependencies: PluginCapabilityDependencies; call: PluginToolInvocation }, optional?: CallOptions): Promise<Outcome<unknown>> {
+  const parsed = parseTool({ name: call.name, input: call.input });
+  if (!parsed.ok) return parsed;
+  return discoverAccounts({ dependencies, call, input: parsed.value as AccountDiscoveryInput }, optional);
 }
 
 /** Validate the fixed ABI before per-call account lookup; operationId is host-owned. */

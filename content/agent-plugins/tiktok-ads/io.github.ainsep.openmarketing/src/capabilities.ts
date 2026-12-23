@@ -5,11 +5,12 @@ import type { CallOptions, CapabilityOutput, CampaignStatusOutput, MetricBatch, 
 import { decodeTikTokRead, encodeTikTokCommand, failure, vendorIdSchema } from "./commands.js";
 import type { TikTokEncoded } from "./commands.js";
 import { accountDayBoundary, dailyPageSize, dailyMetricMapping, decodeTikTokDailyPage } from "./reporting.js";
+import { campaignChoices } from "./ad-choices.js";
 import { checkTikTokHalt } from "./adapter.js";
 import { uncertainFailure } from "./events.js";
 import { createTikTokCredentials, createTikTokFetchEgress, requestTikTokRead } from "./transport.js";
 
-type ReadId = "report.metrics.v1" | "campaign.status.v1";
+type ReadId = "report.metrics.v1" | "campaign.status.v1" | "ad.choices.list.v1";
 type HandlerId = ReadId | "campaign.halt-stop.v1";
 type Call<K extends HandlerId = ReadId> = Parameters<PluginCapability<K>>[0];
 const configurationSchema = pluginConfigurationSchema.extend({ accountId: vendorIdSchema });
@@ -24,6 +25,7 @@ type ReadWire = Extract<TikTokEncoded, { method: "GET" }>;
  */
 export function createCapabilities(required: PluginCapabilityDependencies) {
   return {
+    "ad.choices.list.v1": (call: Call<"ad.choices.list.v1">, options?: CallOptions) => invoke({ dependencies: required, call, id: "ad.choices.list.v1" }, options),
     "report.metrics.v1": (call: Call<"report.metrics.v1">, options?: CallOptions) => invoke({ dependencies: required, call, id: "report.metrics.v1" }, options),
     "campaign.halt-stop.v1": (call: Parameters<PluginCapability<"campaign.halt-stop.v1">>[0], options?: CallOptions) => halt({ dependencies: required, call }, options),
     "campaign.status.v1": (call: Call<"campaign.status.v1">, options?: CallOptions) => invoke({ dependencies: required, call, id: "campaign.status.v1" }, options),
@@ -55,12 +57,32 @@ async function invoke<K extends ReadId>(required: { dependencies: PluginCapabili
     const prepared = prepare(required);
     if (!prepared.ok) return prepared;
     const { call, dependencies, input } = prepared.value;
-    const result = "grain" in input ? await report({ dependencies, call, input }, optional) : await status({ dependencies, call, ids: input.vendorCampaignIds }, optional);
+    const result = await dispatch({ dependencies, call, input }, optional);
     observe({ ...required, result });
     if (!result.ok) return result;
     const output = capabilityCatalog[required.id].output.safeParse(result.value);
     return output.success ? { ok: true, value: output.data as CapabilityOutput<K> } : failure({ code: "protocol_mismatch", message: "Invalid TikTok capability output" });
   } catch { return failure({ code: optional?.signal?.aborted ? "cancelled" : "unavailable", message: "TikTok capability failed" }); }
+}
+/** One handler per read, chosen by the already validated input shape. */
+function dispatch(required: { dependencies: Dependencies; call: Call; input: Call<ReadId>["input"] }, optional?: CallOptions): Promise<Outcome<unknown>> {
+  const { dependencies, call, input } = required;
+  if ("grain" in input) return report({ dependencies, call, input }, optional);
+  if ("kind" in input) return choices({ dependencies, call, kind: input.kind }, optional);
+  return status({ dependencies, call, ids: input.vendorCampaignIds }, optional);
+}
+/** One campaign page. Audience names need the audience-management permission this sign-in does not ask for. */
+async function choices(required: { dependencies: Dependencies; call: Call; kind: "campaign" | "audience" }, optional?: CallOptions): Promise<Outcome<unknown>> {
+  if (required.kind !== "campaign") return failure({ code: "not_implemented", message: "TikTok audience names are not available; enter the audience ID" });
+  const command = { kind: "get-campaigns" as const, page: 1, pageSize: 100 };
+  const accountId = required.call.connection.accountId;
+  const encoded = encodeTikTokCommand({ input: command, accountId });
+  if (!encoded.ok) return encoded;
+  if (encoded.value.method !== "GET") return failure({ code: "protocol_mismatch", message: "Expected TikTok GET" });
+  const response = await read({ ...required, wire: encoded.value }, optional);
+  if (!response.ok) return response;
+  const decoded = decodeTikTokRead({ input: response.value, command, accountId });
+  return decoded.ok ? campaignChoices({ decoded: decoded.value }) : decoded;
 }
 /** Parse the shared host configuration and closed call binding before effects. */
 function prepare<K extends HandlerId>(required: { dependencies: PluginCapabilityDependencies; call: Call<K>; id: K }): Outcome<{ dependencies: Dependencies; call: Call<K>; input: Call<K>["input"] }> {

@@ -49,6 +49,7 @@ export const migrationManifest = [
     { version: 41, feature: 'server', local: 15, path: 'apps/server/migrations/0015_hosted_connectors.sql' },
     { version: 42, feature: 'server', local: 16, path: 'apps/server/migrations/0016_post_drafts.sql' },
     { version: 43, feature: 'leads', local: 4, path: 'features/leads/migrations/0004_enquiry_profile.sql' },
+    { version: 44, feature: 'workspaces', local: 2, path: 'features/workspaces/migrations/0002_binding_login_account.sql' },
 ] as const;
 
 /** Load trusted scripts through injected filesystem access; validate the full batch before execution.

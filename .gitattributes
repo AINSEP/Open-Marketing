@@ -1,2 +1,5 @@
+# Migration checksums are taken from file text; check SQL out with LF everywhere.
+*.sql text eol=lf
+
 # Versioned plugin manifests pin the exact packaged bytes.
 content/plugins/*/[0-9]*/** -text

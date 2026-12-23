@@ -1,5 +1,7 @@
 import { type ComponentProps, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
+import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
+import { DialogClose } from '../../../shared/ui/index.js';
 import { pdfUiBindings } from '../model/pdf-ui.hooks.js';
 import type { PieceScope } from '../model/office-piece.js';
 
@@ -16,8 +18,12 @@ function IconButton({ label, icon, ...props }: Omit<ComponentProps<'button'>, 't
     return <button {...props} type="button" aria-label={label} title={label}><Glyph name={icon} size={16} /></button>;
 }
 
-function PageHeading({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
-    return <header className="om-office__controls"><h2>{title}</h2>{description && <p>{description}</p>}{actions}</header>;
+/**
+ * The drop area under the heading says what the page is for and opens the file chooser.
+ * Jini's description and its add button only repeat it, so this slot draws the title alone.
+ */
+function PageHeading({ title }: { title: string; description?: string; actions?: ReactNode }) {
+    return <header className="om-office__controls"><h2>{title}</h2></header>;
 }
 
 function EmptyState({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
@@ -25,7 +31,8 @@ function EmptyState({ title, hint, action }: { title: string; hint?: string; act
 }
 
 function PageDialog({ title, close, children }: { title: string; close(): void; children: ReactNode }) {
-    return <dialog open aria-label={title}><h2>{title}</h2><IconButton label="Close" icon="close-line" onClick={close} />{children}</dialog>;
+    const modal = useNativeDialog({ open: true, title, className: 'om-office__dialog', onClose: close });
+    return <dialog {...modal.props}><h2 id={modal.titleId}>{title}</h2><DialogClose onClose={close} />{children}</dialog>;
 }
 
 function ViewerSheet({ children, open, onOpen, onClose, content, summary }: {

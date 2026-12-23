@@ -1,0 +1,140 @@
+{
+  "id": "88-reddit",
+  "why": "After signing in to Reddit Ads the assistant can find the accounts to link, then name their campaigns.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider reads. Nothing is changed or spent, and there is no card.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "reddit-ads",
+        "connectionId": "fixture-reddit-ads",
+        "plaintext": "c1-fake-reddit-token"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "My Reddit ad account ID is a2_fixture. Link it and tell me its campaigns."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_reddit_ads_accounts_discover",
+            "input": {
+              "connectionId": "fixture-reddit-ads",
+              "accountId": null,
+              "arguments": {
+                "accountId": "a2_fixture"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_reddit_ads_accounts_discover",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_ad_choices",
+            "input": {
+              "pluginId": "reddit-ads",
+              "connectionId": "fixture-reddit-ads",
+              "accountId": "a2_fixture",
+              "kind": "campaign"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_ad_choices",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_reddit_ads_ad_choices_list_v1",
+            "input": {
+              "connectionId": "fixture-reddit-ads",
+              "accountId": "a2_fixture",
+              "arguments": {
+                "kind": "campaign"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_reddit_ads_ad_choices_list_v1",
+      "text": [
+        "That is the connected account and its campaigns."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "vendor_reddit_ads_accounts_discover",
+        "result": {
+          "status": "completed",
+          "output": {
+            "accounts": [
+              {
+                "accountId": "a2_fixture",
+                "label": "Fixture account"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      },
+      {
+        "name": "om_ad_choices",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "id": "456",
+                "label": "Fixture campaign"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      },
+      {
+        "name": "vendor_reddit_ads_ad_choices_list_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "id": "456",
+                "label": "Fixture campaign"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "noPost": true
+  }
+}

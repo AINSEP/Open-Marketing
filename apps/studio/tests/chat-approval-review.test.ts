@@ -53,7 +53,10 @@ it.each([
   expect(within(article).getByRole('heading', { name: title })).toBeTruthy();
   expect(article.querySelector('header')?.textContent).toContain('Count: 3');
   expect(article.querySelector('header')?.textContent).toContain(description);
-  expect(within(article).getAllByRole('listitem').map(item => item.textContent)).toEqual(names);
+  // The names the person reads sit on the card itself; Details keeps the full inputs, closed.
+  expect(within(article.querySelector<HTMLElement>(':scope > ul')!).getAllByRole('listitem').map(item => item.textContent)).toEqual(names);
+  for (const name of names) expect(within(article).getAllByText(name, { exact: true })).toHaveLength(1);
+  expect(article.querySelector('details')?.open).toBe(false);
   expect(within(article).getAllByRole('button')).toHaveLength(2);
 });
 
@@ -72,11 +75,15 @@ it.each([
   expect(article.querySelector('details')?.open).toBe(false);
 });
 
-it('leaves the exact inputs visible when the server card has no readable summary', () => {
-  const article = showReview({ args: { tool: 'vendor_example_write', input: { target: 'record' } }, classification: 'write' });
+it('lists the inputs readably and keeps the exact arguments in Details when there is no review', () => {
+  const input = { targetName: 'record', notify: false, budget: { minorUnits: 500, currency: 'USD' }, body: 'long '.repeat(100) + 'end' };
+  const article = showReview({ args: { tool: 'vendor_example_write', input }, classification: 'write' });
+  const list = article.querySelector('dl.approval-arguments')!;
+  expect(list.closest('details')).toBeNull();
+  for (const text of ['Tool', 'Vendor example write', 'Target name', 'record', 'Notify', 'False', '$5.00', 'Show all', input.body]) expect(list.textContent).toContain(text);
   const args = within(article).getByLabelText('Exact arguments');
-  expect(args.textContent).toContain('"target": "record"');
-  expect(args.closest('details')?.open ?? true).toBe(true);
+  expect(args.textContent).toContain('"targetName": "record"');
+  expect(args.closest('details')?.open).toBe(false);
 });
 
 function activationCard() {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { formatDateTime } from '../../../shared/ui/format-date.js';
 import { z } from 'zod';
 import { confirmationCardSchema, idSchema, type ConfirmationCard, type ToolCall } from '@open-marketing/contracts';
 import type { IntegrationsPageProps, useMailProvider } from './integrations.hooks.js';
@@ -123,7 +124,7 @@ export function findReviewCard({ cards, id }: { cards: readonly ConfirmationCard
   return cards.find(card => card.cardId === id);
 }
 
-export function formatReviewTime(value: { scheduledAt: number; timeZone: string }): string {
-  try { return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: value.timeZone }).format(value.scheduledAt); }
-  catch { return new Date(value.scheduledAt).toISOString(); }
+export function formatReviewTime({ scheduledAt, timeZone, locale }: { scheduledAt: number; timeZone: string; locale: string }): string {
+  try { return formatDateTime({ value: scheduledAt, locale, timeZone }); }
+  catch { return new Date(scheduledAt).toISOString(); }
 }

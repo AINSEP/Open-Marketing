@@ -1,9 +1,11 @@
-import type { ToolResultPayload } from '@open-marketing/contracts';
+import { secretFieldName, type ToolRequestedPayload, type ToolResultPayload } from '@open-marketing/contracts';
 
 type Output = Extract<ToolResultPayload['result'], { status: 'completed' }>['output'];
 
 /** Half of a run's saved history. The rest stays free for text, tool requests and notices. */
 const wholeOutputBytes = 1048576;
+/** Large display inputs share a quarter of history, leaving room for results and the reply. */
+const wholeInputBytes = 524288;
 /** Studio reads the shape of small results, so they stay whole however long the answer gets. */
 const smallOutputBytes = 2048;
 const shortenedOutputBytes = 4096;
@@ -16,17 +18,29 @@ const keptChars = 1024;
  */
 export function savedToolResult({ payload, usedBytes }: { payload: ToolResultPayload; usedBytes: number }): { payload: ToolResultPayload; bytes: number } {
  if (payload.result.status !== 'completed') return { payload, bytes: 0 };
- const bytes = jsonBytes({ output: payload.result.output });
+ const bytes = jsonBytes({ value: payload.result.output });
  if (bytes <= smallOutputBytes || usedBytes + bytes <= wholeOutputBytes) return { payload, bytes };
- const output = shortenOutput({ output: payload.result.output });
- return { payload: { ...payload, result: { status: 'completed', output } }, bytes: jsonBytes({ output }) };
+ const output = shortenJson({ value: payload.result.output });
+ return { payload: { ...payload, result: { status: 'completed', output } }, bytes: jsonBytes({ value: output }) };
+}
+
+/** Approval cards and the invoked tool use the original arguments. Only the timeline preview is compacted. */
+export function savedToolRequest({ payload, usedBytes }: { payload: ToolRequestedPayload; usedBytes: number }): { payload: ToolRequestedPayload; bytes: number } {
+ const bytes = jsonBytes({ value: payload.call.input });
+ if (bytes <= smallOutputBytes || usedBytes + bytes <= wholeInputBytes) return { payload, bytes };
+ const input = shortenJson({ value: payload.call.input });
+ return { payload: { ...payload, call: { ...payload.call, input } }, bytes: jsonBytes({ value: input }) };
 }
 
 /** Prefer the original shape with its long text cut. Data that is still too big becomes a preview. */
-function shortenOutput({ output }: { output: Output }): Output {
- const shortened = shortenStrings({ value: output });
- return jsonBytes({ output: shortened }) <= shortenedOutputBytes ? shortened : { preview: shortenText({ text: JSON.stringify(output) }) };
+function shortenJson({ value }: { value: Output }): Output {
+ const shortened = shortenStrings({ value });
+ if (jsonBytes({ value: shortened }) <= shortenedOutputBytes) return shortened;
+ // A preview is one string, where Studio cannot see field names, so credential values must not enter it.
+ return { preview: shortenText({ text: JSON.stringify(value, (key, item: unknown) => hideSecretField({ key, item })) }) };
 }
+
+function hideSecretField({ key, item }: { key: string; item: unknown }): unknown { return secretFieldName.test(key) ? '[hidden]' : item; }
 
 function shortenStrings({ value }: { value: Output }): Output {
  if (typeof value === 'string') return shortenText({ text: value });
@@ -43,4 +57,4 @@ function shortenText({ text }: { text: string }): string {
 
 function formatted({ count }: { count: number }): string { return count.toLocaleString('en-US'); }
 
-function jsonBytes({ output }: { output: Output }): number { return Buffer.byteLength(JSON.stringify(output)); }
+function jsonBytes({ value }: { value: Output }): number { return Buffer.byteLength(JSON.stringify(value)); }

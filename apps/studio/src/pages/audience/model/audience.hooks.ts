@@ -47,7 +47,7 @@ async function readAudience(required: AudienceProps & { filters: Filters; signal
   ]);
   if (!leads || !contacts || !segments || (required.filters.segmentId && !members)) return null;
   const inSegment = members ? new Set(members.items.map(item => item.leadId)) : null;
-  return { leads: leads.items.filter(lead => !lead.erased && (!inSegment || inSegment.has(lead.leadId))), contacts: contacts.items, segments: segments.items };
+  return { leads: leads.items.filter(lead => !inSegment || inSegment.has(lead.leadId)), contacts: contacts.items, segments: segments.items };
 }
 
 /** Contacts appear only in the unfiltered view, and only when none of the listed leads belongs to them. */
@@ -119,6 +119,7 @@ export function useAudience(required: AudienceProps) {
     setBusy(false);
     if (next) setSnapshot(next); else setError('Audience unavailable.');
   }
+  const retry = () => { if (active.current) void load({ signal: active.current.signal }); };
   async function changeTag(input: { lead: AudienceLead; tag: string; present: boolean }) {
     const controller = active.current;
     if (busy || !controller || !input.tag) return;
@@ -181,6 +182,6 @@ export function useAudience(required: AudienceProps) {
     onAddTag: (event: FormEvent<HTMLFormElement>) => addTag({ event, lead }) };
   const actions = segment && { name: segment.name, onSend: (event: FormEvent<HTMLFormElement>) => void send({ event, segment }), onDelete: () => void removeSegment({ segment }) };
   return { rows: rows.map(row => rowView({ row, select: setSelected })), segments: snapshot.segments, actions, detail, contact: chosen?.kind === 'contact' ? chosen : null, filters, initialLoading: !loaded && busy, selection: selected,
-    busy: busy || operation.waiting, error, notice, search, chooseSegment,
+    busy: busy || operation.waiting, error, retry: error === 'Audience unavailable.' ? retry : null, notice, search, chooseSegment,
     onSaveSegment: (event: FormEvent<HTMLFormElement>) => void saveSegment({ event }) };
 }

@@ -7,9 +7,9 @@ import type { Root } from "react-dom/client";
 import { StudioI18n } from "../app/shell/i18n/StudioI18n.js";
 import { createSampleStudioApi, createStudioToolOperations, instrumentStudioApi } from "../shared/api/index.js";
 import { createProjectionRevisions } from '../shared/api/projections.js';
-import { startBrowserTelemetry, type StudioObservability } from '../shared/observability/index.js';
+import { startBrowserTelemetry, watchUncaughtErrors, type StudioObservability } from '../shared/observability/index.js';
 import type { StudioApiPort } from "../shared/api/index.js";
-import type { StudioRuntime } from "../shared/api/index.js";
+import type { StudioRuntime, StudioTrack } from "../shared/api/index.js";
 import { studioPageDestinations } from './page-navigation.js';
 import { createNavigationController } from "../features/navigate/index.js";
 import type { BrowserRoutePort } from "../features/navigate/index.js";
@@ -81,6 +81,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       const { api, runtime } = instrumentStudioApi({ api: { ...source, toolOperations, projections }, runtime: required.runtime, observability: required.observability ?? createNoopObservabilityPort({}) });
       const navigation = createNavigationController({ browser: required.browser, timers: runtime.timers, timeoutMs: 5000, track: runtime.track });
       const stopTelemetry = startTelemetry({ doc, observability: required.observability, navigation });
+      const stopErrors = watchStudioErrors({ doc, track: runtime.track, screen: navigation.getSnapshot });
       let bridge: ReturnType<typeof bindPageActions> | undefined;
       let watch: ReturnType<typeof createWatchMode> | undefined;
       const chatDisplay = createChatDisplay({ storage: required.appearance?.storage });
@@ -141,11 +142,17 @@ export function createStudioApp(required: StudioAppDependencies) {
         } catch { language = { initialLocale: 'en', languageUnavailable: true }; }
         paint();
       }
-      stopCurrent = () => { mounted = false; controller.abort(); toolOperations.dispose(); bridge?.close(); unsubscribeWatch(); watch?.dispose(); page?.dispose(); required.root.unmount(); packs?.clearPaint(); session.dispose(); stopTelemetry(); navigation.dispose(); };
+      stopCurrent = () => { mounted = false; controller.abort(); toolOperations.dispose(); bridge?.close(); unsubscribeWatch(); watch?.dispose(); page?.dispose(); required.root.unmount(); packs?.clearPaint(); session.dispose(); stopTelemetry(); stopErrors(); navigation.dispose(); };
       void loadLanguage();
     },
     stop() { stopCurrent?.(); stopCurrent = null; },
   };
+}
+
+function watchStudioErrors(required: { doc: Document | undefined; track: StudioTrack; screen: ReturnType<typeof createNavigationController>['getSnapshot'] }): () => void {
+  const host = required.doc?.defaultView;
+  if (!host) return () => undefined;
+  return watchUncaughtErrors({ host, report: error => required.track({ name: 'studio.uncaught_error' }, { properties: { screen: required.screen(), ...error } }) });
 }
 
 function startTelemetry(required: { doc: Document | undefined; observability: StudioObservability | undefined;

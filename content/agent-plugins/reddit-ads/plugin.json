@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
-      "toolInputSchemas": {
+      "toolKeywords": {"accounts_discover": "which reddit ad accounts, link reddit ad account"}, "toolInputSchemas": {"accounts_discover": {"examples": [{"accountId": "a2_example"}]},
         "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["456"]}]}
       },
       "credentialSetupUrl": "https://ads-api.reddit.com/docs/v3/guides/quick-start/create-dev-app",
@@ -26,6 +26,8 @@
       "enabled": true,
       "admitted": true,
       "capabilities": [
+        {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "reddit-ads", "schemaFingerprint": "5d5408aabb6e1b7ccc301c7ce3827f2eaf31fcc4d50e7677bbd7616cee54abff", "admitted": true, "effects": ["read"]},
+        {"capabilityId": "ad.choices.list.v1", "version": 1, "pluginId": "reddit-ads", "schemaFingerprint": "9dae0af46088f035e67f772c31e5d8e9c48c19b9f83cf9a56502fad507f24ce2", "admitted": true, "effects": ["read"]},
         {
           "capabilityId": "reddit_ads.list_businesses.v1",
           "version": 1,
@@ -46,7 +48,7 @@
             "read"
           ]
         }
-      , {"capabilityId":"report.metrics.v1","version":1,"pluginId":"reddit-ads","schemaFingerprint":"4f62536fab0d0781294ed7674767660d2b23c40d943bfd6df704a885a3b401d1","admitted":true,"effects":["read"]}, {"capabilityId":"campaign.status.v1","version":1,"pluginId":"reddit-ads","schemaFingerprint":"4f62536fab0d0781294ed7674767660d2b23c40d943bfd6df704a885a3b401d1","admitted":true,"effects":["read"]}]
+      , {"capabilityId":"report.metrics.v1","version":1,"pluginId":"reddit-ads","schemaFingerprint":"a1216bc8fd6000b9f9476c94ed89def3c172cf30e9ac15b1c2ec5d8e79a3a735","admitted":true,"effects":["read"]}, {"capabilityId":"campaign.status.v1","version":1,"pluginId":"reddit-ads","schemaFingerprint":"a1216bc8fd6000b9f9476c94ed89def3c172cf30e9ac15b1c2ec5d8e79a3a735","admitted":true,"effects":["read"]}]
     }
   }
 }

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import type { CallContext, CampaignValidationEvidence, Outcome, ToolCall } from '@open-marketing/contracts';
-import { effectCategorySchema, pluginConfigurationSchema } from '@open-marketing/contracts';
+import { effectCategorySchema, unsentRequestDetail, pluginConfigurationSchema, toolFailureDetailSchema } from '@open-marketing/contracts';
 import type { PluginCapabilityDependencies } from '@open-marketing/contracts';
 import { createSqlCampaignRepo } from '@open-marketing/campaigns';
 import type { NeutralCampaignLaunch } from '@open-marketing/campaigns';
@@ -180,6 +180,20 @@ it('halt before deployment records a zero-handoff denial', async () => {
     } finally { await f.close(); }
 });
 
+it('does not call a repeat of a sent deployment unsent while its account is halted', async () => {
+    const f = await fixture();
+    try {
+        let sent: Parameters<typeof f.definition.invoke>[0] | undefined;
+        const invoke = f.definition.invoke;
+        f.definition.invoke = input => { sent = input; return invoke(input); };
+        await f.dispatch();
+        f.ports.prepare = async () => ({ ok: false, error: { code: 'forbidden', message: 'Campaign account halted or halt pending', retryable: false } });
+        const repeat = await invoke(sent!);
+        expect(repeat).toEqual(zeroHandoffCampaignHalt);
+        expect(repeat).not.toBe(zeroHandoffCampaignHalt);
+    } finally { await f.close(); }
+});
+
 it.each([false, true])('lists saved neutral drafts and partial or verified receipts after restart (partial: %s)', async partial => {
     const f = await fixture();
     let restarted: Database.Database | undefined;
@@ -327,7 +341,7 @@ it('rejects changed plans, extra calls and cross-scope authority before enqueue'
             const original = value({ result: await prepare() });
             return { ok: true, value: { ...original, calls: [...original.calls, original.calls[0]] } };
         };
-        expect(await f.dispatch()).toMatchObject({ status: 'unknown', error: { code: 'invalid_input' } });
+        expect(await f.dispatch()).toMatchObject({ status: 'failed', error: { code: 'invalid_input' } });
         expect(await f.definition.invoke({ context: { ...context, scope: { ...context.scope, workspaceId: 'other' } }, input: f.call.input, operationId: f.call.operationId })).toMatchObject({ ok: false });
         expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]); expect(f.sends).toEqual([]);
     } finally { await f.close(); }
@@ -343,12 +357,28 @@ it('requires complete exact hierarchy evidence and does not turn acknowledgement
     } finally { await f.close(); }
 });
 
+it.each([
+    { code: 'invalid_input', status: 'failed', message: `${unsentRequestDetail} Fixture check said no` },
+    { code: 'unavailable', status: 'unknown', message: 'Fixture check said no' },
+] as const)('reports a $code check that stops the launch before any job as $status', async ({ code, status, message }) => {
+    const f = await fixture();
+    try {
+        const operation = await f.dispatch({ beforeAllow: () => {
+            f.ports.prepare = async () => ({ ok: false, error: { code, message: 'Fixture check said no', retryable: false } });
+        } });
+        expect(operation).toMatchObject({ status, error: { code, message } });
+        expect(toolFailureDetailSchema.safeParse(message).success).toBe(status === 'failed');
+        expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
+        expect(f.sends).toEqual([]);
+    } finally { await f.close(); }
+});
+
 it('rejects an executable changed after review before vendor preparation', async () => {
     const f = await fixture();
     f.ports.prepare = async () => { throw new Error('A changed executable must not prepare'); };
     try {
         const operation = await f.dispatch({ beforeAllow: () => f.changeRevision() });
-        expect(operation).toMatchObject({ status: 'unknown', error: { code: 'conflict', message: expect.stringContaining('Request fresh approval') } });
+        expect(operation).toMatchObject({ status: 'failed', error: { code: 'conflict', message: expect.stringContaining('Request fresh approval') } });
         expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
         expect(f.sends).toEqual([]);
     } finally { await f.close(); }

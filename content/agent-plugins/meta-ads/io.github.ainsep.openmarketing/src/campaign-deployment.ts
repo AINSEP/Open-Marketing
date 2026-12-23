@@ -161,7 +161,20 @@ async function dryRunCampaign(required: { input: Checked }, optional?: CallOptio
 }
 
 function uncheckedOrRejected(reply: Extract<Outcome<unknown>, { ok: false }>): Outcome<CampaignValidateOutput> {
-  return planProblems.includes(reply.error.code) ? reply : { ok: true, value: notChecked };
+  return planProblems.includes(reply.error.code) ? platformRefusal(reply) : { ok: true, value: notChecked };
+}
+
+const refusalReply = z.object({ vendorError: z.object({ httpStatus: z.number().int().min(400).max(499).refine(status => status !== 408), subcode: z.number().optional(), message: z.string() }) });
+
+/** A 4xx answer to a check is Meta refusing the request: nothing was created, and Meta's reason (already redacted
+ * by the transport) can be shown. An unreadable or unclear answer is returned unchanged. */
+function platformRefusal(reply: Extract<Outcome<unknown>, { ok: false }>): Extract<Outcome<unknown>, { ok: false }> {
+  let body: unknown;
+  try { body = JSON.parse(reply.error.message); } catch { return reply; }
+  const refusal = refusalReply.safeParse(body);
+  if (!refusal.success) return reply;
+  const { subcode, message } = refusal.data.vendorError;
+  return { ok: false, error: { ...reply.error, reason: "platform_refused", message: receiptFix({ subcode, fallback: message }) } };
 }
 
 /** Prove ownership and the immutable single-link destination before any writes. */

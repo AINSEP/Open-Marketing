@@ -112,6 +112,7 @@ it('two plugins share external ID 123 across migration and scoped owner lookup',
         f.native.prepare("INSERT INTO om_credential_connection (owner_id,workspace_id,connection_id,plugin_id,status,version,aad_digest) VALUES (?,?,?,?,'revoked',1,?)")
             .run(ownerId, workspaceId, 'first', 'first-plugin', 'a'.repeat(64));
         f.native.exec(await fs.readFile(new URL('../migrations/0007_workspace_account_identity.sql', import.meta.url), 'utf8'));
+        f.native.exec(await fs.readFile(new URL('../../../features/workspaces/migrations/0002_binding_login_account.sql', import.meta.url), 'utf8'));
         const repo = createSqlWorkspaceRepo({ db: f.db.workspace });
         const services = { campaigns: f.campaigns, safety: f.safety, confirmations: f.confirmations, accountBindings: repo };
         const definitions = value({ result: await buildOmToolDefinitions({ context: f.context, services }) });
@@ -1017,4 +1018,17 @@ it('stages a large ZIP, confines it to the accepting turn, and installs once wit
         expect(await tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'completed', output: { enabled: false } } });
         expect(install).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ request: { kind: undefined, upload: { kind: 'zip', base64: Buffer.from(zip).toString('base64') } } }), expect.anything());
     } finally { await tools.dispose({}); await f.close(); }
+});
+
+it('creates a split chat that already holds the earlier excerpts', async () => {
+    const fixture = await attachmentRunFixture();
+    fixture.services.conversations = fixture.conversations;
+    try {
+        const created = await fixture.post({ path: '/api/conversations', body: { seed: { title: 'Continue: plan a launch', summary: 'You: plan a launch' } } });
+        expect(created.status).toBe(200);
+        const { conversationId, title } = (await created.json()).value;
+        expect(title).toBe('Continue: plan a launch');
+        const saved = value({ result: await fixture.conversations.read({ context: fixture.context, conversationId, query: { limit: 10 } }) });
+        expect(saved.messages).toEqual([expect.objectContaining({ id: 'fork-' + conversationId, role: 'assistant', text: expect.stringContaining('You: plan a launch') })]);
+    } finally { await fixture.close(); }
 });

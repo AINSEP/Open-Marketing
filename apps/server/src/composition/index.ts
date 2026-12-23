@@ -19,12 +19,13 @@ import { bindSandboxCreative } from './creative.js';
 import { createFederationGenerationHost, type FederationGenerationHost } from './addon-federation-generation.js';
 import type { SandboxImageRenderer } from './creative-sandbox.js';
 import { bindAccountTool } from './account-binding.js';
-import { createWorkTrace } from './work-trace.js';
+import { adChoicesTool } from './ad-choices.js';
+import { createWorkTrace, traceStep, type WorkTrace } from './work-trace.js';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import { serverFailureSecrets } from '../failure-detail.js';
 import { traceConfiguration } from './sqlite-trace.js';
 import { bindObservability, type Observability } from './observability.js';
-import { createBootPhases } from '../observability/timing.js';
+import { createBootPhases, type TimeBootStep } from '../observability/timing.js';
 import { timeDatabase } from '../observability/database-timing.js';
 import type { OutboundTiming } from '../observability/outbound.js';
 import { createRecentEvents } from '../recent-events.js';
@@ -133,7 +134,7 @@ import { createMemoryAccountDispatchLock, createSqlConfirmationExchange, createS
 import { handleOwnerRequest, type OwnerServices } from '../inbound/owner.js';
 import type { HttpRequest, HttpListenerPort, LifecyclePort, HttpResponse } from '../ports.js';
 import { handleMcpRequest, handleOmRequest, type RunGrantVerifierPort } from '../inbound/om.js';
-import { createNodeHttpListener, prepareStudioAssets, serveStudioAsset, type HttpEffects, type NodeHttpListener } from '../inbound/http.js';
+import { createNodeHttpListener, prepareStudioAssets, serveBuildIdentity, serveStudioAsset, type HttpEffects, type NodeHttpListener } from '../inbound/http.js';
 import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { createSqliteDataSchemaReader } from './data-schema.js';
 import { createSqlCollectionsHost } from '../collections/sql.js';
@@ -291,10 +292,9 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
     const connectorCallback = required.connectorRoutes.callback({ request: required.request, context: () => ownerContext(required) });
     if (connectorCallback) return connectorCallback;
     if (matchesRoute({ request: required.request, route: 'GET ' + oauthCallbackPath })) return handleOAuthBrowserCallback(required);
-    if (matchesRoute({ request: required.request, route: 'GET /health' })) {
-        return { status: 200, body: { ok: true, value: { ready: true, mode: 'local' } } };
-    }
-    if (required.request.path.startsWith('/f/') || required.request.path === '/c' || required.request.path === '/web-events.js' || required.request.path.startsWith('/consent') || required.request.path.startsWith('/hooks/agent-plugins/')) {
+    const probe = localProbe(required);
+    if (probe) return probe;
+    if (isPublicPath(required.request)) {
         const trace = ownerContext({ request: required.request, context: required.context, ids: required.ids });
         return handlePublicRequest({ ...required.publicServices, request: required.request,
             context: { ...trace, principal: { kind: 'service', serviceId: 'public-ingress' } } });
@@ -304,6 +304,19 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
     if (required.request.path.startsWith('/api/agent/v1/model/')) return handleModelRequest({ request: required.request, grants: required.agent.grants, clock: required.clock, observer: required.observer, trace: required.agent.modelTrace, ...required.model });
     if (required.request.path.startsWith('/api/agent/')) return handleOmRequest({ request: required.request, grants: required.agent.grants, callbacks: required.agent.callbacks, clock: required.clock, tools: required.services.tools, ids: required.ids });
     return handleAuthenticatedBootRequest({ ...required, origin });
+}
+
+/** Answers that need no sign-in: whether the server is up and which build it is. */
+function localProbe(required: BootRequestInput): HttpResponse | Promise<HttpResponse> | undefined {
+    if (matchesRoute({ request: required.request, route: 'GET /health' })) {
+        return { status: 200, body: { ok: true, value: { ready: true, mode: 'local' } } };
+    }
+    if (matchesRoute({ request: required.request, route: 'GET /build-identity' })) return serveBuildIdentity(required);
+    return undefined;
+}
+
+function isPublicPath({ path }: Pick<BootRequestInput['request'], 'path'>): boolean {
+    return path.startsWith('/f/') || path === '/c' || path === '/web-events.js' || path.startsWith('/consent') || path.startsWith('/hooks/agent-plugins/');
 }
 
 /** Owner APIs and assets require the same origin-bound authentication before dispatch. */
@@ -496,7 +509,7 @@ export async function bootServer(required: {
         let federationGeneration: FederationGenerationHost | undefined;
         let connectorFederation: ReturnType<typeof composeBootConnectors>['federation'];
         let readWorkspaceDocument: WorkspaceDocumentReader | undefined;
-        resources.addons = bindBootAddons({ ...required, generation: () => federationGeneration, hosted: () => connectorFederation, readWorkspaceDocument: async (input, options) => readWorkspaceDocument?.(input, options), oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider, changed: addonsChanged });
+        resources.addons = bindBootAddons({ ...required, generation: () => federationGeneration, hosted: () => connectorFederation, readWorkspaceDocument: async (input, options) => readWorkspaceDocument?.(input, options), oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider, changed: addonsChanged, timeStep: phases.step });
         services.addons = resources.addons?.addons;
         services.handleChartRequest = resources.addons?.handleChartRequest;
         const calendar = bootCalendar({ calendar: required.io.calendar, addons: resources.addons, native: resources.native, unit: database.unit, timeZone: config.value.timezone, observer: required.observer });
@@ -534,7 +547,7 @@ export async function bootServer(required: {
                 clock: required.clock, ids: required.ids, observer: required.observer, audit, render: required.io.renderSandboxImage }),
             campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: services.campaigns, safety: services.safety, clock: required.clock, ids: required.ids, observer: required.observer, audit, media }),
             formSettings: { forms: forms.forms, publications: forms.publications, clock: required.clock, ids: required.ids },
-            audit, dataSchema: createSqliteDataSchemaReader({ reads: database.reads, collections }), contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents, privacy: resources.privacy.privacy,
+            audit, dataSchema: createSqliteDataSchemaReader({ reads: database.reads, collections }), contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadAddresses: identity.contactsRepo, webEvents: identity.webEvents, privacy: resources.privacy.privacy,
             measure: bindCatalogMeasure({ repo: measure, links: publicServices.links, reports: sandboxPlatformReports(required), clock: required.clock, observer: required.observer }),
         });
         // The assistant migrations supply these table types on the existing kernel; this assertion opens no second kernel.
@@ -611,7 +624,7 @@ export async function bootServer(required: {
         const ownerSettings = bootOwnerSettings({ addons: resources.addons, unit: database.unit, timezone: config.value.timezone, ownerEmail: config.value.ownerEmail, pluginBackends });
         const alertDependencies = { unit: database.unit, clock: required.clock, ids: required.ids, confirmations: resources.confirmations, approver: services.approver!,
             accountBindings: catalogScope.accountBindings, db: campaignDb, reporting, host: pluginBackends, schedule: required.io.schedule, observer: required.observer,
-            intervalMs: required.io.alertEvaluationIntervalMs };
+            weeklyCap: { repo: services.safety, timezone: config.value.timezone }, intervalMs: required.io.alertEvaluationIntervalMs };
         const alerts = bindAlerts(alertDependencies);
         services.alerts = alerts;
         const budgetPause = bindBudgetPause({ ...alertDependencies, integrations, campaigns: services.campaigns, deployedCampaign: halt.stopTargets,
@@ -659,21 +672,21 @@ export async function bootServer(required: {
                     addons: services.addons ? { addons: services.addons, integrations, observer: required.observer, verifyOAuth: resources.addons?.federation?.verifyOAuth,
                         packageFiles: services.addons.packageFiles, packages: media.packageAttachment, hasRunPackage: persistence.hasRunPackage } : undefined });
                 if (!base.ok) return base;
-                const value = [...base.value, ...connectors.definitions, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
+                const value = [...base.value, ...connectors.definitions, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends }),
+                    adChoicesTool({ context: context!, ids: required.ids, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
-                await connectorFederation?.refresh({});
-                const extra = await bootExtraDefinitions({ sources: [
+                // Running a host tool skips federation refresh and plugin discovery.
+                if (value.some(tool => tool.name === input.name)) return { ok: true, value };
+                await traceStep({ trace: traceWork, context: input.context, label: 'tool.catalog.connectors',
+                    run: async () => ({ ok: true as const, value: await connectorFederation?.refresh({}) }) });
+                return appendExtraDefinitions({ value, sources: [
                     { operation: 'tool.catalog.backends', source: pluginBackends },
                     { operation: 'tool.catalog.federation', source: resources.addons?.federation },
                     { operation: 'tool.catalog.calendar', source: calendar },
                     { operation: 'tool.catalog.office', source: office },
                     { operation: 'tool.catalog.routines', source: routines },
-                ], input, observer: required.observer });
-                if (extra.some(tool => tool.name === savedResultsToolName))
-                    return localFailure({ code: 'conflict', message: 'Tool catalog contains the reserved saved-results name' });
-                value.push(...extra);
-                return { ok: true, value };
+                ], input, observer: required.observer, trace: traceWork });
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
         services.leadForms = bindLeadForms({ host: pluginBackends, manual: services.leadEntry! });
@@ -704,7 +717,7 @@ export async function bootServer(required: {
         if (required.io.catalogEvidence) await required.io.catalogEvidence(await projectToolCatalog({ context, definitions }));
         const studioUrl = auth.studioUrl({ origin });
         required.io.ready({ studioUrl });
-        timing.boot({ phases: phases.finish() });
+        timing.boot({ phases: phases.finish(), steps: phases.steps() });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
         return { ok: true, value: { studioUrl, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),
             stop: () => stopResources({ resources }) } };
@@ -1083,7 +1096,7 @@ function unavailableAddonSessions(): ExternalMcpSessions {
  */
 function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort;
     observer: ObserverPort; integrations: Integrations; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider: SyncAddonOAuth;
-    readWorkspaceDocument?: WorkspaceDocumentReader; generation?(): FederationGenerationHost | undefined; hosted?(): ReturnType<typeof composeBootConnectors>['federation']; changed(input: { context: CallContext; pluginId: string }): void }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
+    readWorkspaceDocument?: WorkspaceDocumentReader; generation?(): FederationGenerationHost | undefined; hosted?(): ReturnType<typeof composeBootConnectors>['federation']; changed(input: { context: CallContext; pluginId: string }): void; timeStep: TimeBootStep }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
     if (!required.io.addonEffects || !required.io.addonYaml) return undefined;
     let binding: ReturnType<typeof bindServerAddons>;
     const federation = required.io.addonFederation
@@ -1114,13 +1127,22 @@ function agentCliInventory(required: { agent?: ReturnType<typeof createLocalAgen
 type ExtraCatalog = { definitions: Parameters<typeof createOmTools>[0]['definitions'] };
 type ExtraCatalogInput = Parameters<ExtraCatalog['definitions']>[0];
 
+/** Add optional catalogs to the host tools; no optional source may claim the saved-results name. */
+async function appendExtraDefinitions(required: Parameters<typeof bootExtraDefinitions>[0] & { value: readonly OmToolDefinition[] }) {
+    const extra = await bootExtraDefinitions(required);
+    if (extra.some(tool => tool.name === savedResultsToolName))
+        return localFailure<readonly OmToolDefinition[]>({ code: 'conflict', message: 'Tool catalog contains the reserved saved-results name' });
+    return { ok: true as const, value: [...required.value, ...extra] };
+}
+
 /** Preserve source order and keep healthy optional catalogs available if another source fails. */
 async function bootExtraDefinitions(required: { sources: readonly { operation: string; source?: ExtraCatalog }[];
-    input: ExtraCatalogInput; observer: ObserverPort }): Promise<readonly OmToolDefinition[]> {
+    input: ExtraCatalogInput; observer: ObserverPort; trace: WorkTrace }): Promise<readonly OmToolDefinition[]> {
     const value: OmToolDefinition[] = [];
     for (const { operation, source } of required.sources) {
         if (!source) continue;
-        const extra = await readExtraCatalog({ source, input: required.input });
+        const extra = await traceStep({ trace: required.trace, context: required.input.context, label: operation,
+            run: () => readExtraCatalog({ source, input: required.input }) });
         if (extra.ok) value.push(...extra.value);
         else {
             const { correlationId, traceId } = required.input.context;
@@ -1168,7 +1190,7 @@ function bootOffice(required: { office?: BundledOffice; addons: BootResources['a
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId: officePluginId });
     const page = createPluginPage({ reader: { ...bundled.page, findVerdict }, entryPath: officeEntryPath, assetPrefix: officeAssetPrefix });
     return {
-        definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await addons.findTrustedToolPage({ context: input.context, pluginId: officePluginId })
+        definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await findVerdict(input)
             ? [...office.definitions, ...documentTools, ...sheetTools, ...pdfTools] : [] }),
         handleRequest: (input: { request: HttpRequest; context: CallContext }) => handleOfficePageRequest({ ...input, page, findVerdict, run: command => runOfficeCommand({ command, office, documents, sheets, pdfReads, listLibrary }), observer: required.observer }),
     };
@@ -1180,7 +1202,7 @@ async function openBootRoutines({ bundled, ...input }: Omit<Parameters<typeof op
 }
 
 /** The scheduler's tools and page show only while the add-on catalog trusts the bundled package; saved schedules still fire.
- * @complexity One trusted-package lookup per page request; catalog requests reuse it until a package changes. */
+ * @complexity Page and catalog requests reuse one trusted-package lookup until a package changes. */
 function bootRoutines(required: { routines: BootResources['routines']; addons: BootResources['addons']; reader: Omit<SchedulerPageReader, 'findVerdict'> | undefined; observer: ObserverPort }) {
     const { routines, addons, reader } = required;
     if (!routines || !addons) return undefined;
@@ -1189,7 +1211,7 @@ function bootRoutines(required: { routines: BootResources['routines']; addons: B
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId });
     const page = reader && createSchedulerPage({ reader: { ...reader, findVerdict } });
     return {
-        definitions: async (input: { context: CallContext }) => await addons.findTrustedToolPage({ context: input.context, pluginId }) ? routines.tools : { ok: true as const, value: [] },
+        definitions: async (input: { context: CallContext }) => await findVerdict(input) ? routines.tools : { ok: true as const, value: [] },
         handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleSchedulerPageRequest({ ...input, page, observer: required.observer }) : undefined,
     };
 }
@@ -1198,7 +1220,7 @@ function bootRoutines(required: { routines: BootResources['routines']; addons: B
  * source with its own failure status.
  * Tools and page appear only while the add-on catalog trusts the bundled Calendar package (switched on,
  * active, shipped digest), so turning the add-on off removes both on the next request.
- * @complexity O(calendar tools) once at boot; one trusted-package lookup per page request, reused by the catalog. */
+ * @complexity O(calendar tools) once at boot; page and catalog requests reuse one trusted-package lookup. */
 function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: BootResources['addons']; native: Database.Database; unit: UnitOfWork; timeZone: string; observer: ObserverPort }) {
     const addons = required.addons;
     if (!required.calendar || !addons) return undefined;
@@ -1209,7 +1231,7 @@ function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: Bo
     const reader = required.calendar.page;
     const page = reader ? createCalendarPage({ reader: { ...reader, findVerdict }, timeZone: required.timeZone }) : undefined;
     return {
-        definitions: async (input: { context: CallContext }) => await addons.findTrustedToolPage({ context: input.context, pluginId }) ? tools : { ok: true as const, value: [] },
+        definitions: async (input: { context: CallContext }) => await findVerdict(input) ? tools : { ok: true as const, value: [] },
         handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleCalendarPageRequest({ ...input, calendar: page, observer: required.observer }) : undefined,
     };
 }

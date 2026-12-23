@@ -129,7 +129,10 @@ export function useA2uiSurface(required: { props: A2uiSurfaceProps; providers?: 
         observer.observe(element, { subtree: true, attributes: true, childList: true, characterData: true });
         if (deliveredInvocation.current !== surface.invocationId) {
             deliveredInvocation.current = surface.invocationId;
-            void report({ result: { ...identity, status: 'sent' } }).catch(() => {});
+            void report({ result: { ...identity, status: 'sent' } }).catch((error: unknown) => {
+                // The drawn or failed receipt still follows, so nothing on screen depends on this one.
+                console.warn('The surface delivery receipt was not recorded.', error);
+            });
         }
         observe();
         return () => { active = false; observer.disconnect(); };

@@ -102,7 +102,16 @@ const hierarchyCampaign = { ...campaign, name: 'Fixture Search campaign', advert
   geoTargetTypeSetting: { positiveGeoTargetType: 'PRESENCE', negativeGeoTargetType: 'PRESENCE' },
   networkSettings: { targetGoogleSearch: true, targetPartnerSearchNetwork: false, targetSearchNetwork: false, targetContentNetwork: false },
 };
+const leadForm = { id: '900', resourceName: 'customers/1234567890/assets/900', leadFormAsset: { headline: 'Fixture sign-up form' } };
+const leadSubmission = { id: '906', resourceName: 'customers/1234567890/leadFormSubmissionData/906', asset: leadForm.resourceName,
+  submissionDateTime: '2026-01-05 10:00:00+00:00', leadFormSubmissionFields: [
+    { fieldType: 'FULL_NAME', fieldValue: 'Fixture Lead' }, { fieldType: 'EMAIL', fieldValue: 'google-lead@example.invalid' },
+  ] };
 const googleReads = [
+  [/^SELECT customer\.id, customer\.descriptive_name FROM customer LIMIT 2$/, [{ customer: { ...customer, descriptiveName: 'Fixture Shop' } }]],
+  [/^SELECT asset\.id, asset\.resource_name, asset\.name, asset\.lead_form_asset\.headline FROM asset WHERE asset\.type = 'LEAD_FORM' LIMIT 2501$/, [{ asset: leadForm }]],
+  [/^SELECT lead_form_submission_data\..* FROM lead_form_submission_data WHERE lead_form_submission_data\.asset = 'customers\/1234567890\/assets\/900'$/, [{ leadFormSubmissionData: leadSubmission }]],
+  [/^SELECT campaign\.id, campaign\.name FROM campaign WHERE /, [{ campaign: { id: '201', name: 'Fixture Search campaign' } }]],
   [/^SELECT customer\.id, customer\.currency_code, customer\.time_zone(?:, customer\.test_account)? FROM customer(?: LIMIT 2)?$/, [{ customer }]],
   [/^SELECT customer\.id, customer\.remarketing_setting\.google_global_site_tag FROM customer LIMIT 2$/, [
     { customer: { id: customer.id, remarketingSetting: { googleGlobalSiteTag: '<!-- Fixture Google tag -->' } } },
@@ -151,11 +160,14 @@ function validatedOnly({ body }) {
 }
 
 async function googleFixture({ request, url }) {
+  if (request.method === 'GET' && url.href === 'https://googleads.googleapis.com/v26/customers:listAccessibleCustomers')
+    return Response.json({ resourceNames: ['customers/1234567890'] });
   const base = 'https://googleads.googleapis.com/v26/customers/1234567890/googleAds:';
   if (request.method !== 'POST') return;
   if (url.href === base + 'mutate' && validatedOnly({ body: await request.clone().json() })) return Response.json({});
   if (url.href !== base + 'search') return;
   const { query } = await request.clone().json();
+  if (/FROM customer_client /.test(query)) return Response.json({ results: [{ customerClient: { id: '1234567890', descriptiveName: 'Fixture Shop', level: '0' } }] });
   const matched = googleReads.find(([pattern]) => typeof query === 'string' && pattern.test(query));
   if (matched) return Response.json({ results: matched[1] });
 }
@@ -178,7 +190,10 @@ async function businessPublishFixture({ request }) {
 
 export function configureOAuthAdCoverage({ io, scenario }) {
   const lanes = { '70-oauthads': { providers, answer: adFixture }, '72-google': { providers, answer: adFixture },
-    '98-publish': { providers: gbpProviders, answer: businessPublishFixture } };
+    '91-google': { providers: providers.slice(0, 1), answer: adFixture },
+    '92-accounts': { providers, answer: adFixture }, '98-publish': { providers: gbpProviders, answer: businessPublishFixture },
+    // Its account and campaign reads come from the c1-ad-status fixtures underneath.
+    '88-linkedin': { providers: providers.filter(({ pluginId }) => pluginId === 'linkedin-ads'), answer: async () => undefined } };
   const lane = lanes[scenario];
   if (!lane) return;
   configureOAuthSeed({ io, providers: lane.providers });

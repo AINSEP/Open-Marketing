@@ -14,10 +14,11 @@ describe("Reddit portable manifests", () => {
     expect(manifest).toMatchObject({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "reddit-ads", version: "0.1.0", license: "Apache-2.0" });
     expect(extension).toMatchObject({ version: 1, enabled: true, admitted: true }); expect(metadata.admitted).toBe(true);
     expect(metadata.capabilities).toEqual(extension.capabilities);
-    expect((extension.capabilities as unknown[]).map(cap => capabilityEnvelopeSchema.omit({ pluginDigest: true }).parse(cap).capabilityId)).toEqual(["reddit_ads.list_businesses.v1", "report.account-spend.v1", "report.metrics.v1", "campaign.status.v1"]);
+    expect((extension.capabilities as unknown[]).map(cap => capabilityEnvelopeSchema.omit({ pluginDigest: true }).parse(cap).capabilityId)).toEqual(["accounts.discover.v1", "ad.choices.list.v1", "reddit_ads.list_businesses.v1", "report.account-spend.v1", "report.metrics.v1", "campaign.status.v1"]);
     for (const cap of extension.capabilities) {
       expect(cap).toMatchObject({ pluginId: "reddit-ads", admitted: true, effects: ["read"] });
-      const source = ["report.metrics.v1", "campaign.status.v1"].includes(cap.capabilityId) ? "metrics-status.ts" : cap.capabilityId === "report.account-spend.v1" ? "reporting.ts" : "commands.ts";
+      const added = { "accounts.discover.v1": "account-discovery.ts", "ad.choices.list.v1": "ad-choices.ts" }[cap.capabilityId as string];
+      const source = added ?? (["report.metrics.v1", "campaign.status.v1"].includes(cap.capabilityId) ? "metrics-status.ts" : cap.capabilityId === "report.account-spend.v1" ? "reporting.ts" : "commands.ts");
       const hash = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/" + source, root)));
       if (["report.metrics.v1", "campaign.status.v1"].includes(cap.capabilityId)) hash.update(readFileSync(new URL("io.github.ainsep.openmarketing/src/transport.ts", root)));
       expect(cap.schemaFingerprint).toBe(hash.digest("hex"));

@@ -1,0 +1,25 @@
+{
+  "id": "99-results",
+  "why": "Read first-party visitors and new leads for the same date range from chat.",
+  "guards": "A historical fixture interval with no data returns empty aggregates and a financial coverage note.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [{
+    "do": "prompt",
+    "text": "Show where website visitors came from in January 2000 UTC and count new leads. Do you have any sales figures?",
+    "reply": "There are no recorded visitors or new leads for January 2000. Sales figures are unavailable in this overview."
+  }],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {
+      "toolId": "om_results_overview", "input": {"window": {"start": 946684800000, "end": 949363200000}}
+    }}]},
+    {"after": "om_results_overview", "resultIncludes": ["Sales, costs and returns are unavailable"], "text": [
+      "There are no recorded visitors or new leads for January 2000. Sales figures are unavailable in this overview."
+    ]}
+  ],
+  "expect": {
+    "noPost": true,
+    "calls": [{"name": "om_results_overview", "result": {"status": "completed", "output": {"rows": [], "newLeads": 0, "partial": false}}}]
+  }
+}

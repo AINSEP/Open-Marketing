@@ -70,5 +70,6 @@ export async function cardPresentation({ page, card, labels }) {
     return visibleText.includes(ids.operation) || visibleText.includes(ids.digest);
   }, { ids: { operation: card.operationId, digest: card.argumentsDigest } });
   assert(!leaked, 'Review showed internal operation ID or digest outside Details');
-  await matching.locator('details').getByText('Details', { exact: true }).waitFor();
+  // A card that already lists its inputs keeps only the exact request and ids folded, under "Technical details".
+  await matching.locator('details > summary').getByText(/^(?:Technical details|Details)$/).first().waitFor();
 }

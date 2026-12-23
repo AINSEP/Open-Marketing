@@ -1,0 +1,49 @@
+/** Pick an ad platform item by name. The typed number field stays whenever there is no list to pick from. */
+import type { ReactNode } from 'react';
+import { Select } from '@jini-ai/ui/admin-widgets';
+import type { SelectProps } from '@jini-ai/ui/admin-widgets';
+import { inputChange, selectChange } from '../../shared/ui/select-change.js';
+import { accountCheckSentence, choiceOptions, type AdChoices, type Translate } from './ad-choices.hooks.js';
+
+export type AdChoiceText = { label: string; numberLabel: string; choose: string; loading: string; failed: string; empty: string; shortened: string };
+export type AdChoiceFieldProps = {
+  choices: AdChoices; value: string; change(input: { value: string }): void; text: AdChoiceText; hint: ReactNode; hintId: string;
+  agentHandle: string; name?: string; required?: boolean; className?: string; translate: SelectProps['translate'];
+};
+
+function notice({ choices, text }: { choices: AdChoices; text: AdChoiceText }): string {
+  if (choices.status === 'loading') return text.loading;
+  if (choices.status === 'failed') return choices.reason ? '' : text.failed;
+  return choices.status === 'ready' ? text.empty : '';
+}
+
+export function AdChoiceField(props: AdChoiceFieldProps) {
+  return props.choices.status === 'ready' && props.choices.items.length > 0 ? <ListedChoice {...props} /> : <TypedChoice {...props} />;
+}
+
+function TypedChoice({ choices, value, change, text, hint, hintId, agentHandle, name, required, className }: AdChoiceFieldProps) {
+  const sentence = notice({ choices, text });
+  return <>
+    {choices.reason && <p className="measure-help" role="note">{choices.reason}</p>}
+    <label>{text.numberLabel} <input className={className} data-agent-element={agentHandle} name={name} maxLength={256} required={required} value={value} onChange={inputChange({ change })} aria-describedby={hintId} /></label>
+    <p id={hintId} className="measure-help">{sentence && <span>{sentence} </span>}{hint}</p>
+  </>;
+}
+
+function ListedChoice({ choices, value, change, text, hintId, agentHandle, name, className, translate }: AdChoiceFieldProps) {
+  return <>
+    <label>{text.label}<Select aria-label={text.label} agentHandle={agentHandle} value={value} onChange={selectChange({ change })}
+      options={[{ value: '', label: text.choose }, ...choiceOptions({ items: choices.items, value })]} translate={translate} /></label>
+    {name && <input type="hidden" name={name} value={value} />}
+    {choices.hasMore && <>
+      <label>{text.numberLabel} <input className={className} maxLength={256} value={value} onChange={inputChange({ change })} aria-describedby={hintId} /></label>
+      <p id={hintId} className="measure-help">{text.shortened}</p>
+    </>}
+  </>;
+}
+
+/** Says whether a typed account ID works, or why not. */
+export function AccountCheck(props: { check: AdChoices; accountId: string; translate: Translate }) {
+  const sentence = accountCheckSentence(props);
+  return sentence ? <p className="measure-help" role="status">{sentence}</p> : null;
+}

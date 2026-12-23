@@ -11,6 +11,7 @@ import type { StudioApiPort } from '../src/shared/api/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from './support/runtime.js';
 import { testStudio } from './support/studio.js';
+import { adAddons } from './support/ad-addons.js';
 import { currentRoute } from '../src/shared/ui/route-location.js';
 
 afterEach(cleanup);
@@ -103,18 +104,19 @@ it('lists leads and lead-less contacts in one table, searches, filters by segmen
   } });
   f.run.mockResolvedValue({ ok: true, value: { accepted: 1, unknown: 0, not_permitted: 2, no_email: 0, failed: 0 } });
   try {
-    render(createElement(AudiencePage, { api: f.api, runtime: f.runtime }));
+    const addons = adAddons({ addons: f.api.addons!, connections: [{ pluginId: 'example-ads', name: 'Example Ads', connectionId: 'conn' }] });
+    render(createElement(AudiencePage, { api: { ...f.api, addons }, runtime: f.runtime }));
     const people = await screen.findByRole('region', { name: 'People' });
     await within(people).findByRole('button', { name: 'Ada' });
     expect(within(people).getByText('LA').classList.contains('audience-tag')).toBe(true);
-    fireEvent.click(within(people).getByRole('row', { name: /Contact without a lead/ }));
-    expect(within(await screen.findByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 'Contact without a lead' })).toBeTruthy();
+    fireEvent.click(within(people).getByRole('row', { name: /No name yet/ }));
+    expect(within(await screen.findByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 'No name yet' })).toBeTruthy();
     expect(within(people).getAllByRole('row')).toHaveLength(4);
     fireEvent.change(screen.getByLabelText('Search by name or source'), { target: { value: 'ada' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await waitFor(() => expect(queries).toContainEqual({ page: { limit: 100 }, query: 'ada' }));
-    await waitFor(() => expect(within(people).queryByText('Contact without a lead')).toBeNull());
-    fireEvent.change(screen.getByLabelText('Segment'), { target: { value: 'seg' } });
+    await waitFor(() => expect(within(people).queryByText('No name yet')).toBeNull());
+    fireEvent.change(screen.getByLabelText('Saved list'), { target: { value: 'seg' } });
     await waitFor(() => expect(within(people).queryByRole('button', { name: 'Bo' })).toBeNull());
     fireEvent.click(within(people).getByRole('row', { name: /Ada/ }));
     const detail = await screen.findByRole('complementary', { name: 'Details' });
@@ -123,9 +125,10 @@ it('lists leads and lead-less contacts in one table, searches, filters by segmen
     await waitFor(() => expect(f.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_leads_tag_add', input: expect.objectContaining({ leadIds: ['a'], tag: 'VIP' }) }) })));
     fireEvent.click(await within(detail).findByRole('button', { name: 'Remove tag LA' }));
     await waitFor(() => expect(f.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_leads_tag_remove', input: expect.objectContaining({ leadIds: ['a'], tag: 'LA' }) }) })));
-    const send = screen.getByRole('form', { name: 'Send segment to an ad platform' });
-    for (const [label, value] of [['Ad platform plugin ID', 'example-ads'], ['Connection ID', 'conn'], ['Account ID', 'acct'], ['Custom audience ID', 'aud']])
-      fireEvent.change(within(send).getByLabelText(label), { target: { value } });
+    const send = screen.getByRole('form', { name: 'Send this list to an ad platform' });
+    await waitFor(() => expect(within(send).getByRole('combobox', { name: 'Connection' }).textContent).toContain('Example Ads'));
+    for (const [label, value] of [['Ad account number', 'acct'], ['Audience number', 'aud']])
+      fireEvent.change(within(send).getByLabelText(label!), { target: { value } });
     await waitFor(() => expect((within(send).getByRole('button', { name: 'Send to audience' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(within(send).getByRole('button', { name: 'Send to audience' }));
     expect(await screen.findByText('Sent to the ad platform: 1 accepted, 2 skipped.')).toBeTruthy();
@@ -145,11 +148,11 @@ it('saves a segment from the filled-in filters and chooses it', async () => {
   } });
   try {
     render(createElement(AudiencePage, { api: f.api, runtime: f.runtime }));
-    const form = await screen.findByRole('form', { name: 'Save segment' });
-    fireEvent.change(within(form).getByLabelText('Segment name'), { target: { value: 'Recent wins' } });
+    const form = await screen.findByRole('form', { name: 'Save this list' });
+    fireEvent.change(within(form).getByLabelText('List name'), { target: { value: 'Recent wins' } });
     fireEvent.change(within(form).getByLabelText('Stage'), { target: { value: 'won' } });
     fireEvent.change(within(form).getByLabelText('Added within days'), { target: { value: '30' } });
-    const button = within(form).getByRole('button', { name: 'Save segment' }) as HTMLButtonElement;
+    const button = within(form).getByRole('button', { name: 'Save this list' }) as HTMLButtonElement;
     await waitFor(() => expect(button.disabled).toBe(false));
     fireEvent.click(button);
     await waitFor(() => expect(f.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_audience_segment_save',

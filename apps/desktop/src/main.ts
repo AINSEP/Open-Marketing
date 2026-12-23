@@ -23,6 +23,8 @@ import { localPortCandidates, localPortFirst, localPortRangeLabel, pickLocalPort
 import { showBootFailure } from "./boot-failure.js";
 import { createDesktopLog } from "./desktop-log.js";
 import { activateAction, quitsWhenLastWindowCloses } from "./lifecycle.js";
+import { markRun } from "./run-marker.js";
+import { announceStarting, type StartingWindow } from "./starting-window.js";
 import { boundsKey, createBoundsStore, rememberWindowBounds, startupBounds } from "./window-bounds.js";
 
 // Keep the origin stable: localStorage preferences are scoped to session AND origin.
@@ -100,7 +102,8 @@ function openSettings(): void {
  if (!primaryWindow || primaryWindow.isDestroyed()) return;
  focusPrimaryWindow();
  // Studio routes by hash; this only changes the page the already-loaded Studio shows.
- void primaryWindow.webContents.executeJavaScript('location.hash = "settings"', true).catch(() => {});
+ void primaryWindow.webContents.executeJavaScript('location.hash = "settings"', true)
+  .catch((error: unknown) => { console.log(`[om-desktop] could not open Settings: ${error instanceof Error ? error.message : 'unknown error'}`); });
 }
 
 /** Native quit waits for bounded owned-child cleanup; cleanup errors are shown explicitly. */
@@ -214,6 +217,21 @@ function logProcessCrashes(): void {
  });
 }
 
+/** A run that never reaches the quit event is reported at the next start. */
+function recordUncleanRuns(): void {
+ const release = markRun({
+  path: join(app.getPath("userData"), "running-marker"),
+  files: {
+   read: ({ path }) => { try { return readFileSync(path, "utf8"); } catch { return undefined; } },
+   write: ({ path, text }) => { mkdirSync(app.getPath("userData"), { recursive: true }); writeFileSync(path, text, { mode: 0o600 }); },
+   remove: ({ path }) => { rmSync(path, { force: true }); },
+  },
+  now: () => new Date(),
+  report: ({ message }) => log.error({ message }),
+ });
+ app.on("quit", release);
+}
+
 /** Resolve configured paths/environment after Electron readiness; no inherited server env. */
 async function start(): Promise<void> {
  await app.whenReady();
@@ -285,9 +303,25 @@ async function start(): Promise<void> {
  }
  if (quitting || finished) return;
  desktop = composed.value;
+ const starting = announceStarting({ systemLocale: app.getLocale() }, { createWindow: createStartingWindow,
+  schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); } });
  const result = await desktop.start();
- if (!result.ok) { showError({ message: result.error.message }); requestQuit(); return; }
+ // A failure window opens first: closing the last window would quit before it appears.
+ if (!result.ok) { showError({ message: result.error.message }); starting.dismiss(); requestQuit(); return; }
+ starting.dismiss();
  updates.updater.startInBackground();
+}
+
+/** The "still starting" window: a plain local page with no preload that cannot navigate anywhere. */
+function createStartingWindow(required: { width: number; height: number; title: string }): StartingWindow {
+ const window = new BrowserWindow({ ...required, show: false, resizable: false, maximizable: false, fullscreenable: false,
+  webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false } });
+ window.webContents.on("will-navigate", event => { event.preventDefault(); });
+ return {
+  loadUrl: ({ url }) => window.loadURL(url),
+  show: () => window.show(),
+  destroy: () => { if (!window.isDestroyed()) window.destroy(); },
+ };
 }
 
 /** macOS dock click: focus the window, or reopen it after the user closed it. */
@@ -318,5 +352,6 @@ if (claimSingleInstanceLock({ app: {
  app.on("window-all-closed", () => { if (quitsWhenLastWindowCloses({ platform: process.platform })) requestQuit(); });
  app.on("activate", onActivate);
  logProcessCrashes();
+ recordUncleanRuns();
  void start();
 }

@@ -1,3 +1,4 @@
+import { discoverAccounts } from "./account-discovery.js";
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -43,6 +44,7 @@ export function createTikTokAdsAdapter(required: Dependencies): TikTokAdsAdapter
  * @example createTools(dependencies).invoke(invocation)
  */
 export const createTools: PluginToolsFactory = dependencies => ({ async invoke(input, options) {
+  if (input.name === "accounts_discover") return discoverAccounts({ dependencies, call: input }, options);
   const command = parseTool({ name: input.name, input: input.input });
   if (!command.ok) return command;
   const configuration = pluginConfigurationSchema.safeParse(dependencies.configuration);

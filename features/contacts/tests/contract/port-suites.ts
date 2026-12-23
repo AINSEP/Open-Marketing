@@ -31,6 +31,25 @@ export function contactRepoSuite(required: { name: string; create: () => { repo:
       expect(await repo.purgeIdentifiers({ context, subjectId: "missing" })).toMatchObject({ ok: false });
       expect(await repo.merge({ context, sourceSubjectId: "missing", targetSubjectId: "other", mergedAt: 200 })).toMatchObject({ ok: false });
     });
+    it("keeps the digest of a retired address, also after erasure", async () => {
+      const input = { context, subject: subject({ id: "one" }) };
+      await repo.upsert({ ...input, identifiers: [identifier({ subjectId: "one", id: "email" })] });
+      // Storage owns the creation order, so a later write must carry the saved contact, not the draft.
+      const saved = value({ outcome: await repo.get({ context, subjectId: "one" }) })!;
+      value({ outcome: await repo.upsert({ context, subject: saved, identifiers: [], retire: { kind: "email", digests: ["a".repeat(64)] } }) });
+      expect(await repo.identifiersFor({ context, subjectId: "one" })).toEqual({ ok: true, value: [] });
+      const kept = { ok: true, value: [expect.objectContaining({ kind: "email", identifierDigest: "a".repeat(64) })] };
+      expect(await repo.retainedDigests({ context, subjectId: "one" })).toEqual(kept);
+      await repo.purgeIdentifiers({ context, subjectId: "one" });
+      expect(await repo.retainedDigests({ context, subjectId: "one" })).toEqual(kept);
+    });
+    it("maps many IDs to their surviving contact in one call", async () => {
+      for (const [index, id] of ["one", "two", "three"].entries()) await repo.upsert({ context, subject: subject({ id }), identifiers: [identifier({ subjectId: id, id, digest: String(index + 1).repeat(64) })] });
+      await repo.merge({ context, sourceSubjectId: "three", targetSubjectId: "two", mergedAt: 200 });
+      await repo.merge({ context, sourceSubjectId: "two", targetSubjectId: "one", mergedAt: 201 });
+      expect(await repo.canonicalIds({ context, subjectIds: ["three", "one", "unknown"] }))
+        .toEqual({ ok: true, value: new Map([["three", "one"], ["one", "one"], ["unknown", "unknown"]]) });
+    });
     it("lists live canonical roots in creation order, paged, without merged or erased subjects", async () => {
       for (const [index, id] of ["one", "two", "three", "four"].entries()) await repo.upsert({ context, subject: subject({ id }), identifiers: [identifier({ subjectId: id, id, digest: String(index + 1).repeat(64) })] });
       await repo.merge({ context, sourceSubjectId: "two", targetSubjectId: "one", mergedAt: 200 });

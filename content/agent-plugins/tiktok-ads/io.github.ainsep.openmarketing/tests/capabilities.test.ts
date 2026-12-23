@@ -51,7 +51,7 @@ function fixture(required: { bodies?: (object | string)[]; timezone?: string; no
 describe("TikTok canonical host ABI with synthetic HTTP only", () => {
   it("returns callable catalog IDs and daily account metrics with exact major-unit micros", async () => {
     const test = fixture({ bodies: [page({ list: [daily(), daily({ day: "2026-03-08 00:00:00", metrics: { spend: "9007199254740993.123456", impressions: "9007199254740993", clicks: "2" } })] })] });
-    expect(Object.keys(test.capabilities).sort()).toEqual(["campaign.halt-stop.v1", "campaign.status.v1", "report.metrics.v1"]);
+    expect(Object.keys(test.capabilities).sort()).toEqual(["ad.choices.list.v1", "campaign.halt-stop.v1", "campaign.status.v1", "report.metrics.v1"]);
     const result = await test.capabilities["report.metrics.v1"]!({ context, connection, input });
     expect(result.ok).toBe(true);
     if (!result.ok) return;

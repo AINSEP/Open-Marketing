@@ -68,7 +68,7 @@ it("preserves rejected child descriptions without asserting campaign-wide disapp
 });
 it("uses canonical keys, checks account before credentials and relies on the host fetch fence", async () => {
   const f = transport();
-  expect(Object.keys(f.capabilities)).toEqual(["report.metrics.v1", "campaign.status.v1"]);
+  expect(Object.keys(f.capabilities)).toEqual(["ad.choices.list.v1", "report.metrics.v1", "campaign.status.v1"]);
   expect(await f.capabilities["report.metrics.v1"]!({ ...input, connection: { ...connection, accountId: "999" } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
   expect(f.credentialCalls).toHaveLength(0);
   const revoked = fixture({ credentialHook: () => { revoked.state.current = false; } });

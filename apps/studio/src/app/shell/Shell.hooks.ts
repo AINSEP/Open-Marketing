@@ -3,6 +3,7 @@ import { pickerSelection, runtimeInventory, useStudioRuntimeInventory } from '..
 import { useInstalledAddons } from '../../shared/api/installed-addons.hooks.js';
 import type { WorkspaceLanguageProps } from '../../pages/sections/index.js';
 import { useHistoryNav } from "./history-nav.hooks.js";
+import { timeoutReason } from "../../shared/api/index.js";
 import { useAppearance, usePortSnapshot } from "../../shared/ui/index.js";
 import type { AppearanceHost } from "../../shared/ui/index.js";
 import { useT } from "@jini-ai/ui";
@@ -31,6 +32,7 @@ import type { StudioCalendarHost } from "../../pages/calendar/index.js";
 import type { StudioSchedulerHost } from "../../pages/automations/index.js";
 import type { StudioOfficeHost } from "../../pages/office/index.js";
 import { goToRoute } from '../../shared/ui/route-location.js';
+import { useDockOpen } from './dock-open.hooks.js';
 export interface ShellProps { readonly watch?: WatchMode; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly chatDisplay?: import('../../shared/ui/chat-display.js').ChatDisplay; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly calendar?: StudioCalendarHost; readonly connectorSignIn?: string; readonly connectorPorts?: Pick<ConnectorUiPorts, 'catalog' | 'installer'>; readonly scheduler?: StudioSchedulerHost; readonly office?: StudioOfficeHost; readonly online?: boolean; readonly reconnectVersion?: number; readonly addonRevision?: number }
 export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly soon?: string; readonly title?: string; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
 export interface NavGroup { readonly label: string; readonly id: string; readonly links: readonly NavLink[]; readonly open: boolean; readonly toggle: () => void }
@@ -148,7 +150,7 @@ function useWorkspaceAssistant({ api, runtime, session, online, addonRevision, r
 /** Route changes request focus independently of dock toggles and preserve the mounted draft. */
 function useChatRoute({ target, navigation }: { target: StudioNavigationTarget; navigation: NavigationController }) {
   const fullPageChat = target === '/chat';
-  const [dockOpen, setChatOpen] = useState(target === 'playground');
+  const [dockOpen, setChatOpen] = useDockOpen({ initial: target === 'playground' });
   const [focusRequest, requestFocus] = useState(0);
   const [sampleSelection, setSampleSelection] = useState(() => pickerSelection({ settings: null, runtimes: runtimeInventory({ sample: true, settings: null }) }));
   const focusChat = useCallback(() => { requestFocus(current => current + 1); }, []);
@@ -201,7 +203,7 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
   useEffect(() => workspace ? rememberChatHistory({ session, storage, workspace }) : undefined, [session, storage, workspace]);
   useEffect(() => {
     const controller = runtime.abort();
-    const deadline = runtime.timers.schedule({ delayMs: 10000, callback: () => { controller.abort(); setError("Workspace request timed out. No external action is implied."); } });
+    const deadline = runtime.timers.schedule({ delayMs: 10000, callback: () => { controller.abort(timeoutReason()); setError("Workspace request timed out. No external action is implied."); } });
     const load = async (): Promise<void> => {
       const result = await api.snapshot({ signal: controller.signal });
       runtime.timers.cancel({ handle: deadline });
@@ -225,6 +227,13 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
 function readRail(required: { storage: AppearanceHost["storage"] }): boolean {
   try { return required.storage?.getItem("om.sidebar-rail.v1") === "true"; }
   catch { return false; }
+}
+
+/** A long menu on a short window leaves the current page's entry below the fold; bring it into view. */
+function useActiveNavInView({ doc, target, rail }: { doc: Document | undefined; target: StudioNavigationTarget; rail: boolean }): void {
+  useEffect(() => {
+    doc?.querySelector('#studio-sidebar .nav-link[aria-current="page"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [doc, target, rail]);
 }
 
 /** Small OM-owned navigation model. React callbacks live here, never inside TSX bodies.
@@ -255,6 +264,7 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     catch { /* Restricted storage does not disable the visible toggle. */ }
   }, [storage, rail]);
   useSidebarEmptyClickToggle({ doc: required.doc, matchMedia: required.appearance?.matchMedia, navId: "studio-sidebar", toggleRail });
+  useActiveNavInView({ doc: required.doc, target: required.target, rail: effectiveRail });
   const link = ({ route }: { route: StudioNavigationTarget }): NavLink => ({ target: route, icon: ROUTES[route].icon, label: t(ROUTES[route].label), active: route === required.target || (route === "/connect" && required.target === "connections"),
     soon: SOON_TARGETS.has(route) ? t("Soon") : undefined,
     title: effectiveRail ? t(ROUTES[route].label) : undefined,

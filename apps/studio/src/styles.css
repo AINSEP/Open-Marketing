@@ -6,6 +6,8 @@
 @import "./themes/charts.css";
 @import "./shared/ui/native-dialog.css";
 @import "./shared/ui/icon-button.css";
+@import "./shared/ui/data-table.css";
+@import "./shared/ui/spinner.css";
 @import "@jini-ai/ui/interactive-ui.css" layer(jini-plugin.vendor);
 @import "./widgets/om-chat/A2uiSurface.css" layer(host-match);
 @import "./pages/playground/playground.css" layer(host-match);
@@ -64,6 +66,9 @@
     /* The full-screen dock must not scroll-chain to the page. */
     html:has(.shell[data-chat-open=true]) { overflow:hidden; }
   }
+  /* Icon-only buttons (Jini's and plugins') set their own size; the text-button minimum above stretched them
+     into ovals. :where keeps this at the strength of `button`, so any class rule still wins. */
+  button:where([aria-label]:has(> svg:only-child, > i[class^="ri-"]:only-child)) { min-height:var(--jini-space-6) }
   @media(prefers-reduced-motion:reduce) {
     * { scroll-behavior:auto!important }
   }
@@ -86,6 +91,7 @@
 /* The review dialog is only a frame for the approval card: the card is the one painted surface. */
 .operation-review { width:min(560px, calc(100vw - 2rem)); padding:var(--jini-space-4) }
 .operation-review>.approval-card { margin:0; padding:0; border:0; background:transparent; box-shadow:none; backdrop-filter:none }
+.operation-review>.approval-card fieldset { position:sticky; inset-block-end:calc(-1 * var(--jini-space-4)); padding-block:var(--jini-space-3); background:var(--jini-surface) }
 .operation-review>.om-browser-stop { inline-size:100%; margin-top:var(--jini-space-3) }
 /* The column paints the entire document; only its inner content sticks and scrolls. */
 .sidebar {
@@ -161,6 +167,9 @@
 .memory-chip[data-warning=true] { color:var(--jini-warning) }
 .memory-dialog { position:relative; width:min(640px,92vw); max-height:80vh; overflow:auto; padding:var(--jini-space-5); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-md); background:var(--jini-surface); color:var(--jini-panel-text); box-shadow:var(--jini-overlay-shadow) }
 .memory-dialog::backdrop { background:var(--jini-overlay-bg) }
+.memory-dialog[open] { display:flex; flex-direction:column }
+.memory-dialog > h2 { flex:none; margin-top:0; padding-inline-end:var(--jini-space-8) }
+.memory-dialog-body { min-block-size:0; overflow:auto }
 .memory-dialog-note { margin:0 0 var(--jini-space-3); font-size:var(--jini-font-size-sm); color:var(--jini-muted) }
 .memory-dialog-close { position:absolute; top:8px; right:8px; border:0; background:transparent; color:inherit; cursor:pointer }
 .memory-dialog .jini-resources-table { width:100%; border-collapse:collapse; font-size:var(--jini-font-size-sm) }
@@ -357,6 +366,10 @@ select.jini-select.jini-input {
 .approval-review-facts { display:grid; gap:var(--jini-space-2); margin-block:var(--jini-space-3) }
 .approval-review-facts dt { font-weight:600 }
 .approval-review-facts dd { margin:0 }
+.approval-arguments { display:grid; gap:var(--jini-space-2); margin-block:var(--jini-space-3); min-width:0 }
+.approval-arguments dt { font-weight:600 }
+.approval-arguments dd { margin:0; overflow-wrap:anywhere; white-space:pre-wrap }
+.approval-arguments :is(ol,dl) { margin-block:var(--jini-space-1); padding-inline-start:var(--jini-space-4, 16px) }
 .approval-card pre {
   font-size:var(--jini-font-size-xs);
   color:var(--jini-text);
@@ -409,6 +422,14 @@ select.jini-select.jini-input {
 }
 .approval-choice[data-choice=allow]:hover:enabled {
   background:var(--jini-accent-hover)
+}
+.approval-choice[data-irreversible] {
+  background:var(--jini-danger-fill);
+  color:var(--jini-danger-fill-ink);
+  border:1px solid var(--jini-danger-fill)
+}
+.approval-choice[data-irreversible]:hover:enabled {
+  background:var(--jini-danger-fill-hover)
 }
 .approval-card .card-status {
   font-size:var(--jini-font-size-xs);

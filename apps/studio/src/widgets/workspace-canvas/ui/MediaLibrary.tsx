@@ -30,10 +30,13 @@ function MediaLibraryContent(props: MediaLibraryProps) {
         <span className="media-search-icon" aria-hidden="true"><RemixIcon name="search-line" size={16} /></span>
         <FindBar {...findBar} />
       </div>
-      <div className="media-sort" ref={setSortTarget} />
+      <div className="media-sort" ref={setSortTarget}>
+        <span className="media-sort-icon" aria-hidden="true"><RemixIcon name="sort-desc" size={16} /></span>
+      </div>
       <IconButton variant="secondary" label={refresh} attrs={refreshAttrs} onPress={review.refresh}>
         <RemixIcon name="refresh-line" size={16} />
       </IconButton>
+      <MediaBatchButtons batch={batch} />
       {upload.available && <div className="media-upload-control">
         <input ref={upload.inputRef} type="file" hidden multiple accept={mediaFileAccept} aria-label={t('Upload media')}
           data-jini-part="media.upload.file" data-agent-element="media-upload-file" onClick={upload.onInputClick} onChange={upload.onInputChange} />
@@ -59,7 +62,7 @@ function MediaLibraryContent(props: MediaLibraryProps) {
           { id: 'library', label: t('Library'), icon: <RemixIcon name="image-line" />, content:
             <><MediaBatchSelection batch={batch} /><MediaPanel status="active" rows={rows} search={search} permissions={libraryPermissions} sortTarget={sortTarget} upload={upload} /></> },
           { id: 'trash', label: t('Trash'), icon: <RemixIcon name="delete-bin-line" />, content:
-            <>{batch.available && <div className="media-batch-toolbar"><Button variant="secondary" disabled={batch.busy} onPress={batch.empty}>{t('Empty Trash')}</Button></div>}
+            <><p className="media-trash-hint">{t('Restore brings an item back. Empty Trash deletes for good.')}</p>
               <MediaPanel status="trashed" rows={rows} search={search} permissions={trashPermissions} sortTarget={sortTarget} /></> },
         ]} />
       </MediaProvider>
@@ -67,10 +70,28 @@ function MediaLibraryContent(props: MediaLibraryProps) {
   </section>;
 }
 
-function MediaBatchSelection({ batch }: { batch: ReturnType<typeof useMediaLibrary>['batch'] }) {
+/** Both sit in the shared toolbar; media-library.css shows the one that belongs to the open tab. */
+function MediaBatchButtons({ batch }: { batch: ReturnType<typeof useMediaLibrary>['batch'] }) {
   const t = useT();
   if (!batch.available) return null;
-  if (!batch.selecting) return <div className="media-batch-toolbar"><Button variant="secondary" onPress={batch.toggle}>{t('Select items')}</Button></div>;
+  const select = t('Select items');
+  return <>
+    {!batch.selecting && <div className="media-select-control">
+      <Button variant="secondary" onPress={batch.toggle}>
+        <RemixIcon name="checkbox-multiple-line" size={16} /> <span className="media-select-label">{select}</span>
+      </Button>
+    </div>}
+    <div className="media-empty-control">
+      <Button variant="danger" disabled={batch.busy} onPress={batch.empty}>
+        <RemixIcon name="delete-bin-line" size={16} /> {t('Empty Trash')}
+      </Button>
+    </div>
+  </>;
+}
+
+function MediaBatchSelection({ batch }: { batch: ReturnType<typeof useMediaLibrary>['batch'] }) {
+  const t = useT();
+  if (!batch.available || !batch.selecting) return null;
   return <fieldset className="media-batch-selection">
     <legend>{t('Select items')}</legend>
     {batch.loading && <p role="status">{t('Loading media…')}</p>}

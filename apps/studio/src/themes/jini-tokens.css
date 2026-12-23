@@ -1,0 +1,30 @@
+/*
+ * Public variables that Jini's stylesheets read without a fallback and that no Jini sheet Studio
+ * loads defines. An undefined one drops the whole declaration, so sizes, gaps and fills vanish.
+ * Each maps to a token every theme already has, so light, dark and glass follow on their own.
+ */
+:root, [data-admin-theme], [data-color-scheme] {
+  --jini-section-gap: var(--jini-space-4);
+  --jini-control-size: var(--jini-control-height, 35px);
+  --jini-selected-bg: var(--jini-accent-soft);
+  --jini-accent-text: var(--jini-accent-strong);
+  --jini-surface-3: var(--jini-bg-subtle);
+  --jini-success-soft: var(--jini-success-bg);
+  --jini-warning-soft: var(--jini-warning-bg);
+  --jini-danger-fill: var(--jini-danger);
+  --jini-danger-fill-hover: color-mix(in srgb, var(--jini-danger) 88%, var(--jini-text));
+  --jini-danger-fill-ink: var(--jini-danger-contrast, var(--jini-surface));
+  --jini-weight-medium: var(--jini-font-weight-medium);
+  --jini-weight-semibold: var(--jini-font-weight-semibold);
+  --jini-text-display: var(--jini-font-size-xl);
+  --jini-admin-font-mono: var(--jini-font-mono);
+  --jini-admin-space-1: var(--jini-space-1);
+  --jini-admin-space-2: var(--jini-space-2);
+  --jini-admin-row-text-min: auto;
+  --jini-office-docs-icon-button-size: 32px;
+  --jini-office-docs-icon-size: 1em;
+  --jini-office-docs-shadow-sm: var(--jini-shadow-sm);
+  /* Jini's own dialog scrim and shadow; a theme's --jini-overlay-* still wins over these. */
+  --jini-default-overlay-bg: var(--jini-backdrop);
+  --jini-default-overlay-shadow: var(--jini-shadow-lg);
+}

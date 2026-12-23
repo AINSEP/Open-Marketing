@@ -4,7 +4,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type Database from 'better-sqlite3';
+import Database from 'better-sqlite3';
 import { z } from 'zod';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import type { AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
@@ -198,12 +198,26 @@ export function withoutErrorText({ port }: { port: ObservabilityPort }): Observa
     } };
 }
 
+/** A trace path may name a new or empty file, or an earlier trace. Any other file is refused, read-only, so it stays as it was. */
+function assertTraceDestination({ path }: { path: string }): void {
+    if (!fileIdentity({ path })?.size) return;
+    let tables: unknown[];
+    try {
+        const db = new Database(path, { readonly: true, fileMustExist: true });
+        try { tables = db.prepare('SELECT name FROM sqlite_master').pluck().all(); }
+        finally { db.close(); }
+    } catch (error) { throw new Error('OM_TRACE_PATH could not be read as a trace file; choose a new file', { cause: error }); }
+    if (tables.length && !['spans', 'tool_calls'].every(table => tables.includes(table)))
+        throw new Error('OM_TRACE_PATH names a database that is not a trace file; choose a new or empty file');
+}
+
 /** The provider's codes for a failure that drops records; retention and close failures drop none. */
 function lostRecords({ error }: { error: unknown }): boolean {
     return error instanceof Error && /^sqlite_trace_(open|migration|launch|batch)_failed$/.test(String(Reflect.get(error, 'code')));
 }
 
 async function openSqliteTrace(required: TraceBinding & { config: TraceInput }): Promise<SqliteTrace> {
+    assertTraceDestination(required.config);
     const exactSecrets = serverFailureSecrets(required);
     if (!required.loadModule) throw new Error('SQLite tracing needs the server plugin loader');
     const { registry, version } = await sqliteTraceContributions({ loadModule: required.loadModule });

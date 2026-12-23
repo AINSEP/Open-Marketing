@@ -1,0 +1,145 @@
+{
+  "id": "88-linkedin",
+  "why": "After signing in to LinkedIn Ads the assistant can find the accounts to link, then name their campaigns.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider reads. Nothing is changed or spent, and there is no card.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Which LinkedIn ad account did I connect, and which campaigns does it have?"
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "integrations_oauth_status",
+            "input": {
+              "pluginId": "linkedin-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_status",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_linkedin_ads_accounts_discover",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": null,
+              "arguments": {}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_linkedin_ads_accounts_discover",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_ad_choices",
+            "input": {
+              "pluginId": "linkedin-ads",
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "123",
+              "kind": "campaign"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_ad_choices",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_linkedin_ads_ad_choices_list_v1",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "123",
+              "arguments": {
+                "kind": "campaign"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_linkedin_ads_ad_choices_list_v1",
+      "text": [
+        "That is the connected account and its campaigns."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "integrations_oauth_status",
+        "result": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "vendor_linkedin_ads_accounts_discover",
+        "result": {
+          "status": "completed",
+          "output": {
+            "accounts": [
+              {
+                "accountId": "123",
+                "label": "Fixture account"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      },
+      {
+        "name": "om_ad_choices",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "id": "456",
+                "label": "Fixture campaign"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      },
+      {
+        "name": "vendor_linkedin_ads_ad_choices_list_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "id": "456",
+                "label": "Fixture campaign"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "noPost": true
+  }
+}

@@ -165,6 +165,18 @@ it.each([{ locale: 'es' }, { locale: undefined }])('builds model context for loc
  } finally { f.close(); }
 });
 
+it('accepts the next message in a chat of long replies and keeps the whole saved chat', async () => {
+ const f = await fixture({});
+ try {
+  const { conversationId } = value({ result: await f.conversations.create({ context }) });
+  const store = f.conversations.store({ context });
+  for (const id of ['first', 'second', 'third']) await store.appendMessage({ conversationId, message: { id, role: 'assistant', content: '語'.repeat(44_000) } });
+  value({ result: await f.runs.start({ context, prompt: 'next', conversationId, async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
+  const saved = value({ result: await f.conversations.read({ context, conversationId, query: { limit: 100 } }) }).messages;
+  expect(saved.slice(0, 3).map(message => message.text.length)).toEqual([44_000, 44_000, 44_000]);
+ } finally { f.close(); }
+});
+
 for (const adapter of ['memory', 'sqlite'] as const) describe('owner transcript / ' + adapter, () => {
  it('history is scoped, and repeated stable message IDs replace one turn', async () => {
   const f = await fixture({ adapter });
@@ -326,6 +338,22 @@ it('keeps the newest charts under the browser limit and names the run whose olde
   expect(history.surfaces?.at(-1)?.surfaceId).toBe('chart-39');
   expect(history.omittedChartRunIds).toEqual([runId]);
   expect(Buffer.byteLength(JSON.stringify({ ok: true, value: history }))).toBeLessThanOrEqual(256 * 1024);
+ } finally { f.close(); }
+});
+it('saves and names a chat from what the person typed, while this turn keeps the composer hints', async () => {
+ const f = await fixture();
+ const typed = 'Plan the spring launch';
+ const prompt = 'Use the skill “Launch plan”.\n\n' + typed;
+ try {
+  const receipt = value({ result: await f.runs.start({ context, prompt, typed, async launch(input) {
+   const scope = await f.runs.localImportScope({ context: { ...context, principal: { kind: 'agent', agentInstanceId: 'fixture-agent', runId: input.runId } } });
+   expect(scope?.prompt).toBe(prompt);
+   return { ok: true, value: { runId: input.runId, status: 'pending', expiresAt: input.expiresAt, conversationId: input.conversationId, mode: input.mode } };
+  } }) });
+  const store = f.conversations.store({ context });
+  const messages = await store.messages({ conversationId: receipt.conversationId! });
+  expect(messages[0]).toMatchObject({ role: 'user', content: typed });
+  await vi.waitFor(async () => expect((await store.get({ id: receipt.conversationId! }))?.title).toBe(typed));
  } finally { f.close(); }
 });
 it('Jini commits acceptance before launch; exact duplicates persist once, changed duplicates and gaps fail', async () => {

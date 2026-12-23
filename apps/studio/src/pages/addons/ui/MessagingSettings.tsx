@@ -1,5 +1,6 @@
 import { Button, Notice, Spinner } from '@jini-ai/ui-kit/react';
 import { useT } from '@jini-ai/ui';
+import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { MailProviderCard } from './IntegrationsPage.js';
 import { useMailProvider, type IntegrationsPageProps } from '../model/integrations.hooks.js';
 import type { MessageConnection } from '../model/message-composer.hooks.js';
@@ -24,7 +25,7 @@ export function MessagingSettings(props: IntegrationsPageProps) {
     <section className="settings-card" aria-label={t('SMS and WhatsApp senders')}>
       <h2>{t('SMS and WhatsApp senders')}</h2>
       {messaging.loading && <Spinner label={t('Loading senders…')} />}
-      {messaging.error && <Notice tone="danger">{t('Could not load SMS and WhatsApp senders.')}</Notice>}
+      {messaging.error && <><Notice tone="danger">{t('Could not load SMS and WhatsApp senders.')}</Notice><RetryButton onRetry={messaging.retry} /></>}
       {!messaging.loading && !messaging.error && !messaging.senders.length && <p>{t('No SMS or WhatsApp senders are connected.')}</p>}
       {messaging.senders.map(renderSender)}
     </section>

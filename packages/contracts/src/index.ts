@@ -15,11 +15,11 @@ export { idSchema, epochSchema, digestSchema, moneySchema, timeWindowSchema, val
 export type { AppError, Outcome, Scope, Principal, Money, TimeWindow, OperationId, CallContext, ServiceContext, CallOptions, ClockPort, IdPort, ObserverEvent, ObserverPort, PageQuery, Page } from "./values/index.js";
 export { assistantRunFieldMessage, assistantRunRequestError } from './api/run-request-error.js';
 export { localeSchema, OM_LOCALES, supportedLocales, workspaceLanguagePath, workspaceLanguageSchema, type Locale } from "./values/index.js";
-export { addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, calendarPageSchema, schedulerPageSchema, officePageSchema, officeCommandSchema, officeReplySchema, chatAttachmentSchema, studioNavigationTargetSchema, studioScreenSchema, boundedJsonSchema, assistantSettingsSchema, assistantSettingsStatusSchema, assistantRunRequestSchema, excludedAgentPluginIdsSchema, excludedAgentPluginLimit, conversationSummarySchema, conversationCursorSchema, conversationListSchema, conversationSchema, conversationReadSchema, assistantContextSchema, toolDescriptorSchema, toolSchemaDocumentSchema, toolSearchSchema, toolPageSchema, toolCallSchema, toolResultSchema, toolOperationSchema, toolResultOutputSchema, fileToolOutputMaxBytes } from "./api/index.js";
+export { addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, calendarPageSchema, schedulerPageSchema, officePageSchema, officeCommandSchema, officeReplySchema, chatAttachmentSchema, studioNavigationTargetSchema, studioScreenSchema, replyLengthSchema, boundedJsonSchema, assistantSettingsSchema, assistantSettingsStatusSchema, assistantRunRequestSchema, excludedAgentPluginIdsSchema, excludedAgentPluginLimit, conversationSummarySchema, conversationCursorSchema, conversationListSchema, conversationSchema, conversationReadSchema, assistantContextSchema, toolDescriptorSchema, toolSchemaDocumentSchema, toolSearchSchema, toolPageSchema, toolCallSchema, toolResultSchema, toolOperationSchema, toolResultOutputSchema, fileToolOutputMaxBytes } from "./api/index.js";
 export type { AddonNavigationTarget, MarketplaceNavigationTarget, PlannedNavigationTarget, CalendarPage, SchedulerPage, OfficePage, OfficeCommand, OfficeReply, ChatAttachmentRef, StudioNavigationTarget, StudioScreen, AssistantSettings, AssistantSettingsStatus, AssistantRunRequest, ConversationSummary, ConversationList, Conversation, AssistantContext, ToolDescriptor, ToolSearch, ToolPage, ToolCall, ToolResult, ToolOperation } from "./api/index.js";
 export { toolImageOutputSchema, type ToolImageOutput } from "./api/index.js";
 export { conversationNavigationSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, watchPreferenceSchema } from "./api/index.js";
-export { agentPluginsPayloadSchema, agentPluginUsageItemSchema, agentPluginUsageLimit, toolDisplayNameSchema, toolRequestedPayloadSchema, toolFailureReasons, phoneValidationReason, studioToolFailureText, toolFailureDetails, browserDownloadMessage, toolFailureDetailSchema, toolResultPayloadSchema, approvalPayloadSchema, operationPollSchema, frontendInvocationSchema, frontendResultSchema, a2uiSurfacePayloadSchema, surfaceAcknowledgementSchema } from "./agent/index.js";
+export { agentPluginsPayloadSchema, agentPluginUsageItemSchema, agentPluginUsageLimit, toolDisplayNameSchema, toolRequestedPayloadSchema, toolFailureReasons, phoneValidationReason, studioToolFailureText, toolFailureDetails, browserDownloadMessage, unsentRequestDetail, toolFailureDetailSchema, toolResultPayloadSchema, approvalPayloadSchema, operationPollSchema, frontendInvocationSchema, frontendResultSchema, a2uiSurfacePayloadSchema, surfaceAcknowledgementSchema } from "./agent/index.js";
 export type { AgentPluginsPayload, AgentPluginUsageItem, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, A2uiSurfacePayload, SurfaceAcknowledgement } from "./agent/index.js";
 export { addonKindSchema, addonSummarySchema, addonListRequestSchema, addonListSchema, setAddonEnabledSchema, uninstallAddonSchema, addonUninstallReceiptSchema, addonUploadSchema, installAddonSchema, installAddonToolSchema, addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonToolEffectsSchema, addonToolSourceSchema, integrationSummarySchema, integrationListSchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, chartProviderDescriptorSchema, chartProviderListSchema } from "./addons/index.js";
 export { chartProviderCursorSchema, chartProviderPageSchema } from './addons/index.js';
@@ -28,6 +28,8 @@ export { oauthClientStatusSchema, oauthStatusSchema, oauthChallengeSchema } from
 export { pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretSaveSchema, pluginSecretStatusSchema, cardSchema, credentialCardSchema, credentialPluginStatusSchema, credentialSetupUrlSchema, credentialSaveKindSchema } from "./addons/index.js";
 export type { PluginSecretSet, PluginSecretSave, PluginSecretStatus, CredentialCard, CredentialSaveKind } from "./addons/index.js";
 export { pluginToolSchema, definePluginTools } from "./addons/index.js";
+export { accountDiscoveryInputSchema, accountDiscoveryTool, discoveryConfiguration, accountDiscoveryResult, adChoicesResult } from "./addons/account-discovery.js";
+export type { AccountDiscoveryInput, AccountDiscovery, ListedRow } from "./addons/account-discovery.js";
 export type { PluginTool, PluginToolInvocation, PluginToolsFactory } from "./addons/index.js";
 export { mailAdapterDescriptorSchema, mailManifestExtensionSchema, mailProviderSelectionSchema, mailProviderSettingsSchema } from "./addons/index.js";
 export type { MailProviderSelection, MailProviderSettings } from "./addons/index.js";
@@ -51,7 +53,7 @@ export interface SqlSession extends UnitOfWork {
 }
 
 export { mediaStatusSchema, mediaItemSchema, mediaPageSchema, mediaDetailsSchema } from './api/index.js';
-export { addonPackageMaxBytes, addonZipExtension, chatAttachmentsSchema, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages, chatUploadKind, modelBrokerMaxBytes } from './api/index.js';
+export { assistantContextMaxBytes, addonPackageMaxBytes, addonZipExtension, chatAttachmentsSchema, chatDocumentExtension, chatDocumentMaxBytes, uploadRequestMaxMs, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages, chatUploadKind, modelBrokerMaxBytes } from './api/index.js';
 export type { MediaItem, MediaPage, MediaDetails } from './api/index.js';
 export { assistantUsageSchema, assistantProviderSchema, modelProtocolSchema } from './api/index.js';
 export type { AssistantProvider, AssistantUsage, ModelProtocol } from './api/index.js';
@@ -60,9 +62,9 @@ export { modelProviderSchema } from './addons/index.js';
 export type { ModelProvider } from './addons/index.js';
 export { metricGrainSchema, metricValuesSchema, metricMappingSchema, metricBatchSchema, ratioResultSchema, deriveMetricRatios, decimalToMicros } from './metrics/index.js';
 export type { MetricGrain, MetricValues, MetricMapping, MetricBatch, RatioResult, MetricRatios } from './metrics/index.js';
-export { leadSubmissionsInputSchema, leadFormsListOutputSchema, leadSubmissionsOutputSchema, campaignValidateInputSchema, campaignValidateOutputSchema, campaignValidationEvidenceSchema, capabilityIdSchema, capabilityCatalog, reportMetricsInputSchema, campaignStatusInputSchema, campaignStatusOutputSchema, trackingDestinationUrlSchema, trackingTagInputSchema, trackingTagOutputSchema, effectiveCapabilityEffects, pluginConfigurationSchema, pluginConnectionConfigurationSchema } from './capabilities/index.js';
+export { adChoicesInputSchema, adChoicesOutputSchema, leadSubmissionsInputSchema, leadFormsListOutputSchema, leadSubmissionsOutputSchema, campaignValidateInputSchema, campaignValidateOutputSchema, campaignValidationEvidenceSchema, capabilityIdSchema, capabilityCatalog, reportMetricsInputSchema, campaignStatusInputSchema, campaignStatusOutputSchema, trackingDestinationUrlSchema, trackingTagInputSchema, trackingTagOutputSchema, effectiveCapabilityEffects, pluginConfigurationSchema, pluginConnectionConfigurationSchema } from './capabilities/index.js';
 export type { CampaignValidateOutput, CampaignValidationEvidence, CapabilityId, CallableCapabilityId, CapabilityInput, CapabilityOutput, PluginCapability, PluginCapabilityDependencies, PluginCapabilities, PluginCapabilitiesFactory, PluginConfiguration, PluginConnectionConfiguration, ReportMetricsInput, CampaignStatusOutput, TrackingTagInput, TrackingTagOutput } from './capabilities/index.js';
-export { campaignKeySchema, encodeCampaignKey, parseCampaignKey, approverRefSchema, dispatchDecisionSchema, serviceContextSchema, parseExactIntegerJson, canonicalizeArguments } from './values/index.js';
+export { campaignKeySchema, encodeCampaignKey, parseCampaignKey, approverRefSchema, dispatchDecisionSchema, serviceContextSchema, parseExactIntegerJson, canonicalizeArguments, secretFieldName } from './values/index.js';
 export type { CampaignKey, ApproverRef, DispatchDecision } from './values/index.js';
 export { holdsOpaqueToken, mayHoldToken, oneWordLineRuns, redactKeepingSafeIds, wrappedWordRuns } from './values/chat-secret-shape.js';
 export type { ChatTextRedaction, ChatTextRedactor } from './values/chat-secret-shape.js';
@@ -75,7 +77,8 @@ export { cliRuntimeSchema, cliInventorySchema, cliLaunchSchema, cliLaunchAuditSc
 export type { CliRuntime, CliInventory, CliLaunch, CliLaunchAudit } from './api/index.js';
 export { cliDeclarationSchema } from './addons/index.js';
 export type { CliDeclaration } from './addons/index.js';
-export { assistantFailureDetailMaxChars, assistantFailureDetailSchema, cliFailureSchema, modelFailureSchema, reportedUsageSchema } from './agent/index.js';
+export { assistantFailureDetailMaxChars, assistantFailureDetailSchema, cliFailureSchema, modelFailureSchema, reportedUsageSchema, serviceFailureSchema } from './agent/index.js';
+export type { ServiceFailure } from './agent/index.js';
 export type { CliFailure } from './agent/index.js';
 
 export { cliHostEnvironmentSchema } from './agent/index.js';
@@ -103,7 +106,7 @@ export { teamRoleSchema, teamMemberSchema, teamInviteSchema, approverContextSche
 export type { TeamRole, TeamMember, TeamInvite, ApproverContext, ApprovalCardClass } from "./team/index.js";
 export { localAccessPath, localAccessStatusSchema, localAccessLockSchema, localAccessGetTool, localAccessSetTool, type LocalAccess } from "./values/index.js";
 
-export { conversationDispositionSchema, conversationMoveSchema } from './api/index.js';
+export { conversationDispositionSchema, conversationMoveSchema, conversationSeedSchema } from './api/index.js';
 export type { ConversationDisposition, ConversationMove } from './api/index.js';
 
 export { themePackActionSchema, themePackCapability, themePackIdSchema, themePackJsonLimit } from './api/theme-packs.js';

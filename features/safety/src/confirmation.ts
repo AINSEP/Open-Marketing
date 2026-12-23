@@ -41,7 +41,7 @@ export function currentConfirmationCard({ card, request, answer }: Pick<StoredCa
  return { ...card, allowedChoices: card.allowedChoices.filter(choice => allowed.includes(choice)), ...(decision ? { decision } : {}) };
 }
 /** Validate exact reviewed values before either adapter creates a card. @complexity O(n log n), n <=64KiB. */
-export function makeCard(required: { context: CallContext; request: EffectRequest; policyRevision?: number; classification?: ConfirmationCard["classification"]; clock: ClockPort; ids: IdPort; ttlMs?: number }): Outcome<StoredCard> {
+export function makeCard(required: { context: CallContext; request: EffectRequest; policyRevision?: number; classification?: ConfirmationCard["classification"]; clock: ClockPort; ids: IdPort; ttlMs?: number; irreversible?: boolean }): Outcome<StoredCard> {
  if (!validContext(required) || !effectRequestSchema.safeParse(required.request).success) return failure({ code: "invalid_input", message: "Invalid approval request" });
  const digest = digestArguments({ arguments: required.request.arguments });
  if (!digest.ok || digest.value !== required.request.envelope.argumentsDigest) return failure({ message: "Reviewed values differ from argument digest" });
@@ -52,7 +52,7 @@ export function makeCard(required: { context: CallContext; request: EffectReques
  const expiresAt = Math.min(now + (required.ttlMs ?? lifetime), endsAt);
  if (expiresAt <= now) return failure({ code: "expired", message: "Approval window has ended" });
  const review = approvalReviewCopySchema.safeParse(required.request.arguments);
- const card: ConfirmationCard = { ...review.data, cardId: required.ids.next({}), operationId: required.request.envelope.operationId, argumentsDigest: digest.value, arguments: structuredClone(required.request.arguments) as ConfirmationCard["arguments"], allowedChoices: choices({ classification, request: required.request }), expiresAt, classification };
+ const card: ConfirmationCard = { ...review.data, cardId: required.ids.next({}), operationId: required.request.envelope.operationId, argumentsDigest: digest.value, arguments: structuredClone(required.request.arguments) as ConfirmationCard["arguments"], allowedChoices: choices({ classification, request: required.request }), expiresAt, classification, ...(required.irreversible ? { irreversible: true } : {}) };
  return success({ value: { context: structuredClone(required.context), request: structuredClone(required.request), card, revision: required.policyRevision ?? 0, answer: null } });
 }
 

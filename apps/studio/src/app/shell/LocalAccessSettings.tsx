@@ -15,7 +15,7 @@ export function LocalAccessSettings(props: { api: StudioApiPort; runtime: Studio
         {t('Locked: only this window and tools you give the token to')}</label>
     </div>
     {settings.mode === 'locked' && !settings.token && <button type="button" disabled={disabled} onClick={settings.lock}>{t('Show tool token')}</button>}
-    {settings.mode === 'locked' && settings.token && <label className="local-access-token">{t('MCP tool token')}
+    {settings.mode === 'locked' && settings.token && <label className="local-access-token">{t('Token to paste into your other tool')}
       <input readOnly type="text" autoComplete="off" spellCheck={false} value={settings.token} /></label>}
     {(settings.unavailable || settings.failed) && <p role="status">{t('Local access unavailable')}</p>}
   </section>;

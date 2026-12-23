@@ -83,6 +83,19 @@ async function boundedPause(required: BudgetPauseDependencies & Parameters<Budge
     } finally { cancel(); }
 }
 
+/** A message that could not be sent never undoes the pause; it is reported without the link or the text. */
+async function notifyLink(required: BudgetPauseDependencies & { context: CallContext; send: typeof sendTextNotification; text: string }): Promise<void> {
+    const { context, observer, send, text } = required;
+    try {
+        const link = await required.integrations.hostSecret({ context, id: LINK_ID });
+        if (!link.ok) throw new Error(link.error.code);
+        if (link.value !== null) await send({ url: link.value, text });
+    } catch {
+        observer.observe({ operation: 'server.alerts.budget_pause_notify', outcome: 'unavailable',
+            correlationId: context.correlationId, traceId: context.traceId, runId: context.runId });
+    }
+}
+
 /** Inert until the worker or a settings request calls it.
  * @example const budget = bindBudgetPause({ ...alertDependencies, integrations, campaigns, deployedCampaign, pause }) */
 export function bindBudgetPause(required: BudgetPauseDependencies) {
@@ -100,10 +113,7 @@ export function bindBudgetPause(required: BudgetPauseDependencies) {
                 markPauseSent: ({ context, operationId }) => writePauseSent({ ...required, context, operationId }),
                 name: ({ context, campaign }) => campaignName({ ...required, context, campaign }),
                 record: ({ context, candidate }) => appendAlerts({ ...required, context, candidates: [candidate] }, { email: input.email }),
-                notify: async ({ context, text }) => {
-                    const link = await required.integrations.hostSecret({ context, id: LINK_ID });
-                    if (link.ok && link.value !== null) await send({ url: link.value, text });
-                },
+                notify: ({ context, text }) => notifyLink({ ...required, context, send, text }),
             } }),
     };
 }

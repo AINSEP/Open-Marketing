@@ -139,9 +139,9 @@ it('L7 announces loading inside the named inbox until an empty page returns', as
   expect(region.queryByRole('status')).toBeNull();
 });
 
-it('L8 keyboard skips the erased lead and reaches the editable stage with labeled choices', async () => {
+it('L8 keyboard reaches the editable stage with labeled choices', async () => {
   const { host, api } = fixture();
-  render(createElement(LeadsPage, { api: { ...api, tool: inboxTool({ output: inbox({ items: [{ ...unattributed, erased: true }, otherLead] }) }) }, runtime: host.runtime }));
+  render(createElement(LeadsPage, { api: { ...api, tool: inboxTool({ output: inbox({ items: [otherLead] }) }) }, runtime: host.runtime }));
   const editable = await screen.findByRole('combobox', { name: 'Stage for Manual lead' });
   screen.getByRole('button', { name: 'Add lead' }).focus();
   await userEvent.setup().tab();

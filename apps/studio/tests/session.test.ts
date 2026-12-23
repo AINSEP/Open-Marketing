@@ -33,6 +33,14 @@ it("an event stream ending early does not masquerade as a completed response", a
   await session.send({ text: "a brief" }); expect(session.getSnapshot().status).toBe("unavailable");
   expect(session.getSnapshot().notice).toBe("Stream ended without a completion event. Outcomes are unconfirmed."); session.dispose();
 });
+it("drops one run's failure reason when another run is reattached", async () => {
+  const { session } = setup({ override: { async *events() { yield { ok: true, value: event({ sequence: 1, kind: "error", payload: { code: "unavailable", category: "RATE_LIMITED" } }) }; } } });
+  await session.send({ text: "a brief" });
+  expect(session.getSnapshot().turnOutcome).toEqual({ kind: "failed", service: "RATE_LIMITED" });
+  await session.transport.reattachRun("run-2", { onEvent() {}, onDone() {}, onError() {} } as never);
+  expect(session.getSnapshot().turnOutcome?.service).toBeUndefined();
+  session.dispose();
+});
 it("records an empty completed turn so the dock can explain it", async () => {
   const { session } = setup({ override: { async *events() { yield { ok: true, value: event({ sequence: 1, kind: "ended", payload: { type: "status", text: "done" } }) }; } } });
   await session.send({ text: "a brief" });
@@ -349,4 +357,31 @@ it('clears the stale history-load notice once the conversation list loads', asyn
   ready = true; await f.session.refreshHistory();
   expect(f.session.getSnapshot().notice).toBe('');
   f.session.dispose();
+});
+
+it.each([
+  { context: { replyLength: "detailed" }, expected: "detailed" },
+  { context: { replyLength: "enormous" }, expected: undefined },
+])("sends the chosen reply length with the start request, not in the message ($context.replyLength)", async ({ context, expected }) => {
+  const sent: Parameters<StudioApiPort["start"]>[0][] = [];
+  const { session } = setup({ override: { async start(input) { sent.push(input); return { ok: true, value: { runId: "run-1", status: "pending", expiresAt: 11000 } }; } } });
+  await session.transport.startRun({ history: [{ id: "question", role: "user", content: "Show my results." }], context, signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone() {} });
+  expect(sent[0]?.replyLength).toBe(expected);
+  expect(sent[0]?.message.text).toBe("Show my results.");
+  session.dispose();
+});
+
+it("opens the new chat it splits off, and stays put when that chat cannot be made", async () => {
+  const summary = { conversationId: "split-1", title: "Continue: a brief", createdAt: 1, updatedAt: 1 };
+  const seeds: { title: string; summary: string }[] = [];
+  const { session } = setup({ override: {
+    async forkConversation(seed) { seeds.push(seed); return seeds.length === 1 ? { ok: true, value: summary } : { ok: false, error: { code: "unavailable", message: "Down", retryable: true } }; },
+    async conversation() { return { ok: true, value: { conversation: summary, messages: [], cursor: null } }; },
+  } });
+  await session.forkConversation({ title: summary.title, summary: "You: a brief" });
+  expect(session.getSnapshot().conversationId).toBe("split-1");
+  await session.forkConversation({ title: summary.title, summary: "You: a brief" });
+  expect(session.getSnapshot().notice).toBe("The assistant could not switch chats. Your current chat is still open.");
+  expect(session.getSnapshot().conversationId).toBe("split-1");
+  session.dispose();
 });

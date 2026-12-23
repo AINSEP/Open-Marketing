@@ -64,8 +64,8 @@ it.each(['traffic', 'leads', 'sales'])('shows %s validation on one grouped exact
   expect(screen.getAllByRole('article')).toHaveLength(1);
   expect(screen.getByRole('region', { name: 'Grouped campaign launch' })).toBeDefined();
   expect(screen.getByText('Autumn traffic')).toBeDefined();
-  expect(screen.getByText('Vendor validated · 111111111111')).toBeDefined();
-  expect(screen.getByText('Not vendor-validated')).toBeDefined();
+  expect(screen.getByText('Checked by the ad platform')).toBeDefined();
+  expect(screen.getByText('Not checked by the ad platform')).toBeDefined();
   expect(screen.getByText('Daily budget: $20.00 · Nominal flight estimate: $100.00')).toBeDefined();
   expect(screen.getByText('Daily budget: €30.00 · Nominal flight estimate: €150.00')).toBeDefined();
   expect(screen.getByText('Paused · non-serving')).toBeDefined();
@@ -90,7 +90,7 @@ it('shows the exact paused intent without vendor calls or validation in the exis
   expect(screen.getByText('Images to send: 1')).toBeDefined();
   expect(screen.getByText('No ad spend')).toBeDefined();
   expect(screen.getByText('This campaign stays paused or in draft. No spend.')).toBeDefined();
-  expect(screen.queryByText(/Vendor validated/)).toBeNull();
+  expect(screen.queryByText(/Checked by the ad platform/)).toBeNull();
   expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Allow', 'Cancel']);
 });
 it('rejects oversized or secret-bearing grouped arguments intact', () => {

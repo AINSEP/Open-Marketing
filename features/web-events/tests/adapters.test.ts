@@ -11,6 +11,20 @@ describe("SQL storage and transactions", () => {
   const cleanups: (() => void)[] = [];
   afterEach(() => { for (const close of cleanups.splice(0)) close(); });
   function setup() { const fixture = sqliteFixture(); cleanups.push(fixture.close); return { ...fixture, ...clockFixture() }; }
+  it("caps the scoped cursor scan and keeps the cutoff explicit", async () => {
+    const fixture = setup();
+    const repo = createSqlWebEventRepo(fixture);
+    fixture.db.exec(`WITH RECURSIVE cursors(cursor) AS (
+      VALUES (1) UNION ALL SELECT cursor + 1 FROM cursors WHERE cursor < 50001
+    )
+    INSERT INTO web_event(owner_id, workspace_id, event_id, anonymous_id, occurred_at, cursor, semantic_digest, payload)
+      SELECT 'owner', 'workspace', 'event-' || cursor,
+        CASE WHEN cursor = 1 THEN 'omitted' ELSE 'last-visitor' END, 100, cursor, '', '{"properties":{}}'
+      FROM cursors`);
+    expect(await repo.visitSummary({ context, window: { start: 100, end: 101 } })).toEqual({
+      ok: true, value: { partial: true, rows: [{ channel: "Not tagged", visitors: 1 }] },
+    });
+  });
   it("stores ID-only immutable envelopes, scoped monotonic cursors and receipt time", async () => {
     const fixture = setup();
     const repo = createSqlWebEventRepo(fixture);

@@ -32,15 +32,23 @@ export function metricsQuery({ input }: { input: ReportMetricsInput }): string {
  * @complexity O(b+n) time/space, b<=1MiB and n<=1,001. No I/O.
  */
 export function metricSearchRows({ value }: { value: unknown }): Outcome<{ rows: Record<string, unknown>[]; complete: boolean }> {
+  const page = searchResultPage({ value, maxRows: 1001 });
+  if (!page.ok) return page;
+  const { rows, nextPageToken } = page.value;
+  return success({ value: { rows: rows.slice(0, 1000), complete: rows.length <= 1000 && !nextPageToken } });
+}
+
+export function searchResultPage({ value, maxRows, maxBytes = 1048576 }: { value: unknown; maxRows: number; maxBytes?: number }): Outcome<{ rows: Record<string, unknown>[]; nextPageToken?: string }> {
   const envelope = asRecord({ value });
   if (value === null || typeof value !== "object" || Array.isArray(value)) return failure({ code: "invalid_input", message: "Invalid Google search envelope" });
-  if (Buffer.byteLength(JSON.stringify(value)) > 1048576) return failure({ code: "limit_exceeded", message: "Google response exceeds 1 MiB" });
+  if (Buffer.byteLength(JSON.stringify(value)) > maxBytes) return failure({ code: "limit_exceeded", message: "Google response exceeds 1 MiB" });
   if (!validEnvelope({ envelope })) return failure({ code: "invalid_input", message: "Invalid Google search result" });
   const rows = envelope.results ?? [];
   if (!Array.isArray(rows)) return failure({ code: "invalid_input", message: "Invalid Google rows" });
-  if (rows.length > 1001) return failure({ code: "limit_exceeded", message: "Google row limit exceeded" });
+  if (rows.length > maxRows) return failure({ code: "limit_exceeded", message: "Google row limit exceeded" });
   if (rows.some(row => row === null || typeof row !== "object" || Array.isArray(row))) return failure({ code: "invalid_input", message: "Invalid Google row" });
-  return success({ value: { rows: rows.slice(0, 1000) as Record<string, unknown>[], complete: rows.length <= 1000 && !envelope.nextPageToken } });
+  const nextPageToken = typeof envelope.nextPageToken === "string" ? envelope.nextPageToken : undefined;
+  return success({ value: { rows: rows as Record<string, unknown>[], nextPageToken } });
 }
 function validEnvelope({ envelope }: { envelope: Record<string, unknown> }): boolean {
   const allowed = ["results", "nextPageToken", "fieldMask", "totalResultsCount", "queryResourceConsumption"];

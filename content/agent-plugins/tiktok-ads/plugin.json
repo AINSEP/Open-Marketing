@@ -6,7 +6,11 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "toolKeywords": {
+        "accounts_discover": "link tiktok advertiser account, tiktok advertiser id"
+      },
       "toolInputSchemas": {
+        "accounts_discover": {"examples": [{"accountId": "123"}]},
         "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["11"]}]},
         "campaign_deploy_paused": {"examples": [{"plan": {"campaign": {"kind": "create-campaign-paused", "name": "Example campaign", "budget": 50}, "adgroup": {"kind": "create-adgroup-paused", "name": "Example ad group", "campaignId": {"from": "campaign"}, "budget": 50, "locationIds": ["123"], "scheduleStart": "2030-08-03 00:00:00", "scheduleEnd": "2030-08-04 00:00:00"}, "ad": {"kind": "create-ad-paused", "name": "Example ad", "adgroupId": {"from": "adgroup"}, "text": "Example product", "identityId": "example-identity", "landingPageUrl": "https://example.test/landing", "imageIds": ["example-image"], "adFormat": "SINGLE_IMAGE", "identityType": "CUSTOMIZED_USER"}}}]},
         "tiktok_ads.activate_entity": {"examples": [{"kind": "activate-entity", "entityType": "campaign", "entityId": "123"}]},
@@ -162,8 +166,10 @@
             "write"
           ]
         },
-    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "8922ae63c4882e3ce5f77a5443885d66020b6b9b7a38ba04d4f6469eb89b8cbb", "admitted": true, "effects": ["read"]},
-    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "8922ae63c4882e3ce5f77a5443885d66020b6b9b7a38ba04d4f6469eb89b8cbb", "admitted": true, "effects": ["read"]}
+    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "e8fed30de868106b821a6fd5fff610cba0354b73762a4424e21b4edae1d0ae96", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "e8fed30de868106b821a6fd5fff610cba0354b73762a4424e21b4edae1d0ae96", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "ad73247ca0f06443bd09388826cbf96dabdac668cabacc7eb7cd3adaf80a3fba", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "ad.choices.list.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "03f3cf09f152e011b3187d98c325f8e2106291133118bc99da7a36b1844316c3", "admitted": true, "effects": ["read"]}
   ]
     }
   }

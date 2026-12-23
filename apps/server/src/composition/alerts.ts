@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { parseBoundary } from '@open-marketing/contracts';
 import type { AppError, ApproverRef, CallContext, CallOptions, CampaignKey, CampaignStatusOutput, ClockPort, IdPort, ObserverPort, Outcome, PageQuery, UnitOfWork } from '@open-marketing/contracts';
-import type { ConfirmationExchangePort } from '@open-marketing/safety';
+import type { ConfirmationExchangePort, SafetyRepoPort } from '@open-marketing/safety';
 import { listCredentialConnections, type CredentialSqlPort } from '@open-marketing/credentials';
 import type { AccountBinding, AccountBindingListPort } from '@open-marketing/workspaces';
 import { metricDaySchema, type MetricDay } from '@open-marketing/measure';
@@ -12,6 +12,7 @@ import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import type { HttpEffects } from '../inbound/http.js';
 import { accountLocalDay, acknowledgeAlert, ALERT_EVALUATION_INTERVAL_MS, dailyPacingEvidence, enqueueAlertEvaluation, lifetimePacingEvidence, listAlerts, type AlertEvidence, type CampaignPacingReading, type PacingEvidence } from '../alerts/index.js';
 import { alertFailure, historyDayCovered, LIFETIME_HISTORY_DAYS, shiftDay } from '../alerts/rules.js';
+import { readWeeklyPacing } from '../alerts/weekly-pacing.js';
 
 /** Inert bindings: sources read at evaluation time; seed is explicitly called before startup.
  * The approver is trusted server composition identity, never an HTTP/tool field.
@@ -23,6 +24,7 @@ export function bindAlerts(required: {
     accountBindings: AccountBindingListPort; db: CredentialSqlPort; reporting: Pick<ReturnType<typeof bindReporting>, 'repo' | 'enqueue'>;
     host: Pick<ReturnType<typeof bindAgentPluginBackends>, 'invokeCapability'> | undefined;
     schedule: HttpEffects['schedule']; observer: ObserverPort;
+    weeklyCap?: { repo: Pick<SafetyRepoPort, 'getAdSpendCap'>; timezone: string };
     /** A harness may lengthen the recurrence; the product cadence stays the default. */
     intervalMs?: number;
 }) {
@@ -56,7 +58,7 @@ export function bindAlerts(required: {
 }
 
 type Dependencies = Parameters<typeof bindAlerts>[0];
-type AccountEvidence = Pick<AlertEvidence, 'statuses' | 'pacing'>;
+type AccountEvidence = Pick<AlertEvidence, 'statuses' | 'pacing' | 'weeklyPacing'>;
 type JoinedAccount = AccountBinding & { pluginId: string };
 
 /** Payload-free gap diagnostics cannot turn partial evidence into a failed evaluation. O(1). */
@@ -86,14 +88,16 @@ async function joinedAccounts(required: Pick<Dependencies, 'accountBindings' | '
 /** One stable refresh per account/window/slot; enqueue only, never invoke reporting inline.
  * A refresh failure is observed without suppressing a status read. O(1) outbox operation.
  */
-async function refreshAccount(required: Dependencies & { context: CallContext; account: JoinedAccount; days: MetricDay['batch']['days']; now: number }, options?: CallOptions): Promise<void> {
+async function refreshAccount(required: Pick<Dependencies, 'reporting' | 'observer'> & { context: CallContext; account: Pick<JoinedAccount, 'pluginId' | 'connectionId' | 'externalAccountId'>; days: MetricDay['batch']['days']; now: number; grain?: 'account' }, options?: CallOptions): Promise<void> {
     const { pluginId, connectionId, externalAccountId: accountId } = required.account;
     const { days } = required;
     const slot = Math.floor(required.now / ALERT_EVALUATION_INTERVAL_MS);
-    const syncId = createHash('sha256').update(JSON.stringify([pluginId, connectionId, accountId, days.start, days.end, slot])).digest('hex');
+    const identity = [pluginId, connectionId, accountId, days.start, days.end, slot];
+    if (required.grain) identity.push(required.grain);
+    const syncId = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
     try {
         const result = await required.reporting.enqueue({ context: required.context,
-            request: { syncId, pluginId, connectionId, accountId, input: { grain: 'campaign', days } } }, options);
+            request: { syncId, pluginId, connectionId, accountId, input: { grain: required.grain ?? 'campaign', days } } }, options);
         if (!result.ok && !options?.signal?.aborted) evidenceGap({ ...required, code: result.error.code });
     } catch {
         if (!options?.signal?.aborted) evidenceGap({ ...required, code: 'unavailable' });
@@ -269,9 +273,28 @@ async function collectEvidence(required: Dependencies & { context: CallContext; 
     if (options?.signal?.aborted) { evidenceGap({ ...required, code: 'cancelled' }); return; }
     if (!accounts.ok) { evidenceGap({ ...required, code: accounts.error.code }); return; }
     const now = required.clock.now({});
+    const weekly = collectWeeklyPacing({ ...required, accounts: accounts.value, now }, options);
+    await collectCampaignEvidence({ ...required, accounts: accounts.value, now }, options);
+    required.evidence.weeklyPacing = await weekly;
+}
+
+async function collectWeeklyPacing(required: Dependencies & { context: CallContext; accounts: JoinedAccount[]; now: number },
+    options?: CallOptions): Promise<AlertEvidence['weeklyPacing']> {
+    if (!required.weeklyCap) return undefined;
+    try {
+        const cap = await required.weeklyCap.repo.getAdSpendCap({ context: required.context }, options);
+        if (!cap.ok) { evidenceGap({ ...required, code: cap.error.code }); return undefined; }
+        return await readWeeklyPacing({ ...required, readDays: required.reporting.repo.readDays, cap: cap.value?.weekly,
+            timezone: required.weeklyCap.timezone, refresh: (input, optional) => refreshAccount({ ...required, ...input, grain: 'account' }, optional) }, options);
+    } catch { evidenceGap({ ...required, code: 'unavailable' }); return undefined; }
+}
+
+async function collectCampaignEvidence(required: Dependencies & { context: CallContext; evidence: AccountEvidence;
+    accounts: JoinedAccount[]; now: number }, options?: CallOptions): Promise<void> {
+    const { now } = required;
     const days = recentDays({ now });
     let count = 0;
-    for (const account of accounts.value) {
+    for (const account of required.accounts) {
         const result = await accountEvidence({ ...required, account, days, now, remaining: 100 - count }, options);
         if (options?.signal?.aborted) { evidenceGap({ ...required, code: 'cancelled' }); break; }
         if (!result.ok) { evidenceGap({ ...required, code: result.error.code }); continue; }

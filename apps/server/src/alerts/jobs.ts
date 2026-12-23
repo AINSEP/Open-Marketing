@@ -128,7 +128,7 @@ function observe(required: { context: CallContext; observer: ObserverPort; opera
  * Sources return one complete bounded page or a typed gap; production paging/bindings are integrator work.
  * Email intent is added atomically only when the worker supplied a resolved sender connection.
  * @example evaluateAlerts({ context, slot, sources, unit, clock, ids, observer })
- * @complexity One successor enqueue, one bounded source callback, <=300 notice inserts.
+ * @complexity One successor enqueue, one bounded source callback, <=301 notice inserts.
  */
 export async function evaluateAlerts(required: {
     context: CallContext; slot: number; unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; intervalMs?: number;

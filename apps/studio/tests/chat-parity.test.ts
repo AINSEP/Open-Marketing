@@ -85,6 +85,7 @@ it('explains a silent turn and retries it on a different runtime', () => {
   const retry = vi.fn();
   expect(recoveryRuntime({ runtimes: [second, first], current: first })?.id).toBe('second');
   expect(chatRecovery({ outcome: undefined, runtimes: [first, second], selection, lastPrompt: 'Retry me', busy: false, retry })).toBeUndefined();
+  expect(chatRecovery({ outcome: { kind: 'failed', service: 'RATE_LIMITED' }, runtimes: [first, second], selection, lastPrompt: 'Retry me', busy: false, retry })?.message).toContain('has reached its usage limit.');
   const shown = chatRecovery({ outcome: { kind: 'empty' }, runtimes: [first, second], selection, lastPrompt: 'Retry me', busy: false, retry });
   expect(shown?.message).toBe('First CLI finished without a reply.');
   shown?.retry?.();
@@ -498,7 +499,8 @@ it('shows the draft, attachment names and signed-in account without opening the 
     const plain = view.container.querySelector('article')!;
     expect(within(plain).getByRole('heading', { name: 'Post to X as @fixture?' })).toBeDefined();
     expect(within(plain).getByText('Hello from the fixture.', { selector: 'p' })).toBeDefined();
-    expect(within(plain).getByText('post.png', { selector: 'li' })).toBeDefined();
+    // On the card itself; the closed Details lists the raw inputs, this name among them.
+    expect(plain.querySelector(':scope > ul')?.textContent).toBe('post.png');
     expect(within(plain).getByText('Is @fixture the right account? Approving saves it for next time.')).toBeDefined();
     expect(view.container.querySelector('details')?.open).toBe(false);
     expect(within(plain).getByText('Details')).toBeDefined();

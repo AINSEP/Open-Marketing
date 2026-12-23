@@ -8,6 +8,8 @@ import { TrackingPage } from '../src/pages/tracking/index.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
+import { TestStudioUi } from './support/studio.js';
+import { adAddons } from './support/ad-addons.js';
 
 type Tool = NonNullable<StudioApiPort['tool']>;
 const destinationUrl = 'https://owner.example/landing';
@@ -25,8 +27,11 @@ function complete({ output }: { output: unknown }): Awaited<ReturnType<Tool>> {
 }
 function trackingFixture({ tool }: { tool: Tool }) {
   const host = testRuntime();
-  const api = { ...createSampleStudioApi({ runtime: host.runtime }), tool };
-  const view = render(createElement(TrackingPage, { api: api, runtime: host.runtime }));
+  const sample = createSampleStudioApi({ runtime: host.runtime });
+  const addons = adAddons({ addons: sample.addons!, connections: [{ pluginId: campaign.pluginId, name: 'Fixture Ads', connectionId: 'main' }] });
+  const api = { ...sample, addons, tool: (async input => input.call.name === 'om_measure_account_default'
+    ? complete({ output: { account: null } }) : tool(input)) as Tool };
+  const view = render(createElement(TrackingPage, { api: api, runtime: host.runtime }), { wrapper: TestStudioUi });
   setInput({ label: 'Destination URL', value: destinationUrl });
   return { host, view, api };
 }
@@ -50,13 +55,15 @@ it('T1 rejects partial attribution and sends exactly the completed campaign on r
     accepted.push(call.input);
     return complete({ output });
   } });
-  const row = within(screen.getByRole('group', { name: 'Campaign 2' }));
-  fireEvent.change(row.getByLabelText('Plugin ID'), { target: { value: campaign.pluginId } });
+  const user = userEvent.setup();
+  const row = within(await screen.findByRole('group', { name: 'Campaign 2' }));
+  await user.click(row.getByRole('combobox', { name: 'Ad platform' }));
+  await user.click(await screen.findByRole('option', { name: 'Fixture Ads' }));
   request();
-  expect(screen.getByRole('alert').textContent).toBe('Enter an HTTPS destination. For each campaign, enter all three IDs or leave the row blank.');
+  expect(screen.getByRole('alert').textContent).toBe('Enter an HTTPS destination. For each campaign, fill in all three fields or leave the row blank.');
   expect(accepted).toEqual([]);
-  fireEvent.change(row.getByLabelText('Account ID'), { target: { value: campaign.accountId } });
-  fireEvent.change(row.getByLabelText('Campaign ID'), { target: { value: campaign.vendorCampaignId } });
+  fireEvent.change(row.getByLabelText('Ad account number'), { target: { value: campaign.accountId } });
+  fireEvent.change(row.getByLabelText('Campaign number'), { target: { value: campaign.vendorCampaignId } });
   request();
   expect((await screen.findByLabelText<HTMLTextAreaElement>('Installation source')).value).toBe(output.source);
   expect(accepted).toEqual([{ ...setupInput, campaignKeys: [campaign] }]);

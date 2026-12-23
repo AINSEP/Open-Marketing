@@ -19,6 +19,7 @@ import { createEgressLane } from '../src/composition/egress-lane.js';
 import { createSubjectLane } from '../src/composition/subject-lane.js';
 import { bindBrowser } from '../src/composition/browser.js';
 import { readAddonYaml, loadAddonModule } from '../src/composition/serve.js';
+import { createBootPhases } from '../src/observability/timing.js';
 import { createSqlAddonRepository } from '../src/addons.js';
 import { addonBoundary, createMemoryPluginRepo, createPluginService } from '@open-marketing/plugins';
 import { AddonRepositorySuite } from '@open-marketing/plugins/testing';
@@ -322,6 +323,19 @@ it('seeds a bundled default-on plugin and preserves an operator disable across r
         value({ result: await bindServerAddons(f.dependencies).start() });
         expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0].enabled).toBe(false);
         expect(f.sessionEvents.some(event => event.startsWith('reload:'))).toBe(false);
+    } finally { await f.dispose(); }
+});
+
+it('times start-up for each bundled add-on by its fixed id', async () => {
+    const f = await fixture({});
+    try {
+        await writeBundledFixture({ root: f.root, files: agentFiles({}) });
+        const phases = createBootPhases({});
+        value({ result: await bindServerAddons({ ...f.dependencies, timeStep: phases.step }).start() });
+        expect(phases.steps().map(step => step.name)).toEqual(expect.arrayContaining([
+            'add-ons: update check', 'add-ons: charts', 'add-ons: bundled copy', 'add-on copy: fixture-agent',
+            'add-ons: plugin restore', 'add-ons: installed package read', 'add-on restore: fixture-agent', 'add-ons: other restore']));
+        expect(phases.steps().find(step => step.name === 'add-ons: installed package read')?.counts).toEqual({ 'om.addons.revisions': 1 });
     } finally { await f.dispose(); }
 });
 
@@ -1356,22 +1370,23 @@ it('trusts the bundled Calendar page without admitting an Open Marketing backend
     } finally { await binding.dispose(); await f.dispose(); }
 });
 
-it('keeps a page verdict for the tool catalog until the package is switched off or on', async () => {
+it('keeps a trusted page verdict across requests until the package is switched off or on', async () => {
     const f = await fixture({});
     const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });
     const pluginId = 'calendar';
-    const toolPage = () => binding.findTrustedToolPage({ context, pluginId });
+    const trustedPage = () => binding.findTrustedPage({ context, pluginId });
     try {
         const source = new URL('../../../content/agent-plugins/calendar/package-source.json', import.meta.url);
         await writeBundledFixture({ root: f.root, pluginId, files: { 'package-source.json': await fs.readFile(source) } });
         value({ result: await binding.start() });
-        const first = await toolPage();
+        const first = await trustedPage();
         expect(first).toMatchObject({ pluginId });
-        expect(await toolPage()).toBe(first);
+        // One page asks once per file and command, one after another. A new object means a new walk.
+        expect(await trustedPage()).toBe(first);
         value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: pluginId, enabled: false } }) });
-        expect(await toolPage()).toBeUndefined();
+        expect(await trustedPage()).toBeUndefined();
         value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: pluginId, enabled: true } }) });
-        const again = await toolPage();
+        const again = await trustedPage();
         expect(again).toMatchObject({ pluginId });
         expect(again).not.toBe(first);
     } finally { await binding.dispose(); await f.dispose(); }

@@ -1,8 +1,14 @@
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
+import { Select } from '@jini-ai/ui/admin-widgets';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { IconButton } from '@jini-ai/ui-kit/react';
 import { useAudience, useDetailHeading } from '../model/audience.hooks.js';
 import type { AudienceProps, AudienceRowView, Segment } from '../model/audience.hooks.js';
+import { useSendTarget } from '../model/send-target.hooks.js';
+import { connectionOptions, keepSelected, AccountLink, AccountCheck, AdChoiceField } from '../../../entities/integrations/index.js';
+import { RetryButton } from '../../../shared/ui/RetryButton.js';
+import { selectChange } from '../../../shared/ui/select-change.js';
+import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import './audience.css';
 
 type Audience = ReturnType<typeof useAudience>;
@@ -18,13 +24,13 @@ export function AudiencePage(props: AudienceProps) {
     <form className="audience-filters" onSubmit={audience.search} role="search">
       <label>{t('Search by name or source')} <input className="jini-input" name="query" maxLength={100} defaultValue={audience.filters.query} /></label>
       <button type="submit">{t('Search')}</button>
-      <label>{t('Segment')} <select className="jini-input" value={audience.filters.segmentId} onChange={audience.chooseSegment} data-agent-element="audience-segment">
+      <label>{t('Saved list')} <select className="jini-input" value={audience.filters.segmentId} onChange={audience.chooseSegment} data-agent-element="audience-segment">
         <option value="">{t('Everyone')}</option>{audience.segments.map(renderSegment)}
       </select></label>
     </form>
     <SaveSegment onSave={audience.onSaveSegment} busy={audience.busy} />
     <Status audience={audience} />
-    {audience.actions && <SegmentActions actions={audience.actions} busy={audience.busy} />}
+    {audience.actions && <SegmentActions actions={audience.actions} busy={audience.busy} api={props.api} runtime={props.runtime} />}
     {empty && <p>{t('No people match.')}</p>}
     <div className="measure-table-scroll" role="region" aria-label={t('People')} tabIndex={0}>
       <table className="measure-table"><thead><tr>
@@ -41,6 +47,7 @@ function Status({ audience }: { audience: Audience }) {
   return <>
     {audience.busy && <p role="status">{t('Loading audience…')}</p>}
     {audience.error && <p role="alert">{t(audience.error)}</p>}
+    {audience.retry && <RetryButton onRetry={audience.retry} />}
     {audience.notice && <p role="status">{t('Sent to the ad platform: {accepted} accepted, {skipped} skipped.', { accepted: String(audience.notice.accepted), skipped: String(audience.notice.skipped) })}</p>}
   </>;
 }
@@ -57,9 +64,9 @@ function renderRowTag({ tag }: { tag: string }) {
 function Row({ row }: { row: AudienceRowView }) {
   const { t, locale } = useI18n();
   const added = row.added ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(row.added) : '';
-  const name = row.kind === 'contact' ? t('Contact without a lead') : row.name ?? t('Unnamed lead');
+  const name = row.kind === 'contact' ? t('No name yet') : row.name ?? t('Unnamed lead');
   return <tr className="audience-person" onClick={row.onSelect} data-agent-selection="row" data-agent-selection-id={row.id}>
-    <th scope="row"><button type="button" className="link-button"
+    <th scope="row"><button type="button" className="link-button" title={name}
       {...agentHandle({ handle: 'audience-row-' + agentHandleSegment({ value: row.id }) }, { label: name, role: 'button' })}>{name}</button></th>
     <td>{row.source}</td><td>{row.stage ? t(row.stage) : ''}</td><td><div className="audience-tags">{row.tags.map(renderRowTag)}</div></td><td>{added}</td>
   </tr>;
@@ -70,7 +77,7 @@ type DetailHeading = { heading: ReturnType<typeof useDetailHeading> };
 function ContactDetail({ contact, heading }: DetailHeading & { contact: NonNullable<Audience['contact']> }) {
   const { t, locale } = useI18n();
   return <aside className="audience-detail" aria-label={t('Details')}>
-    <h3 ref={heading} tabIndex={-1}>{t('Contact without a lead')}</h3>
+    <h3 ref={heading} tabIndex={-1}>{t('No name yet')}</h3>
     {contact.createdAt > 0 && <p>{t('Added')}: {new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(contact.createdAt)}</p>}
   </aside>;
 }
@@ -99,9 +106,9 @@ function TagItem({ item }: { item: NonNullable<Audience['detail']>['tags'][numbe
 function SaveSegment({ onSave, busy }: { onSave: Audience['onSaveSegment']; busy: boolean }) {
   const t = useT();
   return <details className="audience-save-segment">
-    <summary>{t('Save segment')}</summary>
-    <form className="audience-filters" onSubmit={onSave} aria-label={t('Save segment')}>
-      <label>{t('Segment name')} <input className="jini-input" name="name" maxLength={120} required /></label>
+    <summary>{t('Save this list')}</summary>
+    <form className="audience-filters" onSubmit={onSave} aria-label={t('Save this list')}>
+      <label>{t('List name')} <input className="jini-input" name="name" maxLength={120} required /></label>
       <label>{t('Stage')} <select className="jini-input" name="stage">
         <option value="">{t('Any stage')}</option>
         <option value="new">{t('New')}</option><option value="qualified">{t('Qualified')}</option><option value="won">{t('Won')}</option>
@@ -109,22 +116,54 @@ function SaveSegment({ onSave, busy }: { onSave: Audience['onSaveSegment']; busy
       </select></label>
       <label>{t('Tag')} <input className="jini-input" name="tag" maxLength={64} /></label>
       <label>{t('Added within days')} <input className="jini-input" name="days" type="number" min={1} max={365} /></label>
-      <button type="submit" disabled={busy}>{t('Save segment')}</button>
+      <button type="submit" disabled={busy}>{t('Save this list')}</button>
     </form>
   </details>;
 }
 
-function SegmentActions({ actions, busy }: { actions: NonNullable<Audience['actions']>; busy: boolean }) {
+function SegmentActions({ actions, busy, api, runtime }: AudienceProps & { actions: NonNullable<Audience['actions']>; busy: boolean }) {
   const t = useT();
+  const send = useSendTarget({ api, runtime });
+  const empty = !send.loading && !send.failed && !send.target && send.connections.length === 0;
   return <div className="audience-segment">
-    <form onSubmit={actions.onSend} aria-label={t('Send segment to an ad platform')}>
-      <h3>{t('Send segment to an ad platform')}</h3>
-      <label>{t('Ad platform plugin ID')} <input className="jini-input" name="pluginId" maxLength={256} required /></label>
-      <label>{t('Connection ID')} <input className="jini-input" name="connectionId" maxLength={256} required /></label>
-      <label>{t('Account ID')} <input className="jini-input" name="accountId" maxLength={256} required /></label>
-      <label>{t('Custom audience ID')} <input className="jini-input" name="audienceId" maxLength={256} required /></label>
-      <button type="submit" disabled={busy}>{t('Send to audience')}</button>
+    <form onSubmit={actions.onSend} aria-label={t('Send this list to an ad platform')}>
+      <h3>{t('Send this list to an ad platform')}</h3>
+      {send.failed && <><p role="alert">{t('Connections could not be loaded.')}</p><RetryButton onRetry={send.retry} /></>}
+      {empty ? <p><InlineCopy template={t('No connections available. {link} to connect an account, then return here.')} values={{ '{link}': <AgentPluginsLink /> }} /></p> : <SendFields send={send} />}
+      <button type="submit" disabled={busy || !send.target || !send.accountId || !send.audienceId}>{t('Send to audience')}</button>
     </form>
-    <button type="button" disabled={busy} onClick={actions.onDelete}>{t('Delete segment')}</button>
+    <button type="button" disabled={busy} onClick={actions.onDelete}>{t('Delete this list')}</button>
   </div>;
+}
+
+function AgentPluginsLink() {
+  const t = useT();
+  return <a href="#/addons/agent-plugins">{t('Open Agent Plugins')}</a>;
+}
+
+function SendFields({ send }: { send: ReturnType<typeof useSendTarget> }) {
+  const t = useT();
+  const value = send.target?.connectionId ?? '';
+  const listed = connectionOptions({ connections: send.connections });
+  const options = keepSelected({ options: listed, value, label: t('{name} (not connected)', { name: send.target?.name ?? value }) });
+  return <>
+    <label>{t('Connection')}<Select aria-label={t('Connection')} agentHandle="audience-send-connection" value={value} onChange={selectChange({ change: send.chooseConnection })}
+      options={[{ value: '', label: t('Choose a connection') }, ...options]} disabled={send.loading} translate={t} /></label>
+    <input type="hidden" name="pluginId" value={send.target?.pluginId ?? ''} />
+    <input type="hidden" name="connectionId" value={value} />
+    <AdChoiceField choices={send.accounts} value={send.accountId} change={send.changeAccount} name="accountId" required className="jini-input"
+      agentHandle="audience-send-account" hintId="audience-account-help" translate={t}
+      hint={<>{send.accountName && <strong>{send.accountName}. </strong>}{t('Find it in your ad platform’s account settings or account menu.')}</>}
+      text={{ label: t('Ad account'), numberLabel: t('Ad account number'), choose: t('Choose an ad account'), loading: t('Loading…'),
+        failed: t('The list could not be loaded. Type the number instead.'), empty: t('The list is empty. Type the number instead.'),
+        shortened: t('The list is shortened. If yours is missing, type its number.') }} />
+    <AccountCheck check={send.accountCheck} accountId={send.accountId} translate={t} />
+    <AccountLink link={send.accountLink} translate={t} agentHandle="audience-send-link-account" />
+    <AdChoiceField choices={send.audiences} value={send.audienceId} change={send.changeAudience} name="audienceId" required className="jini-input"
+      agentHandle="audience-send-audience" hintId="audience-id-help" translate={t}
+      hint={t('Find it in your ad platform’s audience list, next to the audience or in its details.')}
+      text={{ label: t('Audience'), numberLabel: t('Audience number'), choose: t('Choose an audience'), loading: t('Loading…'),
+        failed: t('The list could not be loaded. Type the number instead.'), empty: t('The list is empty. Type the number instead.'),
+        shortened: t('The list is shortened. If yours is missing, type its number.') }} />
+  </>;
 }

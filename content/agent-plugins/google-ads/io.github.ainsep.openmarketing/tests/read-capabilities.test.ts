@@ -217,12 +217,12 @@ for (const count of [1000, 1001]) test(`${count} realistic ad rows return bounde
   assert.equal(batch.rows.length, 1000); assert.equal(batch.complete, count === 1000);
   assert.equal(batch.dataThrough, count === 1000 ? Date.parse("2026-03-09T07:00:00Z") : 0); assert.equal(batch.freshness, count === 1000 ? "fresh" : "stale");
 });
-test("Google manifests declare exactly the four admitted read bindings with source fingerprints", () => {
+test("Google manifests declare the matching read bindings with source fingerprints", () => {
   const root = new URL("../../", import.meta.url);
   const manifest = JSON.parse(readFileSync(new URL("plugin.json", root), "utf8"));
   const declarations = JSON.parse(readFileSync(new URL("io.github.ainsep.openmarketing/capabilities.json", root), "utf8"));
   const fingerprint = createHash("sha256").update(readFileSync(new URL("../src/read-capabilities.ts", import.meta.url))).digest("hex");
-  for (const id of ["report.metrics.v1", "campaign.status.v1", "tracking.tag.v1", "campaign.validate.v1"]) {
+  for (const id of ["report.metrics.v1", "campaign.status.v1", "tracking.tag.v1", "campaign.validate.v1", "lead.forms-list.v1", "lead.submissions-read.v1"]) {
     assert.deepEqual(declarations.capabilities, manifest.extensions["io.github.ainsep.openmarketing"].capabilities);
     const envelope = declarations.capabilities.find((value: { capabilityId: string }) => value.capabilityId === id);
     assert.equal(capabilityEnvelopeSchema.safeParse({ ...envelope, pluginDigest: "a".repeat(64) }).success, true);
@@ -243,7 +243,7 @@ test("canonical factory is inert and calls all three handlers through shared cre
   const reads = factory(dependencies);
   const hostedTools = createTools(dependencies);
   assert.equal(accesses, 0); assert.equal(fetches, 0);
-  assert.deepEqual(Object.keys(reads).sort(), ["campaign.halt-stop.v1", "campaign.status.v1", "campaign.validate.v1", "report.metrics.v1", "tracking.tag.v1"]);
+  assert.deepEqual(Object.keys(reads).sort(), ["ad.choices.list.v1", "campaign.halt-stop.v1", "campaign.status.v1", "campaign.validate.v1", "lead.forms-list.v1", "lead.submissions-read.v1", "report.metrics.v1", "tracking.tag.v1"]);
   const report = reads["report.metrics.v1"]!;
   const batch = value({ outcome: await report({ context, connection, input: { grain: "account", days } }, { signal: controller.signal }) });
   assert.equal(batch.rows[0].metrics.spend, "9007199254740993"); assert.equal(metricBatchSchema.safeParse(batch).success, true);
@@ -448,4 +448,15 @@ test("REST: failed oversized searches count against the report request budget", 
   } });
   const batch = value({ outcome: await setup.reads["report.metrics.v1"]({ context, connection, input: { grain: "campaign", days: { start: "2026-01-01", end: "2026-04-01" } } }) });
   assert.equal(batch.complete, false); assert.equal(batch.dataThrough, 0); assert.equal(setup.calls.length, 32);
+});
+
+test("the linked account's manager wins over the install-wide one", async () => {
+  const headers: Headers[] = [];
+  const reads = createCapabilities({ configuration: pluginConfigurationSchema.parse({ ...configuration, settings: { loginCustomerId: "1234567890", loginAccountId: "1111111111" } }),
+    clock: { now: () => now }, observer: { observe() {} }, wait: async () => ({ ok: true, value: undefined }),
+    credentials: { access: async () => ({ ok: true, value: { accessToken: "fixture", secrets: { developerToken: "a".repeat(22) } } }) },
+    fetch: async (_url, init) => { headers.push(new Headers(init?.headers)); return Response.json(JSON.parse(String(init?.body)).query.includes("FROM customer LIMIT 2") ? customerMetadata : { results: [] }); } });
+  value({ outcome: await reads["report.metrics.v1"]({ context, connection, input: { grain: "account", days } }) });
+  assert.equal(headers.length, 2);
+  for (const header of headers) assert.equal(header.get("login-customer-id"), "1111111111");
 });

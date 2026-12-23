@@ -4,6 +4,7 @@ import type { I18nContextValue } from '@jini-ai/ui';
 /** Server DTO -> published Jini inventory adapter. No vendor effects or credentials live here. */
 import type { ChatPaneAgent, ChatPaneAgentSelection } from '@jini-ai/chat/react/chat-pane';
 import type { AssistantSettings, AssistantSettingsStatus } from '@open-marketing/contracts';
+import type { ChatState } from '../../features/chat-run/index.js';
 
 type RuntimeText = I18nContextValue['t'];
 const english: RuntimeText = (key, vars = {}) => interpolate({ template: key, vars });
@@ -46,8 +47,7 @@ export function pickerAgents(required: { runtimes: readonly Runtime[]; selection
     version: runtime.discoveryPending ? t('Scanning…') : [runtimeFactLabel({ runtime, t }), runtime.diagnostic].filter(Boolean).join(' · '), fullCliAccessOnly: runtime.fullAccessOnly, fullCliAccessNote: runtime.notice,
     models: required.sample ? runtime.models.map(model => ({ ...model, label: t(model.label) })) : runtime.models, reasoningOptions: (runtime.models.find(model => model.id === required.selection.model)?.reasoning ?? runtime.reasoningOptions).map(option => ({ ...option, label: t(option.label) })) }));
   if (required.selection.agentId !== unselectedRuntime) return agents;
-  const placeholder = t('Choose a runtime');
-  return [{ id: unselectedRuntime, name: placeholder === 'Choose a runtime' ? 'Choose an assistant' : placeholder, available: true, authStatus: 'unknown', models: [], reasoningOptions: [], version: t('Not selected') }, ...agents];
+  return [{ id: unselectedRuntime, name: t('Choose an assistant'), available: true, authStatus: 'unknown', models: [], reasoningOptions: [], version: t('Not selected') }, ...agents];
 }
 
 /** Only an advertised provider/model/effort becomes a server settings request. */
@@ -66,7 +66,7 @@ export interface ChatRecovery { readonly message: string; readonly retry?: () =>
  * @complexity O(r+m), bounded by the validated runtime catalogue. Pure; retry only invokes the caller's effect.
  */
 export function chatRecovery(required: {
-  outcome?: { readonly kind: 'empty' | 'failed' }; runtimes: readonly Runtime[]; selection: ChatPaneAgentSelection; settings?: AssistantSettings;
+  outcome?: ChatState['turnOutcome']; runtimes: readonly Runtime[]; selection: ChatPaneAgentSelection; settings?: AssistantSettings;
   lastPrompt?: string; resolveName?: ResolveAddonName; busy: boolean; sample?: boolean; retry?: (input: { choice: NonNullable<ReturnType<typeof runtimeChoice>>; text: string }) => void; t?: RuntimeText;
 }): ChatRecovery | undefined {
   const { outcome } = required;
@@ -75,12 +75,23 @@ export function chatRecovery(required: {
   const t = required.t ?? english;
   const current = required.runtimes.find(item => pickerId({ runtime: item }) === required.selection.agentId);
   const name = current ? runtimeDisplayName({ runtime: current, resolveName: required.resolveName }) : t('Assistant');
-  const message = outcome.kind === 'empty' ? t('{name} finished without a reply.', { name }) : t('{name} stopped before finishing.', { name });
+  const message = t(recoveryMessage({ outcome }), { name });
   const target = recoveryRuntime({ runtimes: required.runtimes, current, settings: required.settings });
   const choice = target && runtimeChoice({ selection: pickerSelection({ settings: null, runtimes: [target] }), runtimes: [target] });
   const text = required.lastPrompt;
   const retry = !required.busy && choice && text && required.retry ? () => required.retry!({ choice, text }) : undefined;
   return { message, ...(retry ? { retry } : {}) };
+}
+
+const serviceMessages = {
+  AGENT_AUTH_REQUIRED: '{name} needs sign-in.',
+  RATE_LIMITED: '{name} has reached its usage limit.',
+  UPSTREAM_UNAVAILABLE: '{name} is unavailable right now. Try again in a moment.',
+};
+
+function recoveryMessage({ outcome }: { outcome: NonNullable<ChatState['turnOutcome']> }): string {
+  if (outcome.service) return serviceMessages[outcome.service];
+  return outcome.kind === 'empty' ? '{name} finished without a reply.' : '{name} stopped before finishing.';
 }
 
 function runtimeDisplayName({ runtime, resolveName }: { runtime: Runtime; resolveName?: ResolveAddonName }): string {

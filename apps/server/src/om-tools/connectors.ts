@@ -41,7 +41,7 @@ Fails when: Search input is invalid or the connector catalog reports a coded reg
             } catch (error) { return connectorFailure({ error }); }
         },
     });
-    const browse = serviceDefinition({
+    const browse = { ...serviceDefinition({
         name: 'om_connector_catalog',
         capability: `Browse the MCP connector catalog in Studio.
 Use when: Opening the connector page or changing the catalog search or community filter.
@@ -52,7 +52,9 @@ Fails when: The registry cannot return a valid page and no cached page is availa
             try { return { ok: true, value: await catalog.list(value) }; }
             catch (error) { return connectorFailure({ error }); }
         },
-    });
+    }),
+        search: { keywords: ['connector marketplace', 'available app connectors', 'browse connector catalog'],
+            queries: ['What app connectors are available in the marketplace?'] } };
     return [{ ...discovery, inputExample: metadata.inputExample }, { ...browse, inputExample: {} }, ...(hosted ? installerDefinitions({ catalog, hosted, deliverAuthUrl }) : [])];
 }
 
@@ -116,15 +118,17 @@ Fails when: The choice is missing or stale, approval is declined, or installatio
             return connectorFailure({ error: Object.assign(new Error('Connector approval is required.'), { code: 'CONNECTOR_APPROVAL_REQUIRED' }) });
         },
     };
-    const list = serviceDefinition({
+    const list = { ...serviceDefinition({
         name: 'om_connectors_list', schema: z.strictObject({}), policy: 'read', ownerOnly: true,
         capability: 'List installed MCP connectors.\nUse when: Checking connection or sign-in status.\nReturns: Saved connector IDs and statuses.\nFails when: The workspace connector store is unavailable.',
         async invoke() {
             try { return { ok: true, value: await installer.list() }; }
             catch (error) { return connectorFailure({ error }); }
         },
-    });
-    const disconnect = serviceDefinition({
+    }),
+        search: { keywords: ['installed connectors', 'connected apps', 'connector status'],
+            queries: ['Which app connectors have I already installed?'] } };
+    const disconnect = { ...serviceDefinition({
         name: 'om_connector_disconnect', schema: z.strictObject({ id: z.string().min(1).max(128).describe('Installed connector ID.') }),
         policy: 'write', ownerOnly: true,
         capability: 'Disconnect an installed MCP connector.\nUse when: The owner selects Disconnect in Studio.\nReturns: A disconnect receipt.\nFails when: The installed connector is missing or its removal fails.',
@@ -132,7 +136,9 @@ Fails when: The choice is missing or stale, approval is declined, or installatio
             try { await installer.disconnect(value.id); return { ok: true, value: { disconnected: true } }; }
             catch (error) { return connectorFailure({ error }); }
         },
-    });
+    }),
+        search: { keywords: ['disconnect app connector', 'remove installed connector'],
+            queries: ['Disconnect the app connector I installed.'] } };
     return [connect, { ...list, inputExample: {} }, { ...disconnect, inputExample: { id: 'fixture' } }];
 }
 

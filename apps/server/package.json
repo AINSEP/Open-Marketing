@@ -81,7 +81,7 @@
     "jszip": "3.10.2",
     "kysely": "0.29.6",
     "papaparse": "5.7.1",
-    "parse5": "8.0.1",
+    "parse5": "8.1.1",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438",
     "playwright": "npm:playwright-core@1.61.1",

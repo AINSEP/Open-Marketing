@@ -23,6 +23,7 @@ const dialogSourceKeys = [
   'Send', 'Stop run', 'Sending…', 'Add context', 'Attach files', 'Attaching files…', 'Message draft', 'Rename chat', 'Files',
   '{title} preview', 'Close', 'Fullscreen', 'Exit fullscreen',
   'Remove from canvas', // RoutedA2uiSurfaceCard's injected translator.
+  'This tab is running an older version. Reload to get the new one.', 'Reload', // StaleBuildNotice's injected translator.
 ];
 
 // The conversation delete dialog uses the published dock translator for this copy.

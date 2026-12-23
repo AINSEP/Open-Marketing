@@ -8,10 +8,11 @@ import { z } from 'zod';
 import { readFetchResponseText, ResponseLimitExceededError } from '@jini-ai/platform/fetch-with-timeout';
 import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, pageQuerySchema } from '@open-marketing/contracts';
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary , mediaItemSchema, mediaPageSchema } from '@open-marketing/contracts';
-import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema, calendarPageSchema, officePageSchema, schedulerPageSchema, officeReplySchema } from '@open-marketing/contracts';
+import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, uploadRequestMaxMs, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema, calendarPageSchema, officePageSchema, schedulerPageSchema, officeReplySchema } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { BrowserCommand, RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
 import { withRefreshHint } from './write-error.js';
+import { timeoutReason } from './timeout.js';
 import { createStudioToolOperations } from './tool-operation.js';
 import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
 
@@ -53,6 +54,10 @@ function baseOrigin(required: { baseUrl: string }): Outcome<string> {
 /** `unansweredExpires` marks a read that got no answer as `expired`, apart from the server's `unavailable` refusal. */
 interface RequestLimits { readonly timeoutMs: number; readonly maxBytes: number; readonly unansweredExpires?: boolean }
 const defaultLimits: RequestLimits = { timeoutMs: 15000, maxBytes: 262144 };
+/** A call that sends a file gets a minute plus the time its bytes need on a 1 Mbit/s uplink. */
+function uploadLimits({ bytes }: { bytes: number }): RequestLimits {
+    return { timeoutMs: Math.min(uploadRequestMaxMs, 60_000 + Math.ceil(bytes / (128 * 1024) * 1000)), maxBytes: defaultLimits.maxBytes };
+}
 
 /** Enforce the byte limit while streaming, including malformed UTF-8/JSON; always release the reader.
  * @complexity O(b) time/space, b <= maxBytes. Deadline stays active during consumption.
@@ -144,9 +149,9 @@ function beginRequest({ runtime, timeoutMs, signal, trace }: { runtime: StudioRu
     const correlationId = trace?.correlationId ?? runtime.ids.next({});
     const traceId = trace?.traceId ?? runtime.ids.next({});
     const controller = runtime.abort();
-    const abort = (): void => controller.abort();
+    const abort = (): void => controller.abort(signal?.reason);
     signal?.addEventListener('abort', abort, { once: true });
-    const timer = runtime.timers.schedule({ delayMs: timeoutMs, callback: abort });
+    const timer = runtime.timers.schedule({ delayMs: timeoutMs, callback: () => controller.abort(timeoutReason()) });
     return { correlationId, traceId, signal: controller.signal, finish() {
         runtime.timers.cancel({ handle: timer });
         signal?.removeEventListener('abort', abort);
@@ -208,7 +213,7 @@ const pluginPageLimits: RequestLimits = { timeoutMs: 60_000, maxBytes: defaultLi
  */
 /** Read-only tools: an interrupted call is a timed-out read, never an unknown write. */
 const readOnlyTools = new Set(['om_measure_results', 'om_chart_providers_list', 'om_reports_list', 'om_reports_get', 'om_reports_export_csv',
-    'om_contacts_list', 'om_audience_segments_list', 'om_audience_segment_members']);
+    'om_contacts_list', 'om_audience_segments_list', 'om_audience_segment_members', 'om_ad_choices']);
 
 export function createHttpStudioApi(required: Dependencies): StudioApiPort {
     const origin = baseOrigin(required);
@@ -327,7 +332,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 method: 'POST', body: response.value, signal: input.signal, trace: input.trace, parse: value => parseBoundary({ schema: recordedSchema, input: value.input }) });
         },
         media: {
-            upload: ({ signal, ...body }) => request({ dependencies: required, origin, path: '/api/media/upload', method: 'POST', body, signal,
+            upload: ({ signal, ...body }) => request({ dependencies: required, origin, path: '/api/media/upload', method: 'POST', body, signal, limits: uploadLimits({ bytes: body.dataBase64.length }),
                 parse: value => parseBoundary({ schema: mediaItemSchema, input: value.input }) }),
             list: input => request({ dependencies: required, origin, method: 'GET', signal: input.signal, parse: value => parseBoundary({ schema: mediaPageSchema, input: value.input }),
                 path: '/api/media?limit=100&status=' + input.status + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : '') }),
@@ -348,7 +353,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 const batch = input.batchId === undefined ? '' : '&batch=' + encodeURIComponent(input.batchId);
                 const path = '/api/attachments?name=' + encodeURIComponent(file.data.name) + batch + (uploadKind === 'document' ? '&kind=document' : '');
                 return request({ dependencies: required, origin, path,
-                    method: 'POST', rawBody: input.file, signal: input.signal, trace: input.trace,
+                    method: 'POST', rawBody: input.file, signal: input.signal, trace: input.trace, limits: uploadLimits({ bytes: input.file.size }),
                     parse: value => parseBoundary({ schema: chatAttachmentSchema.refine(ref => ref.kind === kind), input: value.input }) });
             },
             async uploadFolder(input) {
@@ -358,7 +363,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 const rawBody = new Blob([JSON.stringify(parsed.data)]);
                 if (rawBody.size > addonFolderJsonMaxBytes) return failure({ code: 'limit_exceeded', message: 'Folder exceeds the upload limit.' });
                 return request({ dependencies: required, origin, path: '/api/attachments?name=' + encodeURIComponent(identity.data) + '&kind=files', method: 'POST',
-                    rawBody, signal: input.signal, parse: ({ input: value }) => {
+                    rawBody, signal: input.signal, limits: uploadLimits({ bytes: rawBody.size }), parse: ({ input: value }) => {
                         const ref = z.object({ path: idSchema, name: addonAttachmentRefSchema.shape.name, kind: z.enum(['file', 'files']) }).safeParse(value);
                         return ref.success ? { ok: true, value: { id: ref.data.path, name: ref.data.name } } : failure({ code: 'protocol_mismatch', message: 'Invalid package attachment.' });
                     } });
@@ -368,7 +373,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 parse: value => parseBoundary({ schema: z.strictObject({ rolledBack: z.literal(true) }), input: value.input }) }),
         },
         async start(input) {
-            const parsed = assistantRunRequestSchema.safeParse({ prompt: input.message.text, attachments: input.attachments, conversationId: input.conversationId, frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, watch: input.watch, screen: input.screen });
+            const parsed = assistantRunRequestSchema.safeParse({ prompt: input.message.text, typed: input.typed, attachments: input.attachments, conversationId: input.conversationId, frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, watch: input.watch, screen: input.screen, replyLength: input.replyLength });
             if (!parsed.success) return failure({ code: 'invalid_input', message: assistantRunRequestError({ error: parsed.error }) });
             const trace = { correlationId: 'om-chat-send-' + input.message.id, traceId: input.trace?.traceId ?? required.runtime.ids.next({}) };
             return request({ dependencies: required, origin, path: '/api/runs', method: 'POST', body: parsed.data, signal: input.signal, trace,
@@ -382,6 +387,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         cancel: ({ runId, reason, ...options }) => reason === 'owner'
             ? action({ ...options, name: 'om_runs_cancel', target: runId, input: { runId }, schema: cancellationSchema.refine(receipt => receipt.runId === runId) })
             : Promise.resolve(failure({ code: 'expired', message: 'Run observation expired' })),
+        forkConversation: seed => action({ name: 'om_conversations_create', input: { seed }, schema: conversationSchema.shape.conversation }),
         renameConversation: input => action({ ...input, name: 'om_conversation_rename', input: { conversationId: input.conversationId, title: input.title },
             schema: conversationSchema.shape.conversation.refine(summary => summary.conversationId === input.conversationId) }),
         deleteConversation: input => action({ ...input, name: 'om_conversations_delete', input: { conversationId: input.conversationId }, schema: z.strictObject({ deleted: z.literal(true) }) }),

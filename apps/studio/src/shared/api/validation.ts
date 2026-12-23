@@ -1,7 +1,7 @@
 import { campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { agentPluginsPayloadSchema, assistantFailureDetailSchema, cliFailureSchema, reportedUsageSchema, a2uiSurfacePayloadSchema, idSchema, oauthChallengeSchema as sharedOAuthChallengeSchema, studioContributionsSchema } from '@open-marketing/contracts';
 import { z } from "zod";
-import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, chatMessageSchema, confirmationCardSchema, navigationActionSchema, navigationTargetSchema, studioNavigationTargetSchema, moneySchema, runEventSchema, parseBoundary } from "@open-marketing/contracts";
+import { secretFieldName, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, chatMessageSchema, confirmationCardSchema, navigationActionSchema, navigationTargetSchema, studioNavigationTargetSchema, moneySchema, runEventSchema, parseBoundary } from "@open-marketing/contracts";
 import type { Outcome, RunEvent } from "@open-marketing/contracts";
 import { displayId, leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, pluginOAuthStatusSchema } from "./lead-oauth.js";
 import type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStatus, OAuthStatus } from "./lead-oauth.js";
@@ -29,7 +29,6 @@ const payloadSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("text_delta"), text: z.string().max(65536) }),
   toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, a2uiSurfacePayloadSchema, agentPluginsPayloadSchema,
 ]);
-const secretKey = /^(authorization|password|secret|client[_-]?secret|access[_-]?token|refresh[_-]?token|api[_-]?key|bearer|credentials?)$/i;
 const secretText = /\bBearer\s+\S+|\bsk-[a-zA-Z0-9_-]{12,}|-----BEGIN .*PRIVATE KEY-----/;
 
 /** Reject sensitive payloads intact: redacting exact arguments changes what was reviewed.
@@ -47,7 +46,7 @@ function inspectValue(required: { value: unknown; depth: number }): boolean {
   if (required.depth > 16) return false;
   if (typeof required.value === "string") return !secretText.test(required.value);
   if (typeof required.value !== "object" || required.value === null) return true;
-  return Object.entries(required.value).every(([key, value]) => !secretKey.test(key) && inspectValue({ value, depth: required.depth + 1 }));
+  return Object.entries(required.value).every(([key, value]) => !secretFieldName.test(key) && inspectValue({ value, depth: required.depth + 1 }));
 }
 function unsafe<T>(): Outcome<T> { return { ok: false, error: { code: "invalid_input", message: "Display payload rejected", retryable: false } }; }
 /** Parse a bounded snapshot before storing any server data in React. */

@@ -69,7 +69,9 @@ export const approvalReviewCopySchema = z.object({
     reviewFacts: z.array(z.strictObject({ label: z.string().trim().min(1).max(60), value: z.string().trim().min(1).max(2048) })).max(6).optional(),
 });
 export const confirmationCardSchema = z.strictObject({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, arguments: z.record(z.string(), z.json()), allowedChoices: z.array(approvalChoiceSchema).min(1).max(4), expiresAt: epochSchema, classification: z.enum(["write", "destructive", "spend", "generation"]),
- decision: z.enum(["approved", "denied"]).optional() }).extend(approvalReviewCopySchema.shape);
+ decision: z.enum(["approved", "denied"]).optional(),
+ /** Presentation only: what the action does cannot be taken back. Approval rules never read it. */
+ irreversible: z.boolean().optional() }).extend(approvalReviewCopySchema.shape);
 export const approvalResponseSchema = z.strictObject({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, choice: approvalChoiceSchema });
 export type ConfirmationCard = z.infer<typeof confirmationCardSchema>;
 export type ApprovalResponse = z.infer<typeof approvalResponseSchema>;
@@ -91,6 +93,8 @@ export const addonZipExtension = /\.zip$/i;
 export const addonAttachmentNameSchema = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/);
 export const chatImageMaxBytes = 25 * 1024 * 1024;
 export const chatDocumentMaxBytes = 100 * 1024 * 1024;
+/** Longest one upload may take. The server's receive limit and the Studio's deadline share it. */
+export const uploadRequestMaxMs = 15 * 60_000;
 export const chatMaxImages = 4;
 export const chatMaxAttachments = 10;
 export const chatMaxAttachmentBytes = chatMaxImages * chatImageMaxBytes + (chatMaxAttachments - chatMaxImages) * chatDocumentMaxBytes;
@@ -276,6 +280,8 @@ export const studioScreenSchema = z.strictObject({ page: studioNavigationTargetS
  activeTab: idSchema.optional(), assetId: idSchema.optional(), brandRevision: epochSchema.optional(),
  selection: z.strictObject({ kind: z.enum(['lightbox', 'addon', 'dialog', 'row']), id: idSchema.regex(/^[A-Za-z0-9][A-Za-z0-9_.:@-]*$/) }).optional() });
 export type StudioScreen = z.infer<typeof studioScreenSchema>;
+/** The person's chat setting for this turn; the agent turns it into model instructions. */
+export const replyLengthSchema = z.enum(['short', 'normal', 'detailed']);
 export const conversationNavigationSchema = z.strictObject({ kind: z.literal('open-conversation'), conversationId: idSchema.describe('Saved conversation ID from the chat list.') });
 export const chatDisplayActionHandle = 'chat-display-set';
 export const chatDisplaySchema = z.strictObject({ tools: z.enum(['show', 'collapsed', 'hidden']), done: z.boolean(), thinking: z.boolean() });
@@ -284,7 +290,9 @@ export const watchPreferenceSchema = z.enum(['auto', 'watch', 'background']);
 /** Read the current Jini attachment token at send time; it is never stored in chat history. */
 export const assistantRunRequestSchema = z.strictObject({ prompt: z.string({ error: promptError }).max(maxPromptBytes, promptError)
  .pipe(z.string().refine(value => value.trim().length > 0 && new TextEncoder().encode(value).length <= maxPromptBytes, promptError)),
- attachments: chatAttachmentsSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), watch: z.boolean().optional(), screen: studioScreenSchema.optional() });
+ attachments: chatAttachmentsSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), watch: z.boolean().optional(), screen: studioScreenSchema.optional(), replyLength: replyLengthSchema.optional(),
+ /** What the person typed, when `prompt` also carries composer hints. This is what the chat saves and shows. */
+ typed: z.string().max(maxPromptBytes).optional() });
 export type AssistantRunRequest = z.infer<typeof assistantRunRequestSchema>;
 
 /** Owner-scoped history DTOs; scope is bound by the authenticated server, never supplied here. */
@@ -292,6 +300,9 @@ export const conversationDispositionSchema = z.enum(['archived', 'trashed']);
 export type ConversationDisposition = z.infer<typeof conversationDispositionSchema>;
 export const conversationMoveSchema = z.strictObject({ conversationId: idSchema.describe('ID of the saved chat to move.'), move: z.enum(['archive', 'restore_archive', 'restore_trash']).describe('Archive the chat or restore it from its current disposition.') });
 export type ConversationMove = z.infer<typeof conversationMoveSchema>;
+/** What a chat split from another one starts with. */
+export const conversationSeedSchema = z.strictObject({ title: z.string().trim().min(1).max(200).describe('Title of the new chat.'),
+ summary: z.string().min(1).max(60_000).describe('Earlier excerpts the new chat starts with.') });
 export const conversationSummarySchema = z.strictObject({ conversationId: idSchema, title: z.string().max(200), createdAt: epochSchema, updatedAt: epochSchema, messageCount: z.number().int().nonnegative().optional() });
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 // Jini SQL chat cursors encode the owner scope and page anchor as an opaque token.
@@ -313,11 +324,14 @@ const workspaceTimeSchema = z.strictObject({
 });
 
 /** Text context stays within 40 messages/128 KiB; four current-turn images add at most 100 MB. */
+export const assistantContextMaxBytes = 128 * 1024;
 export const assistantContextSchema = z.strictObject({ settings: assistantSettingsSchema, cliLaunch: cliLaunchSchema.optional(), protocol: modelProtocolSchema.optional(), messages: z.array(chatMessageSchema).max(40),
+ /** Older saved messages were left out of `messages` to fit the limits. */
+ earlierOmitted: z.literal(true).optional(),
  locale: localeSchema.optional(), workspaceTime: workspaceTimeSchema.optional(), attachments: chatAttachmentsSchema.optional(), cliSession: cliSessionSchema.optional(),
  images: z.array(z.strictObject({ mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
   data: z.string().min(4).max(4 * Math.ceil(chatImageMaxBytes / 3)).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(value => value.length % 4 === 0) })).max(chatMaxImages).optional() })
- .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined, cliSession: undefined })).length <= 131072, "Context exceeds 128 KiB");
+ .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined, cliSession: undefined })).length <= assistantContextMaxBytes, "Context exceeds 128 KiB");
 export type AssistantContext = z.infer<typeof assistantContextSchema>;
 
 /** Discovery data only; effects are classified and authority is rechecked by the server. */

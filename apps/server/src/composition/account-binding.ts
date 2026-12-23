@@ -10,7 +10,7 @@ import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { localFailure } from './local-auth.js';
 
 const inputSchema = z.strictObject({ pluginId: idSchema.describe('Plugin ID of the connected provider.'), connectionId: idSchema.describe('Saved connection ID from integration discovery.'), accountId: idSchema.describe('External account ID returned by that connection’s account discovery.') });
-const discoverySchema = z.object({ accounts: z.array(z.object({ accountId: idSchema })).max(100), hasMore: z.boolean() });
+const discoverySchema = z.object({ accounts: z.array(z.object({ accountId: idSchema, loginAccountId: idSchema.optional() })).max(100), hasMore: z.boolean() });
 
 /** Use only the plugin's admitted connection-only read. Never infer names from account IDs. */
 export function accountDiscoveryDefinition({ definitions, pluginId }: { definitions: readonly OmToolDefinition[]; pluginId: string }) {
@@ -47,14 +47,21 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
             return localFailure<never>({ code: 'conflict', message: 'Account is linked through a different connection' });
         return result;
     }
-    async function bindDiscovered({ context, signal, ...value }: Parameters<typeof existing>[0]) {
+    async function bindDiscovered({ context, signal, id, loginAccountId, ...value }: Parameters<typeof existing>[0] & { id: string; loginAccountId?: string }) {
         // Discovery used this connection in the owner's scope, which proves it belongs here.
         await required.repo.rememberConnection({ scope: context.scope, connectionId: value.connectionId });
-        const bound = await service.bindAccount({ context, binding: { id: required.ids.next({}), scope: context.scope,
-            connectionId: value.connectionId, externalAccountId: value.accountId, pluginId: value.pluginId } }, { signal });
+        const bound = await service.bindAccount({ context, binding: { id, scope: context.scope,
+            connectionId: value.connectionId, externalAccountId: value.accountId, pluginId: value.pluginId,
+            ...(loginAccountId === undefined ? {} : { loginAccountId }) } }, { signal });
         if (bound.ok || bound.error.code !== 'conflict') return bound;
         const settled = await existing({ ...value, context, signal });
         return settled.ok && !settled.value ? bound : settled;
+    }
+    /** An unchanged link is returned as is; a changed manager account is saved onto the same link. */
+    async function linkListed({ loginAccountId, ...lookup }: Parameters<typeof existing>[0] & { loginAccountId?: string }) {
+        const found = await existing(lookup);
+        if (!found.ok || (found.value && found.value.loginAccountId === loginAccountId)) return found;
+        return bindDiscovered({ ...lookup, id: found.value?.id ?? required.ids.next({}), loginAccountId });
     }
     return { name: 'om_account_bind', capability: 'Account binding', description: `Link an account discovered through a saved integration to this workspace.
 Use when: You have already connected the provider and want this workspace to use a specific discovered account.
@@ -81,14 +88,12 @@ Fails when: Discovery did not verify the account or workspace access (forbidden)
             if (!discovered.ok) return discovered;
             const accounts = parseBoundary({ schema: discoverySchema, input: discovered.value });
             if (!accounts.ok) return accounts;
-            if (!accounts.value.accounts.some(account => account.accountId === value.accountId))
+            const listed = accounts.value.accounts.find(account => account.accountId === value.accountId);
+            if (!listed)
                 return localFailure({ code: 'forbidden', message: 'Account was not returned by plugin discovery' });
             const resolved = await service.resolveContext({ session: { sessionId: ownerId }, workspaceId: context.scope.workspaceId }, { signal: input.signal });
             if (!resolved.ok) return resolved;
-            const lookup = { ...value, context: resolved.value, signal: input.signal };
-            const found = await existing(lookup);
-            if (!found.ok || found.value) return found;
-            return bindDiscovered(lookup);
+            return linkListed({ ...value, context: resolved.value, signal: input.signal, loginAccountId: listed.loginAccountId });
         },
         search: { keywords: ['link account', 'account binding', 'connect workspace', 'social business account'],
             queries: ['Can you link this ad account to my workspace?', 'Use that connected account in this workspace.'] },

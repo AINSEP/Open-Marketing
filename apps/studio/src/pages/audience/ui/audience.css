@@ -9,14 +9,17 @@
 .audience-page .measure-table tbody tr:last-child > * { border-bottom:0 }
 .audience-page .measure-table tbody tr:hover { background:var(--jini-bg-subtle) }
 .audience-page .measure-table tbody th { font-weight:var(--jini-font-weight-medium, 500) }
-.audience-page .link-button { all:unset; cursor:pointer; color:var(--jini-text); font-weight:inherit }
+.audience-page .link-button { all:unset; cursor:pointer; color:var(--jini-accent); font-weight:inherit }
+/* A typed name can be very long: shorten it here; the title and the details panel show all of it. */
+.audience-page .measure-table tbody th .link-button { display:block; max-inline-size:min(32ch, 45vw); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.audience-page .audience-detail h3 { overflow-wrap:anywhere }
 .audience-page .link-button:hover { color:var(--jini-accent); text-decoration:underline }
 .audience-page .link-button:focus-visible { outline:2px solid var(--jini-accent); outline-offset:2px; border-radius:2px }
 
 .audience-person { cursor:pointer }
 
 .audience-tags { display:flex; flex-wrap:wrap; gap:var(--jini-space-1) }
-.audience-tag { background:var(--jini-surface); color:var(--jini-text); border-radius:var(--jini-radius-pill); padding:var(--jini-space-1) var(--jini-space-2) }
+.audience-tag { max-inline-size:20ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:var(--jini-surface); color:var(--jini-text); border-radius:var(--jini-radius-pill); padding:var(--jini-space-1) var(--jini-space-2) }
 .audience-filters :is(button,input,select) { min-block-size:var(--jini-space-8) }
 .audience-detail h3 { scroll-margin-block: var(--jini-space-6) }
 .audience-tag-editor, .audience-page .audience-tag-editor form, .audience-tag-editor .audience-tag { display:flex; align-items:center; gap:var(--jini-space-2) }
@@ -27,3 +30,26 @@
 .audience-page .audience-tag-editor form input[name=tag] { min-width:0; width:12ch; min-block-size:var(--jini-space-8) }
 .audience-page .audience-tag-editor button { margin:0 }
 .audience-page .audience-tag-editor form > :is(input,button) { block-size:var(--jini-space-8); min-block-size:var(--jini-space-8) }
+
+/* The search box keeps its button beside it, and both fields look alike. */
+.audience-page .audience-filters label:first-child { flex:999 1 12rem }
+.audience-page .audience-filters :is(input,select) { background-color:var(--jini-bg); color:var(--jini-text); border:var(--jini-border-width, 1px) solid var(--jini-border) }
+
+/* The save panel opens from something that looks like the button it is. */
+.audience-save-segment summary { display:inline-flex; align-items:center; min-block-size:var(--jini-space-8); padding-inline:var(--jini-space-3, 12px); border:var(--jini-border-width, 1px) solid var(--jini-border); border-radius:var(--jini-radius-sm); background:var(--jini-bg); cursor:pointer; list-style:none }
+.audience-save-segment summary::-webkit-details-marker { display:none }
+.audience-save-segment summary:hover { background:var(--jini-bg-subtle) }
+.audience-save-segment[open] summary { margin-block-end:var(--jini-space-3, 12px) }
+
+/* Phones, or an open chat: one card per person instead of columns that run out of sight. */
+.audience-page .measure-table-scroll { container-type:inline-size }
+@container (max-width: 640px) {
+  .audience-page .measure-table, .audience-page .measure-table tbody { display:block }
+  .audience-page .measure-table thead { position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%) }
+  .audience-page .measure-table tbody tr { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-1, 4px) var(--jini-space-3, 12px); padding:var(--jini-space-3, 12px); border-bottom:var(--jini-border-width, 1px) solid var(--jini-border) }
+  .audience-page .measure-table tbody tr:last-child { border-bottom:0 }
+  .audience-page .measure-table tbody :is(th,td) { display:block; min-inline-size:0; padding:0; border:0; white-space:normal }
+  .audience-page .measure-table tbody th { flex-basis:100% }
+  .audience-page .measure-table tbody td:empty, .audience-page .measure-table tbody td:has(> .audience-tags:empty) { display:none }
+  .audience-page .measure-table tbody th .link-button { max-inline-size:100% }
+}

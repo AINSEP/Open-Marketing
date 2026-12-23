@@ -27,8 +27,15 @@ async function browserJourney({ run }: { run(page: Page): Promise<void> }): Prom
   } finally { await server.close(); }
 }
 
+/** The dock stays open across a reload of the tab, so only a closed dock needs the click. */
+async function openAssistant({ page }: { page: Page }): Promise<void> {
+  const opener = page.getByRole('button', { name: 'Open assistant', exact: true });
+  await opener.or(page.getByRole('button', { name: 'Close assistant', exact: true })).first().waitFor();
+  if (await opener.isVisible()) await opener.click();
+}
+
 async function send({ page, text }: { page: Page; text: string }): Promise<void> {
-  await page.getByRole('button', { name: 'Open assistant', exact: true }).click();
+  await openAssistant({ page });
   await page.getByPlaceholder('Ask the assistant to do something…').fill(text);
   // Report the layout before rethrowing so a CI log shows why Send could not be clicked; never submit another way.
   await page.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 8000 }).catch(async error => {
@@ -114,7 +121,7 @@ it.skipIf(!existsSync(binary))('restores the checked work mode and applies a bac
     await watchOption({ name: 'Prefer watch' }).check();
     await expect(watchOption({ name: 'Prefer watch' }).isChecked()).resolves.toBe(true);
     await page.reload();
-    await page.getByRole('button', { name: 'Open assistant', exact: true }).click();
+    await openAssistant({ page });
     await gear.click();
     await page.getByRole('menuitem', { name: 'More settings…' }).click();
     await expect(watchOption({ name: 'Prefer watch' }).isChecked()).resolves.toBe(true);

@@ -73,15 +73,15 @@ it('refetches on a conflict and keeps the authoritative stage', async () => {
   expect(f.setLeadStage).toHaveBeenCalledOnce();
 });
 
-it('shows an empty inbox, disables erased rows, and rejects malformed tool output', async () => {
+it('shows an empty inbox, names each stage control, and rejects malformed tool output', async () => {
   const f = fixture({ items: [] });
   const mounted = render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
   await screen.findByText('No leads yet.');
   mounted.unmount();
-  const erased = fixture({ items: [{ ...unattributed, leadId: 'Lead:1', erased: true }] });
-  const row = render(<LeadsPage api={erased.api} runtime={erased.host.runtime} />);
+  const listed = fixture({ items: [{ ...unattributed, leadId: 'Lead:1' }] });
+  const row = render(<LeadsPage api={listed.api} runtime={listed.host.runtime} />);
   const stage = await screen.findByLabelText<HTMLSelectElement>('Stage for Form submission');
-  expect(stage.disabled).toBe(true);
+  expect(stage.disabled).toBe(false);
   expect(stage.classList.contains('jini-input')).toBe(true);
   expect(stage.getAttribute('data-agent-element')).toBe('lead-stage-Lead:1');
   row.unmount();

@@ -8,5 +8,6 @@ export type { StudioApiPort, BrowserCommand, StudioSnapshot, StudioRow, StudioMe
 export { oauthClientSetSchema, oauthChallengeSchema } from "./validation.js";
 export type { OAuthClientRequest, OAuthClientStatus, OAuthStatus } from "./validation.js";
 
+export { timeoutReason } from './timeout.js';
 export { instrumentStudioApi } from "./telemetry.js";
 export type { StudioTrack, StudioTrace } from "./types.js";

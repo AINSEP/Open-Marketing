@@ -104,6 +104,23 @@ describe("global workspace identity", () => {
   });
 });
 
+describe("manager account on a link", () => {
+  it("stores it, and a later link of the same account sets or clears it", async () => {
+    const harness = createSqlHarness({});
+    try {
+      const repo = createSqlWorkspaceRepo({ db: harness.db });
+      const context = ownerContext({ scope: ownerScope });
+      const linked = { ...binding, connectionId: "manager-connection", externalAccountId: "vendor-client" };
+      const find = () => repo.find({ context, externalAccountId: linked.externalAccountId, pluginId: linked.pluginId });
+      await rememberWorkspaceConnection({ db: harness.db, scope: ownerScope, connectionId: linked.connectionId });
+      await repo.bind({ context, binding: { ...linked, loginAccountId: "manager-1" } });
+      expect(await find()).toEqual({ ok: true, value: { ...linked, loginAccountId: "manager-1" } });
+      await repo.bind({ context, binding: linked });
+      expect(await find()).toEqual({ ok: true, value: linked });
+    } finally { harness.dispose(); }
+  });
+});
+
 describe("rememberWorkspaceConnection", () => {
   it("lets a proved connection bind once, and repeats harmlessly", async () => {
     const harness = createSqlHarness({});

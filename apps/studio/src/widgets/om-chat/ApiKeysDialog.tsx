@@ -3,14 +3,13 @@ import { Button } from '@jini-ai/ui-kit/react';
 import type { AddonSummary, CredentialCard } from '@open-marketing/contracts';
 import { ApprovalCard } from '../../features/approve/index.js';
 import { usePluginOAuth } from '../../shared/api/plugin-oauth.hooks.js';
-import { OAuthHandoff, OAuthSetup } from '../../shared/integrations/OAuthSetup.js';
-import { CredentialFields } from '../../shared/integrations/CredentialFields.js';
+import { OAuthHandoff, OAuthSetup, CredentialFields, cardFields, submitOAuthClient, useFilledForm } from '../../entities/integrations/index.js';
 import { PluginLogo } from '../../shared/ui/index.js';
-import { cardFields, submitOAuthClient } from '../../shared/integrations/credential-form.js';
-import { useApiKeysDialog, useKeyForm } from './ApiKeysDialog.hooks.js';
-import type { KeysHost, UpdateKey } from './ApiKeysDialog.hooks.js';
+import { RetryButton } from '../../shared/ui/RetryButton.js';
+import { loadFailure, useApiKeysDialog, useKeyForm } from './ApiKeysDialog.hooks.js';
+import type { FailedKeysRow, KeysHost, UpdateKey } from './ApiKeysDialog.hooks.js';
 import { pluginDisplayName } from './api-keys.rules.js';
-import type { KeyCard, KeysRow, KeysRowFailure } from './api-keys.rules.js';
+import type { KeyCard, KeysRow } from './api-keys.rules.js';
 
 type RowProps = KeysHost & { row: KeysRow; update: UpdateKey };
 type FormProps = Omit<RowProps, 'row'> & { row: KeyCard };
@@ -24,6 +23,7 @@ export function ApiKeysDialog(props: KeysHost & { close(): void; leave(): void }
       chromeExtra={<button type="button" className="jini-tabbed-dialog-chrome-btn" onClick={props.close} aria-label={t('Close API keys')} data-jini-autofocus><RemixIcon name="close-line" size={18} /></button>}
       tabs={[{ id: 'api-keys', label: t('API keys'), panel: <div className="om-keys-content">
         {dialog.message && <p role="status">{t(dialog.message)}</p>}
+        {dialog.message === loadFailure && <RetryButton onRetry={dialog.reload} />}
         <ul>
           {dialog.rows.map(renderRow.bind(null, { ...props, update: dialog.update }))}
           {dialog.failures.map(renderFailedRow)}
@@ -38,15 +38,16 @@ function renderPendingRow(plugin: AddonSummary) {
   return <li key={plugin.id} aria-busy="true"><h3>{pluginDisplayName({ plugin })}</h3><span className="om-keys-skeleton" aria-hidden="true" /></li>;
 }
 
-function renderFailedRow(failure: KeysRowFailure) {
+function renderFailedRow(failure: FailedKeysRow) {
   return <FailedRow key={failure.plugin.id} {...failure} />;
 }
 
-function FailedRow({ plugin, code }: KeysRowFailure) {
+function FailedRow({ plugin, retry }: FailedKeysRow) {
   const t = useT();
   return <li>
     <h3>{pluginDisplayName({ plugin })}</h3>
-    <p role="status"><span>{t('Credential status could not be loaded.')}</span> <code>{code}</code></p>
+    <p role="status">{t('Credential status could not be loaded.')}</p>
+    <RetryButton onRetry={retry} />
   </li>;
 }
 
@@ -76,13 +77,14 @@ function KeyForm(props: FormProps) {
   const t = useT();
   const { card, saved } = props.row;
   const form = useKeyForm({ ...props, addons: props.api.addons! });
+  const input = useFilledForm({ fields: form.fields });
   return <section aria-label={card.label}>
     <p className="om-keys-status"><KeyStatus saved={saved} /> <CardHelp card={card} /></p>
-    <form onSubmit={form.submit} data-private="true" data-agent-private="true">
+    <form {...input.form} onSubmit={form.submit} data-private="true" data-agent-private="true">
       <fieldset disabled={form.busy || !form.fields.length || !card.actionSupported}>
         <CredentialFields fields={form.fields} onBlur={card.saveKind === 'api-key' && !card.tokenPattern ? form.checkFormat : undefined} />
         {form.warning && <p role="status">{t('Double-check the API key format.')}</p>}
-        <Button type="submit" className="primary-button" agentHandle={false}>{t('Save')}</Button>
+        <Button type="submit" className="primary-button" agentHandle={false} disabled={!input.filled}>{t('Save')}</Button>
       </fieldset>
     </form>
     {form.outcome && <Notice outcome={{ ...form.outcome, message: t(form.outcome.message) }} />}
@@ -121,11 +123,13 @@ function OAuthSection(props: RowProps & { oauth?: KeyCard; client?: KeyCard }) {
 
 function OAuthClientForm(props: { card: CredentialCard; busy: boolean; saveClient: ReturnType<typeof usePluginOAuth>['saveClient'] }) {
   const t = useT();
-  return <form onSubmit={submitOAuthClient(props)} data-private="true" data-agent-private="true">
+  const fields = cardFields({ ...props, prefix: 'api-keys-' });
+  const input = useFilledForm({ fields });
+  return <form {...input.form} onSubmit={submitOAuthClient(props)} data-private="true" data-agent-private="true">
     <p className="om-keys-status"><KeyStatus saved={false} /> <CardHelp card={props.card} /></p>
     <fieldset disabled={props.busy}>
-      <CredentialFields fields={cardFields({ ...props, prefix: 'api-keys-' })} />
-      <Button type="submit" className="primary-button" agentHandle={false}>{t('Save')}</Button>
+      <CredentialFields fields={fields} />
+      <Button type="submit" className="primary-button" agentHandle={false} disabled={!input.filled}>{t('Save')}</Button>
     </fieldset>
   </form>;
 }

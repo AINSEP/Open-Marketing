@@ -1,23 +1,24 @@
 import { z } from 'zod';
 import type { RunLifecycle } from '@jini-ai/daemon';
-import type { CliSession } from '@open-marketing/contracts';
+import { assistantFailureDetailMaxChars, type CliSession } from '@open-marketing/contracts';
 import type { CliTurnRunner } from './model.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
 import { nativeAttemptEvidence, nativeUsage } from './cli-session.js';
-import { redactedErrorText, type Failed, type Failure } from './cli-failure.js';
+import { errorEventDetail, errorEventFailure, redactedErrorText, serviceFailure, type Failed, type Failure } from './cli-failure.js';
 
 type Input = Parameters<CliTurnRunner['run']>[0];
 type Evidence = ReturnType<typeof nativeAttemptEvidence>;
 type Identity = Pick<CliSession, 'sessionKey' | 'systemDigest' | 'screenDigest'>;
 export type CliProgress = 'bridge_ready' | 'bridge_failed' | 'bridge_closed' | 'tool_started' | 'tool_completed'
- | 'child_spawned' | 'child_error' | 'child_exited' | 'lifecycle_terminal' | 'lifecycle_interrupted';
+ | 'child_spawned' | 'child_error' | 'child_exited' | 'lifecycle_terminal' | 'lifecycle_interrupted' | 'cancel_failed' | 'finish_failed';
+export type CliAttemptProgress = { outcome: CliProgress; detail?: never } | { outcome: 'native_error'; category: Failure['category']; detail: string };
 type Attempt = { input: Input; runId: string; resume?: CliSession; lifecycle: RunLifecycle;
- trace(required: { outcome: CliProgress }): void;
+ trace(required: CliAttemptProgress): void;
  exactSecrets: readonly (string | undefined)[];
  detail(required: { message?: string }): string | undefined;
  prepareBridge(required: Pick<Parameters<typeof prepareCliBridge>[0], 'tools' | 'signal' | 'executeTool'>): Promise<CliBridge>;
  launch(required: { bridge: CliBridge; failed: Failed; signal: AbortSignal }): Promise<Identity> };
-type Result = { retry: true; detail?: string } | { retry: false; session?: CliSession };
+type Result = { retry: true; detail?: string; category?: Failure['category'] } | { retry: false; session?: CliSession };
 const cliFailed = { code: 'unavailable', category: 'cli_failed' } as const;
 
 /** Native tool receipts cannot authorize OM effects, but mark an attempt unsafe to replay. */
@@ -36,8 +37,8 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
   return evidence.observeTool();
  }
  if (data.data.type !== 'text_delta' || input.signal.aborted) return;
- const text = z.object({ delta: z.string().max(65536) }).safeParse(data.data);
- if (!text.success) return failed({ ...cliFailed, detail: 'The CLI sent a piece of text that is not valid or is longer than 65,536 characters.' });
+ const text = z.object({ delta: z.string() }).safeParse(data.data);
+ if (!text.success) return failed({ ...cliFailed, detail: 'The CLI sent an event that Open Marketing could not read.' });
  evidence.observeText({ text: text.data.delta });
  input.onText({ text: text.data.delta, exactSecrets: replySecrets(required) });
 }
@@ -58,7 +59,7 @@ function attemptControl(required: Attempt) {
  const signal = AbortSignal.any([input.signal, lifetime.signal]);
  let cancellation: Promise<unknown> | undefined;
  const cancel = ({ reason }: { reason: string }) => cancellation ??= Promise.resolve()
-  .then(() => lifecycle.cancel({ runId, reason })).catch(() => {});
+  .then(() => lifecycle.cancel({ runId, reason })).catch(() => { required.trace({ outcome: 'cancel_failed' }); });
  const interrupt = () => { void cancel({ reason: 'OM run interrupted' }); };
  let failure: Failure | undefined;
  const remember: Failed = ({ category, detail }) => {
@@ -94,8 +95,15 @@ async function subscribeAttempt(required: Attempt, options: { evidence: Evidence
  const subscription = await required.lifecycle.stream({ runId: required.runId, onEvent: event => {
   // Let a failed resume finish and clean up before starting another native process.
   if (event.kind === 'error') {
+   if (streamError) return;
    streamError = true;
-   const failure = reason({ error: event.payload });
+   const category = errorEventFailure({ payload: event.payload }) ?? cliFailed.category;
+   const header = event.kind + ' (' + category + ')';
+   const text = errorEventDetail({ payload: event.payload, exactSecrets: [...required.exactSecrets, options.bridgeToken] });
+   const detail = (text ? header + ': ' + text : header)
+    .slice(0, assistantFailureDetailMaxChars).replace(/[\uD800-\uDBFF]$/u, '').trimEnd();
+   required.trace({ outcome: 'native_error', category, detail });
+   const failure = { ...cliFailed, category, detail };
    return required.resume ? options.remember(failure) : options.failed(failure);
   }
   try { nativeEvent({ ...options, event, input: required.input, secrets: [...required.exactSecrets, options.bridgeToken] }); }
@@ -128,7 +136,8 @@ export async function executeNativeAttempt(required: Attempt): Promise<Result> {
  } catch (error) {
   required.trace({ outcome: 'lifecycle_interrupted' });
   await control.cancel({ reason: 'OM run failed' });
-  await lifecycle.finish({ runId, status: input.signal.aborted ? 'cancelled' : 'failed', code: null, signal: null, resumable: false }).catch(() => {});
+  await lifecycle.finish({ runId, status: input.signal.aborted ? 'cancelled' : 'failed', code: null, signal: null, resumable: false })
+   .catch(() => { required.trace({ outcome: 'finish_failed' }); });
   throw attemptFailure({ attempt: required, failure: control.failure(), error });
  } finally {
   control.close(); input.signal.removeEventListener('abort', control.interrupt); subscription?.unsubscribe();
@@ -141,7 +150,7 @@ function settleNativeAttempt(required: Pick<Attempt, 'input' | 'resume'> & Retur
  const succeeded = state === 'succeeded' && output && !streamError;
  const quiet = !activity && !snapshot;
  if (!succeeded && resume && state !== 'cancelled' && sessionRef !== resume.sessionRef && quiet)
-  return { retry: true, detail: required.detail({ message: required.failure?.detail }) };
+  return { retry: true, category: required.failure?.category, detail: required.detail({ message: required.failure?.detail }) };
  const { usage, cumulativeCostUsdMicros } = nativeUsage({ snapshot, sessionRef, resume });
  if (usage) required.input.onUsage(usage);
  if (!succeeded) throw { ...cliFailed, ...required.failure, detail: required.failure?.detail ?? unansweredDetail({ state, output }) };
@@ -158,6 +167,11 @@ function unansweredDetail({ state, output }: { state: string; output: boolean })
 function attemptFailure({ attempt, failure, error }: { attempt: Attempt; failure?: Failure; error: unknown }) {
  const parsed = z.object({ category: z.string(), detail: z.string().optional() }).safeParse(error);
  const detail = attempt.detail({ message: failure?.detail ?? parsed.data?.detail });
- if (failure || detail) return { code: 'unavailable', category: failure?.category ?? parsed.data?.category ?? 'cli_failed', detail };
+ if (failure || detail) return { code: 'unavailable', category: attemptCategory({ attempt, category: failure?.category ?? parsed.data?.category }), detail };
  return error;
+}
+
+/** A failed run with no error event may still name the cause on stderr. */
+function attemptCategory({ attempt, category = cliFailed.category }: { attempt: Attempt; category?: string }): string {
+ return category === cliFailed.category ? serviceFailure({ text: attempt.detail({}) }) ?? category : category;
 }

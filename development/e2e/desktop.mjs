@@ -22,8 +22,7 @@ export async function openDesktop({ env, base, state }) {
     assert.equal(appPaths.home, env.HOME, 'Desktop home must be isolated');
     const profile = relative(base, appPaths.profile);
     assert(profile && !profile.startsWith('..') && !isAbsolute(profile), 'Desktop userData must be isolated');
-    const page = await app.firstWindow({ timeout: 45_000 });
-    await page.waitForURL(url => url.origin === origin);
+    const page = await studioWindow({ app });
     loopback({ address: page.url(), port: desktopPort });
     const dialogLog = await stubDialogs({ app });
     return { page, origin, app, dialogLog, duplicate: () => ownedChild({ executable: executablePath, args, cwd, env }),
@@ -33,6 +32,16 @@ export async function openDesktop({ env, base, state }) {
     await app.close();
     throw infra({ message: 'Desktop failed to open an isolated Studio window' });
   }
+}
+
+/** A slow start first shows a small "starting" window, which closes once Studio is up.
+ * @param {{ app: import('playwright-core').ElectronApplication }} required
+ * @returns {Promise<import('playwright-core').Page>} */
+function studioWindow({ app }) {
+  return until({ label: 'the Studio window on its own', timeout: 45_000, check: () => {
+    const [page, ...others] = app.windows();
+    return !others.length && page && URL.parse(page.url())?.origin === origin && page;
+  } });
 }
 
 function stubDialogs({ app }) {

@@ -1,4 +1,4 @@
-import { conversationCursorSchema, conversationMoveSchema, conversationDispositionSchema, assistantSettingsSchema, conversationNavigationSchema, idSchema, pageQuerySchema, parseBoundary, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { conversationCursorSchema, conversationMoveSchema, conversationDispositionSchema, assistantSettingsSchema, conversationNavigationSchema, conversationSeedSchema, idSchema, pageQuerySchema, parseBoundary, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { fitsToolOutput, resourceId, toolOutputMaxBytes } from '../om-tool-schema.js';
 import { z } from 'zod';
 import type { OwnerServices } from '../inbound/owner.js';
@@ -107,12 +107,12 @@ Fails when: The title is invalid (invalid_input) or the chat cannot be renamed i
         { ...serviceDefinition({ name: 'om_conversations_create', capability: `Start a new assistant conversation in Studio.
 Use when: You want a separate chat for a new topic.
 Don't use when: You want to resume a saved chat — use om_conversations_open instead.
-Arguments: The authenticated session determines the workspace.
+Arguments: Omit seed for a blank chat. To split a chat, pass seed with a title and the earlier excerpts. The authenticated session determines the workspace.
 Returns: The new chat summary and conversationId. A run-bound call also returns a navigation request.
-Side effects: Creates a blank chat and requests navigation if called from a run. Older chats are retained.
-Fails when: The conversation service cannot create a new chat (unavailable)`, policy: 'write', schema: z.strictObject({}), ownerRoute: 'createConversation',
-            invoke: async ({ context }) => {
-                const created = await services.conversations?.create({ context }) ?? localFailure({ message: 'Conversation storage unavailable' });
+Side effects: Creates a chat, blank or starting with the excerpts, and requests navigation if called from a run. Older chats are retained.
+Fails when: The conversation service cannot create a new chat (unavailable)`, policy: 'write', schema: z.strictObject({ seed: conversationSeedSchema.optional().describe('Title and earlier excerpts for the new chat, when splitting a long one.') }), ownerRoute: 'createConversation',
+            invoke: async ({ context, value }) => {
+                const created = await services.conversations?.create({ context, seed: value.seed }) ?? localFailure({ message: 'Conversation storage unavailable' });
                 if (!created.ok || !context.runId) return created;
                 return { ok: true, value: { ...created.value, ...conversationNavigation({ conversationId: created.value.conversationId }) } };
             } }),

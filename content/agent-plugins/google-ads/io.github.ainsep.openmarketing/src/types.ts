@@ -57,6 +57,8 @@ export interface VendorRequest {
   method: "search" | "mutate" | "ingest" | "request_status"; body: Record<string, unknown>;
   /** Required for Data Manager; supplied only by the typed backend. */
   cloudProjectId?: string;
+  /** Larger reply allowance for a search whose vendor page cannot be made smaller. */
+  maxResponseBytes?: number;
   context: CallContext; operationId: string;
 }
 export interface GoogleTransportPort {
@@ -80,6 +82,8 @@ export interface GooglePluginDependencies {
 /** Injectable JSON HTTP seam. Credential, authorization and bounded transport belong here. */
 export interface HttpRequest {
   url: string; headers: Record<string, string>; timeoutMs: number; maxBytes: number;
+  /** Reply bound when it must exceed the request bound. */
+  maxResponseBytes?: number;
   context: CallContext; operationId: string;
   /** When supplied, call once after transport admission and before the native fetch. */
   admit?(required: Record<string, never>): Outcome<void>;

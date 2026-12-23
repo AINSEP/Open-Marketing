@@ -14,7 +14,7 @@ import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { MailProviderModule } from '@jini-ai/platform/mail';
 import type { CallContext, CallOptions, Outcome, ToolCall, CampaignDeploymentRequired, PluginToolsFactory, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilitiesFactory, PluginCapability, HaltStopPermit } from '@open-marketing/contracts';
-import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, unsentRequestDetail, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema, toolFailureDetails, toolFailureDetailSchema } from '@open-marketing/contracts';
 import { createHubspotFake } from '../../../development/e2e/fake-services/hubspot.mjs';
 import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
@@ -31,6 +31,7 @@ import type { AgentPluginState } from '../src/composition/agent-plugin-backends.
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
+import { isUnsentRefusal } from '../src/om-tools/unsent-refusal.js';
 import { createOmTools, toolPolicy } from '../src/om-tools.js';
 import type { OmToolDefinition } from '../src/om-tools.js';
 import { createMemoryConversionDeliveryState, createMemoryConversionVerification, createMemoryMeasurementGrant } from '@open-marketing/measure';
@@ -645,7 +646,7 @@ it('native bundle digests cover actual bytes, change on rebuild, and reject over
 });
 
 /** Actual plugin transports against a bounded synthetic social account, never native fetch. */
-function socialVendor(required: { failLinkedIn?: boolean; failRead?: boolean; includeTikTok?: boolean; failTikTok?: boolean; activation?: boolean; metaReply?(input: { step: string }): Promise<Response | undefined> } = {}) {
+function socialVendor(required: { failLinkedIn?: boolean; failRead?: boolean; includeTikTok?: boolean; failTikTok?: boolean; activation?: boolean; loseBudgetWrite?: boolean; metaReply?(input: { step: string }): Promise<Response | undefined> } = {}) {
     const rows = new Map<string, Record<string, unknown>>(); let meta = 200, linkedin = 400;
     // Existing single-link Meta creative that verifies the reviewed destination before any POST.
     rows.set('987', { id: '987', account_id: '123', object_story_spec: { link_data: { link: 'https://example.test/landing' } } });
@@ -656,12 +657,10 @@ function socialVendor(required: { failLinkedIn?: boolean; failRead?: boolean; in
         if (uri.hostname === 'business-api.tiktok.com') return tikTokDeploymentResponse({ uri, init, rows, fail: required.failTikTok });
         const isMeta = uri.hostname === 'graph.facebook.com';
         const key = decodeURIComponent(uri.pathname.split('/').at(-1)!);
+        if (required.loseBudgetWrite && String(init?.body).startsWith('daily_budget=')) throw new Error('Fixture write reply lost');
         const launch = isMeta && required.activation ? activationResponse({ key, rows, init }) : null;
         if (launch) return launch;
-        if (init?.method === 'GET') {
-            if (required.failRead) throw new Error('Fixture read unavailable');
-            return Response.json(rows.get(key) ?? {});
-        }
+        if (init?.method === 'GET') return fixtureRead({ row: rows.get(key) }, { fail: required.failRead });
         if (!isMeta) return linkedInCreate({ key, body: String(init?.body), rows, id: String(++linkedin), fail: required.failLinkedIn });
         const reply = await required.metaReply?.({ step: key });
         if (reply) return reply;
@@ -910,8 +909,12 @@ it.each([false, true])('composes exact launch approval and checks halt again at 
     } finally { await f.closeAll(); }
 });
 
-it('uses the existing exact card for a higher budget and sends only the reviewed amount', async () => {
-    const f = await deploymentFixture({ activation: true });
+it.each([
+    { name: 'observed', lose: false, drift: {}, sent: ['daily_budget=5000'], operation: { status: 'completed', output: { status: 'budget_observed', dailyBudgetMinor: 5000 } } },
+    { name: 'reply lost after sending', lose: true, drift: {}, sent: ['daily_budget=5000'], operation: { status: 'unknown' } },
+    { name: 'spend cap changed after the card', lose: false, drift: { spend_cap: '7000' }, sent: [], operation: { status: 'failed' } }
+])('sends only the reviewed higher budget from the exact card: $name', async ({ lose, drift, sent, operation }) => {
+    const f = await deploymentFixture({ activation: true, loseBudgetWrite: lose });
     const host = bindAgentPluginBackends({ ...f.ports, mode: 'production', unit: f.unit, confirmations: f.confirmations,
         policyForTransaction() { throw new Error('Unexpected conversion'); },
         async wait(_input, options) {
@@ -937,11 +940,11 @@ it('uses the existing exact card for a higher budget and sends only the reviewed
         expect(readWrites()).toHaveLength(before);
         const approver = { kind: 'local_token' as const, ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
         const response = { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' as const };
-        value({ result: await tools.answer({ context, approver, response }) });
-        expect(readWrites().slice(before).map(call => call.options?.body)).toEqual(['daily_budget=5000']);
-        expect(f.vendor.rows.get('202')).toMatchObject({ daily_budget: '5000', configured_status: 'PAUSED' });
-        expect(await tools.operation({ context, operationId })).toMatchObject({ ok: true,
-            value: { status: 'completed', output: { status: 'budget_observed', dailyBudgetMinor: 5000 } } });
+        Object.assign(f.vendor.rows.get('201')!, drift);
+        await tools.answer({ context, approver, response });
+        expect(readWrites().slice(before).map(call => call.options?.body)).toEqual(sent);
+        expect(f.vendor.rows.get('202')).toMatchObject({ configured_status: 'PAUSED' });
+        expect(await tools.operation({ context, operationId })).toMatchObject({ ok: true, value: operation });
     } finally { await tools.dispose({}); await f.closeAll(); }
 });
 
@@ -1243,6 +1246,20 @@ it('deduplicates checkpoint aliases by vendor ID and ignores malformed later ref
     } finally { await f.closeAll(); }
 });
 
+/** Arrange one Google destination with its creation and validation capabilities, and return its campaign. */
+function googleDestination({ f, effects, validatorAdmitted }: { f: Awaited<ReturnType<typeof fixture>>; effects: readonly ('read' | 'write')[]; validatorAdmitted: boolean }) {
+    const state = f.states.get('google-ads')!; state.metadata.loginCustomerId = '9999999999';
+    state.capabilities = [capabilityRow({ pluginId: 'google-ads', capabilityId: 'campaign.create-paused.v1', effects: ['write'] }), { capabilityId: 'campaign.validate.v1', version: 1, pluginId: 'google-ads', schemaFingerprint: 'b'.repeat(64), effects: [...effects], admitted: validatorAdmitted }];
+    // Reuse the capability fixture's cancellable pending deadline rather than an immediate expiry.
+    f.ports.wait = (_input, options) => new Promise(resolve => { options?.signal?.addEventListener('abort', () => resolve({ ok: false, error: { code: 'cancelled', message: 'Fixture timer cleared', retryable: false } }), { once: true }); });
+    const campaign = { ...socialCampaign, audience: { countries: ['US'], searchTerms: ['marketing tools'] }, targets: [{ ...socialCampaign.targets[0], pluginId: 'google-ads', accountId: '1234567890' }] };
+    state.metadata.campaignFixture = { scope: context.scope, connectionId: 'connection', resolved: {
+        binding: { scope: context.scope, connectionId: 'connection', customerId: '1234567890', currency: 'USD', timezone: 'UTC', mode: 'sandbox', pluginDigest: 'a'.repeat(64), schemaFingerprint: 'b'.repeat(64) },
+        currencyExponent: 2, creativeId: 'creative', creativeDigest: campaign.creativeDigest, locations: [{ country: 'US', id: '2840' }], cpcBidMicros: '2370000',
+        headlines: ['Open Marketing', 'Plan Search Campaigns', 'See Clear Reports'], descriptions: ['Plan paused Search campaigns.', 'Review each exact spend call.'], finalUrl: 'https://example.test/landing', euPoliticalAdvertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING' } };
+    return campaign;
+}
+
 it.each([[null, true, ['read']], ['A'.repeat(22), true, ['read']], [null, false, ['read']], [null, true, ['read', 'write']]] as const)('Google validates before creation and refuses an unsafe validator (secret %s, validator admitted %s, effects %j)', async (token, validatorAdmitted, effects) => {
     const f = await fixture({ admitted: true, only: 'google-ads', fetch: async (url, init) => {
         const body = JSON.parse(String(init?.body));
@@ -1257,15 +1274,7 @@ it.each([[null, true, ['read']], ['A'.repeat(22), true, ['read']], [null, false,
         return Response.json({ results: /FROM customer(?: LIMIT 2)?$/.test(String(body.query)) ? [{ customer: { id: '1234567890', currencyCode: 'USD', timeZone: 'UTC', testAccount: true } }] : [] });
     } });
     const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
-    const state = f.states.get('google-ads')!; state.metadata.loginCustomerId = '9999999999';
-    state.capabilities = [capabilityRow({ pluginId: 'google-ads', capabilityId: 'campaign.create-paused.v1', effects: ['write'] }), { capabilityId: 'campaign.validate.v1', version: 1, pluginId: 'google-ads', schemaFingerprint: 'b'.repeat(64), effects: [...effects], admitted: validatorAdmitted }];
-    // Reuse the capability fixture's cancellable pending deadline rather than an immediate expiry.
-    f.ports.wait = (_input, options) => new Promise(resolve => { options?.signal?.addEventListener('abort', () => resolve({ ok: false, error: { code: 'cancelled', message: 'Fixture timer cleared', retryable: false } }), { once: true }); });
-    const campaign = { ...socialCampaign, audience: { countries: ['US'], searchTerms: ['marketing tools'] }, targets: [{ ...socialCampaign.targets[0], pluginId: 'google-ads', accountId: '1234567890' }] };
-    state.metadata.campaignFixture = { scope: context.scope, connectionId: 'connection', resolved: {
-        binding: { scope: context.scope, connectionId: 'connection', customerId: '1234567890', currency: 'USD', timezone: 'UTC', mode: 'sandbox', pluginDigest: 'a'.repeat(64), schemaFingerprint: 'b'.repeat(64) },
-        currencyExponent: 2, creativeId: 'creative', creativeDigest: campaign.creativeDigest, locations: [{ country: 'US', id: '2840' }], cpcBidMicros: '2370000',
-        headlines: ['Open Marketing', 'Plan Search Campaigns', 'See Clear Reports'], descriptions: ['Plan paused Search campaigns.', 'Review each exact spend call.'], finalUrl: 'https://example.test/landing', euPoliticalAdvertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING' } };
+    const campaign = googleDestination({ f, effects, validatorAdmitted });
     const binding = bindAgentPluginBackends({ ...f.ports, confirmations, integrations: { async access(input, optional) {
         const accessed = await f.ports.integrations.access(input, optional);
         return accessed.ok && token ? { ok: true, value: { ...accessed.value, secrets: { developerToken: token } } } : accessed;
@@ -1299,6 +1308,29 @@ it.each([[null, true, ['read']], ['A'.repeat(22), true, ['read']], [null, false,
         expect(mutates).toHaveLength(2); expect(mutates[0].validateOnly).toBe(true); expect(mutates[1].validateOnly).toBe(false);
         expect(mutates[0]).toEqual({ ...mutates[1], validateOnly: true });
         if (token) expect(JSON.stringify([result, f.native.prepare('SELECT * FROM job_attempt').all()])).not.toContain(token);
+    } finally { f.close(); }
+});
+it.each([
+    ['refuses the check', () => Response.json({ error: { message: 'synthetic-vendor-text' } }, { status: 400 }), true],
+    ['fails during the check', () => new Response('{}', { status: 503 }), false],
+    ['does not answer the check', (): Response => { throw new Error('timeout'); }, false],
+] as const)('reports a launch as refused, with nothing created, only when the platform %s definitely', async (_name, reply, refused) => {
+    const f = await fixture({ admitted: true, only: 'google-ads', fetch: async (url, init) => {
+        const body = JSON.parse(String(init?.body));
+        if (String(url).endsWith('googleAds:mutate')) return reply();
+        return Response.json({ results: /FROM customer(?: LIMIT 2)?$/.test(String(body.query)) ? [{ customer: { id: '1234567890', currencyCode: 'USD', timeZone: 'UTC', testAccount: true } }] : [] });
+    } });
+    const campaign = googleDestination({ f, effects: ['read'], validatorAdmitted: true });
+    try {
+        const prepared = await f.binding.prepareCampaign({ context, campaign, operationId: 'google-refused' });
+        if (prepared.ok) throw new Error('Expected the check to stop the launch');
+        // The dispatcher reports a marked failure as failed, and every other write failure as unknown.
+        expect(isUnsentRefusal({ result: prepared })).toBe(refused);
+        const message = `${toolFailureDetails.platform_refused} Google Ads rejected the request during validation.`;
+        expect(prepared.error.message === message).toBe(refused);
+        expect(toolFailureDetailSchema.safeParse(prepared.error.message).success).toBe(refused);
+        expect(JSON.stringify(prepared)).not.toContain('synthetic-vendor-text');
+        expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
     } finally { f.close(); }
 });
 it('disabled preparation/dispatch and unresolved or incompatible metadata perform no credential access', async () => {
@@ -1533,6 +1565,21 @@ it('labels the admitted publishing capability and dispatches through the outbox'
     } finally { f.close(); }
 });
 
+it('does not call a repeat of a sent plugin write unsent after its plugin is disabled', async () => {
+    const f = await capabilityFixture({ capabilities: [capabilityRow({ capabilityId: 'organic.publish.v1', effects: ['write'] })],
+        output: { status: 'published', postId: 'fixture-post' } });
+    const input = { operationId: 'sent-then-disabled', connectionId: 'connection', accountId: '123', arguments: { text: 'Exact update', languageCode: 'en' } };
+    try {
+        const tool = value({ result: await f.binding.definitions({ context }) }).find(tool => tool.name === 'vendor_fixture_sixth_organic_publish_v1')!;
+        expect(await tool.invoke({ context, input })).toEqual({ ok: true, value: f.output });
+        f.states.set('fixture-sixth', { ...f.states.get('fixture-sixth')!, enabled: false });
+        const repeat = await tool.invoke({ context, input });
+        expect(repeat).toMatchObject({ ok: false, error: { message: expect.not.stringContaining(unsentRequestDetail) } });
+        expect(isUnsentRefusal({ result: repeat })).toBe(false);
+        expect(f.calls).toHaveLength(1);
+    } finally { f.close(); }
+});
+
 it('honors explicit read-only mode before constructing a handler', async () => {
     const f = await capabilityFixture({ capabilities: [capabilityRow({ capabilityId: 'organic.publish.v1', effects: ['write'] })] });
     const backends = bindAgentPluginBackends({ ...f.ports, mode: 'read_only' });
@@ -1540,7 +1587,7 @@ it('honors explicit read-only mode before constructing a handler', async () => {
         const tool = value({ result: await backends.definitions({ context }) }).find(tool => tool.name === 'vendor_fixture_sixth_organic_publish_v1')!;
         expect(tool.unavailableReason).toBe('Local vendor account mode is read-only');
         expect(await tool.invoke({ context, input: { operationId: 'blocked-update', connectionId: 'connection', accountId: '123', arguments: { text: 'Update' } } }))
-            .toMatchObject({ ok: false, error: { code: 'unavailable' } });
+            .toMatchObject({ ok: false, error: { code: 'unavailable', message: expect.stringContaining(unsentRequestDetail) } });
         const send = value({ result: await backends.definitions({ context }) }).find(tool => tool.name === 'om_message_send')!;
         expect(send.unavailableReason).toBe('Local vendor account mode is read-only');
         expect(await send.invoke({ context, input: {} })).toMatchObject({ ok: false });
@@ -2495,3 +2542,8 @@ it('hubspot tools reach the fake service with the brokered token and carry the a
         expect(f.fake.state.contacts.size).toBe(2);
     } finally { f.close(); }
 });
+
+function fixtureRead({ row }: { row: unknown }, { fail }: { fail?: unknown } = {}): Response {
+    if (fail) throw new Error('Fixture read unavailable');
+    return Response.json(row ?? {});
+}

@@ -1,15 +1,26 @@
-/* Jini's ConfirmDialog owns the native modal behavior. Studio supplies its theme. */
-:is(.om-keys-dialog,.confirm-dialog) {
+/* Jini's dialog components own the native modal behavior. Studio supplies the theme for both of their
+   class families: the admin kit's .confirm-dialog and the ui-kit's .jini-dialog / .jini-confirm-dialog. */
+:is(.om-keys-dialog,.confirm-dialog,.jini-dialog) {
   margin:auto; color:var(--jini-panel-text,var(--jini-text)); background:var(--jini-panel-bg);
   border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg);
   box-shadow:var(--jini-overlay-shadow,none),var(--jini-shadow-lg); font:inherit;
 }
-:is(.om-keys-dialog,.confirm-dialog)[open] { display:flex; flex-direction:column }
-:is(.om-keys-dialog,.confirm-dialog)::backdrop { background:var(--jini-overlay-bg) }
-.confirm-dialog { inline-size:min(26rem,calc(100% - var(--jini-space-6))); max-block-size:calc(100% - var(--jini-space-6)); padding:var(--jini-space-6) }
-.confirm-dialog[open] { gap:var(--jini-space-4) }
-.confirm-dialog h2 { font-size:var(--jini-font-size-lg,1.125rem) }
-.confirm-dialog-body { color:var(--jini-muted); line-height:1.5; overflow-wrap:anywhere }
-.confirm-dialog-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--jini-space-3) }
-.confirm-dialog .btn-danger { color:var(--jini-danger-contrast,var(--jini-surface)); background:var(--jini-danger); border-color:var(--jini-danger) }
-.confirm-dialog .btn-danger:hover:enabled { filter:brightness(.92); background:var(--jini-danger) }
+:is(.om-keys-dialog,.confirm-dialog,.jini-confirm-dialog)[open] { display:flex; flex-direction:column }
+:is(.om-keys-dialog,.confirm-dialog,.jini-dialog)::backdrop { background:var(--jini-overlay-bg) }
+:is(.confirm-dialog,.jini-confirm-dialog) { inline-size:min(26rem,calc(100% - var(--jini-space-6))); max-block-size:calc(100% - var(--jini-space-6)); padding:var(--jini-space-6); overflow-wrap:anywhere }
+:is(.confirm-dialog,.jini-confirm-dialog)[open] { gap:var(--jini-space-4) }
+:is(.confirm-dialog,.jini-confirm-dialog) h2 { margin:0; font-size:var(--jini-font-size-lg,1.125rem) }
+:is(.confirm-dialog-body,.jini-confirm-dialog-body) { color:var(--jini-muted); line-height:1.5; overflow-wrap:anywhere }
+.jini-confirm-dialog-body > p { margin:0 }
+:is(.confirm-dialog-actions,.jini-confirm-dialog-actions) { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--jini-space-3) }
+/* The heading and the buttons stay in view while a long body scrolls in a short window. */
+:is(.confirm-dialog,.jini-confirm-dialog) > :is(h2,.confirm-dialog-actions,.jini-confirm-dialog-actions) { flex:none }
+:is(.confirm-dialog,.jini-confirm-dialog) > :is(.confirm-dialog-body,.jini-confirm-dialog-body) { min-block-size:0; overflow:auto }
+:is(.confirm-dialog,.jini-confirm-dialog) :is(.btn-danger,.jini-btn-danger) { color:var(--jini-danger-contrast,var(--jini-surface)); background:var(--jini-danger); border-color:var(--jini-danger) }
+:is(.confirm-dialog,.jini-confirm-dialog) :is(.btn-danger,.jini-btn-danger):hover:enabled { filter:brightness(.92); background:var(--jini-danger) }
+/* The confirming button is the main one and Cancel stays plain; deleting keeps the danger colour above. */
+:is(.confirm-dialog-actions,.jini-confirm-dialog-actions) > button:last-child:not(.btn-danger,.jini-btn-danger) { color:var(--jini-accent-ink); background:var(--jini-accent); border-color:var(--jini-accent-strong) }
+:is(.confirm-dialog-actions,.jini-confirm-dialog-actions) > button:last-child:not(.btn-danger,.jini-btn-danger):hover:enabled { background:var(--jini-accent-hover) }
+/* One corner Close for Studio's own dialogs. */
+.dialog-close { position:absolute; inset-block-start:var(--jini-space-2); inset-inline-end:var(--jini-space-2); border:0; background:transparent; color:inherit; cursor:pointer }
+:has(> .dialog-close) > h2 { padding-inline-end:var(--jini-space-8) }

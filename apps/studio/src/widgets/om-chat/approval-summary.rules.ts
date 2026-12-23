@@ -20,7 +20,7 @@ export function approvalSummary(required: { card: unknown; t?: ApprovalText; loc
   const title = action ? t(action.title) : genericTitle({ classification: parsed.value.classification, t });
   const fields = summaryFields({ input, keys: action?.fields ?? ['brief', 'campaignId'], t, locale: required.locale });
   const plugin = typeof input.pluginId === 'string' ? required.resolveName?.({ id: input.pluginId }) : undefined;
-  return { title, description: distinctText({ parts: [args.review, plugin, ...fields] }) };
+  return { title, description: distinctText({ parts: [args.review, plugin, ...fields] }), generic: !action };
 }
 
 const inputFields = z.record(z.string(), z.unknown());

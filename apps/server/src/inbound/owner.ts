@@ -1,4 +1,4 @@
-import { conversationDispositionSchema, conversationMoveSchema } from '@open-marketing/contracts';
+import { conversationDispositionSchema, conversationMoveSchema, conversationSeedSchema } from '@open-marketing/contracts';
 import type { ObservabilityService } from '../observability/service.js';
 import { handleObservabilityRequest } from './observability.js';
 import { matchesRoute } from './route-match.js';
@@ -553,8 +553,13 @@ async function startRun(required: OwnerInput): Promise<HttpResponse> {
     const parsed = assistantRunRequestSchema.safeParse(body.value);
     if (!parsed.success) return respond({ outcome: localFailure({ code: 'invalid_input',
         message: assistantRunRequestError({ error: parsed.error }) }), schema: routes.ask.schema });
-    const { prompt, ...options } = parsed.data;
-    return respond({ outcome: await required.services.runs.start({ context: required.context, prompt: guardUserText({ text: prompt }, { redactUserText: (text, options) => redactKeepingSafeIds({ text: text.text, redact: redactUserText }, options) }) }, options), schema: routes.ask.schema });
+    const { prompt, typed, ...options } = parsed.data;
+    return respond({ outcome: await required.services.runs.start({ context: required.context, prompt: guardPrompt({ text: prompt }) },
+        { ...options, ...(typed ? { typed: guardPrompt({ text: typed }) } : {}) }), schema: routes.ask.schema });
+}
+
+function guardPrompt(required: { text: string }): string {
+    return guardUserText({ text: required.text }, { redactUserText: (text, options) => redactKeepingSafeIds({ text: text.text, redact: redactUserText }, options) });
 }
 
 /** Polling uses the shared CLI read model. The fixed sandbox requests no navigation, so
@@ -596,11 +601,13 @@ async function conversationList(required: OwnerInput): Promise<HttpResponse> {
  const outcome = required.services.conversations ? await required.services.conversations.list({ context: required.context, query: query.value }) : localFailure({ message: 'Conversation storage unavailable' });
  return respond({ outcome, schema: routes.conversations.schema });
 }
+/** A chat split from another one starts with the earlier excerpts; a plain new chat sends nothing. */
+const newConversationSchema = z.strictObject({ seed: conversationSeedSchema.optional() });
 async function conversationCreate(required: OwnerInput): Promise<HttpResponse> {
  const body = await requestBody(required);
- const parsed = body.ok ? parseBoundary({ schema: z.strictObject({}), input: body.value }) : body;
+ const parsed = body.ok ? parseBoundary({ schema: newConversationSchema, input: body.value }) : body;
  if (!parsed.ok) return respond({ outcome: parsed, schema: routes.createConversation.schema });
- const outcome = required.services.conversations ? await required.services.conversations.create({ context: required.context }) : localFailure({ message: 'Conversation storage unavailable' });
+ const outcome = required.services.conversations ? await required.services.conversations.create({ context: required.context, seed: parsed.value.seed }) : localFailure({ message: 'Conversation storage unavailable' });
  return respond({ outcome, schema: routes.createConversation.schema });
 }
 async function conversationRead(required: OwnerInput): Promise<HttpResponse> {

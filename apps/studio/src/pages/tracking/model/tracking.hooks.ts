@@ -6,6 +6,10 @@ import { z } from 'zod';
 import { campaignKeySchema, epochSchema, parseBoundary } from '@open-marketing/contracts';
 import type { Outcome, ToolCall } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import {
+  useAccountLink, useAccountCheck, useAdChoices, connectionFor, useAdConnections, type AdConnections, type MeasureAccount,
+} from '../../../entities/integrations/index.js';
+import { selectChange } from '../../../shared/ui/select-change.js';
 
 const destinationSchema = z.url({ protocol: /^https$/ }).max(2048);
 const campaignKeysSchema = z.array(campaignKeySchema).max(2);
@@ -39,12 +43,43 @@ async function trackingCall(required: TrackingProps & { name: 'om_web_events_sni
   finally { runtime.timers.cancel({ handle }); }
 }
 
+/** A plugin choice prefills its only account. A typed account is kept; an earlier prefill follows the plugin. */
+export function withPlugin({ key, pluginId, account }: { key: TrackingCampaignKey; pluginId: string; account: MeasureAccount | null }): TrackingCampaignKey {
+  const prefill = ({ id }: { id: string }) => account?.pluginId === id ? account.accountId : '';
+  const typed = key.accountId && key.accountId !== prefill({ id: key.pluginId }) ? key.accountId : '';
+  return { ...key, pluginId, accountId: typed || prefill({ id: pluginId }) };
+}
+
+export function hasLinkedPlugin({ keys }: { keys: readonly TrackingCampaignKey[] }): boolean {
+  return keys.some(key => key.pluginId);
+}
+
 /** Form state and visitor-install text; editing inputs discards previous evidence.
  * @example useTracking({ api, runtime })
  * @complexity <=2 campaign keys and one bounded tool request per action, no background work.
  */
+/** An account or campaign picked or typed. A campaign belongs to one account, so another account starts without one. */
+export function withChoice({ key, field, value }: { key: TrackingCampaignKey; field: 'accountId' | 'vendorCampaignId'; value: string }): TrackingCampaignKey {
+  const otherAccount = field === 'accountId' && key.accountId !== '' && value !== key.accountId;
+  return { ...key, [field]: value, ...(otherAccount ? { vendorCampaignId: '' } : {}) };
+}
+
+/** The names for one campaign row; nothing is read until its ad platform, then its account, is chosen. */
+export function useCampaignChoices({ api, runtime, ads, campaignKey }: { api: TrackingProps['api']; runtime: TrackingProps['runtime'];
+  ads: AdConnections; campaignKey: TrackingCampaignKey }) {
+  const { pluginId, accountId } = campaignKey;
+  const connectionId = connectionFor({ ads, pluginId });
+  const connection = connectionId ? { pluginId, connectionId } : null;
+  const accounts = useAdChoices({ api, runtime, query: connection && { ...connection, accountId: null, kind: 'account' } });
+  const campaigns = useAdChoices({ api, runtime, query: connection && accountId ? { ...connection, accountId, kind: 'campaign' } : null });
+  const accountCheck = useAccountCheck({ api, runtime, connection, accounts, accountId });
+  const accountLink = useAccountLink({ api, runtime, connection, accounts, accountCheck, accountId });
+  return { accounts, accountCheck, accountLink, campaigns };
+}
+
 export function useTracking(required: TrackingProps) {
   const t = useT();
+  const ads = useAdConnections(required);
   const [destinationUrl, setDestination] = useState('');
   const [campaignKeys, setCampaignKeys] = useState<TrackingCampaignKey[]>([
     { pluginId: '', accountId: '', vendorCampaignId: '' }, { pluginId: '', accountId: '', vendorCampaignId: '' },
@@ -73,7 +108,7 @@ export function useTracking(required: TrackingProps) {
   const generate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setSetup(null);
     const input = setupInput({ destinationUrl, campaignKeys, consentBanner });
-    if (!input.ok) { setError('Enter an HTTPS destination. For each campaign, enter all three IDs or leave the row blank.'); return; }
+    if (!input.ok) { setError('Enter an HTTPS destination. For each campaign, fill in all three fields or leave the row blank.'); return; }
     const result = await request({ name: 'om_web_events_snippet', input: input.value });
     const parsed = result.ok ? setupOutputSchema.safeParse(result.value) : null;
     if (!parsed?.success) { setError('Could not generate tracking setup. Check the destination and connected accounts.'); return; }
@@ -91,16 +126,26 @@ export function useTracking(required: TrackingProps) {
     setReadiness(parsed.data);
   };
   const changeDestination = (event: ChangeEvent<HTMLInputElement>) => { setDestination(event.target.value); setSetup(null); setReadiness(null); };
-  const changeKeys = (event: ChangeEvent<HTMLInputElement>) => {
-    const field = campaignKeySchema.keyof().parse(event.target.name);
-    const index = Number(event.target.dataset.row), value = event.target.value;
-    setCampaignKeys(current => current.map((key, row) => row === index ? { ...key, [field]: value } : key));
+  function choosePlugin({ index, pluginId }: { index: number; pluginId: string }) {
+    setCampaignKeys(current => current.map((key, row) => row === index ? withPlugin({ key, pluginId, account: ads.account }) : key));
     setSetup(null);
-  };
+  }
+  const pluginChanges = [
+    selectChange({ change: ({ value }) => choosePlugin({ index: 0, pluginId: value }) }),
+    selectChange({ change: ({ value }) => choosePlugin({ index: 1, pluginId: value }) }),
+  ];
+  function chooseKey(choice: { index: number; field: 'accountId' | 'vendorCampaignId'; value: string }) {
+    setCampaignKeys(current => current.map((key, row) => row === choice.index ? withChoice({ ...choice, key }) : key));
+    setSetup(null);
+  }
+  const keyChanges = [0, 1].map(index => ({
+    accountId: ({ value }: { value: string }) => chooseKey({ index, field: 'accountId', value }),
+    vendorCampaignId: ({ value }: { value: string }) => chooseKey({ index, field: 'vendorCampaignId', value }),
+  }));
   const changeConsentBanner = (event: ChangeEvent<HTMLInputElement>) => { setConsentBanner(event.target.checked); setSetup(null); };
   const changeFallback = (event: ChangeEvent<HTMLInputElement>) => { setFallback(event.target.value); setReadiness(null); };
   const selectSource = () => { sourceRef.current?.focus(); sourceRef.current?.select(); };
   const selectFallback = () => { if (readiness?.fallbackUrl) { setDestination(readiness.fallbackUrl); setSetup(null); setReadiness(null); } };
-  return { destinationUrl, campaignKeys, fallbackSlug, consentBanner, setup, readiness, busy, error: error && t(error), sourceRef,
-    generate, checkReadiness, changeDestination, changeKeys, changeConsentBanner, changeFallback, selectSource, selectFallback };
+  return { api: required.api, runtime: required.runtime, ads, pluginChanges, keyChanges, destinationUrl, campaignKeys, fallbackSlug, consentBanner, setup, readiness, busy, error: error && t(error), sourceRef,
+    generate, checkReadiness, changeDestination, changeConsentBanner, changeFallback, selectSource, selectFallback };
 }

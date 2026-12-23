@@ -4,6 +4,7 @@ import { studioNavigationTargetSchema } from "@open-marketing/contracts";
 import type { BrowserRoutePort } from "../../features/navigate/index.js";
 import type { StudioRuntime, TimerPort } from "../../shared/api/index.js";
 import { browserVoiceInput } from "./browser-speech.js";
+import { timeoutReason } from "../../shared/api/index.js";
 import { currentRoute, goToRoute, recordPath } from "../../shared/ui/route-location.js";
 
 /** Access may itself throw in restricted browser contexts; appearance then uses System. */
@@ -71,10 +72,10 @@ export function browserFrontendRequest(required: { fetch: typeof fetch; runtime:
   (input: { url: string; init: RequestInit; timeoutMs: number }) => Promise<Response> {
   return async input => {
     const controller = required.runtime.abort();
-    const abort = () => controller.abort();
+    const abort = () => controller.abort(input.init.signal?.reason);
     input.init.signal?.addEventListener('abort', abort, { once: true });
     if (input.init.signal?.aborted) abort();
-    const handle = required.runtime.timers.schedule({ delayMs: Math.min(input.timeoutMs, 15000), callback: abort });
+    const handle = required.runtime.timers.schedule({ delayMs: Math.min(input.timeoutMs, 15000), callback: () => controller.abort(timeoutReason()) });
     const correlationId = required.runtime.ids.next({}); const traceId = required.runtime.ids.next({});
     let outcome = 'unavailable';
     try {

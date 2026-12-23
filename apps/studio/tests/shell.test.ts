@@ -38,6 +38,23 @@ function mountShellStyles() {
 afterEach(() => {
   cleanup();
   document.querySelector("style[data-shell-fixture]")?.remove();
+  sessionStorage.clear();
+});
+it.each(['works', 'is blocked'])("keeps the chat dock open across a reload when tab storage %s", async storage => {
+  const blocked = () => { throw new Error('Fixture storage blocked'); };
+  const spies = storage === 'works' ? [] : [vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked),
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked)];
+  const host = testStudio();
+  try {
+    const user = userEvent.setup(); const first = render(createElement(Shell, host.props));
+    await screen.findByText("Local sandbox · preview");
+    await user.click(screen.getByRole("button", { name: "Open assistant" }));
+    expect(screen.getByRole("button", { name: "Close assistant" })).toBeDefined();
+    first.unmount();
+    render(createElement(Shell, host.props));
+    await screen.findByText("Local sandbox · preview");
+    expect(screen.getByRole("button", { name: storage === 'works' ? "Close assistant" : "Open assistant" })).toBeDefined();
+  } finally { spies.forEach(spy => spy.mockRestore()); host.dispose(); }
 });
 it("left navigation changes the center canvas and labels every route as sample data", async () => {
   const host = testStudio();

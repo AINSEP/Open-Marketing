@@ -1,6 +1,7 @@
 import { DataTable } from '@jini-ai/admin/react';
 import { Button, Checkbox, Notice, Spinner, TextField } from '@jini-ai/ui-kit/react';
 import { useT } from '@jini-ai/ui';
+import { RetryButton } from '../../shared/ui/RetryButton.js';
 import { FormResponses } from './FormResponses.js';
 import { formTitle, useFormEditor, useFormsSettings, type SettingsHost } from './forms-settings.hooks.js';
 
@@ -12,7 +13,9 @@ export function FormsSettings(props: SettingsHost) {
     { key: 'responses', header: t('Responses'), cell: responseCount },
     { key: 'edit', headerLabel: t('Actions'), cell: renderForm }];
   if (forms.loading) return <Spinner label={t('Loading forms…')} />;
-  if (forms.error) return <Notice tone="danger">{t(forms.error)}</Notice>;
+  if (forms.error) return <section className="settings-card" aria-label={t('Published lead forms')}>
+    <Notice tone="danger">{t(forms.error)}</Notice><RetryButton onRetry={forms.retry} />
+  </section>;
   if (forms.slug) return <FormEditor key={forms.slug} {...props} slug={forms.slug} close={forms.close} />;
   return <section className="settings-card" aria-label={t('Published lead forms')}>
     <DataTable rows={forms.rows} rowKey={formKey} columns={columns} empty={<p>{t('No lead forms have been published yet.')}</p>} />

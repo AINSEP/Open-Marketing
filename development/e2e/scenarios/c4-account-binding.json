@@ -40,7 +40,19 @@
       ],
       "after": "om_account_bind"
     },
-    {"after": "om_account_binding_get", "text": ["The fixture account binding was saved and read back."]}
+    {
+      "after": "om_account_binding_get",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_meta_ads_ad_choices_list_v1",
+            "input": {"connectionId": "fixture-meta", "accountId": "123", "arguments": {"kind": "campaign"}}
+          }
+        }
+      ]
+    },
+    {"after": "vendor_meta_ads_ad_choices_list_v1", "text": ["The fixture account binding was saved and read back."]}
   ],
   "expect": {
     "calls": [
@@ -54,6 +66,10 @@
         "name": "om_account_binding_get",
         "result": {"status": "completed", "output": {"pluginId": "meta-ads", "externalAccountId": "123", "connectionId": "fixture-meta"}},
         "input": {"pluginId": "meta-ads", "externalAccountId": "123"}
+      },
+      {
+        "name": "vendor_meta_ads_ad_choices_list_v1",
+        "result": {"status": "completed", "output": {"items": [{"id": "201", "label": "201"}], "hasMore": false}}
       }
     ],
     "cards": 0,

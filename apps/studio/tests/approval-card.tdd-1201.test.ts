@@ -90,8 +90,8 @@ it('shows precise budgets and flight estimates on their own destination across s
     const jpy = 509 + (seed >>> 12) % 320;
     view.rerender(createElement(ApprovalCard, { ...props, card: groupedCard({ card, usd, jpy }) }));
     const [west, east] = launch().getAllByRole('listitem').map(item => item.textContent);
-    expect(west).toBe(`Google AdsAccount display-usWestPaused · non-servingDaily budget: $${(usd / 100).toFixed(2)} · Nominal flight estimate: $${(usd * 2 / 100).toFixed(2)}Ages 23–49Geography: US, excluding CANot vendor-validated`);
-    expect(east).toBe(`Linkedin AdsAccount display-jpEastPaused or draft · non-servingDaily budget: ¥${jpy} · Nominal flight estimate: ¥${(jpy * 2).toLocaleString('en-US')}Not vendor-validated`);
+    expect(west).toBe(`Google AdsAccount display-usWestPaused · non-servingDaily budget: $${(usd / 100).toFixed(2)} · Nominal flight estimate: $${(usd * 2 / 100).toFixed(2)}Ages 23–49Geography: US, excluding CANot checked by the ad platform`);
+    expect(east).toBe(`Linkedin AdsAccount display-jpEastPaused or draft · non-servingDaily budget: ¥${jpy} · Nominal flight estimate: ¥${(jpy * 2).toLocaleString('en-US')}Not checked by the ad platform`);
   }
 });
 
@@ -115,7 +115,7 @@ it('shows grouped schedule, expiry, creatives and the separate activation review
   expect(summary.getByText(/^traffic/).textContent).toBe('traffic · 2 ad accounts');
   expect(summary.getByText('Dec 15, 2026 → Dec 18, 2026 · Asia/Tokyo')).toBeDefined();
   expect(summary.getByText(/^Images to send:/).textContent).toBe('Images to send: 1');
-  expect(summary.getByText(/^Expires:/).textContent).toBe('Expires: Jan 1, 1970, 12:05:01 AM UTC');
+  expect(summary.getByText(/^Expires:/).textContent).toBe('Expires: ' + new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'long' }).format(301000));
   expect(summary.getByText(/Turning ads on/).textContent).toBe('The budgets shown are settings for later. Turning ads on requires a separate approval.');
 });
 
@@ -126,13 +126,23 @@ it('uses the workspace language and campaign timezone for launch dates', () => {
   expect(screen.getByText('15 déc. 2026 → 18 déc. 2026 · Asia/Tokyo')).toBeDefined();
 });
 
+it('writes the card expiry in the language of the person reading it', () => {
+  const { card, props } = spendCard();
+  // Midday in the middle of June 2090: the month and year are the same in every time zone.
+  const expiresAt = Date.UTC(2090, 5, 15, 12);
+  render(createElement(I18nProvider, { initialLocale: 'fr', dictionaries: {},
+    children: createElement(ApprovalCard, { ...props, card: { ...groupedCard({ card, usd: 247, jpy: 302 }), expiresAt } }) }));
+  const region = within(screen.getByRole('region', { name: 'Lancement groupé de la campagne' }));
+  expect(region.getByText(/^Expiration\s:/).textContent).toMatch(/^Expiration\s:\s1[56] juin 2090/);
+});
+
 it('shows the exact review to the owner and publishes only public state to page tools', async () => {
   const f = controlledApproval(); const card = { ...f.card, arguments: { target: 'private-review-fixture' } };
   const { container } = render(createElement('section', { 'data-agent-element': 'review-panel' }, createElement(ApprovalCard, { ...f.props, card })));
   const article = within(screen.getByRole('article', { name: 'Exact spend approval' }));
   expect(article.queryByRole('region', { name: 'Grouped campaign launch' })).toBeNull();
   expect(within(choices()).getAllByRole('button').map(button => button.textContent)).toEqual(['Allow', 'Cancel']);
-  const disclosure = article.getByText('Operation and argument digest');
+  const disclosure = article.getByText('Technical details');
   await userEvent.setup().click(disclosure);
   expect((disclosure.parentElement as HTMLDetailsElement).open).toBe(true);
   expect(Array.from(disclosure.parentElement!.querySelectorAll('code'), code => code.textContent)).toEqual([card.operationId, card.argumentsDigest]);
@@ -287,4 +297,14 @@ it('unlocks a fresh exact decision for the same campaign draft after the old car
   view.rerender(createElement(CampaignSafetyCanvas, { model: { ...model, drafts: [changed] }, target: 'campaigns' }));
   await userEvent.setup().click(choice({ name: 'Allow' }));
   expect(decisions).toEqual([exactDecision({ card: fresh, choice: 'allow' })]);
+});
+
+it('reddens Allow for a marked write and leaves a card without the mark as it was', () => {
+  const f = spendCard();
+  const write: ConfirmationCard = { ...f.card, classification: 'write' };
+  const view = render(createElement(ApprovalCard, { ...f.props, card: { ...write, irreversible: true } }));
+  expect(choice({ name: 'Allow' }).hasAttribute('data-irreversible')).toBe(true);
+  expect(choice({ name: 'Cancel' }).hasAttribute('data-irreversible')).toBe(false);
+  view.rerender(createElement(ApprovalCard, { ...f.props, card: write }));
+  expect(choice({ name: 'Allow' }).hasAttribute('data-irreversible')).toBe(false);
 });

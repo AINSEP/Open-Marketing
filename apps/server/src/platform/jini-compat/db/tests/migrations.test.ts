@@ -1,5 +1,6 @@
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import Database from 'better-sqlite3';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { loadMigrations, migrationManifest } from '../../../../composition/migrations.js';
@@ -34,6 +35,24 @@ describe('trusted migration scripts and catalogue', () => {
             expect(database.prepare('SELECT * FROM copied').all()).toEqual([{ id: 'one' }]);
             expect(database.prepare('SELECT version, name, checksum FROM om_schema_migrations ORDER BY version').all()).toEqual(prepareMigrations({ migrations }).map(({ version, name, checksum }) => ({ version, name, checksum })));
             await expect(runMigrations({ pool, migrations: [first, { ...second, sql: second.sql + '\n-- drift' }] })).rejects.toMatchObject({ code: 'transaction_failed', cause: { code: 'migration_drift' } });
+        } finally { database.close(); }
+    });
+    it.each([
+        ['LF', '\n', '\r\n'],
+        ['CRLF', '\r\n', '\n'],
+        ['CRLF', '\r\n', '\r\n'],
+    ])('opens a database recorded from %s files with either checkout, without rewriting it', async (_label, recorded, current) => {
+        const database = new Database(':memory:');
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
+        const text = ({ newline }: { newline: string }) => ['-- feature migration', 'CREATE TABLE items (id TEXT);', ''].join(newline);
+        const migration = ({ sql }: { sql: string }) => ({ version: 1, name: 'first', sql });
+        const checksum = createHash('sha256').update(text({ newline: recorded })).digest('hex');
+        try {
+            await runMigrations({ pool, migrations: [migration({ sql: text({ newline: recorded }) })] });
+            database.prepare('UPDATE om_schema_migrations SET checksum = ?').run(checksum);
+            expect(await runMigrations({ pool, migrations: [migration({ sql: text({ newline: current }) })] })).toEqual({ appliedVersions: [] });
+            expect(database.prepare('SELECT checksum FROM om_schema_migrations').all()).toEqual([{ checksum }]);
+            await expect(runMigrations({ pool, migrations: [migration({ sql: text({ newline: current }) + '-- drift' })] })).rejects.toMatchObject({ cause: { code: 'migration_drift' } });
         } finally { database.close(); }
     });
     it('rolls back statements and ledger after a failure within one script', async () => {
@@ -82,7 +101,7 @@ describe('trusted migration scripts and catalogue', () => {
             expect(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()).toEqual([]);
         } finally { client.release({}); database.close(); }
     });
-    it('fixes all forty-three identities and global versions, excluding historical spine', async () => {
+    it('fixes all forty-four identities and global versions, excluding historical spine', async () => {
         const paths: string[] = [];
         const migrations = await loadMigrations({ readSql: async ({ path }) => { paths.push(path); return '-- fixture\nSELECT 1;'; } });
         expect(migrations.map(item => [item.version, item.name])).toEqual([
@@ -94,7 +113,7 @@ describe('trusted migration scripts and catalogue', () => {
             [23, 'leads-1'], [24, 'server-6'], [25, 'measure-3'], [26, 'brand-1'], [27, 'measure-4'], [28, 'measure-5'], [29, 'measure-6'],
             [30, 'server-7'], [31, 'server-8'], [32, 'server-9'], [33, 'media-library-2'], [34, 'leads-2'], [35, 'server-10'],
             [36, 'leads-3'], [37, 'server-11'], [38, 'server-12'], [39, 'server-13'], [40, 'server-14'], [41, 'server-15'],
-            [42, 'server-16'], [43, 'leads-4'],
+            [42, 'server-16'], [43, 'leads-4'], [44, 'workspaces-2'],
         ]);
         expect(paths).toEqual(migrationManifest.map(item => item.path));
         expect(paths.join(' ')).not.toContain('spine');

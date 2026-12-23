@@ -168,6 +168,23 @@ it('refuses the application database as a trace destination before opening SQLit
     }
 });
 
+it('refuses another database as a trace destination and leaves it unchanged', async () => {
+    const f = await fixture();
+    const path = join(f.directory, 'other.sqlite');
+    const other = new Database(path);
+    other.exec('CREATE TABLE notes (body TEXT)');
+    other.close();
+    const before = await fs.readFile(path);
+    const boot = await f.boot({ path });
+    try {
+        expect(boot).toMatchObject({ ok: false, error: { message: expect.stringContaining('not a trace file') } });
+        expect(await fs.readFile(path)).toEqual(before);
+    } finally {
+        if (boot.ok) await boot.value.stop({});
+        await removeStateRoot({ path: f.directory });
+    }
+});
+
 it('ignores the trace destination in production', async () => {
     const f = await fixture();
     const path = join(f.directory, 'trace.sqlite');
@@ -274,7 +291,7 @@ function assertCorrelatedSpans({ path, runId, ownerToken }: { path: string; runI
     try {
         const rows = db.prepare('SELECT name, trace_id, span_id, parent_span_id, outcome, attributes FROM spans ORDER BY rowid').all() as SpanRow[];
         const run = db.prepare('SELECT trace_id FROM runs WHERE run_id=?').get(runId) as { trace_id: string };
-        const spans = rows.filter(row => row.trace_id === run.trace_id && !row.name.startsWith('http ') && !row.name.startsWith('server.boot') && row.name !== 'db.query');
+        const spans = rows.filter(row => row.trace_id === run.trace_id && !row.name.startsWith('http ') && !row.name.startsWith('server.boot') && row.name !== 'db.query' && row.name !== 'server.tool.step');
         expect(spans.map(row => [row.name, row.outcome])).toEqual([
             ['server.assistant.run', 'succeeded'], ['server.tool.approval', 'completed'], ['server.tool.call', 'completed'],
             ['server.tool.call', 'completed'], ['server.plugin.call', 'completed'],

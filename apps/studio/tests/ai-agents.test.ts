@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AddonSummary, AssistantSettingsStatus } from '@open-marketing/contracts';
 import { Shell } from '../src/app/shell/Shell.js';
+import { DOCK_OPEN_KEY } from '../src/app/shell/dock-open.hooks.js';
 import { browserRoutes } from '../src/composition/adapters/browser.js';
 import { createChatSession } from '../src/features/chat-run/index.js';
 import { createNavigationController } from '../src/features/navigate/index.js';
@@ -12,6 +13,7 @@ import { renderWithStudioUi as render } from './support/render.js';
 import { stubStudioDialogs } from './support/studio.js';
 import { testRuntime } from './support/runtime.js';
 import { currentRoute } from '../src/shared/ui/route-location.js';
+import { cliCard } from '../src/pages/ai-agents/runtime.rules.js';
 
 type Runtime = NonNullable<AssistantSettingsStatus['runtimes']>[number];
 const model = { id: 'fixture-model', label: 'Fixture model' };
@@ -31,6 +33,8 @@ const runtimes: Runtime[] = [
 const disposed: (() => void)[] = [];
 afterEach(() => {
   cleanup();
+  // An earlier case's open dock must not carry over to the next one.
+  sessionStorage.removeItem(DOCK_OPEN_KEY);
   for (const dispose of disposed.splice(0)) dispose();
   window.history.replaceState(null, '', '#workspaces');
 });
@@ -201,7 +205,7 @@ it.each(['Codex CLI', 'Fixture provider'])('shares the installed catalog and dis
   fireEvent.click(await screen.findByRole('menuitem', { name: /Fixture plugin/ }));
   fireEvent.click(await screen.findByRole('button', { name: 'Send selected skills' }));
   await waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({
-    message: expect.objectContaining({ text: expect.stringContaining('enabled skill with ID fixture-skill') }),
+    message: expect.objectContaining({ text: expect.stringContaining('Use the skill “Fixture skill”.') }),
   })));
   expect(start.mock.calls[0]?.[0].message.text).toContain('Fixture plugin (fixture-plugin)');
   expect(list).toHaveBeenCalledTimes(2);
@@ -222,4 +226,10 @@ it('shows each CLI brand mark instead of its first letter', async () => {
     const card = await screen.findByTestId(`jini-agent-select-${id}`);
     expect(card.querySelector('.jini-agent-card-icon .agent-icon:not(.agent-icon-fallback)')).not.toBeNull();
   }
+});
+
+it('says Installed once on a CLI card: the card line says it, the host badges do not repeat it', () => {
+  const runtime = { ...runtimes[0]!, installed: true, authStatus: 'unknown' as const, discoveryPending: false };
+  const card = cliCard({ runtime, t: key => key });
+  expect(card.badges).not.toContain('Installed');
 });

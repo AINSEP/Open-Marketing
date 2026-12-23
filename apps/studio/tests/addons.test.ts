@@ -228,8 +228,8 @@ it('validates optional credential forms, preserving integer values in structured
   } };
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   await openIntegrationForms();
-  await waitFor(() => expect((screen.getByRole('button', { name: 'Save secret' }) as HTMLButtonElement).disabled).toBe(false));
-  await waitFor(() => expect((screen.getByRole('button', { name: 'Save token' }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect((screen.getByLabelText('Service key') as HTMLInputElement).disabled).toBe(false));
+  await waitFor(() => expect((screen.getByLabelText('Application ID') as HTMLInputElement).disabled).toBe(false));
   expect(await screen.findByRole('listitem', { name: 'Empty service' })).toBeDefined();
   expect(screen.queryByRole('button', { name: 'Connect Empty service' })).toBeNull();
   expect(within(screen.getByRole('listitem', { name: 'Empty service' })).queryByText('No connection saved')).toBeNull();
@@ -277,7 +277,7 @@ it('reads credential status only for the requested connection panel after list, 
   expect(oauthStatus).toHaveBeenCalledTimes(1);
   expect(oauthStatus).toHaveBeenCalledWith(expect.objectContaining({ query: { pluginId: 'sample-key-service' } }));
 });
-it('lays the add-on card out with the status next to the version and Connect at the top right', async () => {
+it('lays the add-on card out with the status next to the name, no raw version, and Connect at the top right', async () => {
   const host = testRuntime();
   const api = createSampleStudioApi({ runtime: host.runtime });
   const list = api.addons!.list;
@@ -290,6 +290,7 @@ it('lays the add-on card out with the status next to the version and Connect at 
   const card = connect.closest('li')!;
   const title = card.querySelector('.package-name')!;
   expect(title.querySelector('.integration-status')).not.toBeNull();
+  expect(title.textContent).not.toMatch(/\d+\.\d+\.\d+/);
   expect(connect.closest('.package-actions')).toBeNull();
   expect(connect.closest('.package-connect')).not.toBeNull();
   const actions = card.querySelector('.package-actions')!;
@@ -435,7 +436,7 @@ it('clears the token before a failed response and redacts tainted errors from th
   const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, connect: input => { requests.push(input.request); return pending.promise; } } };
   render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   await openIntegrationForms();
-  await waitFor(() => expect((screen.getByRole('button', { name: 'Save token' }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect((screen.getByLabelText('Access token') as HTMLInputElement).disabled).toBe(false));
   const token = screen.getByLabelText<HTMLInputElement>('Access token');
   fireEvent.change(token, { target: { value: 'fixture-secret-never-in-chat' } });
   fireEvent.click(screen.getByRole('button', { name: 'Show Access token' }));
@@ -455,7 +456,7 @@ it('reports saved Studio credentials as unverified', async () => {
   render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   await openIntegrationForms();
   const save = await screen.findByRole<HTMLButtonElement>('button', { name: 'Save token' });
-  await waitFor(() => expect(save.disabled).toBe(false));
+  await waitFor(() => expect((screen.getByLabelText('Access token') as HTMLInputElement).disabled).toBe(false));
   fireEvent.change(screen.getByLabelText('Access token'), { target: { value: 'fixture-token' } });
   fireEvent.click(save);
   const notice = await screen.findByText('Credentials saved on the server. Vendor access is unverified.');
@@ -548,6 +549,7 @@ it('renders declared OAuth extras and posts them while clearing private inputs b
   const service = within(await screen.findByRole('listitem', { name: 'Sample OAuth service' }));
   await waitFor(() => expect(service.getByText('Client configuration required')).toBeDefined());
   fireEvent.click(service.getByText('OAuth client configuration'));
+  expect(service.getByRole<HTMLButtonElement>('button', { name: 'Save client configuration' }).disabled).toBe(true);
   fireEvent.change(service.getByLabelText('Client ID'), { target: { value: 'fixture-client' } });
   fireEvent.change(service.getByLabelText('Client secret'), { target: { value: 'fixture-private-client' } });
   fireEvent.change(service.getByLabelText('Tenant ID'), { target: { value: 'tenant-fixture' } });

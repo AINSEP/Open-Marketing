@@ -1,3 +1,4 @@
+export { weekAt } from "./src/ad-spend-cap.js";
 export { createSafetyService } from "./src/service.js";
 export { safetySettingsContribution } from "./src/studio-contribution.js";
 export type { CampaignConstituent, EffectRequest, FrozenDispatchRequest, DispatchPermit, HaltReceipt, FrozenGenerationRequest, PlatformLimitEvidence, ActivationLimitEvidence, SafetySnapshot, SafetyService } from "./src/types.js";

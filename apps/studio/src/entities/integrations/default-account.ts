@@ -1,6 +1,6 @@
 import { idSchema, type IntegrationSummary } from '@open-marketing/contracts';
 import { z } from 'zod';
-import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 
 const accountSchema = z.strictObject({ pluginId: idSchema, connectionId: idSchema, accountId: idSchema, label: z.string().min(1).max(256) });
 const defaultAccount = z.strictObject({ account: accountSchema.nullable() });

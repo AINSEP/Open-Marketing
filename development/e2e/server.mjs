@@ -24,7 +24,7 @@ import { processChannel } from '../../apps/server/dist/composition/desktop-bridg
 const configuration = z.object({
   fixtureOrigin: z.url(), landing: z.url({ protocol: /^https$/ }).optional(), northstar: z.url().optional(), scenario: z.string().optional(), fixture: z.string().optional(),
   live: z.boolean(), liveCli: z.boolean(), key: z.string().min(1), model: setting,
-  turns: z.array(z.json()), replay: z.array(z.object({ digest: z.string(), stream: z.string() })).optional(),
+  turns: z.array(z.json()), byPrompt: z.record(z.string(), z.array(z.json())).optional(), replay: z.array(z.object({ digest: z.string(), stream: z.string() })).optional(),
   values: z.record(z.string(), z.json()), priorMicros: z.number().nonnegative(), maxMicros: z.number().positive(),
 });
 

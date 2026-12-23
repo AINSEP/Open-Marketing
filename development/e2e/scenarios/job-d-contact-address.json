@@ -1,0 +1,125 @@
+{
+  "id": "99-contacts",
+  "why": "Correct a contact address, then remove it with owner approval.",
+  "guards": "Uses local fixture contacts and performs no send.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "tool",
+      "name": "om_contacts_upsert",
+      "operationId": "e2e-job-d-address",
+      "save": "contact",
+      "input": {
+        "identifiers": [
+          {
+            "kind": "email",
+            "raw": "old@example.test"
+          }
+        ]
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Fix old@example.test to new@example.test and then remove the corrected address.",
+      "reply": "I corrected the address and removed it after your approval.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "labels": ["Remove this contact address?", "new@example.test"],
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "om_contacts_remove_address",
+              "input": {
+                "subjectId": "{{contact.subjectId}}",
+                "kind": "email",
+                "oldValue": "new@example.test"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_contacts_correct_address",
+            "input": {
+              "subjectId": "{{contact.subjectId}}",
+              "kind": "email",
+              "oldValue": "old@example.test",
+              "newValue": "new@example.test"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_contacts_correct_address",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_contacts_remove_address",
+            "input": {
+              "subjectId": "{{contact.subjectId}}",
+              "kind": "email",
+              "oldValue": "new@example.test"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_contacts_remove_address",
+      "text": [
+        "I corrected the address and removed it after your approval."
+      ]
+    }
+  ],
+  "expect": {
+    "cards": 1,
+    "calls": [
+      {
+        "name": "om_contacts_correct_address",
+        "result": {
+          "status": "completed",
+          "output": {
+            "subjectId": "{{contact.subjectId}}"
+          }
+        }
+      },
+      {
+        "name": "om_contacts_remove_address",
+        "result": {
+          "status": "completed",
+          "output": {
+            "subjectId": "{{contact.subjectId}}"
+          }
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS retired FROM contact_identifier WHERE subject_id=? AND normalized_value IS NULL",
+        "params": [
+          "{{contact.subjectId}}"
+        ],
+        "rows": [
+          {
+            "retired": 2
+          }
+        ]
+      }
+    ]
+  }
+}

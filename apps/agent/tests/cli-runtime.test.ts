@@ -130,8 +130,8 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    await f.runtime.startRun(f.request); await f.entered;
    await f.emitNative({ event: 'error', data: { message: 'Free usage limit reached for ' + f.request.runBearer } });
    await f.ended;
-   expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed',
-    detail: 'Free usage limit reached for [REDACTED:exact_secret]' } });
+   expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'RATE_LIMITED',
+    detail: 'error (RATE_LIMITED): Free usage limit reached for [REDACTED:exact_secret]' } });
    expect(cancel).toHaveBeenCalledTimes(1);
   } finally { cancel.mockRestore(); await f.close(); }
  });
@@ -351,7 +351,7 @@ it('reports the end of stderr with the exit code and redacts a run token split a
   f.child.stderr.write('Free usage limit reached for ' + f.request.runBearer!.slice(0, 16));
   f.child.stderr.write(f.request.runBearer!.slice(16));
   await f.finish({ code: 7 }); await f.ended;
-  expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed',
+  expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'RATE_LIMITED',
    detail: 'Exit code 7. Free usage limit reached for [REDACTED:exact_secret]' } });
  } finally { await f.close(); }
 });
@@ -367,7 +367,7 @@ it('keeps the end of long stderr and reports the signal that stopped the CLI', a
   f.child.emit('close', null, 'SIGTERM');
   await f.ended;
   const event = f.publications.at(-1);
-  expect(event).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed' } });
+  expect(event).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'RATE_LIMITED' } });
   const { detail } = cliFailureSchema.parse(event?.payload);
   expect(detail).toMatch(/^Signal SIGTERM\. .*Free usage limit reached$/u);
   expect(detail).toHaveLength(500);
@@ -400,15 +400,15 @@ it('finishes an answer whose normal-sized output lines add up to more than 2 MB'
  } finally { await f.close(); }
 });
 
-it('names the text limit that stopped an answer, before the last stderr line', async () => {
+it('cuts an overlong CLI answer at the reply limit and says so', async () => {
  const f = await cliFixture({ adapter: 'jini' });
  try {
   await f.runtime.startRun(f.request); await f.entered;
-  f.child.stderr.write('A misleading startup warning');
   await f.emitNative({ event: 'agent', data: { type: 'text_delta', delta: 'x'.repeat(65_537) } });
   await f.ended;
-  expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'cli_failed',
-   detail: expect.stringMatching(/^(?:Exit code 1\. )?The CLI sent a piece of text that is not valid or is longer than 65,536 characters\./u) } });
+  expect(f.publications.at(-1)).toMatchObject({ kind: 'ended' });
+  const reply = f.publications.filter(event => event.kind === 'delta').map(event => (event.payload as { text: string }).text).join('');
+  expect(reply).toContain('reached the 65,536-character limit');
  } finally { await f.close(); }
 });
 
@@ -420,7 +420,7 @@ it('stops one unterminated line that is too long to read and names that limit', 
   f.child.stdout.write('x'.repeat(8_388_609));
   await f.ended;
   expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'cli_failed',
-   detail: expect.stringMatching(/^(?:Exit code 1\. )?Agent output is too large to read: one line exceeds 8,388,608 characters\./u) } });
+   detail: expect.stringMatching(/^(?:Exit code 1\. )?error \(cli_failed\): Agent output is too large to read: one line exceeds 8,388,608 characters\./u) } });
   expect(f.publications.some(event => event.kind === 'ended')).toBe(false);
   await vi.waitFor(() => expectStoppedProcessTree({ stopped: f.stopped }));
  } finally { await f.close(); }

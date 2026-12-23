@@ -6,3 +6,7 @@
 .media-share-actions { display:flex; gap:var(--jini-space-2); flex-wrap:wrap; align-items:center; margin-block:var(--jini-space-3) }
 .media-share-expiry label { display:none }
 .jini-media-lightbox > .media-share-trigger { position:absolute; inset-inline-start:var(--jini-space-4); inset-block-end:var(--jini-space-4); z-index:1 }
+/* Title and Close stay in view; only the middle scrolls in a short window. */
+.media-share-dialog[open] { display:flex; flex-direction:column; gap:var(--jini-space-3); max-block-size:calc(100% - var(--jini-space-6)); overflow-wrap:anywhere }
+.media-share-dialog > h2 { flex:none; margin:0 }
+.media-share-body { min-block-size:0; overflow:auto }

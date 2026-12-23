@@ -3,7 +3,12 @@ name: google-ads
 description: Plan and inspect bounded Google Search campaigns through the OM server host; includes platform-specific campaign planning/review guidance.
 ---
 
-This bundled plugin is enabled. Discover its available tools and use the connection flow when needed. Connection credentials and plugin configuration belong to the OM server. Use `list_accounts`, `read_campaign`, `read_budget`, `report` and `search_terms_report` only if they appear in the current OM tool catalog. `add_negative_keyword` adds one EXACT exclusion through the same catalog. It creates a criterion without changing the budget or deleting anything, so it runs without a card on a bound account.
+This bundled plugin is enabled. Discover its available tools and use the connection flow when needed. Connection credentials and plugin configuration belong to the OM server. Before the first read, find the account with `accounts_discover` and link the chosen one with `om_account_bind`. Use `list_accounts`, `read_campaign`, `read_budget`, `report` and `search_terms_report` only if they appear in the current OM tool catalog. `add_negative_keyword` adds one EXACT exclusion through the same catalog. It creates a criterion without changing the budget or deleting anything, so it runs without a card on a bound account.
+
+Use the linked account to list lead form assets and read their submissions through the tool catalog.
+Search for “Which Google Ads lead forms does my ad account have?” or “Read the responses to my Google Ads lead form.”
+Use `om_lead_forms_import` to bring responses into the local lead inbox. Continue with the previous reply's cursor when more results remain.
+Google does not declare consent in these submission records, so imported consent is unknown.
 
 Use scoped account/campaign/budget reads and reports first. A Search plan has a finite flight, explicit geography, exact/phrase keywords, a responsive Search ad, and a non-shared average daily budget. Search partners and Display are excluded. Google automatically determines Search languages; do not add manual language criteria.
 

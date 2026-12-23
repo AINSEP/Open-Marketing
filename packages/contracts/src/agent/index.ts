@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { campaignMissingItemSchema } from "../launch/index.js";
 import { appErrorSchema, callContextSchema, digestSchema, epochSchema, idSchema, scopeSchema } from "../values/index.js";
-import { boundedJsonSchema, confirmationCardSchema, excludedAgentPluginIdsSchema, studioScreenSchema, toolCallSchema, toolResultSchema } from "../api/index.js";
+import { boundedJsonSchema, confirmationCardSchema, excludedAgentPluginIdsSchema, replyLengthSchema, studioScreenSchema, toolCallSchema, toolResultSchema } from "../api/index.js";
 export const runGrantMetadataSchema = z.strictObject({ grantId: idSchema, agentInstanceId: idSchema, scope: scopeSchema, conversationId: idSchema, runId: idSchema, capabilities: z.array(idSchema).max(100), expiresAt: epochSchema, revoked: z.boolean(), protocolVersion: z.literal(1), authenticationEpoch: epochSchema });
 export type RunGrantMetadata = z.infer<typeof runGrantMetadataSchema>;
 /** Service-control credential is never a scoped OM run grant. No token appears in event DTOs. */
@@ -9,7 +9,7 @@ export interface ServiceControlCredential { readonly kind: "service-control"; re
 /** Sent only over authenticated service control. Model runtimes require runBearer; sandbox callers may omit it.
  * The run-scoped bearer authenticates OM requests, never the vendor; it must not enter events/history.
  */
-export const startRunSchema = z.strictObject({ protocolVersion: z.literal(1), context: callContextSchema, agentInstanceId: idSchema, conversationId: idSchema, runId: idSchema, grant: runGrantMetadataSchema, prompt: z.string().min(1).max(65536), runBearer: z.string().min(1).max(8192).optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), deadlineAt: epochSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), screen: studioScreenSchema.optional() });
+export const startRunSchema = z.strictObject({ protocolVersion: z.literal(1), context: callContextSchema, agentInstanceId: idSchema, conversationId: idSchema, runId: idSchema, grant: runGrantMetadataSchema, prompt: z.string().min(1).max(65536), runBearer: z.string().min(1).max(8192).optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), deadlineAt: epochSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), screen: studioScreenSchema.optional(), replyLength: replyLengthSchema.optional() });
 export const watchCapability = 'om.watch.run';
 export const watchMessageSchema = z.discriminatedUnion('phase', [
  z.strictObject({ phase: z.literal('offer'), runId: idSchema }),
@@ -74,8 +74,10 @@ export const toolFailureDetails = {
  not_found: 'The requested record was not found.',
  already_deleted: 'The requested record was already deleted.',
  no_connection: 'This tool needs a connected account.',
+ platform_refused: 'The ad platform refused the campaign, so nothing was created.',
 } as const;
 
+export const unsentRequestDetail = 'Open Marketing did not send this request.';
 export const browserDownloadMessage = 'This link starts a file download. Open the browser Downloads folder and attach the file to this chat. Download is starting.';
 /** One line of authored text, so a refusal can carry the site, account or next step. */
 const failureLine = z.string().regex(/^.{1,1000}$/);
@@ -92,7 +94,10 @@ const browserFailureReasonSchema = z.union([
 export const toolFailureDetailSchema = z.union([
  z.literal([...Object.values(toolFailureDetails), browserDownloadMessage, 'Image source blocked by outbound policy',
   'The ad account is halted.', 'A halt is pending for the ad account.',
-  'Campaign account halted before any write was sent']),
+  'Campaign account halted before any write was sent',
+  'Address belongs to another contact. Merge the contacts if they are the same person.',
+  'This contact already has that address. Use om_contacts_remove_address to remove the old one.',
+  'Saved address has already changed']),
  z.templateLiteral([
   z.string().regex(/^(?=.{1,160}$)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]{1,6}\])*$/),
   ': ',
@@ -101,8 +106,10 @@ export const toolFailureDetailSchema = z.union([
  ]),
  studioToolFailureReasonSchema,
  browserFailureReasonSchema,
+ z.templateLiteral([`${toolFailureDetails.platform_refused} `, failureLine]),
  z.templateLiteral(['Missing: ', campaignMissingItemSchema, missingCampaignFields]),
  z.templateLiteral(['"', z.string().regex(/^[A-Za-z0-9/_-]{1,120}$/), studioToolFailureText.page]),
+ z.templateLiteral([`${unsentRequestDetail} `, failureLine]),
 ]);
 
 export const toolResultPayloadSchema = z.strictObject({
@@ -166,13 +173,17 @@ export const reportedUsageSchema = z.strictObject({ inputTokens: z.number().int(
 /** Producers redact diagnostics before attaching them to a terminal event. */
 export const assistantFailureDetailMaxChars = 500;
 export const assistantFailureDetailSchema = z.string().trim().min(1).max(assistantFailureDetailMaxChars);
+/** Why the AI service itself refused a run, in Jini's `classifyAgentServiceFailure` names. */
+export const serviceFailureSchema = z.enum(['AGENT_AUTH_REQUIRED', 'RATE_LIMITED', 'UPSTREAM_UNAVAILABLE']);
+export type ServiceFailure = z.infer<typeof serviceFailureSchema>;
 export const modelFailureSchema = z.strictObject({
+ category: serviceFailureSchema.optional(),
  code: z.literal('unavailable'), detail: assistantFailureDetailSchema.optional(), usage: reportedUsageSchema.optional(),
 });
 
  /** Closed categories with optional redacted diagnostics for the owner. */
 export const cliFailureSchema = z.strictObject({ code: z.literal('unavailable'), category: z.enum([
- 'missing_executable', 'login_required', 'unsupported_policy', 'unsupported_model', 'bridge_failed', 'timeout', 'cancelled', 'cli_failed',
+ 'missing_executable', 'login_required', 'unsupported_policy', 'unsupported_model', 'bridge_failed', 'timeout', 'cancelled', 'cli_failed', ...serviceFailureSchema.options,
 ]), detail: assistantFailureDetailSchema.optional(), usage: reportedUsageSchema.optional() });
 export type CliFailure = z.infer<typeof cliFailureSchema>;
 

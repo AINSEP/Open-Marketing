@@ -55,4 +55,3 @@ it('stops itself when a browser launcher goes away, and never in the desktop app
     off();
     expect(events.listenerCount('disconnect')).toBe(0);
 });
-

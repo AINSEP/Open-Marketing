@@ -4,6 +4,7 @@ import { formatTimestamp } from '@jini-ai/core/text';
 import { recentEventsSchema } from '@open-marketing/contracts';
 import type { CaptureEvent } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
+import { timeoutReason } from '../../shared/api/index.js';
 
 /** One bounded snapshot and manual Refresh; cleanup ignores late data. No polling or retry. */
 export function useEvents(required: { api: StudioApiPort; runtime: StudioRuntime }) {
@@ -13,7 +14,7 @@ export function useEvents(required: { api: StudioApiPort; runtime: StudioRuntime
   const [status, setStatus] = useState('Loading local events…');
   useEffect(() => {
     const controller = required.runtime.abort();
-    const handle = required.runtime.timers.schedule({ delayMs: 15000, callback: () => { controller.abort(); setStatus('Local events unavailable'); } });
+    const handle = required.runtime.timers.schedule({ delayMs: 15000, callback: () => { controller.abort(timeoutReason()); setStatus('Local events unavailable'); } });
     const load = async (): Promise<void> => {
       try {
         const result = await required.api.recentEvents?.({ signal: controller.signal });

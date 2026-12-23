@@ -1,5 +1,5 @@
 /** Written-only Cloud suite: structural HTTP host and real Jini SDK listener, no CLI inference. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { startMcpHttpToolServer } from '@jini-ai/mcp';
 import { postGuardName } from '@open-marketing/contracts';
 import type { AgentPluginUsageItem, ToolDescriptor } from '@open-marketing/contracts';
@@ -11,6 +11,26 @@ import { cliRequest } from './support/cli.js';
 const descriptor: ToolDescriptor = { name: 'execute_delegated_tool', description: 'Execute through OM policy', effects: ['write'], inputSchema: {
  type: 'object', properties: { toolId: { type: 'string' }, input: { type: 'object' } }, required: ['toolId', 'input'], additionalProperties: false,
 } };
+/** One MCP client on the run's listener. Each keeps its own session, as a CLI and its helper agent do. */
+function mcpClient(required: { endpoint: { url: string; token: string }; signal: AbortSignal }) {
+ let session: string | undefined; let rpcId = 0;
+ async function send(message: { method: string; params?: unknown; id?: number }) {
+  const response = await fetch(required.endpoint.url, { method: 'POST', headers: { authorization: 'Bearer ' + required.endpoint.token,
+   'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(session ? { 'mcp-session-id': session } : {}) },
+   body: JSON.stringify({ jsonrpc: '2.0', ...message }), signal: required.signal });
+  session = response.headers.get('mcp-session-id') ?? session;
+  const text = await response.text();
+  const data = text.startsWith('event:') || text.startsWith('data:') ? text.split('\n').find(line => line.startsWith('data:'))?.slice(5).trim() : text;
+  return { status: response.status, body: data ? JSON.parse(data) : null };
+ }
+ const rpc = (input: { method: string; params: unknown }) => send({ id: ++rpcId, ...input });
+ async function connect(input: { name: string }) {
+  const initialized = await rpc({ method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: input.name, version: '1' } } });
+  expect(initialized.status).toBe(200);
+  expect((await send({ method: 'notifications/initialized' })).status).toBe(202);
+ }
+ return { rpc, connect, session: () => session };
+}
 /** Structural transport calls Jini's declared handler; the real adapter exercises the SDK over loopback. */
 async function bridgeFixture(required: { adapter: 'structural' | 'http'; tools?: readonly ToolDescriptor[]; pending?: boolean; cancelled?: boolean; plugin?: boolean; excluded?: boolean }) {
  const controller = new AbortController(); const answer = Promise.withResolvers<void>(); const waiting = Promise.withResolvers<void>();
@@ -23,12 +43,12 @@ async function bridgeFixture(required: { adapter: 'structural' | 'http'; tools?:
   deadline: () => ({ signal: controller.signal, dispose() {} }), load: async () => { throw new Error('Unused'); }, publish: async () => ({ ok: true, value: undefined }),
   async executeTool({ call }) { calls.push(call); return { ok: true, value: required.pending ? { status: 'pending', operationId: call.operationId } : { status: 'completed', output: required.plugin
    ? { source: { id: 'guidance', name: 'Guidance', kind: 'agent-plugin' }, instructions: 'Private instruction' } : card.arguments } }; },
-  readCard: async () => ({ ok: true, value: card }),
+  readCard: async ({ operationId }) => ({ ok: true, value: { ...card, operationId } }),
   async wait(input) { waiting.resolve(); await Promise.race([answer.promise, new Promise<void>(resolve => input.signal.addEventListener('abort', () => resolve(), { once: true }))]); },
-  operation: async () => ({ ok: true, value: required.cancelled ? { status: 'cancelled', operationId: card.operationId } : { status: 'completed', operationId: card.operationId, output: { receipt: 'authoritative-OM' } } }),
+  operation: async ({ operationId }) => ({ ok: true, value: required.cancelled ? { status: 'cancelled', operationId } : { status: 'completed', operationId, output: { receipt: 'authoritative-OM' } } }),
  };
  let table: Parameters<typeof startMcpHttpToolServer>[0]['tools'] = [];
- let closed = 0; let session: string | undefined; let rpcId = 0;
+ let closed = 0;
  const structuralHost: typeof startMcpHttpToolServer = async input => {
   table = input.tools;
   return { url: 'http://127.0.0.1:39999/mcp', token: 'endpoint-capability', async close() { closed++; } };
@@ -41,28 +61,14 @@ async function bridgeFixture(required: { adapter: 'structural' | 'http'; tools?:
    deps: { client, clock: { now: () => 1000 }, ids: { next: () => 'operation-' + ++id } },
    isActive: () => !controller.signal.aborted && !input.signal?.aborted, emit: event => events.push(event), pluginUsed: plugin => delivered.push(plugin) }),
  });
- async function rpc(input: { method: string; params: unknown }) {
-  const response = await fetch(endpoint.url, { method: 'POST', headers: { authorization: 'Bearer ' + endpoint.token,
-   'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(session ? { 'mcp-session-id': session } : {}) },
-   body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, ...input }), signal: controller.signal });
-  session = response.headers.get('mcp-session-id') ?? session;
-  const text = await response.text();
-  const data = text.startsWith('event:') || text.startsWith('data:') ? text.split('\n').find(line => line.startsWith('data:'))?.slice(5).trim() : text;
-  return { status: response.status, body: data ? JSON.parse(data) : null };
- }
- if (required.adapter === 'http') {
-  const initialized = await rpc({ method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'offline-test', version: '1' } } });
-  expect(initialized.status).toBe(200);
-  const notified = await fetch(endpoint.url, { method: 'POST', headers: { authorization: 'Bearer ' + endpoint.token,
-   'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(session ? { 'mcp-session-id': session } : {}) },
-   body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), signal: controller.signal });
-  expect(notified.status).toBe(202);
- }
+ const main = mcpClient({ endpoint, signal: controller.signal });
+ const rpc = main.rpc;
+ if (required.adapter === 'http') await main.connect({ name: 'offline-test' });
  async function invoke(input: Record<string, unknown>) {
   if (required.adapter === 'http') return (await rpc({ method: 'tools/call', params: { name: descriptor.name, arguments: input } })).body.result;
   return table[0].handler({ args: input, ctx: { baseUrl: 'http://127.0.0.1', fetchImpl: fetch, signal: controller.signal } });
  }
- return { endpoint, controller, answer, waiting: waiting.promise, calls, card, events, delivered, invoke, rpc,
+ return { endpoint, controller, answer, waiting: waiting.promise, calls, card, events, delivered, invoke, rpc, session: main.session,
   async close() { controller.abort(); answer.resolve(); await endpoint.close({}); }, closed: () => closed };
 }
 for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP bridge / ' + adapter, () => {
@@ -215,23 +221,31 @@ it('aborts every in-flight request when the run itself is canceled', async () =>
  } finally { await endpoint.close({}); }
 });
 
-it('serves a helper agent as a second client while the main one keeps its session', async () => {
- const f = await bridgeFixture({ adapter: 'http' });
- const headers = { authorization: 'Bearer ' + f.endpoint.token, 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
- const send = ({ message, session }: { message: object; session?: string }) => fetch(f.endpoint.url, { method: 'POST',
-  headers: { ...headers, ...(session ? { 'mcp-session-id': session } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', ...message }) });
+it('gives a helper agent on the same run the same tools and approval cards as the main client', async () => {
+ const f = await bridgeFixture({ adapter: 'http', pending: true });
+ const helper = mcpClient({ endpoint: f.endpoint, signal: f.controller.signal });
  try {
-  const started = await send({ message: { id: 1, method: 'initialize',
-   params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'helper', version: '1' } } } });
-  expect(started.status).toBe(200);
-  const session = started.headers.get('mcp-session-id') ?? undefined;
-  await started.text();
-  expect(session).toBeTruthy();
-  expect((await send({ session, message: { method: 'notifications/initialized' } })).status).toBe(202);
-  const called = await send({ session, message: { id: 2, method: 'tools/call', params: { name: descriptor.name, arguments: { toolId: 'from-helper', input: {} } } } });
-  expect(called.status).toBe(200);
-  await called.text();
-  await f.invoke({ toolId: 'from-main', input: {} });
+  await helper.connect({ name: 'helper' });
+  expect(helper.session()).toBeTruthy();
+  expect(helper.session()).not.toBe(f.session());
+  const listed = await helper.rpc({ method: 'tools/list', params: {} });
+  expect(listed.body.result.tools).toContainEqual(expect.objectContaining({ name: descriptor.name }));
+  expect((await f.rpc({ method: 'tools/list', params: {} })).body.result).toEqual(listed.body.result);
+  let settled = 0;
+  const helperWork = helper.rpc({ method: 'tools/call', params: { name: descriptor.name, arguments: { toolId: 'from-helper', input: {} } } })
+   .then(reply => { settled++; return reply.body.result; });
+  await f.waiting;
+  const mainWork = f.invoke({ toolId: 'from-main', input: {} }).then(result => { settled++; return result; });
+  const operations = ['operation-1', 'operation-2'];
+  await vi.waitFor(() => expect(f.events).toEqual(expect.arrayContaining(operations.map(operationId =>
+   ({ kind: 'tool_requested', payload: { type: 'confirmation', card: { ...f.card, operationId } } })))));
+  expect(settled).toBe(0);
+  f.answer.resolve();
+  for (const result of await Promise.all([helperWork, mainWork])) {
+   expect(result).toMatchObject({ content: [{ type: 'text', text: '{"receipt":"authoritative-OM"}' }] });
+  }
+  expect(f.events).toEqual(expect.arrayContaining(operations.map(operationId =>
+   ({ kind: 'tool_result', payload: { type: 'confirmation_resolved', cardId: f.card.cardId, operationId, status: 'completed' } }))));
   expect(f.calls).toEqual([
    { name: descriptor.name, operationId: 'operation-1', input: { toolId: 'from-helper', input: {} } },
    { name: descriptor.name, operationId: 'operation-2', input: { toolId: 'from-main', input: {} } },

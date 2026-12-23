@@ -11,6 +11,7 @@ const fixtures = [
     { kind: 'error', name: 'approval.invalid_card', at: 1, errorCode: 'invalid_card' },
     { kind: 'error', name: 'approval.submit_failed', at: 1, ...card, ...trace, errorCode: 'timeout' },
     { kind: 'error', name: 'studio.render_crash', at: 1, screen: 'settings', errorCode: 'render_crash' },
+    { kind: 'error', name: 'studio.uncaught_error', at: 1, screen: 'settings', errorCode: 'unhandled_rejection', errorName: 'TypeError', location: 'index-a1.js:4:9' },
     { kind: 'trace', name: 'approval.submit', at: 1, ...trace, outcome: 'recorded' },
 ];
 it.each(fixtures)('accepts $name and rejects undeclared data', event => {

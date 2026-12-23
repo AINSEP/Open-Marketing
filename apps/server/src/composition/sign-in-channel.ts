@@ -22,4 +22,3 @@ export function stopWithLauncher({ events, launcher, stop }: { events: Pick<Node
     events.on('disconnect', stop);
     return () => { events.off('disconnect', stop); };
 }
-

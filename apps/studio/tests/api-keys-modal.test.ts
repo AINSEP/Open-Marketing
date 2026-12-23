@@ -146,7 +146,8 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
     expect(modal.getByRole('link', { name: 'Open Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
 
     const input = modal.getByLabelText<HTMLInputElement>('Access key');
-    const save = modal.getByRole('button', { name: 'Save' });
+    const save = modal.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+    expect(save.disabled).toBe(true);
     expect(input.type).toBe('password');
     const reveal = modal.getByRole('button', { name: 'Show Access key' });
     expect(reveal.parentElement).toBe(input.parentElement);
@@ -350,7 +351,7 @@ it('closes dashboard API setup without opening chat settings', async () => {
   } finally { host.dispose(); }
 });
 
-it('shows a coded failure for a named plugin while its sibling status is still loading', async () => {
+it('shows a plain failure for a named plugin while its sibling status is still loading', async () => {
   const host = testStudio();
   stubNativeDialog();
   const addons = host.props.api.addons!;
@@ -374,13 +375,16 @@ it('shows a coded failure for a named plugin while its sibling status is still l
     await dialog.findByText('Credential status could not be loaded.');
     const failedRow = dialog.getByRole('heading', { name: 'Failed account' }).closest('li')!;
     expect(within(failedRow).getByText('Credential status could not be loaded.')).toBeTruthy();
-    expect(within(failedRow).getByText('forbidden')).toBeTruthy();
+    expect(within(failedRow).queryByText('forbidden')).toBeNull();
     expect(failedRow.hasAttribute('aria-busy')).toBe(false);
     expect(failedRow.textContent).not.toContain('Internal fixture details');
     expect(dialog.getByRole('heading', { name: 'Later account' }).closest('li')?.getAttribute('aria-busy')).toBe('true');
 
     await act(async () => slow.resolve());
-    expect((await dialog.findByLabelText('Access key')).closest('li')?.textContent).toContain('Later account');
+    const key = await dialog.findByLabelText('Access key');
+    expect(key.closest('li')?.textContent).toContain('Later account');
+    // Save waits only for something typed, never for the sibling that failed.
+    fireEvent.change(key, { target: { value: 'fixture-key' } });
     expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Save' }).matches(':disabled')).toBe(false);
     expect(dialog.getByRole('heading', { name: 'Failed account' }).closest('li')).toBe(failedRow);
     expect(dialog.queryByText('API keys could not be loaded.')).toBeNull();

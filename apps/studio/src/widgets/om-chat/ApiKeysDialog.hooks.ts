@@ -4,14 +4,15 @@ import { MIN_PLAUSIBLE_API_KEY_LENGTH } from '@jini-ai/ui';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import type { AddonSummary } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
-import { cardFields, readCardForm } from '../../shared/integrations/credential-form.js';
-import { compareRows, readKeysCatalog, refreshKeyStatus, saveKey } from './api-keys.rules.js';
+import { cardFields, readCardForm } from '../../entities/integrations/index.js';
+import { compareRows, readKeysCatalog, refreshKeyStatus, saveKey, settleKeysRow } from './api-keys.rules.js';
 import type { KeyCard, KeysApi, KeysRow, KeysRowFailure, KeysRowResult } from './api-keys.rules.js';
 
 export type UpdateKey = (row: KeyCard) => void;
+export type FailedKeysRow = KeysRowFailure & { retry(): void };
 export type KeysHost = { api: StudioApiPort; runtime: StudioRuntime };
 type Catalog = { rows: KeysRow[]; failures: KeysRowFailure[]; pending: AddonSummary[]; message: string };
-const loadFailure = 'API keys could not be loaded.';
+export const loadFailure = 'API keys could not be loaded.';
 const loadingCatalog: Catalog = { rows: [], failures: [], pending: [], message: 'Loading API keys…' };
 
 /** Catalog metadata renders first; each status read then settles its row in place. */
@@ -28,11 +29,19 @@ function finishedCatalog(current: Catalog, { complete }: { complete: boolean }):
   return { ...current, pending: [], message };
 }
 
+/** A failed row waits in place of its error while it is read again. Reading changes nothing, so it is safe to repeat. */
+function catalogRetryingRow(current: Catalog, { plugin }: { plugin: AddonSummary }): Catalog {
+  return { ...current, failures: current.failures.filter(item => item.plugin.id !== plugin.id), pending: [...current.pending, plugin] };
+}
+
 export function useApiKeysDialog(required: KeysHost & { close(): void }) {
   const modal = useNativeDialog({ open: true, title: '', onClose: required.close, className: 'om-keys-dialog', agentHandle: false });
   const [catalog, setCatalog] = useState<Catalog>(loadingCatalog);
+  const [attempt, setAttempt] = useState(0);
+  const open = useRef<AbortSignal | null>(null);
   useEffect(() => {
     const active = required.runtime.abort();
+    open.current = active.signal;
     const addons = required.api.addons;
     if (!addons) { setCatalog({ ...loadingCatalog, message: loadFailure }); return; }
     setCatalog(loadingCatalog);
@@ -49,7 +58,16 @@ export function useApiKeysDialog(required: KeysHost & { close(): void }) {
       },
     }).then(() => finish({ complete: true }), () => finish({ complete: false }));
     return () => active.abort();
-  }, [required.api, required.runtime]);
+  }, [required.api, required.runtime, attempt]);
+  const reload = () => setAttempt(current => current + 1);
+  const retryRow = async (plugin: AddonSummary) => {
+    const addons = required.api.addons;
+    const signal = open.current;
+    if (!addons || !signal) return;
+    setCatalog(current => catalogRetryingRow(current, { plugin }));
+    const result = await settleKeysRow({ addons, signal, plugin });
+    if (!signal.aborted) setCatalog(current => catalogAfterRow(current, { plugin, result }));
+  };
   const keyDown = (event: KeyboardEvent<HTMLDialogElement>): void => {
     if (event.key !== 'Tab' || event.defaultPrevented) return;
     const elements = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:enabled, input:enabled, a[href], summary, select:enabled, textarea:enabled'))
@@ -63,7 +81,8 @@ export function useApiKeysDialog(required: KeysHost & { close(): void }) {
     ...current, rows: current.rows.map(row => row.plugin.id === updated.card.pluginId
       ? { ...row, cards: row.cards.map(item => item.card.target === updated.card.target ? updated : item) } : row).sort(compareRows),
   }));
-  return { ...modal, keyDown, update, ...catalog };
+  const failures: FailedKeysRow[] = catalog.failures.map(failure => ({ ...failure, retry: () => { void retryRow(failure.plugin); } }));
+  return { ...modal, keyDown, update, reload, ...catalog, failures };
 }
 
 export function useKeyForm(required: KeysHost & { addons: KeysApi; row: KeyCard; update: UpdateKey }) {

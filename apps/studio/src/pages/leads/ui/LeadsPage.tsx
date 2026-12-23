@@ -64,7 +64,7 @@ function LeadRow(props: LeadRowProps) {
       {lead.manual && !lead.tags?.includes(lead.manual.source) && <span className="lead-chip">{lead.manual.source}</span>}
       {props.tagLinks.map(renderTag)}
       {lead.attribution.campaign && <span className="lead-chip lead-chip-campaign">{t('Campaign-attributed')}</span>}
-      {enquiry && !lead.erased && !lead.attribution.campaign && <span className="lead-chip">{t('No ad click found for this contact')}</span>}
+      {enquiry && !lead.attribution.campaign && <span className="lead-chip">{t('No ad click found for this contact')}</span>}
       {consent && <span className="lead-chip">{consent}</span>}
     </span>
     <span className="lead-stage">

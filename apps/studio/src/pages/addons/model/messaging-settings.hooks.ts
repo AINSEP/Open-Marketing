@@ -7,6 +7,7 @@ const labels: Readonly<Record<string, string>> = { sms: 'SMS', whatsapp: 'WhatsA
 
 export function useMessagingSenders(host: IntegrationsPageProps) {
   const [result, setResult] = useState<Awaited<ReturnType<typeof readMessageConnections>> | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const active = host.runtime.abort();
     setResult(null);
@@ -14,8 +15,9 @@ export function useMessagingSenders(host: IntegrationsPageProps) {
       if (!active.signal.aborted) setResult(value);
     });
     return () => active.abort();
-  }, [host.api, host.runtime]);
-  return { loading: result === null, error: result?.ok === false, senders: result?.ok ? result.value : [] };
+  }, [host.api, host.runtime, attempt]);
+  const retry = () => setAttempt(current => current + 1);
+  return { retry, loading: result === null, error: result?.ok === false, senders: result?.ok ? result.value : [] };
 }
 
 export function useMessagingSender(sender: MessageConnection) {

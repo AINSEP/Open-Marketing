@@ -154,7 +154,23 @@ describe('native resume', () => {
    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
    await f.finish({ runId: f.request.runId + ':fresh', code: 2 }); await f.ended;
    expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed',
-    detail: 'Saved thread unavailable' } });
+    detail: 'error (cli_failed): Saved thread unavailable' } });
+  } finally { await f.close(); }
+ });
+
+ it('shows the fresh retry\'s classified failure instead of the quiet resume error', async () => {
+  const f = await cliFixture({ adapter: 'structural' });
+  try {
+   Object.assign(f.context, { cliSession: await priorSession() });
+   await f.runtime.startRun(f.request); await f.entered;
+   await f.emitNative({ event: 'error', data: { message: 'Saved thread unavailable' } });
+   await f.finish({ code: 1 });
+   await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+   const runId = f.request.runId + ':fresh';
+   await f.lifecycle.emit({ runId, input: { event: 'error', data: { message: 'Free usage limit reached' } } });
+   await f.finish({ runId, code: 1 }); await f.ended;
+   expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'RATE_LIMITED',
+    detail: expect.stringContaining('Free usage limit reached') } });
   } finally { await f.close(); }
  });
 

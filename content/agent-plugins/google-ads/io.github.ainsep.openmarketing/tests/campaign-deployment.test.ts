@@ -516,13 +516,15 @@ test("refuses an optimized deployment when the resolved account timezone changes
   assert.deepEqual(f.checkpoints, []);
 });
 
-for (const fault of ["http", "partialFailure", "malformed"] as const) {
+for (const fault of ["http", "server", "timeout", "partialFailure", "malformed"] as const) {
   test(`validate ${fault} response fails without exposing credential or vendor text`, async () => {
     const f = hostedDeploymentFixture(); const token = "fixture-validation-token-never-real";
     const fetch = f.required.dependencies.fetch;
     const faulting: typeof fetch = async (url, init) => {
       if (!JSON.parse(String(init?.body)).validateOnly) return fetch(url, init);
       if (fault === "http") return Response.json({ error: { message: token } }, { status: 400 });
+      if (fault === "server") return Response.json({ error: { message: token } }, { status: 503 });
+      if (fault === "timeout") throw new Error(token);
       return Response.json(fault === "partialFailure" ? { partialFailureError: { message: token } } : [token]);
     };
     const dependencies = { ...f.required.dependencies,
@@ -532,6 +534,8 @@ for (const fault of ["http", "partialFailure", "malformed"] as const) {
     const result = await createCapabilities(dependencies)["campaign.validate.v1"]({ context: f.required.context,
       connection: { connectionId: f.required.connectionId, accountId: f.required.accountId }, input: { operationId: f.required.operationId, plan } });
     assert.equal(result.ok, false); assert.equal(JSON.stringify(result).includes(token), false);
+    // Only a definite refusal may be reported as having created nothing.
+    assert.equal(!result.ok && result.error.reason === "platform_refused", fault === "http");
     assert.equal(f.writes(), 0); assert.deepEqual(f.checkpoints, []);
   });
 }

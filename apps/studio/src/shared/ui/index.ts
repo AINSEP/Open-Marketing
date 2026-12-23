@@ -8,3 +8,4 @@ export type { ModePreference, AdminThemeId, AppearanceHost } from "./appearance.
 export { sharedUiDictionaries } from './list-filter-i18n.js';
 export { pageTabHandle } from './page-tab-handles.js';
 export { PluginLogo } from './PluginLogo.js';
+export { DialogClose } from './DialogClose.js';

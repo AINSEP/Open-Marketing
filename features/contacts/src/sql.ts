@@ -2,13 +2,19 @@ import { z } from "zod";
 import { epochSchema, idSchema, parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, Outcome, ServiceContext, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { ContactRepoPort } from "./ports.js";
-import type { Identifier, Subject, SubjectPage } from "./types.js";
-import { boundary, canonicalPair, failure, findSchema, getSchema, identifierSchema, listSchema, mergeSchema, purgeSchema, stableKind, storedIdentifiersSchema, subjectSchema, timezoneSchema, validateWrite } from "./rules.js";
+import type { Identifier, RetainedDigest, Subject, SubjectPage } from "./types.js";
+import { boundary, canonicalIdsSchema, canonicalPair, failure, findSchema, getSchema, identifierSchema, listSchema, mergeSchema, purgeSchema, retainedDigestsSchema, stableKind, storedIdentifiersSchema, subjectSchema, timezoneSchema, validateWrite } from "./rules.js";
 
 type Context = CallContext | ServiceContext;
 type Loaded = { subject: Subject; erased: boolean };
 const rowSchema = z.strictObject({ subject_id: idSchema, created_at: epochSchema, creation_order: epochSchema, merged_into: idSchema.nullable(), timezone: timezoneSchema.nullable(), erased: z.union([z.literal(0), z.literal(1)]) });
 const identifierColumns = "identifier_id AS identifierId, subject_id AS subjectId, kind, normalized_value AS normalizedValue, normalization_version AS normalizationVersion, identifier_digest AS identifierDigest, key_version AS keyVersion";
+const rootRowSchema = z.strictObject({ startId: idSchema, rootId: idSchema.nullable() });
+const rootsSql = `WITH RECURSIVE chain(start_id, subject_id, merged_into, hops) AS (
+  SELECT subject_id, subject_id, merged_into, 1 FROM contact_subject WHERE owner_id=$1 AND workspace_id=$2 AND subject_id IN (SELECT value FROM json_each($3))
+  UNION ALL SELECT chain.start_id, parent.subject_id, parent.merged_into, chain.hops + 1 FROM chain JOIN contact_subject parent
+    ON parent.owner_id=$1 AND parent.workspace_id=$2 AND parent.subject_id=chain.merged_into WHERE chain.hops < 100
+) SELECT start_id AS startId, MAX(CASE WHEN merged_into IS NULL THEN subject_id END) AS rootId FROM chain GROUP BY start_id`;
 const treeSql = `WITH RECURSIVE members(subject_id) AS (
   SELECT subject_id FROM contact_subject WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3
   UNION SELECT child.subject_id FROM contact_subject child JOIN members ON child.merged_into=members.subject_id
@@ -52,6 +58,16 @@ export function createSqlContactRepo(required: { uow: UnitOfWork }): ContactRepo
       if (!parsed.ok) return parsed;
       return sqlCall({ uow: required.uow, work: async ({ session }) => readIdentifiers({ session, input: parsed.value }) }, options);
     },
+    async retainedDigests(input, options) {
+      const parsed = parseBoundary({ schema: getSchema, input });
+      if (!parsed.ok) return parsed;
+      return sqlCall({ uow: required.uow, work: async ({ session }) => readDigests({ session, input: parsed.value }) }, options);
+    },
+    async canonicalIds(input, options) {
+      const parsed = parseBoundary({ schema: canonicalIdsSchema, input });
+      if (!parsed.ok) return parsed;
+      return sqlCall({ uow: required.uow, work: async ({ session }) => readRoots({ session, input: parsed.value }) }, options);
+    },
     async purgeIdentifiers(input, options) {
       const parsed = parseBoundary({ schema: purgeSchema, input });
       if (!parsed.ok) return parsed;
@@ -84,10 +100,35 @@ async function readIdentifiers(required: { session: SqlSession; input: Parameter
   if (!loaded.ok) return loaded;
   if (!loaded.value) return failure({ code: "unavailable", message: "Subject not found" });
   if (loaded.value.erased) return failure({ code: "forbidden", message: "Subject erased" });
-  const rows = await session.query({ text: `SELECT ${identifierColumns} FROM contact_identifier WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3 LIMIT 1001`, values: [...scopeValues(input), loaded.value.subject.subjectId] });
+  const rows = await session.query({ text: `SELECT ${identifierColumns} FROM contact_identifier WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3 AND normalized_value IS NOT NULL LIMIT 1001`, values: [...scopeValues(input), loaded.value.subject.subjectId] });
   const identifiers = storedIdentifiersSchema.safeParse(rows.rows);
   if (!identifiers.success) return failure({ code: "unavailable", message: "Invalid stored identifiers" });
   return { ok: true, value: identifiers.data };
+}
+
+async function readDigests(required: { session: SqlSession; input: Parameters<ContactRepoPort["retainedDigests"]>[0] }): Promise<Outcome<readonly RetainedDigest[]>> {
+  const { session, input } = required;
+  const loaded = await loadRoot({ session, ...input });
+  if (!loaded.ok) return loaded;
+  if (!loaded.value) return failure({ code: "unavailable", message: "Subject not found" });
+  const rows = await session.query({ text: "SELECT kind, identifier_digest AS identifierDigest, key_version AS keyVersion FROM contact_identifier WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3 LIMIT 1001", values: [...scopeValues(input), loaded.value.subject.subjectId] });
+  const digests = retainedDigestsSchema.safeParse(rows.rows);
+  if (!digests.success) return failure({ code: "unavailable", message: "Invalid stored identifiers" });
+  return { ok: true, value: digests.data };
+}
+
+/** One query walks every requested merge chain. A chain with no surviving end is corrupt. @complexity <=100 hops per ID. */
+async function readRoots(required: { session: SqlSession; input: Parameters<ContactRepoPort["canonicalIds"]>[0] }): Promise<Outcome<ReadonlyMap<string, string>>> {
+  const { session, input } = required;
+  const result = await session.query({ text: rootsSql, values: [...scopeValues(input), JSON.stringify(input.subjectIds)] });
+  const roots = new Map(input.subjectIds.map(id => [id, id]));
+  for (const raw of result.rows) {
+    const row = rootRowSchema.safeParse(raw);
+    if (!row.success) return failure({ code: "unavailable", message: "Invalid stored subject" });
+    if (!row.data.rootId) return failure({ code: "conflict", message: "Invalid merge chain" });
+    roots.set(row.data.startId, row.data.rootId);
+  }
+  return { ok: true, value: roots };
 }
 
 /** Driver errors are redacted outside the transaction, so partial writes roll back first. */
@@ -144,10 +185,14 @@ async function write(required: { session: SqlSession; input: Parameters<ContactR
   if (!previous.ok) return previous;
   const writable = checkWritable({ loaded: previous.value, subject: input.subject });
   if (!writable.ok) return writable;
+  if (input.retire) {
+    const retired = await retireAddresses({ session, input, retire: input.retire });
+    if (!retired.ok) return retired;
+  }
   const values = [...scopeValues(input), input.subject.subjectId];
   if (!previous.value) {
     await session.query({ text: "INSERT INTO contact_subject(owner_id,workspace_id,subject_id,created_at,timezone) VALUES($1,$2,$3,$4,$5)", values: [...values, input.subject.createdAt, input.subject.timezone ?? null] });
-  } else {
+  } else if (!input.retire) {
     await session.query({ text: "UPDATE contact_subject SET timezone=$4 WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3", values: [...values, input.subject.timezone ?? previous.value.subject.timezone ?? null] });
   }
   const attached = await attach({ session, input });
@@ -157,6 +202,20 @@ async function write(required: { session: SqlSession; input: Parameters<ContactR
   if (!loaded.value) return failure({ code: "unavailable", message: "Subject write unavailable" });
   return { ok: true, value: loaded.value.subject };
 }
+/** Retire only a currently saved address. A stale edit fails before attaching a second replacement. */
+async function retireAddresses(required: { session: SqlSession; input: Parameters<ContactRepoPort["upsert"]>[0]; retire: NonNullable<Parameters<ContactRepoPort["upsert"]>[0]["retire"]> }): Promise<Outcome<void>> {
+  const { session, input, retire } = required;
+  const result = await session.query({
+    text: `UPDATE contact_identifier SET normalized_value=NULL
+      WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3 AND kind=$4
+      AND normalized_value IS NOT NULL AND identifier_digest IN (SELECT value FROM json_each($5))
+      RETURNING identifier_id`,
+    values: [...scopeValues(input), input.subject.subjectId, retire.kind, JSON.stringify(retire.digests)],
+  });
+  return result.rows.length ? { ok: true, value: undefined } : failure({ code: "conflict", message: "Saved address has already changed" });
+}
+
+
 function checkWritable(required: { loaded: Loaded | null; subject: Subject }): Outcome<void> {
   if (required.loaded?.erased) return failure({ code: "forbidden", message: "Subject erased" });
   if (required.loaded && required.loaded.subject.subjectId !== required.subject.subjectId) return failure({ code: "conflict", message: "Cannot update a merged subject" });
@@ -175,11 +234,25 @@ async function attachOne(required: { session: SqlSession; input: Parameters<Cont
   const { input, identifier, session } = required;
   const values = [...scopeValues(input), identifier.identifierId, identifier.subjectId, identifier.kind, identifier.normalizedValue, identifier.normalizationVersion, identifier.identifierDigest, identifier.keyVersion];
   const existing = await session.query({ text: `SELECT ${identifierColumns} FROM contact_identifier WHERE owner_id=$1 AND workspace_id=$2 AND identifier_id=$3`, values: values.slice(0, 3) });
-  if (existing.rows.length) return compareStored({ stored: existing.rows[0], identifier });
-  const duplicate = await session.query({ text: "SELECT identifier_id FROM contact_identifier WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3 AND kind=$4 AND identifier_digest=$5", values: [...scopeValues(input), identifier.subjectId, identifier.kind, identifier.identifierDigest] });
-  if (duplicate.rows.length) return { ok: true, value: undefined };
+  if (existing.rows.length) return restoreExisting({ session, input, stored: existing.rows[0], identifier });
+  const matching = [...scopeValues(input), identifier.subjectId, identifier.kind, identifier.identifierDigest];
+  const duplicate = await session.query({ text: "SELECT identifier_id FROM contact_identifier WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3 AND kind=$4 AND identifier_digest=$5", values: matching });
+  if (duplicate.rows.length) {
+    await session.query({ text: "UPDATE contact_identifier SET normalized_value=$6 WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3 AND kind=$4 AND identifier_digest=$5 AND normalized_value IS NULL", values: [...matching, identifier.normalizedValue] });
+    return { ok: true, value: undefined };
+  }
   await session.query({ text: "INSERT INTO contact_identifier(owner_id,workspace_id,identifier_id,subject_id,kind,normalized_value,normalization_version,identifier_digest,key_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", values });
   return { ok: true, value: undefined };
+}
+async function restoreExisting({ session, input, stored, identifier }: {
+  session: SqlSession; input: Parameters<ContactRepoPort["upsert"]>[0]; stored: Record<string, unknown>; identifier: Identifier;
+}): Promise<Outcome<void>> {
+  const retired = stored.normalizedValue === null;
+  const checked = compareStored({ stored: retired ? { ...stored, normalizedValue: identifier.normalizedValue } : stored, identifier });
+  if (!checked.ok || !retired) return checked;
+  await session.query({ text: "UPDATE contact_identifier SET normalized_value=$4 WHERE owner_id=$1 AND workspace_id=$2 AND identifier_id=$3 AND normalized_value IS NULL",
+    values: [...scopeValues(input), identifier.identifierId, identifier.normalizedValue] });
+  return checked;
 }
 function compareStored(required: { stored: unknown; identifier: Identifier }): Outcome<void> {
   const parsed = identifierSchema.safeParse(required.stored);
