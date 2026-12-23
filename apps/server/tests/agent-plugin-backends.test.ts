@@ -659,10 +659,7 @@ function socialVendor(required: { failLinkedIn?: boolean; failRead?: boolean; in
         if (required.loseBudgetWrite && String(init?.body).startsWith('daily_budget=')) throw new Error('Fixture write reply lost');
         const launch = isMeta && required.activation ? activationResponse({ key, rows, init }) : null;
         if (launch) return launch;
-        if (init?.method === 'GET') {
-            if (required.failRead) throw new Error('Fixture read unavailable');
-            return Response.json(rows.get(key) ?? {});
-        }
+        if (init?.method === 'GET') return fixtureRead({ row: rows.get(key) }, { fail: required.failRead });
         if (!isMeta) return linkedInCreate({ key, body: String(init?.body), rows, id: String(++linkedin), fail: required.failLinkedIn });
         const reply = await required.metaReply?.({ step: key });
         if (reply) return reply;
@@ -2498,3 +2495,8 @@ it('hubspot tools reach the fake service with the brokered token and carry the a
         expect(f.fake.state.contacts.size).toBe(2);
     } finally { f.close(); }
 });
+
+function fixtureRead({ row }: { row: unknown }, { fail }: { fail?: unknown } = {}): Response {
+    if (fail) throw new Error('Fixture read unavailable');
+    return Response.json(row ?? {});
+}
