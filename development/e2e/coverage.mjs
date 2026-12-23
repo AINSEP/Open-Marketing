@@ -82,11 +82,12 @@ const tabChecks = {
     await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
     await scope.getByRole('list').first().waitFor();
   },
-  async noSkills({ scope, canvas }) {
-    await scope.getByRole('heading', { name: 'No skills installed', exact: true }).waitFor();
+  // Skills that come with agent plugins are listed outside the tabs, and they replace the empty message.
+  async builtInSkills({ scope, canvas }) {
+    await canvas.getByRole('region', { name: 'Built in', exact: true }).getByRole('listitem').first().waitFor();
+    assert.equal(await canvas.getByRole('heading', { name: 'No skills installed', exact: true }).count(), 0);
     assert.equal(await scope.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
-    await scope.getByRole('button', { name: 'Add a skill', exact: true }).click();
-    await canvas.getByRole('tab', { name: 'Add', selected: true }).waitFor();
+    await mountTab({ scope: canvas, id: 'add' });
   },
   add: ({ scope }) => notEnabled({ target: scope.getByRole('button', { name: 'Install', exact: true }), label: 'Unstaged install' }),
   advanced: ({ scope }) => scope.getByRole('button', { name: 'Refresh mail providers', exact: true }).waitFor(),
