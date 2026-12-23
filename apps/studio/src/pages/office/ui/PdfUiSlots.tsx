@@ -15,7 +15,7 @@ function Glyph({ name, size, className }: { name: string; size?: number; classNa
  */
 function IconButton({ label, icon, ...props }: Omit<ComponentProps<'button'>, 'type'> & { label: string; icon: string }) {
     if (icon.startsWith('sparkling-2-')) return null;
-    return <button {...props} type="button" aria-label={label} title={label}><Glyph name={icon} size={16} /></button>;
+    return <button {...props} className={['om-icon-button', props.className].filter(Boolean).join(' ')} type="button" aria-label={label} title={label}><Glyph name={icon} size={16} /></button>;
 }
 
 /**
