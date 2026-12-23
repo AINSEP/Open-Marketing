@@ -102,7 +102,15 @@ const hierarchyCampaign = { ...campaign, name: 'Fixture Search campaign', advert
   geoTargetTypeSetting: { positiveGeoTargetType: 'PRESENCE', negativeGeoTargetType: 'PRESENCE' },
   networkSettings: { targetGoogleSearch: true, targetPartnerSearchNetwork: false, targetSearchNetwork: false, targetContentNetwork: false },
 };
+const leadForm = { id: '900', resourceName: 'customers/1234567890/assets/900', leadFormAsset: { headline: 'Fixture sign-up form' } };
+const leadSubmission = { id: '906', resourceName: 'customers/1234567890/leadFormSubmissionData/906', asset: leadForm.resourceName,
+  submissionDateTime: '2026-01-05 10:00:00+00:00', leadFormSubmissionFields: [
+    { fieldType: 'FULL_NAME', fieldValue: 'Fixture Lead' }, { fieldType: 'EMAIL', fieldValue: 'google-lead@example.invalid' },
+  ] };
 const googleReads = [
+  [/^SELECT customer\.id, customer\.descriptive_name FROM customer LIMIT 2$/, [{ customer: { ...customer, descriptiveName: 'Fixture Shop' } }]],
+  [/^SELECT asset\.id, asset\.resource_name, asset\.name, asset\.lead_form_asset\.headline FROM asset WHERE asset\.type = 'LEAD_FORM' LIMIT 2501$/, [{ asset: leadForm }]],
+  [/^SELECT lead_form_submission_data\..* FROM lead_form_submission_data WHERE lead_form_submission_data\.asset = 'customers\/1234567890\/assets\/900'$/, [{ leadFormSubmissionData: leadSubmission }]],
   [/^SELECT campaign\.id, campaign\.name FROM campaign WHERE /, [{ campaign: { id: '201', name: 'Fixture Search campaign' } }]],
   [/^SELECT customer\.id, customer\.currency_code, customer\.time_zone(?:, customer\.test_account)? FROM customer(?: LIMIT 2)?$/, [{ customer }]],
   [/^SELECT customer\.id, customer\.remarketing_setting\.google_global_site_tag FROM customer LIMIT 2$/, [
@@ -182,6 +190,7 @@ async function businessPublishFixture({ request }) {
 
 export function configureOAuthAdCoverage({ io, scenario }) {
   const lanes = { '70-oauthads': { providers, answer: adFixture }, '72-google': { providers, answer: adFixture },
+    '91-google': { providers: providers.slice(0, 1), answer: adFixture },
     '92-accounts': { providers, answer: adFixture }, '98-publish': { providers: gbpProviders, answer: businessPublishFixture } };
   const lane = lanes[scenario];
   if (!lane) return;

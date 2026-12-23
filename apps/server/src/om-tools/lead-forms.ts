@@ -8,7 +8,7 @@ export function leadFormDefinitions({ leadForms }: { leadForms?: ReturnType<type
 Use when: You need the form ID before bringing a platform's lead form submissions into the lead inbox.
 Don't use when: You want the forms published by this app — use om_forms_list instead.
 Arguments: The plugin, saved connection and linked ad account.
-Returns: Forms with formId, formName and pageName. complete is false when some pages could not be read or more exist.
+Returns: Forms with formId, formName and the page or account name. complete is false when some pages could not be read or more exist.
 Side effects: None; reads the platform.
 Fails when: The account is not linked or the plugin has no lead forms (forbidden), or the connection lacks lead access on the platform`,
             policy: 'read', preservePrincipal: true, schema: leadFormsAccountSchema,
@@ -19,7 +19,7 @@ Fails when: The account is not linked or the plugin has no lead forms (forbidden
 Use when: People answered a lead form on a connected ad platform and you want them as leads.
 Don't use when: You have a spreadsheet export — use om_leads_import instead.
 Arguments: The plugin, connection, account and formId from om_lead_forms_list. Pass nextCursor as after to continue.
-Returns: added, skipped (already a lead), withoutContact, rejected and nextCursor when more remain. Consent is recorded from the form's own consent boxes.
+Returns: added, skipped (already a lead), withoutContact, rejected and nextCursor when more remain. Consent reflects what the platform reports and is unknown when it supplies no declaration.
 Side effects: Adds leads locally. Nothing is sent, shared or changed on the platform.
 Fails when: The account is not linked or the plugin has no lead forms (forbidden), or the connection lacks lead access on the platform`,
             policy: 'write', sideEffects: 'local-record', schema: leadFormsImportSchema,

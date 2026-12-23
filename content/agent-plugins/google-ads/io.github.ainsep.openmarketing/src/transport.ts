@@ -338,9 +338,16 @@ export async function readAccount(required: { dependencies: ReadDependencies; co
 
 /** One bounded search through the existing transport, preserving cancellation and typed failures. */
 export async function search(required: { dependencies: ReadDependencies; context: CallContext; query: string }, optional?: CallOptions): Promise<ReturnType<typeof metricSearchRows>> {
+  const result = await requestSearch(required, optional);
+  return result.ok ? metricSearchRows({ value: result.value }) : result;
+}
+
+export async function requestSearch(required: { dependencies: ReadDependencies; context: CallContext; query: string; pageToken?: string },
+  optional?: CallOptions): Promise<Outcome<unknown>> {
   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Google read cancelled" });
-  const result = await required.dependencies.transport.request({ method: "search", context: required.context, operationId: required.context.correlationId, body: { query: required.query } });
+  const { query, pageToken } = required;
+  const result = await required.dependencies.transport.request({ method: "search", context: required.context,
+    operationId: required.context.correlationId, body: { query, ...(pageToken ? { pageToken } : {}) } });
   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Google read cancelled" });
-  if (!result.ok) return result;
-  return metricSearchRows({ value: result.value });
+  return result;
 }
