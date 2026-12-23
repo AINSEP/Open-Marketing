@@ -1,4 +1,4 @@
-import { conversationDispositionSchema, conversationMoveSchema } from '@open-marketing/contracts';
+import { conversationDispositionSchema, conversationMoveSchema, conversationSeedSchema } from '@open-marketing/contracts';
 import type { ObservabilityService } from '../observability/service.js';
 import { handleObservabilityRequest } from './observability.js';
 import { matchesRoute } from './route-match.js';
@@ -602,7 +602,7 @@ async function conversationList(required: OwnerInput): Promise<HttpResponse> {
  return respond({ outcome, schema: routes.conversations.schema });
 }
 /** A chat split from another one starts with the earlier excerpts; a plain new chat sends nothing. */
-const newConversationSchema = z.strictObject({ seed: z.strictObject({ title: z.string().trim().min(1).max(200), summary: z.string().min(1).max(60_000) }).optional() });
+const newConversationSchema = z.strictObject({ seed: conversationSeedSchema.optional() });
 async function conversationCreate(required: OwnerInput): Promise<HttpResponse> {
  const body = await requestBody(required);
  const parsed = body.ok ? parseBoundary({ schema: newConversationSchema, input: body.value }) : body;

@@ -300,6 +300,9 @@ export const conversationDispositionSchema = z.enum(['archived', 'trashed']);
 export type ConversationDisposition = z.infer<typeof conversationDispositionSchema>;
 export const conversationMoveSchema = z.strictObject({ conversationId: idSchema.describe('ID of the saved chat to move.'), move: z.enum(['archive', 'restore_archive', 'restore_trash']).describe('Archive the chat or restore it from its current disposition.') });
 export type ConversationMove = z.infer<typeof conversationMoveSchema>;
+/** What a chat split from another one starts with. */
+export const conversationSeedSchema = z.strictObject({ title: z.string().trim().min(1).max(200).describe('Title of the new chat.'),
+ summary: z.string().min(1).max(60_000).describe('Earlier excerpts the new chat starts with.') });
 export const conversationSummarySchema = z.strictObject({ conversationId: idSchema, title: z.string().max(200), createdAt: epochSchema, updatedAt: epochSchema, messageCount: z.number().int().nonnegative().optional() });
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 // Jini SQL chat cursors encode the owner scope and page anchor as an opaque token.
