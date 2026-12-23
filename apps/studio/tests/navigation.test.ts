@@ -135,9 +135,9 @@ it('writes the browser pathname so an assistant navigation survives reload', asy
 });
 
 it('shows Diagnostics at its new address and forwards the old one, keeping the route name', () => {
-  const read = (pathname: string, search = '') => currentRoute({ host: { location: { hash: '', pathname, search } as Location } });
-  expect(read('/diagnostics')).toBe('#observability');
-  expect(read('/observability')).toBe('#observability');
+  const read = ({ pathname, search = '' }: { pathname: string; search?: string }) => currentRoute({ host: { location: { hash: '', pathname, search } as Location } });
+  expect(read({ pathname: '/diagnostics' })).toBe('#observability');
+  expect(read({ pathname: '/observability' })).toBe('#observability');
   expect(routeUrl({ route: '#observability' })).toBe('/diagnostics');
   window.history.replaceState(null, '', '/observability?view=jobs');
   const stop = installCleanRoutes();

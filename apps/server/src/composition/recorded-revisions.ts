@@ -1,8 +1,10 @@
 import { basename, relative, sep } from 'node:path';
+import type { listBundledAgentPluginServers } from '@jini-ai/agent-plugins/connect/new-site-agent-plugin-tokens';
 
-type ListingFilesystem = {
-    readdir(path: string, options: { withFileTypes: true }): Promise<{ name: string }[]>;
-    realpath(path: string): Promise<string>;
+/** The two calls of Jini's file system this view touches. `readdir` borrows Jini's declared listing call:
+ * Node's own overloads cannot type a wrapper. */
+type ListingFilesystem = Pick<typeof import('node:fs/promises'), 'realpath'> & {
+    readdir: Parameters<typeof listBundledAgentPluginServers>[0]['readdir'];
 };
 
 /** A file system that lists only the recorded revision under `<package>/package/sha256`.
@@ -15,7 +17,7 @@ type ListingFilesystem = {
  */
 export function recordedRevisionFilesystem<F extends object>(required: { filesystem: F; workspaceRoot: string; digests: ReadonlyMap<string, string> }): F {
     const filesystem = required.filesystem as F & ListingFilesystem;
-    const readdir = async (path: string, options: { withFileTypes: true }) => {
+    const readdir: ListingFilesystem['readdir'] = async (path, options) => {
         const entries = await filesystem.readdir(path, options);
         if (basename(path) !== 'sha256') return entries;
         const [packageId, folder, algorithm, ...deeper] = relative(await filesystem.realpath(required.workspaceRoot), path).split(sep);
