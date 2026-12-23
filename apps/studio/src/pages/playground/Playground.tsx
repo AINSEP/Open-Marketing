@@ -1,7 +1,7 @@
 import { Button } from '@jini-ai/ui-kit/react';
 import { useT } from '@jini-ai/ui';
 import { aiMissing, usePlaygroundCanvas, usePlaygroundStarter } from './Playground.hooks.js';
-import type { AssistantSettingsStatus } from '../../shared/api/types.js';
+import type { AssistantSettingsStatus } from '@open-marketing/contracts';
 
 /** Freeform assistant canvas: the drawn surfaces live on a board, with page-level actions above it.
  * While the board is empty its one starter drafts a chart request; the toolbar returns once something is drawn. */

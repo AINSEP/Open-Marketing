@@ -59,7 +59,7 @@
       "do": "click",
       "target": {
         "role": "option",
-        "name": "meta-ads / fixture-meta"
+        "name": "Meta Ads"
       }
     },
     {
