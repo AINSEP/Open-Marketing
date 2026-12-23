@@ -125,22 +125,29 @@ it('keeps a changed model tentative until starting a chat with it', async () => 
   expect(setSettings).toHaveBeenCalledOnce();
 });
 
+/** A role query over the whole shell costs close to a second on a busy machine; select fixed elements directly. */
+function element(selector: string) {
+  const found = document.querySelector<HTMLElement>(selector);
+  if (!found) throw new Error(`Missing element ${selector}`);
+  return found;
+}
+
 it('preserves the current draft when the settings write is rejected', async () => {
   const { session, setSettings } = mount({ failSave: true });
-  fireEvent.click(screen.getByRole('link', { name: 'Chat' }));
-  const draft = within(await screen.findByRole('complementary', { name: 'Assistant' })).getByRole('textbox');
+  fireEvent.click(element('a[aria-label="Chat"]'));
+  const draft = within(await waitFor(() => element('#om-chat:not([hidden])'))).getByRole('textbox');
   fireEvent.change(draft, { target: { value: 'Keep this draft' } });
-  fireEvent.click(screen.getByRole('link', { name: 'AI Agents' }));
+  fireEvent.click(element('a[aria-label="AI Agents"]'));
   fireEvent.click(await screen.findByText('Codex CLI', { exact: true }));
   const before = session.getSnapshot().transcriptVersion;
-  fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
+  fireEvent.click(element('[data-agent-element="ai-agents-start-chat"]'));
   expect(await screen.findByText('Assistant selection could not be saved.')).toBeDefined();
   expect(setSettings).toHaveBeenCalledTimes(1);
   expect(session.getSnapshot().transcriptVersion).toBe(before);
   expect(currentRoute().split('?')[0]).toBe('#/ai-agents');
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  fireEvent.click(screen.getByText('Try again'));
   await waitFor(() => expect(setSettings).toHaveBeenCalledTimes(2));
-  fireEvent.click(screen.getByRole('link', { name: 'Chat' }));
+  fireEvent.click(element('a[aria-label="Chat"]'));
   expect(draft).toHaveProperty('value', 'Keep this draft');
 });
 
