@@ -90,8 +90,8 @@ it('shows precise budgets and flight estimates on their own destination across s
     const jpy = 509 + (seed >>> 12) % 320;
     view.rerender(createElement(ApprovalCard, { ...props, card: groupedCard({ card, usd, jpy }) }));
     const [west, east] = launch().getAllByRole('listitem').map(item => item.textContent);
-    expect(west).toBe(`Google AdsAccount display-usWestPaused · non-servingDaily budget: $${(usd / 100).toFixed(2)} · Nominal flight estimate: $${(usd * 2 / 100).toFixed(2)}Ages 23–49Geography: US, excluding CANot vendor-validated`);
-    expect(east).toBe(`Linkedin AdsAccount display-jpEastPaused or draft · non-servingDaily budget: ¥${jpy} · Nominal flight estimate: ¥${(jpy * 2).toLocaleString('en-US')}Not vendor-validated`);
+    expect(west).toBe(`Google AdsAccount display-usWestPaused · non-servingDaily budget: $${(usd / 100).toFixed(2)} · Nominal flight estimate: $${(usd * 2 / 100).toFixed(2)}Ages 23–49Geography: US, excluding CANot checked by the ad platform`);
+    expect(east).toBe(`Linkedin AdsAccount display-jpEastPaused or draft · non-servingDaily budget: ¥${jpy} · Nominal flight estimate: ¥${(jpy * 2).toLocaleString('en-US')}Not checked by the ad platform`);
   }
 });
 
@@ -132,7 +132,8 @@ it('writes the card expiry in the language of the person reading it', () => {
   const expiresAt = Date.UTC(2090, 5, 15, 12);
   render(createElement(I18nProvider, { initialLocale: 'fr', dictionaries: {},
     children: createElement(ApprovalCard, { ...props, card: { ...groupedCard({ card, usd: 247, jpy: 302 }), expiresAt } }) }));
-  expect(launch().getByText(/^Expires:/).textContent).toMatch(/^Expires: 1[56] juin 2090/);
+  const region = within(screen.getByRole('region', { name: 'Lancement groupé de la campagne' }));
+  expect(region.getByText(/^Expiration\s:/).textContent).toMatch(/^Expiration\s:\s1[56] juin 2090/);
 });
 
 it('shows the exact review to the owner and publishes only public state to page tools', async () => {
