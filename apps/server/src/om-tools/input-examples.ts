@@ -29,6 +29,7 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "om_web_search": {"query": "email marketing benchmarks"},
     "om_alerts_acknowledge": {"noticeId": "example-notice"},
     "om_budget_alerts_set": {"pauseOnAlert": false},
+    "om_usage_sharing_set": {"enabled": false},
     "om_ad_spend_cap_set": {"daily": {"currency": "USD","minorUnits": 5000},"weekly": {"currency": "USD","minorUnits": 20000},"monthly": {"currency": "USD","minorUnits": 60000},"revision": 0},
     "om_allowance_set": {"amount": {"currency": "USD","minorUnits": 725},"dayTimezone": "UTC","revision": 0},
     "om_approvals_get": {"id": "record_123"},

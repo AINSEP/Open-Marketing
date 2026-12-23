@@ -4,7 +4,7 @@ import type { BrowserCondition, BrowserElement, BrowserSnapshot, Outcome } from 
 import type { TabState } from "./connection.js";
 
 const lookTimeoutMs = 2000;
-const outlineTimeoutMs = 4000;
+const outlineTimeoutMs = 8000;
 const pageChanged = "The page changed while it was being read. Take a fresh snapshot.";
 const outlineLimit = 40_960;
 /** Roles whose snapshot line can carry a value; each one is reported in `fields` with its DOM attributes. */
@@ -111,11 +111,12 @@ export async function snapshot(required: { tab: TabState; includeText: boolean; 
 }
 
 async function snapshotHeading({ page, includeText }: { page: Page; includeText: boolean }): Promise<{ title: string; text?: string }> {
-  // Read the current document without waiting for load or for a separate body query.
+  // Read the current document without waiting for load or for a separate body query. A page that is too busy to
+  // answer still gets its outline, with an empty title.
   return page.locator(":root").evaluate((root, withText) => ({
     title: root.ownerDocument.title.slice(0, 512),
     ...(withText ? { text: (root.ownerDocument.body?.innerText ?? "").slice(0, 16_384) } : {}),
-  }), includeText, { timeout: lookTimeoutMs });
+  }), includeText, { timeout: lookTimeoutMs }).catch(() => ({ title: "", ...(includeText ? { text: "" } : {}) }));
 }
 
 export function originOf(required: { url: string }): string | undefined {

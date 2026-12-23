@@ -42,7 +42,9 @@ export interface AssistantRuns {
  document?(required: { grant: RunGrantMetadata; assetId: string; signal?: AbortSignal }): Promise<Outcome<{ bytes: Uint8Array; contentType: string }>>;
  initialize(required: { context: CallContext }): Promise<Outcome<void>>;
 }
-interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'readPublishedAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[]; workspaceClock?: WorkspaceClock }
+interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'readPublishedAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[]; workspaceClock?: WorkspaceClock;
+ /** Told when a turn is accepted and when it settles. It must not throw. */
+ observeRun?(required: { status: 'started' | 'completed' | 'cancelled' | 'interrupted' }): void }
 type RunRow = AssistantDatabase['om_assistant_runs'];
 type EventInput = { deps: Dependencies; context: CallContext; event: RunEvent };
 
@@ -278,6 +280,7 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
  const accepted = required.attachments?.length ? await withSha256Lock({ key: chatAttachmentLockKey(required.context), criticalSection: accept }) : await accept();
  if (!accepted.ok) return accepted;
  const dispatch = accepted.value;
+ required.deps.observeRun?.({ status: 'started' });
  const receipt = await required.launch(dispatch);
  void nameAcceptedConversation({ ...required, prompt: required.typed ?? required.prompt, conversationId: dispatch.conversationId }).catch(() => required.deps.observer.observe({
   operation: 'conversations.name', outcome: 'failed', correlationId: required.context.correlationId, traceId: required.context.traceId, runId: dispatch.runId }));
@@ -503,6 +506,7 @@ async function projectMessage(required: { deps: Dependencies; context: CallConte
  const ref = { conversationId: required.row.conversation_id, messageId: required.row.message_id, runId: required.row.run_id };
  if (required.status !== 'running') {
   await required.deps.ledger.settle({ ...ref, content, events, status: required.status === 'completed' ? 'succeeded' : required.status === 'cancelled' ? 'canceled' : 'failed', endedAt: required.deps.clock.now({}) });
+  required.deps.observeRun?.({ status: required.status });
   return;
  }
  await required.deps.ledger.unlessSettled({ run: ref, write: async () => {

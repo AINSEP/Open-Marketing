@@ -252,13 +252,18 @@ async function bindingDefinitions(required: Parameters<typeof federationDefiniti
   const { binding } = required;
   if (!await currentBinding(required)) return [];
   if (required.bindings.get(binding.connection.connectionId) !== binding) return [];
-  if (binding.retryAfter?.aborted) {
-    binding.retryAfter = undefined;
-    binding.catalog = undefined;
-  }
+  if (binding.retryAfter?.aborted) retryInBackground(required);
   binding.catalog ??= discoverDefinitions(required);
   const tools = await withinFirstWait({ catalog: binding.catalog, late: () => [unreachableDefinition(required)] });
   return required.bindings.get(binding.connection.connectionId) === binding ? tools : [];
+}
+/** The last known list stays served while one retry runs; its result replaces the list when it arrives. */
+function retryInBackground(required: Parameters<typeof bindingDefinitions>[0]): void {
+  const { binding } = required;
+  const known = binding.catalog;
+  binding.retryAfter = undefined;
+  const next = discoverDefinitions(required);
+  void next.then(() => { if (binding.catalog === known) binding.catalog = next; });
 }
 /** A connection that is still answering counts as unreachable for this request only; discovery keeps running. */
 async function withinFirstWait(required: { catalog: Promise<OmToolDefinition[]>; late(): OmToolDefinition[] }): Promise<OmToolDefinition[]> {

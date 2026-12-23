@@ -391,6 +391,7 @@ it('renames the active conversation through Jini’s title callback despite stal
     expect(host.props.api.renameConversation).toHaveBeenCalledExactlyOnceWith({ conversationId: saved.conversationId, title: 'My requested title' });
     expect(host.props.session.getSnapshot().conversations.find(row => row.conversationId === saved.conversationId)?.title).toBe(renamed.title);
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await user.click(screen.getByTestId('conversation-actions-found'));
     await user.click(screen.getByTestId('conversation-delete-found'));
     expect(remove).not.toHaveBeenCalled();
     const dialog = screen.getByRole('dialog', { name: 'Delete conversation' });

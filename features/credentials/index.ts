@@ -9,7 +9,7 @@ export { createCredentialBroker } from "./src/broker.js";
 export { createBoundOAuthClient } from "./src/oauth.js";
 export type { OAuthHostBindings, OAuthPendingConnections } from "./src/oauth.js";
 export { createSqlCredentialRepo, createSqlCredentialAudit } from "./src/sql.js";
-export { listCredentialConnections } from "./src/sql.js";
+export { listCredentialConnections, credentialConnectTimes } from "./src/sql.js";
 export { connectCredentialToken, readCredentialOAuthClient } from "./src/token.js";
 export { setCredentialPluginSecret, readCredentialPluginSecrets, credentialPluginSecretStatus } from "./src/token.js";
 export type { CredentialSqlPort } from "./src/sql.js";

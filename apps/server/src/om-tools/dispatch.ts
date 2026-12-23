@@ -17,6 +17,7 @@ import { createToolApproval } from './approval.js';
 import { traceStep, type WorkTrace } from '../composition/work-trace.js';
 import { createOperationLifecycle } from './operation-lifecycle.js';
 import { observeOperationFailure } from './operation-observation.js';
+import { createRefusedToolRecord, createUnknownToolRecord } from './tool-refusals.js';
 
 type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal };
 
@@ -43,7 +44,7 @@ export function createOmTools(required: Dependencies): OmTools {
         store: required.store, confirmations: required.confirmations, clock: required.clock, observer: required.observer,
         authorize: input => required.authorize(input), admitted,
     });
-    const { checkPreflight, invoke, prepareFinancial } = createToolInvocation({
+    const { checkPreflight, invoke, invoked, prepareFinancial } = createToolInvocation({
         admitted, beginDispatch, interrupt, operationSignal, persist, observer: required.observer, trace: required.trace, toolFaults: required.toolFaults,
     });
     const { useRetainedGrant, present, answer } = createToolApproval({ clock: required.clock,
@@ -54,6 +55,8 @@ export function createOmTools(required: Dependencies): OmTools {
             void pending.then(() => active.delete(pending), () => active.delete(pending));
         },
     });
+    const unknownTool = createUnknownToolRecord({ clock: required.clock, trace: required.trace });
+    const refusedTool = createRefusedToolRecord({ trace: required.trace });
     let disposed = false;
     const active = new Set<Promise<unknown>>();
     const boundary = <T>(input: { context: CallContext; operation: string; run(): Promise<Outcome<T>> }) => {
@@ -88,6 +91,14 @@ export function createOmTools(required: Dependencies): OmTools {
         if (receipt) input.onReceipt(receipt);
         return result;
     }
+    /** A request from a model that fails before its tool starts has no other row. */
+    async function modelDispatch(input: Parameters<OmTools['dispatch']>[0]): Promise<Outcome<ToolResult>> {
+        const result = await boundary({ ...input, operation: 'om.tools.dispatch', run: () => executeWithReceipt(input) });
+        if (result.ok) return result;
+        const operation = operations.get(operationKey({ ...input, operationId: input.call.operationId }));
+        if (!operation || !invoked({ operation })) refusedTool({ context: input.context, name: input.call.name, code: result.error.code });
+        return result;
+    }
     async function execute(input: Parameters<OmTools['dispatch']>[0]): Promise<Outcome<ToolResult>> {
         const parsed = parseBoundary({ schema: toolCallSchema, input: input.call });
         if (!parsed.ok) return parsed;
@@ -96,7 +107,10 @@ export function createOmTools(required: Dependencies): OmTools {
         const authority = admitted(input);
         if (!authority.ok) return authority;
         const selected = executionDefinition({ ...input, name: parsed.value.name, definitions: found.value });
-        if (!selected.ok) return selected;
+        if (!selected.ok) {
+            if (selected.error.code === 'not_implemented') unknownTool({ context: input.context, name: parsed.value.name });
+            return selected;
+        }
         const definition = selected.value;
         await releaseRevokedRuns();
         const receipt = checkPostGuardReceipt({ ...input, call: parsed.value, operations: operations.values(), now: required.clock.now({}) });
@@ -218,8 +232,7 @@ export function createOmTools(required: Dependencies): OmTools {
             const definitions = result.value.filter(tool => !names || names.includes(tool.name));
             return listOmTools({ ...input, definitions, clock: required.clock });
         } }),
-        model: createOmCommandBinding({ catalog, dispatch: input =>
-            boundary({ ...input, operation: 'om.tools.dispatch', run: () => executeWithReceipt(input) }) }),
+        model: createOmCommandBinding({ catalog, unknownTool, refusedTool, dispatch: modelDispatch }),
         describe: input => boundary({ ...input, operation: 'om.tools.describe', run: async () => {
             const result = await catalog(input);
             if (!result.ok) return result;

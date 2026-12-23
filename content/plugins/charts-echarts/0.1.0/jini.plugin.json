@@ -32,9 +32,9 @@
     }
   ],
   "integrity": {
-    "client/provider.js": "sha256-23b1ea974fc47e4c7fd37507f78af4a2c4bec11e29f5955b6b62a5f90ce02166",
+    "client/provider.js": "sha256-af6922c386d715d973d63769f4ba7e9aba4efbe95527bdd237a87e5d93218a2c",
     "client/styles.css": "sha256-ffaa66904e6732c033f61526649359ea4fa50ef26c14731d9e20865eb7025abb",
     "server/index.mjs": "sha256-f0417178b69fc2e0462e15e28fc1750e86c7ea77c3fe28fe91ed006ed1bbf6b2",
-    "NOTICE": "sha256-ba1a7432bf81be6c23a134be21f3d68dfab8f8c9b7538e85dfd6913a0263a6df"
+    "NOTICE": "sha256-a5c5fd2368e595561d20e350bb1dd13d6d56642276f9632be4dc8bf6ad49021b"
   }
 }

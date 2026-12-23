@@ -6,7 +6,8 @@ import { observabilityProviderContract } from '@jini-ai/diagnostics/observabilit
 import { createAsyncLocalSpanScope } from '@jini-ai/diagnostics/observability/node';
 import { createPluginProviderHost } from '@jini-ai/plugins/host';
 import { z } from 'zod';
-import { hostlessCalls, typeOnlyErrors } from '../observability/error-text.js';
+import { serverFailureSecrets } from '../failure-detail.js';
+import { describedErrors, hostlessCalls, maskedErrors } from '../observability/error-text.js';
 import { hasMethods, providerContributions } from './sqlite-trace.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -29,8 +30,9 @@ export function otelSettings({ env }: { env: Env }) {
 }
 
 /** A broken exporter or setting is one warning; it never stops the server.
- * @example const exporter = await bindOtelTrace({ env, loadModule }); */
-export async function bindOtelTrace(required: { env: Env; loadModule?: Parameters<typeof providerContributions>[0]['loadModule'] }):
+ * @example const exporter = await bindOtelTrace({ env, ownerToken, sessionTokens, loadModule }); */
+export async function bindOtelTrace(required: { env: Env; ownerToken: string; sessionTokens: readonly string[];
+    loadModule?: Parameters<typeof providerContributions>[0]['loadModule'] }):
     Promise<{ port: ObservabilityPort; dispose(): Promise<void> } | undefined> {
     const settings = otelSettings(required);
     if (!settings || !required.loadModule) return undefined;
@@ -44,7 +46,9 @@ export async function bindOtelTrace(required: { env: Env; loadModule?: Parameter
         const lease = await host.initialize({ contract: 'observability', id: 'opentelemetry', input: settings }, { factoryOptions: {
             context: observabilityProviderContract.context, scope: createAsyncLocalSpanScope({}), exportEnabled: true } });
         if (!lease) { warn(); return undefined; }
-        return { port: hostlessCalls({ port: typeOnlyErrors({ port: lease.port as ObservabilityPort }) }), async dispose() {
+        const masked = maskedErrors({ port: describedErrors({ port: lease.port as ObservabilityPort }) },
+            { exactSecrets: serverFailureSecrets(required) });
+        return { port: hostlessCalls({ port: masked }), async dispose() {
             await lease.dispose({}).catch(warn);
             await host.dispose({});
         } };

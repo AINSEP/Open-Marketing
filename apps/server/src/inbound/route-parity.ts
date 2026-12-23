@@ -37,6 +37,8 @@ const tools = {
     ['GET ' + localAccessPath]: [localAccessGetTool, {}],
     'GET /api/workspace/language': ['om_workspace_language_get', {}],
     'POST /api/workspace/language': ['om_workspace_language_set', { locale: 'en' }],
+    'GET /api/workspace/usage-sharing': ['om_usage_sharing_get', {}],
+    'POST /api/workspace/usage-sharing': ['om_usage_sharing_set', { enabled: true }],
     'GET /api/dev/events': ['om_dev_events_list', {}],
     'GET /api/diagnostics/memory': ['om_diagnostics_memory_get', {}],
     'GET /api/observability/summary': ['om_observability_summary', {}],

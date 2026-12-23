@@ -11,6 +11,8 @@
   --jini-surface-3: var(--jini-bg-subtle);
   --jini-success-soft: var(--jini-success-bg);
   --jini-warning-soft: var(--jini-warning-bg);
+  /* Yellow for warning icons. The warning colour itself is a brown, dark enough for text. */
+  --jini-warning-icon: oklch(.66 .14 80);
   --jini-danger-fill: var(--jini-danger);
   --jini-danger-fill-hover: color-mix(in srgb, var(--jini-danger) 88%, var(--jini-text));
   --jini-danger-fill-ink: var(--jini-danger-contrast, var(--jini-surface));

@@ -1,8 +1,9 @@
 /** Filter tool-shaped prose before any delta is published or saved. Keep Markdown code fences intact. */
 type JsonCursor = { depth: number; quoted: boolean; escape: boolean };
 const toolNamespaces = ['om_', 'vendor_', 'mcp_', 'media_', 'page.', 'navigation.'];
-const localStarts = ['file://', '/home/', '/Users/', '/root/', '~/'];
-const pathStart = String.raw`(?:file:\/\/|\/(?:home|Users|root)\/|~\/|[A-Za-z]?:[\\/]Users[\\/])`;
+// Website addresses such as /home/pricing and /users/list are ordinary report content, so only `/Users/` counts.
+const localStarts = ['file://', '/Users/', '~/'];
+const pathStart = String.raw`(?:file:\/\/|\/Users\/|~\/|[A-Za-z]?:[\\/]Users[\\/])`;
 const fenceStart = '`{3,}|~{3,}';
 
 function jsonCharacter({ cursor, char }: { cursor: JsonCursor; char: string }) {
@@ -40,7 +41,7 @@ export function createReplyFilter({ tools }: { tools: readonly string[] }) {
  const explicitNames = names.map(name => name.replaceAll('.', '\\.'));
  const delegatedNames = toolNamespaces.map(prefix => prefix.replaceAll('.', '\\.') + '[\\w.-]+');
  const calls = [...explicitNames, ...delegatedNames].join('|');
- const marker = new RegExp(`(${fenceStart})|(?<![\\w/:])(${pathStart})|(?<![\\w.-])(?:${calls})\\{`, 'i');
+ const marker = new RegExp(`(${fenceStart})|(?<![\\w/:])(${pathStart})|(?<![\\w.-])(?:${calls})\\{`);
  const prefixes = [...names, ...toolNamespaces, ...localStarts, ':\\users\\', ':/users/'].map(value => value.toLowerCase());
  let pending = '';
  let fence = '';

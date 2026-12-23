@@ -33,6 +33,9 @@ export function createToolInvocation(required: {
     persist(input: { operation: Operation }, optional?: { retryTerminal?: boolean }): Promise<boolean>;
 }) {
     const { admitted, beginDispatch, interrupt, operationSignal, persist } = required;
+    const started = new WeakSet<Operation>();
+    /** Whether this operation's tool was started, which records its own row. */
+    const invoked = ({ operation }: { operation: Operation }) => started.has(operation);
     /** Check metadata during initial dispatch and again immediately before invocation. */
     async function checkPreflight(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal }): Promise<boolean> {
         const { operation, definition } = input;
@@ -66,6 +69,7 @@ export function createToolInvocation(required: {
                 return;
             }
             const run = () => invokeDefinition({ ...input, context });
+            started.add(operation);
             const result = await (required.trace ? required.trace({ context, name: 'server.tool.call', run }, { label: operation.call.name }) : run());
             settleInvocation({ ...input, result, activationRefusal: !!input.definition.activationDispatch && result !== activationOutcomeUnknown });
         } catch (thrown) {
@@ -145,7 +149,7 @@ export function createToolInvocation(required: {
             } }, { signal });
         return definition.activationDispatch?.({ context: input.context, request, signal, dispatch }) ?? dispatch({});
     }
-    return { checkPreflight, invoke, prepareFinancial };
+    return { checkPreflight, invoke, prepareFinancial, invoked };
 }
 
 function invokeOrdinary(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal: AbortSignal }) {

@@ -1,4 +1,4 @@
-/** Durable server-local notices and acknowledgements; all SQL is scoped and append-only. */
+/** Durable server-local notices and acknowledgements; all SQL is scoped and append-only, except erasure redaction. */
 import { z } from 'zod';
 import { approverRefSchema, callContextSchema, epochSchema, idSchema, pageQuerySchema, parseBoundary, principalSchema } from '@open-marketing/contracts';
 import type { ApproverRef, CallContext, ClockPort, IdPort, Outcome, Page, PageQuery, SqlSession, UnitOfWork } from '@open-marketing/contracts';
@@ -146,6 +146,27 @@ export async function acknowledgeAlert(required: { context: CallContext; noticeI
             return { ok: true, value: undefined };
         } });
     } catch { return alertFailure({ code: 'unavailable', message: 'Alert acknowledgement unavailable' }); }
+}
+
+const redactInput = z.strictObject({ context: callContextSchema, noticeId: idSchema, candidate: alertCandidateSchema });
+/** The one edit a notice allows: erasure taking a person's details out of its words. The permit row is used up
+ * by the update; the database refuses any update without it, and any change of kind or dedup key.
+ * @example redactAlert({ context, noticeId, candidate, unit })
+ * @complexity Two indexed writes in one transaction. */
+export async function redactAlert(required: { context: CallContext; noticeId: string; candidate: AlertCandidate; unit: UnitOfWork }): Promise<Outcome<void>> {
+    const parsed = parseBoundary({ schema: redactInput, input: { context: required.context, noticeId: required.noticeId, candidate: required.candidate } });
+    if (!parsed.ok) return parsed;
+    const { context, noticeId, candidate } = parsed.value;
+    try {
+        return await required.unit.transaction({ work: async ({ session }) => {
+            const values = [context.scope.ownerId, context.scope.workspaceId, noticeId];
+            await session.query({ text: `INSERT INTO server_alert_redaction (owner_id,workspace_id,notice_id)
+                VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, values });
+            await session.query({ text: 'UPDATE server_alert_notice SET candidate=$4 WHERE owner_id=$1 AND workspace_id=$2 AND notice_id=$3',
+                values: [...values, JSON.stringify(candidate)] });
+            return { ok: true, value: undefined };
+        } });
+    } catch { return alertFailure({ code: 'unavailable', message: 'Alert redaction unavailable' }); }
 }
 
 function canAcknowledgeAlert({ context, approver }: { context: CallContext; approver: ApproverRef }): boolean {

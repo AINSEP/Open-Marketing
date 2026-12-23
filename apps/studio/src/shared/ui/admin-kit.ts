@@ -23,15 +23,14 @@ import { ChatPane, ChatSettingsDialog, JiniChatProvider, ConversationList as Cha
   useT as useChatT, createExtEventRendererRegistry, createLastConversationStore, createAssistantChatsClient, createMidRunMessagePoster, createTypedAnswerPoster, useFabPosition, resolveChatPaneSelection,
   mcpUiSurfaceSlotKey, midRunUserMessageSlotKey, MCP_UI_EXT_EVENT_NAME, MID_RUN_USER_MESSAGE_EXT_EVENT_NAME } from '@jini-ai/chat/react';
 import type { ConversationListHooks } from '@jini-ai/chat/react';
-import type { ChatPaneComposerHandle } from '@jini-ai/chat/react/chat-pane';
 import { SECRET_REDACTED_NOTICE, CREDENTIAL_CARD_GUIDANCE, conversationTitleForDisplay, deriveConversationTitle, isTerminalRunStatus } from '@jini-ai/chat/core';
 import { createA2uiActionPoster, createConditionalHistoryRead, createChatAttachmentValidator } from '@jini-ai/chat/transports/http';
 import { createAgentInventorySnapshot } from '@jini-ai/chat/browser/agent-inventory';
 import { adminSurfaceFrameAttributes, readAdminSurfaceTheme, adminSurfaceThemeMessage, adminSurfaceInitMessage, adminSurfaceActionResponse, createAdminSurfaceMount,
   openAdminSurfaceLink, readAdminSurfaceResize, validateAdminSurfaceMessage } from '@jini-ai/agent-plugins/admin-surfaces';
 import { isProviderSettingRequired } from '@jini-ai/plugins/host';
-import type { AdminKit, KitChatPaneProps, KitConversationListProps } from '@jini-ai/admin/react/kit';
-import { createElement, useCallback, type RefObject } from 'react';
+import type { AdminKit, KitConversationListProps } from '@jini-ai/admin/react/kit';
+import { createElement } from 'react';
 
 function useAdminLocale() {
   return useI18n().locale;
@@ -46,22 +45,6 @@ function conversationListHooks({ hooks }: { hooks: KitConversationListProps['hoo
   if (hooks && 'useConversationListView' in hooks && typeof hooks.useConversationListView === 'function'
     && 'useT' in hooks && typeof hooks.useT === 'function') return hooks as ConversationListHooks;
   return defaultConversationListHooks;
-}
-
-// Remove these two adapters when @jini-ai/admin's kit chat types include the save result and composer stopRun.
-const createKitAssistantChatsClient: AdminKit['chat']['createAssistantChatsClient'] = (required, optional) => {
-  const client = createAssistantChatsClient(required, optional);
-  return { ...client, useAssistantChats(input, options) {
-    const chats = client.useAssistantChats(input, options);
-    const persist = chats.persistUserTurn;
-    const persistUserTurn = useCallback(async (turn: Parameters<typeof persist>[0]) => { await persist(turn); }, [persist]);
-    return { ...chats, persistUserTurn };
-  } };
-};
-
-// ChatPane only writes this ref, with a handle that has everything the kit's type lists plus stopRun.
-function KitChatPane({ composerHandle, ...props }: KitChatPaneProps) {
-  return createElement(ChatPane, { ...props, composerHandle: composerHandle as RefObject<ChatPaneComposerHandle | null> | undefined });
 }
 
 const htmlEditorUnavailable = 'Visual HTML editing is unavailable in Open Marketing.';
@@ -103,7 +86,7 @@ export const studioAdminKit: AdminKit = {
     infoTipBubbleStyle, renderMarkdownToSafeHtml: unavailableArtifactMarkdown, sourceDisplayLabel },
   chat: { useT: useChatT, createMidRunMessagePoster, createTypedAnswerPoster, createA2uiActionPoster,
     useFabPosition, resolveChatPaneSelection, conversationTitleForDisplay, deriveConversationTitle, mcpUiSurfaceSlotKey, isTerminalRunStatus,
-    createExtEventRendererRegistry, createLastConversationStore, createAssistantChatsClient: createKitAssistantChatsClient, createAgentInventorySnapshot, createConditionalHistoryRead,
-    createChatAttachmentValidator, ChatPane: KitChatPane, ChatSettingsDialog, JiniChatProvider, ConversationList, ChatSettingsSegmented, McpUiSurfaceCard, A2uiSurfaceCard,
+    createExtEventRendererRegistry, createLastConversationStore, createAssistantChatsClient, createAgentInventorySnapshot, createConditionalHistoryRead,
+    createChatAttachmentValidator, ChatPane, ChatSettingsDialog, JiniChatProvider, ConversationList, ChatSettingsSegmented, McpUiSurfaceCard, A2uiSurfaceCard,
     createDaemonAttachmentUploader, midRunUserMessageSlotKey, MCP_UI_EXT_EVENT_NAME, MID_RUN_USER_MESSAGE_EXT_EVENT_NAME, SECRET_REDACTED_NOTICE, CREDENTIAL_CARD_GUIDANCE },
 };

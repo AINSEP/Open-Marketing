@@ -602,6 +602,36 @@ it.each([['skill'], ['site-guide'], ['tools']] as const)('omits missing capabili
     } finally { await f.dispose(); }
 });
 
+it('reads an installed plugin package once for the tool catalog, until a package changes', async () => {
+    const f = await fixture({});
+    const filesystem = { ...f.dependencies.effects.filesystem };
+    const readdir = vi.spyOn(filesystem, 'readdir');
+    const binding = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, filesystem } });
+    const walks = () => readdir.mock.calls.filter(([path]) => String(path).endsWith('/skills/fixture-skill')).length;
+    const state = () => binding.discoverAgentPlugins({ context }).state({ pluginId: 'fixture-agent' });
+    const toggle = async ({ enabled }: { enabled: boolean }) => value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled } }) });
+    try {
+        value({ result: await binding.start() });
+        expect(await state()).toBeNull();
+        value({ result: await binding.addons.install({ context, request: { kind: 'agent-plugin', upload: filesUpload({ files: agentFiles({}) }) } }) });
+        const first = await state();
+        expect(first).toMatchObject({ enabled: true });
+        const walked = walks();
+        // Each tool request asks again with its own discovery.
+        expect(await state()).toEqual(first);
+        expect(await state()).toEqual(first);
+        expect(walks()).toBe(walked);
+        await toggle({ enabled: false });
+        expect(await state()).toBeNull();
+        await toggle({ enabled: true });
+        expect(await state()).toEqual(first);
+        expect(walks()).toBeGreaterThan(walked);
+        await toggle({ enabled: false });
+        value({ result: await binding.addons.uninstall({ context, request: { kind: 'agent-plugin', id: 'fixture-agent' } }) });
+        expect(await state()).toBeNull();
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
 /** Discover the actual published snapshot rather than relying on a test-owned layout formula. */
 async function bundledSnapshot(required: { root: string }): Promise<string> {
     const addonsRoot = join(required.root, 'addons');
@@ -1433,6 +1463,8 @@ it('boots and checks a page from shipped revisions without reading superseded or
     const f = await fixture({});
     const filesystem = { ...f.dependencies.effects.filesystem };
     const readFile = vi.spyOn(filesystem, 'readFile');
+    // Jini keeps an unchanged package's index, so a later check only stats its manifest.
+    const stat = vi.spyOn(filesystem, 'stat');
     const phases = createBootPhases({});
     const dependencies = { ...f.dependencies, effects: { ...f.dependencies.effects, filesystem } };
     const restarted = bindServerAddons({ ...dependencies, timeStep: phases.step });
@@ -1451,15 +1483,16 @@ it('boots and checks a page from shipped revisions without reading superseded or
         expect(shipped).not.toBe(superseded);
         expect(phases.steps().find(step => step.name === 'add-ons: installed package read')?.counts).toEqual({ 'om.addons.revisions': 2 });
         readFile.mockClear();
+        stat.mockClear();
         expect(await restarted.findTrustedPage({ context, pluginId })).toMatchObject({ pluginId });
-        const read = readFile.mock.calls.map(([path]) => String(path));
+        const read = [...readFile.mock.calls, ...stat.mock.calls].map(([path]) => String(path));
         expect(read.some(path => path.endsWith(join(shipped, 'plugin.json')))).toBe(true);
         expect(read.some(path => path.includes(superseded) || path.includes(join(otherId, 'package')))).toBe(false);
         // Checks of two plugins that run together each get their own package.
         value({ result: await restarted.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: otherId, enabled: true } }) });
         const pages = await Promise.all([pluginId, otherId].map(id => restarted.findTrustedPage({ context, pluginId: id })));
         expect(pages).toMatchObject([{ pluginId }, { pluginId: otherId }]);
-    } finally { readFile.mockRestore(); await restarted.dispose(); await f.dispose(); }
+    } finally { readFile.mockRestore(); stat.mockRestore(); await restarted.dispose(); await f.dispose(); }
 });
 
 it('restores a catalog revision that is not the recorded shipped copy instead of switching it off', async () => {

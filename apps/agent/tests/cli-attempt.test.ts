@@ -5,7 +5,7 @@ it('reports a run that could not be cancelled or closed after it broke', async (
     const trace = vi.fn();
     const refuse = async () => { throw new Error('The run store is closed'); };
     const attempt = {
-        runId: 'run-attempt', exactSecrets: [], trace, detail: () => undefined,
+        runId: 'run-attempt', exactSecrets: [], trace, reached: () => undefined, detail: () => undefined,
         input: { signal: new AbortController().signal, tools: [], run: { runId: 'run' }, context: { settings: { runtimeId: 'claude' } } },
         lifecycle: { start: async () => undefined, stream: async () => ({ kind: 'ok', unsubscribe: () => undefined }),
             waitForTerminal: refuse, cancel: refuse, finish: refuse },

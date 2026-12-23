@@ -25,6 +25,7 @@ beforeEach(async () => {
     stateRoot = await filesystem.mkdtemp(join(tmpdir(), 'om-erasure-'));
     native = new Database(':memory:');
     native.exec(readFileSync(new URL('../migrations/0006_alerts.sql', import.meta.url), 'utf8'));
+    native.exec(readFileSync(new URL('../migrations/0017_alert_redaction.sql', import.meta.url), 'utf8'));
     vi.useFakeTimers({ now: Date.parse('2027-01-04T08:00:00Z') });
 });
 afterEach(async () => {
@@ -102,12 +103,48 @@ it('also removes an address the contact no longer has, matched by its digest', a
     await routines.stop({});
 });
 
-it('stays unfinished while a fired reminder and its notice still name the person', async () => {
+it('cleans a fired reminder\'s notice and run history, so nothing is left to name the person', async () => {
     const routines = await open();
     await remind({ routines, text: 'Call Mark Hale', at: '2027-01-04T09:00:00Z' });
     await vi.advanceTimersByTimeAsync(3_600_000 + 60_000);
-    expect(await erase({ routines })).toBe('remaining');
+    expect(await erase({ routines })).toBe('clear');
+    expect(JSON.stringify(native.prepare('SELECT candidate FROM server_alert_notice').all())).not.toContain('Mark Hale');
+    expect(storedWords()).not.toContain('Mark Hale');
     await routines.stop({});
+});
+
+/** Jini's own file, read directly: nothing lists a finished run's words or a deleted schedule. */
+function stored(required: { sql: string }): unknown[] {
+    const db = new Database(join(stateRoot, 'routines.sqlite'));
+    try { return db.prepare(required.sql).all(); }
+    finally { db.close(); }
+}
+const storedWords = () => JSON.stringify([stored({ sql: 'SELECT name,prompt,job_json FROM jini_routines' }),
+    stored({ sql: 'SELECT summary,error FROM jini_routine_runs' }), stored({ sql: 'SELECT text FROM jini_routine_run_entries' })]);
+
+it('erases a finished run and a deleted schedule that name the person, and leaves other schedules', async () => {
+    const routines = await open();
+    await remind({ routines, text: 'Call Mark Hale', at: '2027-01-04T09:00:00Z' });
+    await remind({ routines, text: 'Call Ada King', at: '2027-01-04T09:00:00Z' });
+    await remind({ routines, text: 'Send Mark Hale the quote', at: '2027-02-01T09:00:00Z' });
+    await vi.advanceTimersByTimeAsync(3_600_000 + 60_000);
+    const db = new Database(join(stateRoot, 'routines.sqlite'));
+    db.prepare(`UPDATE jini_routines SET deleted_at=?,enabled=0,next_run_at=NULL
+        WHERE name || prompt || COALESCE(job_json,'') LIKE '%quote%'`).run(Date.now());
+    db.close();
+    expect(storedWords()).toContain('the quote');
+
+    const matcher = createPersonMatcher({ emails: [], phones: [], names: ['Mark Hale'] });
+    expect(await routines.erase({ matcher })).toEqual({ left: 0 });
+    expect(storedWords()).not.toContain('Mark Hale');
+    expect(storedWords()).not.toContain('the quote');
+    expect(storedWords()).toContain('Call Ada King');
+    await routines.stop({});
+});
+
+it('stays unfinished while the scheduler still has records naming the person', async () => {
+    expect(await eraseScheduledMentions({ ...sources, context, subjectId: 'subject', subjectIds: ['subject'], unit: unit() },
+        { schedules: async () => ({ left: 1 }) })).toBe('remaining');
 });
 
 // A failed participant would hold back the contact, form and lead purges that run after it.
