@@ -59,3 +59,11 @@ credentials is reached through a collector, which signs the requests.
 The server writes one JSON object per line with `time`, `level`, `message`, `traceId`, `spanId`, `operation` and `outcome`.
 Lines go to stdout, where a cloud host's log service picks them up and joins them to traces by `traceId`.
 The desktop app keeps them on stderr, in its local server log.
+
+## Errors and memory
+
+The local log's `errors` table gets one row for a request that ends in 500 or throws, a failed job, a start-up that fails, a page error from the browser and, in the desktop app, a window or helper process crash. A row holds fixed words, an error class name, a failure code and at most one code position, never a message or stack text.
+
+`resource_samples` gets the server process's memory every 30 seconds and at assistant run and turn boundaries. The desktop app's own processes are not sampled.
+
+A crash that ends the server process is not kept: the store writes after the current turn of the event loop, which a dying process never reaches, and the port has no way to write at once.

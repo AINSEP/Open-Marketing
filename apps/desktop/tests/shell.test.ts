@@ -147,3 +147,15 @@ it("packaged paths relocate under Resources and pass the inert desktop compositi
  const electron = { openExternal: unexpected, createSession: unexpected, createWindow: unexpected, screen: { getAllDisplays: unexpected, getCursorScreenPoint: unexpected, getDisplayNearestPoint: unexpected } };
  expect(composeDesktop({ env, server, electron, partition: "fixture", showError: unexpected }).ok).toBe(true);
 });
+
+it("hands a window crash to the owned server over its channel", async () => {
+ const fixture = doubles();
+ const sent: object[] = [];
+ const channel = { send: (input: { message: object }) => { sent.push(input.message); }, onMessage: () => () => {} };
+ fixture.children.start = async () => ({ ok: true, value: { ...fixture.ready, channel } });
+ const app = createDesktopApp(fixture);
+ await app.start();
+ app.reportCrash({ kind: "renderer", reason: "oom", exitCode: 9 });
+ expect(sent).toEqual([{ om: "crash", t: "renderer", reason: "oom", exitCode: 9 }]);
+ await app.stop();
+});

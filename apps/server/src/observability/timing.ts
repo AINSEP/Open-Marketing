@@ -5,6 +5,7 @@ import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import type { BrowserSpan } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
+import { keepFailure, keepThrown } from './errors.js';
 import { routeLabel } from './route-label.js';
 import type { SpanOverrides } from './span-overrides.js';
 
@@ -54,7 +55,9 @@ export function createTiming(required: Sinks) {
         const { parent, options } = httpAttributes({ request: input.request, label });
         const stats: Stats = { dbCount: 0, dbMs: 0, slow: 0 };
         const work = () => required.tracker.trace({ name: 'http ' + label, run: span => requests.run(stats, async () => {
-            const response = await input.run();
+            const response = await keepThrown({ port: required.port, operation: 'http.request', run: input.run }, { label });
+            if (response.status >= 500) keepFailure({ port: required.port, operation: 'http.request', errorName: 'HttpError', result: response.body },
+                { label, attributes: { 'http.status_code': response.status } });
             span.setOutcome({ outcome: 'responded', failed: response.status >= 500, attributes: {
                 'http.status_code': response.status, 'om.db.count': stats.dbCount, 'om.db.ms': Math.round(stats.dbMs) } });
             return response;
@@ -106,8 +109,9 @@ export function createTiming(required: Sinks) {
     /** One `job.run` span per handled job; `failed` reads the handler's own result. */
     function job<T>(input: { kind: string; run: () => Promise<T>; failed: (required: { result: T }) => boolean }): Promise<T> {
         return required.tracker.trace({ name: 'job.run', run: async span => {
-            const result = await input.run();
+            const result = await keepThrown({ port: required.port, operation: 'job.run', run: input.run }, { label: input.kind });
             const failed = input.failed({ result });
+            if (failed) keepFailure({ port: required.port, operation: 'job.run', errorName: 'JobError', result }, { label: input.kind });
             span.setOutcome({ outcome: failed ? 'error' : 'ok', failed });
             return result;
         } }, { attributes: { 'om.label': input.kind } });

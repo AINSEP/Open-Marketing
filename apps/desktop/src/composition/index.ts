@@ -46,12 +46,15 @@ export function packagedEnv(required: { resourcesPath: string; home: string }, o
  * @complexity O(1) owned state, excluding injected lifecycle calls.
  */
 type AttachBrowser = (required: { channel: ServerChannel }) => { close(): void };
+type CrashReport = { kind: "renderer" | "child"; reason: string; exitCode: number; process?: string };
 
 export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?: string; attachBrowser?: AttachBrowser } & (
  { mode?: "local-sandbox"; children: ChildSupervisorPort } | { mode: "remote"; children?: ChildSupervisorPort }
 )): { start(): Promise<Outcome<void>>; stop(): Promise<Outcome<void>>; reopen(): Promise<Outcome<void>>;
  /** A new single-use link for signing in from a browser. Undefined without an owned local server. */
- signInLink(): Promise<string | undefined> } {
+ signInLink(): Promise<string | undefined>;
+ /** Hands a window or helper process crash to the owned local server, which keeps it. */
+ reportCrash(required: CrashReport): void } {
  let starting: Promise<Outcome<void>> | undefined;
  let stopping: Promise<Outcome<void>> | undefined;
  let stopped = false;
@@ -127,7 +130,8 @@ export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?:
  }
 
  const signInLink = async () => stopped || !channel ? undefined : requestSignInLink({ channel });
- return { start, stop, signInLink, reopen: () => stopped ? Promise.resolve(cancelled) : required.host.reopen() };
+ const reportCrash = ({ kind, ...crash }: CrashReport) => { channel?.send({ message: { om: "crash", t: kind, ...crash } }); };
+ return { start, stop, signInLink, reportCrash, reopen: () => stopped ? Promise.resolve(cancelled) : required.host.reopen() };
 }
 
 /** Remote connections require HTTPS and use the server's sign-in flow. */

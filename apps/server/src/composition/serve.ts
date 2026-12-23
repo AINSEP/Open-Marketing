@@ -29,6 +29,7 @@ import { loadBundledCalendar } from './calendar-package.js';
 import { loadBundledOffice } from './office-package.js';
 import { createWebReader } from './web-reader.js';
 import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
+import { keepDesktopCrashes } from './crash-channel.js';
 import { processChannel } from './desktop-bridge.js';
 import { serveSignInLinks, stopWithLauncher } from './sign-in-channel.js';
 import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
@@ -235,7 +236,8 @@ async function main(): Promise<void> {
     if (channel) {
         const stopLinks = serveSignInLinks({ channel, renew: () => result.value.renewSignInLink({}) });
         const stopWatching = stopWithLauncher({ events: process, launcher, stop: onSignal });
-        stopSignInLinks = () => { stopLinks(); stopWatching(); };
+        const stopCrashes = keepDesktopCrashes({ channel, port: result.value.observability });
+        stopSignInLinks = () => { stopLinks(); stopWatching(); stopCrashes(); };
     }
     // A launcher that died during startup closed the channel before anything was listening.
     if (stopping || (launcher && !process.connected)) await stop();

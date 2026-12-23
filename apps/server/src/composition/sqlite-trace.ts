@@ -35,6 +35,9 @@ const traceEnv = z.object({
 // The always-on local log: names, timing and codes only, pruned by age and size.
 const metadataLimits = { capture: 'metadata', maxAgeMs: 60 * 24 * 60 * 60 * 1000, maxBytes: 250 * 1024 * 1024 } as const;
 
+/** This process's memory on a fixed beat, kept by the AI trace store beside its spans. */
+export const memorySampling = { role: 'daemon', activeIntervalMs: 30_000, idleIntervalMs: 30_000 } as const;
+
 export function traceConfiguration({ env, appDb }: { env: Readonly<Record<string, string | undefined>>; appDb: string }) {
     if (env.OM_TRACE === 'off') return { ok: true as const, value: undefined };
     // Full capture stays limited to development and test. Metadata capture is safe for any launch.
@@ -244,7 +247,8 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
         await providerHost.dispose({});
     }
     try {
-        ai = await providerHost.initialize({ contract: 'ai_trace', id: providerId, input }, { factoryOptions });
+        ai = await providerHost.initialize({ contract: 'ai_trace', id: providerId, input },
+            { factoryOptions: { ...factoryOptions, resourceSampling: memorySampling } });
         obs = await providerHost.initialize({ contract: 'observability', id: providerId, input },
             { factoryOptions: { ...factoryOptions, ...overrides.factoryOptions } });
         if (!ai || !obs) throw new Error('SQLite trace provider leases unavailable');
