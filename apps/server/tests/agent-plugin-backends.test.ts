@@ -14,7 +14,7 @@ import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { MailProviderModule } from '@jini-ai/platform/mail';
 import type { CallContext, CallOptions, Outcome, ToolCall, CampaignDeploymentRequired, PluginToolsFactory, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilitiesFactory, PluginCapability, HaltStopPermit } from '@open-marketing/contracts';
-import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, unsentRequestDetail, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema } from '@open-marketing/contracts';
 import { createHubspotFake } from '../../../development/e2e/fake-services/hubspot.mjs';
 import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
@@ -1543,7 +1543,7 @@ it('honors explicit read-only mode before constructing a handler', async () => {
         const tool = value({ result: await backends.definitions({ context }) }).find(tool => tool.name === 'vendor_fixture_sixth_organic_publish_v1')!;
         expect(tool.unavailableReason).toBe('Local vendor account mode is read-only');
         expect(await tool.invoke({ context, input: { operationId: 'blocked-update', connectionId: 'connection', accountId: '123', arguments: { text: 'Update' } } }))
-            .toMatchObject({ ok: false, error: { code: 'unavailable' } });
+            .toMatchObject({ ok: false, error: { code: 'unavailable', message: expect.stringContaining(unsentRequestDetail) } });
         const send = value({ result: await backends.definitions({ context }) }).find(tool => tool.name === 'om_message_send')!;
         expect(send.unavailableReason).toBe('Local vendor account mode is read-only');
         expect(await send.invoke({ context, input: {} })).toMatchObject({ ok: false });

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import type { CallContext, CampaignValidationEvidence, Outcome, ToolCall } from '@open-marketing/contracts';
-import { effectCategorySchema, launchNotSentDetail, pluginConfigurationSchema, toolFailureDetailSchema } from '@open-marketing/contracts';
+import { effectCategorySchema, unsentRequestDetail, pluginConfigurationSchema, toolFailureDetailSchema } from '@open-marketing/contracts';
 import type { PluginCapabilityDependencies } from '@open-marketing/contracts';
 import { createSqlCampaignRepo } from '@open-marketing/campaigns';
 import type { NeutralCampaignLaunch } from '@open-marketing/campaigns';
@@ -344,7 +344,7 @@ it('requires complete exact hierarchy evidence and does not turn acknowledgement
 });
 
 it.each([
-    { code: 'invalid_input', status: 'failed', message: `${launchNotSentDetail} Fixture check said no` },
+    { code: 'invalid_input', status: 'failed', message: `${unsentRequestDetail} Fixture check said no` },
     { code: 'unavailable', status: 'unknown', message: 'Fixture check said no' },
 ] as const)('reports a $code check that stops the launch before any job as $status', async ({ code, status, message }) => {
     const f = await fixture();

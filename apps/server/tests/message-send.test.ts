@@ -3,7 +3,7 @@ import { createEgressLane } from '../src/composition/egress-lane.js';
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { expect, it, vi } from 'vitest';
-import type { CallContext, Outcome } from '@open-marketing/contracts';
+import { unsentRequestDetail, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { createSqlContactRepo } from '@open-marketing/contacts';
 import { createMemoryAccountDispatchLock, createMemoryConfirmationExchange, createMemorySafetyRepo, createSqlPaidSendingAllowances } from '@open-marketing/safety';
 import type { PaidSendingAllowances } from '@open-marketing/safety';
@@ -197,6 +197,7 @@ it('makes read_only sending unavailable before creating any card', async () => {
     try {
         expect(f.definition.unavailableReason).toBe('Local vendor account mode is read-only');
         expect(await f.tools.dispatch({ context: agent, call: { name: f.definition.name, operationId: request.operationId, input: request } })).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
+        expect(await f.invoke()).toMatchObject({ ok: false, error: { code: 'not_implemented', message: `${unsentRequestDetail} Local vendor account mode is read-only` } });
         expect(f.present).not.toHaveBeenCalled(); expect(f.sendMessage).not.toHaveBeenCalled();
     } finally { await f.close(); }
 });

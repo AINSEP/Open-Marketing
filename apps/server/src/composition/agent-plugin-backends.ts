@@ -30,7 +30,7 @@ import type { Integrations } from '../integrations.js';
 import type { AlertMailPort } from '../alerts/email.js';
 import { readBoundedPages } from '../addon-tools.js';
 import { discoverAgentPlugins, mapEnabledAgentPlugins, type AgentPluginDiscovery, type DiscoverAgentPlugins } from '../agent-plugin-discovery.js';
-import { unsentRefusal } from '../om-tools/unsent-refusal.js';
+import { refusedBeforeJob, unsentRefusal } from '../om-tools/unsent-refusal.js';
 import { toolPolicy } from '../om-tool-types.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { formRetryPolicy } from './forms.js';
@@ -228,9 +228,11 @@ Fails when: The message input is invalid (invalid_input) or sending is unavailab
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(messageSendSchema, { io: 'input' })),
         parse: input => parseBoundary({ schema: messageSendSchema, input: input.input }),
         invoke: input => pluginJobBoundary({ ...required.dependencies, context: input.context, execute: async () => {
-            if (unavailableReason) return localFailure({ code: 'not_implemented', message: unavailableReason });
+            const stopped = (result: Extract<Outcome<unknown>, { ok: false }>) =>
+                refusedBeforeJob({ result, history: required.dependencies.jobs.history }, { context: input.context, operationId: claimedOperation(input) });
+            if (unavailableReason) return stopped(localFailure({ code: 'not_implemented', message: unavailableReason }));
             const parsed = parseBoundary({ schema: messageSendSchema, input: input.input });
-            if (!parsed.ok) return parsed;
+            if (!parsed.ok) return stopped(parsed);
             const { operationId, pluginId, connectionId, accountId, ...args } = parsed.value;
             return required.dependencies.jobs.dispatch({ context: input.context, pluginId,
                 input: { operationId, connectionId, accountId, arguments: args },
@@ -1691,36 +1693,64 @@ function financialApprovalMissing({ policy, permit, reviewed, safety }: Pick<Inv
     return (policy === 'spend' || policy === 'generation') && !permit && (!!safety || !reviewed);
 }
 
+/** The operation a plugin call names, before the call is validated. */
+function claimedOperation({ input }: { input: unknown }): string | undefined {
+    const named = z.looseObject({ operationId: idSchema }).safeParse(input);
+    return named.success ? named.data.operationId : undefined;
+}
+
+/** A read reports its failure as it is. A write stopped before its job exists says it was not sent. */
+function stoppedEarly({ result, invocation, dependencies }: { result: Extract<Outcome<unknown>, { ok: false }>; invocation: Invocation; dependencies: Dependencies },
+    { read }: { read: boolean }): Promise<Outcome<never>> {
+    if (read) return Promise.resolve(result);
+    return refusedBeforeJob({ result, history: dependencies.jobs.history }, { context: invocation.context, operationId: claimedOperation(invocation) });
+}
+
 /** One existing outbox claim surrounds the complete tool workflow (including plugin subcalls).
  * The dispatcher already owns financial withDispatch; gateways never nest that lock or show a card.
  */
 async function invoke(required: Omit<Execution, 'input' | 'signal'> & { invocation: Invocation }): Promise<Outcome<unknown>> {
-    const parsed = parseSelection({ contribution: required.contribution, input: required.invocation.input });
-    if (!parsed.ok) return parsed;
     const policy = toolPolicy({ effects: required.contribution.effects });
     const read = policy === 'read';
+    const stopped = (result: Extract<Outcome<unknown>, { ok: false }>) => stoppedEarly({ ...required, result }, { read });
+    const parsed = parseSelection({ contribution: required.contribution, input: required.invocation.input });
+    if (!parsed.ok) return stopped(parsed);
     if (financialApprovalMissing({ ...required.invocation, policy, safety: required.dependencies.safety }))
-        return localFailure({ code: 'forbidden', message: 'Spend approval is required' });
+        return stopped(localFailure({ code: 'forbidden', message: 'Spend approval is required' }));
     const egress = required.egress ?? (read ? { reachedWire: false, refused: false } : undefined);
     const execution: Execution = { ...required, egress, context: required.invocation.context, input: parsed.value, signal: required.invocation.signal, authorization: required.invocation.authorization, dispatchPermit: required.invocation.permit };
     try {
-        if (!await bindingCurrent(execution)) return localFailure({ message: 'Plugin disabled or account binding unavailable' });
-        const allowed = invocationAllowed(execution);
-        if (!allowed.ok) return allowed;
-        if (required.contribution.name === deploymentName && !required.invocation.reviewed)
-            return localFailure({ code: 'forbidden', message: 'Campaign deployment requires exact approval' });
+        const ready = await readyToInvoke({ execution, invocation: required.invocation });
+        if (!ready.ok) return stopped(ready);
         if (read) return await executePlugin(execution);
         return await dispatchPluginWrite({ execution, invocation: required.invocation });
     } catch { return localFailure({ message: 'Plugin binding failed; reconcile any submitted operation' }); }
 }
 
-function dispatchPluginWrite({ execution, invocation }: { execution: Execution; invocation: Invocation }): Promise<Outcome<unknown>> {
+/** Host checks that run before any job or plugin call. Their refusals are definite, so they are marked unsent. */
+async function readyToInvoke({ execution, invocation }: { execution: Execution; invocation: Invocation }): Promise<Outcome<unknown>> {
+    if (!await bindingCurrent(execution)) return unsentRefusal({ result: localFailure({ message: 'Plugin disabled or account binding unavailable' }) });
+    const allowed = invocationAllowed(execution);
+    if (!allowed.ok) return unsentRefusal({ result: allowed });
+    if (execution.contribution.name === deploymentName && !invocation.reviewed)
+        return localFailure({ code: 'forbidden', message: 'Campaign deployment requires exact approval' });
+    return allowed;
+}
+
+async function dispatchPluginWrite({ execution, invocation }: { execution: Execution; invocation: Invocation }): Promise<Outcome<unknown>> {
     if (invocation.permit && invocation.authorization?.campaignApproval) return executePlugin(execution);
     const { context, pluginId, input, dependencies, contribution } = execution;
-    const dispatch = () => dependencies.jobs.dispatch({ context, pluginId, input,
-        execute: ({ jobId }) => contribution.name === deploymentName
-            ? dispatchReviewedDeployment({ execution, jobId, reviewed: invocation.reviewed }) : executePlugin(execution) });
-    return writeWithBarrier({ execution, execute: dispatch });
+    let handedOver = false;
+    const dispatch = () => {
+        handedOver = true;
+        return dependencies.jobs.dispatch({ context, pluginId, input,
+            execute: ({ jobId }) => contribution.name === deploymentName
+                ? dispatchReviewedDeployment({ execution, jobId, reviewed: invocation.reviewed }) : executePlugin(execution) });
+    };
+    const result = await writeWithBarrier({ execution, execute: dispatch });
+    // The account barrier refused before the job was claimed.
+    if (result.ok || handedOver) return result;
+    return stoppedEarly({ result, invocation, dependencies }, { read: false });
 }
 
 function dispatchReviewedDeployment({ execution, jobId, reviewed }: { execution: Execution; jobId: string; reviewed: Invocation['reviewed'] }): Promise<Outcome<unknown>> {
