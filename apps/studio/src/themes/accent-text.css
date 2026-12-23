@@ -1,0 +1,8 @@
+/* --jini-accent is a fill that carries white text, so it is too dim to be text on a dark page.
+ * Jini's shared settings styles also use it as text; give those the accent made for text. */
+:root :is(
+  .jini-settings-language-tile.active, .jini-picker-item.active, .jini-field-link, .jini-connector-authorization-link,
+  .jini-select-option-check, .jini-ui-select-option-check, .jini-ui-select-option.is-selected,
+  .jini-ui-connector-status-pill.status-pending, .jini-skills-row-summary-source,
+  .jini-skills-row-summary-btn:hover .jini-skills-row-summary-line strong, .jini-ui-see-more .jini-ui-see-more-toggle
+) { color: var(--jini-accent-text) }

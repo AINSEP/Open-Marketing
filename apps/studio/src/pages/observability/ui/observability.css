@@ -20,7 +20,7 @@
 .observability-table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
 .observability-table th, .observability-table td { padding:var(--jini-space-2, 8px); text-align:end; border-bottom:var(--jini-border-width, 1px) solid var(--jini-border); white-space:nowrap }
 .observability-table tbody tr:last-child > * { border-bottom:0 }
-.observability-table tr > th:first-child, .observability-table td[colspan] { text-align:start; white-space:normal }
+.observability-table tr > th:first-child, .observability-table td[colspan] { text-align:start; white-space:normal; overflow-wrap:anywhere }
 .observability-table button { display:inline-flex; align-items:center; gap:var(--jini-space-1, 4px); border:0; background:transparent; box-shadow:none; min-height:var(--jini-space-6); color:var(--jini-text); font:inherit; padding:0; cursor:pointer; text-align:start }
 /* One line per row keeps rows near 40px. */
 .observability-table .observability-kind { display:inline; margin-inline-start:var(--jini-space-2, 8px) }
