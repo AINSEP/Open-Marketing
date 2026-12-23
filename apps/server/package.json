@@ -24,6 +24,7 @@
     "@fontsource-variable/space-grotesk": "5.3.0",
     "@jini-ai/agent-plugins": "0.7.48",
     "@jini-ai/agentic": "0.7.48",
+    "@jini-ai/analytics": "0.7.48",
     "@jini-ai/chat": "0.7.48",
     "@jini-ai/connectors": "0.7.48",
     "@jini-ai/cookie-consent": "0.7.48",
