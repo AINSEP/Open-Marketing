@@ -6,6 +6,7 @@ import Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
 import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { createNoopTracker } from '@jini-ai/diagnostics/observability';
+import { createTracker } from '@jini-ai/diagnostics/observability/node';
 import { keepDesktopCrashes } from '../src/composition/crash-channel.js';
 import { bindObservability } from '../src/composition/observability.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
@@ -39,6 +40,15 @@ describe('error rows', () => {
             { message: '[REDACTED:email]', operation: 'http.request', level: 'error', label: 'GET /api/status',
                 attributes: { 'om.error': 'TypeError' } },
         ]);
+    });
+
+    it('keeps one row for a throw inside a tracked span, and still raises it', async () => {
+        const { port, kept } = reports();
+        const timing = createTiming({ tracker: createTracker({ observability: port }), port });
+        const thrown = new TypeError('broken');
+        await expect(timing.request({ request, run: async () => { throw thrown; } })).rejects.toBe(thrown);
+        await expect(timing.job({ kind: 'forms.ingress', run: async () => { throw thrown; }, failed: () => false })).rejects.toBe(thrown);
+        expect(kept().map(row => row.operation)).toEqual(['http.request', 'job.run']);
     });
 
     it('keeps a failed job', async () => {

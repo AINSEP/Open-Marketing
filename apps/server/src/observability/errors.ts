@@ -39,13 +39,21 @@ export function keepFailure(required: { port: ObservabilityPort; operation: stri
     keepError({ ...required, error: found ? Object.assign(error, { code: found.code }) : error }, optional);
 }
 
-/** Records what a run throws, then lets it reach the caller unchanged. */
-export async function keepThrown<T>(required: { port: ObservabilityPort; operation: string; run: () => Promise<T> }, optional: Kept = {}): Promise<T> {
-    try { return await required.run(); }
+export type Settled<T> = { threw: false; value: T } | { threw: true; error: unknown };
+
+/** Records what a run throws and hands it back instead of raising it. The tracked span around the call
+ * would otherwise keep a second row; the caller raises it again, unchanged, outside that span. */
+export async function keepThrown<T>(required: { port: ObservabilityPort; operation: string; run: () => Promise<T> }, optional: Kept = {}): Promise<Settled<T>> {
+    try { return { threw: false, value: await required.run() }; }
     catch (error) {
         keepError({ port: required.port, operation: required.operation, error }, optional);
-        throw error;
+        return { threw: true, error };
     }
+}
+
+export function raiseThrown<T>({ settled }: { settled: Settled<T> }): T {
+    if (settled.threw) throw settled.error;
+    return settled.value;
 }
 
 /** The two page errors the browser sends, already reduced there to a class name and one code position. */
