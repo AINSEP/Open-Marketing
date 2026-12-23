@@ -1,5 +1,5 @@
 {
-  "id": "job-d-contact-address",
+  "id": "99-contacts",
   "why": "Correct a contact address, then remove it with owner approval.",
   "guards": "Uses local fixture contacts and performs no send.",
   "surfaces": [

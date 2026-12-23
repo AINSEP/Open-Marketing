@@ -1,5 +1,5 @@
 {
-  "id": "job-d-needs-you",
+  "id": "99-needsyou",
   "why": "The owner can check approvals, reconnects and account setup together.",
   "guards": "Uses the local workspace and reads state without invoking a provider.",
   "surfaces": ["web"],

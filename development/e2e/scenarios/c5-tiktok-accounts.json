@@ -1,5 +1,5 @@
 {
-  "id": "120-tiktok-accounts",
+  "id": "88-tiktok",
   "why": "A pasted TikTok token cannot list advertisers, so the assistant proves the advertiser ID the person gives, then names its campaigns.",
   "guards": "Scripted model, synthetic owner credentials and fixture-only provider reads. Nothing is changed or spent, and there is no card.",
   "surfaces": [

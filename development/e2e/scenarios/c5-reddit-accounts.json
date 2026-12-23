@@ -1,5 +1,5 @@
 {
-  "id": "123-reddit-accounts",
+  "id": "88-reddit",
   "why": "After signing in to Reddit Ads the assistant can find the accounts to link, then name their campaigns.",
   "guards": "Scripted model, synthetic owner credentials and fixture-only provider reads. Nothing is changed or spent, and there is no card.",
   "surfaces": [

@@ -6,10 +6,10 @@ const accountId = '123';
 const snapAccount = '11111111-1111-1111-1111-111111111111';
 const snapCampaign = '22222222-2222-2222-2222-222222222222';
 const bindings = {
-  '123-reddit-accounts': { 'reddit-ads': 'a2_fixture' },
-  '122-pinterest-accounts': { 'pinterest-ads': accountId },
-  '121-linkedin-accounts': { 'linkedin-ads': accountId },
-  '120-tiktok-accounts': { 'tiktok-ads': accountId },
+  '88-reddit': { 'reddit-ads': 'a2_fixture' },
+  '88-pinterest': { 'pinterest-ads': accountId },
+  '88-linkedin': { 'linkedin-ads': accountId },
+  '88-tiktok': { 'tiktok-ads': accountId },
   '67-adstatus': { 'kakao-ads': accountId, 'line-ads': accountId, 'tiktok-ads': accountId },
   '69-adstatus': { 'pinterest-ads': accountId, 'reddit-ads': 'a2_fixture', 'snapchat-ads': snapAccount,
     'naver-ads': '222', 'x-ads': 'abc1', 'yandex-direct': accountId },
