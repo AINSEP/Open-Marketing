@@ -13,7 +13,8 @@ import { goToRoute } from '../../shared/ui/route-location.js';
 type Hooks = AssistantDockBinding['state']['hooks'];
 const addOnsRoute = '#/addons/agent-plugins';
 
-/** A picked skill is written into the box by its name, in the person's language: it is their message. */
+/** A picked skill shows as a chip; this sentence is sent ahead of the message and saved with it, so it is
+ * worded as the person's own, in their language, with no internal id. */
 export const useDockDiscovery: Hooks['useDiscoverySelect'] = input => {
   const t = useT();
   return useComposerDiscoverySelect({
