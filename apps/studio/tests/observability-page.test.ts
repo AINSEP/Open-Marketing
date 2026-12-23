@@ -33,3 +33,11 @@ it('says loudly when saving fails, and names an outside service only when one is
   expect(screen.getByText('Sending to an outside service')).toBeTruthy();
   expect(screen.queryByText('Recording on')).toBeNull();
 });
+
+it('offers the views as page tabs and the time range as a select beside Refresh', async () => {
+  open(summary());
+  expect(await screen.findByRole('tab', { name: 'Assistant runs' })).toBeTruthy();
+  const range = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Time range' });
+  expect(range.value).toBe('24h');
+  expect(range.closest('.observability-controls')!.contains(screen.getByRole('button', { name: 'Refresh' }))).toBe(true);
+});

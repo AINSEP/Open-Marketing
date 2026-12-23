@@ -158,11 +158,13 @@ routeChecks['/reports'] = async ({ scope }) => {
 };
 // Diagnostics is recording, and each view it switches to settles on its table or its empty note.
 routeChecks.observability = async ({ scope }) => {
-  const settled = () => scope.getByRole('table').or(scope.getByText('Nothing has been timed in this range yet.', { exact: true })).first().waitFor();
+  // Every view stays mounted; only the open tab panel answers role queries.
+  const panel = scope.getByRole('tabpanel');
+  const settled = () => panel.getByRole('table').or(panel.getByText('Nothing has been timed in this range yet.', { exact: true })).first().waitFor();
   await settled();
-  const requests = scope.getByRole('button', { name: 'Requests', exact: true });
+  const requests = scope.getByRole('tab', { name: 'Requests', exact: true });
   await requests.click();
-  await requests.and(scope.locator('[aria-pressed="true"]')).waitFor();
+  await requests.and(scope.locator('[aria-selected="true"]')).waitFor();
   await settled();
   assert.equal(await scope.getByText('Timings are not being recorded right now.').count(), 0, 'Diagnostics is not recording');
 };

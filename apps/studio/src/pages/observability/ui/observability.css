@@ -2,9 +2,14 @@
 .observability-page { display:grid; gap:var(--jini-space-3, 12px); min-width:0 }
 .observability-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3, 12px) }
 .observability-toolbar h4 { margin:0 }
-.observability-choices { display:flex; flex-wrap:wrap; gap:var(--jini-space-1, 4px) }
-.observability-choices button, .observability-slowest button { border:var(--jini-border-width, 1px) solid var(--jini-border); border-radius:var(--jini-radius-pill, 999px); background:transparent; color:var(--jini-text); padding:var(--jini-space-1, 4px) var(--jini-space-3, 12px); cursor:pointer }
-.observability-choices button[aria-pressed="true"], .observability-slowest button[aria-pressed="true"] { background:var(--jini-accent-soft); border-color:var(--jini-accent) }
+.observability-page .om-tabs { margin:0 }
+/* The time range is a select at the right end, so it does not read as more views. */
+.observability-controls { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:var(--jini-space-2, 8px) }
+.observability-controls > .jini-field { display:flex; flex-direction:row; align-items:center; gap:var(--jini-space-2, 8px); margin:0 }
+.observability-controls > .jini-field > .jini-field-label { margin:0; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm); white-space:nowrap }
+.observability-controls > .jini-field > select { width:auto }
+.observability-slowest button { border:var(--jini-border-width, 1px) solid var(--jini-border); border-radius:var(--jini-radius-pill, 999px); background:transparent; color:var(--jini-text); padding:var(--jini-space-1, 4px) var(--jini-space-3, 12px); cursor:pointer }
+.observability-slowest button[aria-pressed="true"] { background:var(--jini-accent-soft); border-color:var(--jini-accent) }
 .observability-help, .observability-kind { color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 .observability-kind { display:block }
 .observability-failed { color:var(--jini-danger); margin-inline-start:var(--jini-space-2, 8px) }
@@ -15,7 +20,9 @@
 .observability-table th, .observability-table td { padding:var(--jini-space-2, 8px); text-align:end; border-bottom:var(--jini-border-width, 1px) solid var(--jini-border); white-space:nowrap }
 .observability-table tbody tr:last-child > * { border-bottom:0 }
 .observability-table tr > th:first-child, .observability-table td[colspan] { text-align:start; white-space:normal }
-.observability-table button { display:inline-flex; align-items:center; gap:var(--jini-space-1, 4px); border:0; background:transparent; color:var(--jini-text); font:inherit; padding:0; cursor:pointer; text-align:start }
+.observability-table button { display:inline-flex; align-items:center; gap:var(--jini-space-1, 4px); border:0; background:transparent; box-shadow:none; min-height:var(--jini-space-6); color:var(--jini-text); font:inherit; padding:0; cursor:pointer; text-align:start }
+/* One line per row keeps rows near 40px. */
+.observability-table .observability-kind { display:inline; margin-inline-start:var(--jini-space-2, 8px) }
 .observability-table th[aria-sort="descending"] button { color:var(--jini-accent-strong) }
 .observability-detail { display:grid; gap:var(--jini-space-3, 12px) }
 .observability-detail h4 { margin:0 }

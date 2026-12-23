@@ -40,11 +40,28 @@ export function visibleGroups(required: { groups: readonly ObservabilityGroup[];
     .sort((first, second) => second[required.sort] - first[required.sort]);
 }
 
-/** The value cells of one table row, in the order the columns are given. */
-export function rowCells(required: { group: ObservabilityGroup; columns: readonly { readonly key: SortKey }[]; locale: string }): { key: SortKey; text: string }[] {
-  const { group, locale } = required;
-  return required.columns.map(({ key }) => ({ key, text: key === 'count' || key === 'failures'
-    ? group[key].toLocaleString(locale) : duration({ ms: group[key], locale }) }));
+export interface TableRow { readonly group: ObservabilityGroup; readonly cells: readonly { readonly key: SortKey; readonly text: string }[] }
+
+/** The table rows with their value cells, in the order the columns are given. */
+export function tableRows(required: { groups: readonly ObservabilityGroup[]; columns: readonly { readonly key: SortKey }[]; locale: string }): TableRow[] {
+  const { groups, columns, locale } = required;
+  const largest = new Map(columns.map(({ key }) => [key, Math.max(...groups.map(group => group[key]))]));
+  return groups.map(group => ({ group, cells: columns.map(({ key }) => ({ key, text: key === 'count' || key === 'failures'
+    ? group[key].toLocaleString(locale) : columnDuration({ ms: group[key], largest: largest.get(key)!, locale }) })) }));
+}
+
+const columnScales = [{ from: 36_000_000, size: 3_600_000, unit: 'hour' }, { from: 600_000, size: 60_000, unit: 'minute' },
+  { from: 10_000, size: 1000, unit: 'second' }] as const;
+
+/** One unit for a whole column, picked from its largest time, so its values compare: milliseconds under 10 s,
+ * then seconds, minutes from 10 min and hours from 10 h. */
+export function columnDuration(required: { ms: number; largest: number; locale: string }): string {
+  const { size, unit } = columnScales.find(({ from }) => required.largest >= from) ?? { size: 1, unit: 'millisecond' as const };
+  const value = required.ms / size;
+  // A value far below the column's unit keeps two digits, so it never reads as zero.
+  const digits = size > 1 && value < 1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: size > 1 ? 1 : 0 };
+  if (unit === 'hour' || unit === 'minute') return new Intl.NumberFormat(required.locale, { style: 'unit', unit, unitDisplay: 'short', ...digits }).format(value);
+  return new Intl.NumberFormat(required.locale, digits).format(value) + (unit === 'second' ? ' s' : ' ms');
 }
 
 /** A file size in megabytes, to one decimal. */
