@@ -13,18 +13,18 @@ export function sharePdfEngine(_required: Record<string, never>) {
         .catch((error: unknown) => { shared = undefined; throw error; });
 }
 
-function afterPdfEngine<Input extends unknown[], Output>({ extract }: { extract: (...input: Input) => Promise<Output> }) {
-    return async (...input: Input): Promise<Output> => {
-        await sharePdfEngine({});
-        return extract(...input);
-    };
-}
-
 /** Jini's document text reader, for upload checks and models that take text only. */
 export function createPdfTextExtractor(_required: Record<string, never>): DocumentTextExtractorPort {
-    const extractor = createUnpdfDocumentTextExtractor({});
-    return { ...extractor, extract: afterPdfEngine(extractor) };
+    const reader = createUnpdfDocumentTextExtractor({});
+    const extract: DocumentTextExtractorPort['extract'] = async (input, options) => {
+        await sharePdfEngine({});
+        return reader.extract(input, options);
+    };
+    return { ...reader, extract };
 }
 
 /** Jini's file reader entry for PDF attachments. */
-export const sharedEnginePdfExtractor = { ...pdfExtractor, extract: afterPdfEngine(pdfExtractor) };
+export const sharedEnginePdfExtractor: typeof pdfExtractor = { ...pdfExtractor, extract: async (input, options) => {
+    await sharePdfEngine({});
+    return pdfExtractor.extract(input, options);
+} };

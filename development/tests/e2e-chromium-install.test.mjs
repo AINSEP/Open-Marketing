@@ -17,7 +17,7 @@ it.each([{ job: 'web' }, { job: 'live' }])('the $job job retries Chromium instal
   expect(result.status, result.stderr).toBe(0);
   expect(result.calls).toEqual([installCommand, installCommand]);
   expect(step['timeout-minutes']).toBeGreaterThan(0);
-  expect(step['timeout-minutes']).toBeLessThanOrEqual(10);
+  expect(step['timeout-minutes']).toBeLessThanOrEqual(16);
 });
 
 it.each([
@@ -45,8 +45,10 @@ function runInstall({ command, failures }) {
 if [ "$(wc -l < "$OM_INSTALL_CALLS")" -le "$OM_INSTALL_FAILURES" ]; then
     exec /usr/bin/sleep 30
 fi`,
-      timeout: '[[ "$1" == --kill-after=10s && "$2" == 120s ]] || exit 125\nshift 2\nexec /usr/bin/timeout --kill-after=0.1s 0.4s "$@"',
+      timeout: '[[ "$1" == --kill-after=10s && "$2" == 300s ]] || exit 125\nshift 2\nexec /usr/bin/timeout --kill-after=0.1s 0.4s "$@"',
       sleep: 'exit 0',
+      // The script writes an apt setting as root; the test must not touch the machine.
+      sudo: 'cat > /dev/null',
     };
     for (const [name, source] of Object.entries(fixtures))
       writeFileSync(join(root, name), '#!/bin/bash\n' + source + '\n', { mode: 0o700 });
