@@ -18,12 +18,16 @@ it('returns safe aggregates for the same visit and lead window', async () => {
         } },
         leads: { async list({ query }) {
             expect(query.createdAt).toEqual(window);
-            return { ok: true, value: { cursor: query.page.cursor ? null : 'page-2', items: [{} as Lead] } };
+            const page = Number(query.page.cursor ?? 0) + 1;
+            return { ok: true, value: {
+                cursor: page === 11 ? null : String(page).padStart(2, '0'),
+                items: Array.from({ length: 100 }, () => ({} as Lead)),
+            } };
         } },
     });
     expect(tool.effects).toEqual(['read']);
     expect(await tool.invoke({ context, input: { window } })).toEqual({ ok: true, value: {
-        window, partial: true, rows: [{ channel: 'Not tagged', visitors: 2 }], newLeads: 2,
+        window, partial: true, rows: [{ channel: 'Not tagged', visitors: 2 }], newLeads: 1100,
         notices: ['Sales, costs and returns are unavailable in this overview.', 'Visitor counts cover only the most recent 50,000 stored landings.'],
     } });
     expect(await tool.invoke({ context, input: { window: { start: 0, end: 366 * 86_400_000 + 1 } } }))

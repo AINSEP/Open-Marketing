@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { type CallContext, type Locale, type TimeWindow } from '@open-marketing/contracts';
 import { visitSummaryWindowSchema, type VisitChannel, type WebEventService } from '@open-marketing/web-events';
 import type { LeadsService } from '@open-marketing/leads';
-import { readBoundedPages } from '../addon-tools.js';
 import type { OwnerServices } from '../inbound/owner.js';
 import { serviceDefinition } from './service-definition.js';
 
@@ -70,10 +69,19 @@ async function readLeadCount({ leads, context, window, signal }: {
     leads?: Sources['leads']; context: CallContext; window: TimeWindow; signal?: AbortSignal;
 }) {
     if (!leads) return null;
-    const page = await readBoundedPages({
-        readPage: ({ query }, options) => leads.list({ context, query: { createdAt: window, page: query } }, options),
-    }, { signal });
-    return page.ok ? page.value.length : null;
+    let count = 0;
+    let cursor: string | undefined;
+    // The inbox port orders by lead ID. Count each page without retaining the lead records.
+    while (!signal?.aborted) {
+        const page = await leads.list({ context, query: { createdAt: window, page: { limit: 100, cursor } } }, { signal });
+        if (!page.ok) return null;
+        count += page.value.items.length;
+        const next = page.value.cursor;
+        if (next === null) return count;
+        if (cursor !== undefined && next <= cursor) return null;
+        cursor = next;
+    }
+    return null;
 }
 
 async function overview({ webEvents, leads, language, context, window, signal }: {
@@ -82,7 +90,7 @@ async function overview({ webEvents, leads, language, context, window, signal }:
 }) {
     const [visits, newLeads, locale] = await Promise.all([
         webEvents.visitSummary({ context, window }, { signal }),
-        readLeadCount({ leads, context, window, signal }),
+        readLeadCount({ leads, context, window, signal }).catch(() => null),
         language?.read({ scope: context.scope }).catch(() => undefined),
     ]);
     if (!visits.ok) return visits;
