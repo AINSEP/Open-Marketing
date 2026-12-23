@@ -62,3 +62,12 @@ it('uses a strict ten-percent threshold and only warns before reaching the cap',
     expect(alertCandidates({ ...base, weeklyPacing: { ...weeklyPacing!, spendMicros: '47142857' } })).toEqual({ ok: true, value: [] });
     expect(alertCandidates({ ...base, weeklyPacing: { ...weeklyPacing!, spendMicros: '100000000' } })).toEqual({ ok: true, value: [] });
 });
+
+it('stays quiet once today’s reported spend has passed the cap', async () => {
+    const sources = fixture();
+    const openDay = partition({ day: days[3]!, end: '2026-10-02', accountId: 'one', spend: '90000000' });
+    const today: MetricDay = { ...openDay, batch: { ...openDay.batch, dataThrough: now - 2000, complete: false } };
+    const readDays: MetricsRepoPort['readDays'] = async (required, options) => required.query.days.start !== days[3] ? sources.readDays(required, options)
+        : { ok: true, value: required.query.accountId === 'one' ? [today] : [] };
+    expect(await readWeeklyPacing({ ...sources, readDays })).toBeUndefined();
+});
