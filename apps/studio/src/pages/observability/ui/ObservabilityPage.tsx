@@ -2,6 +2,7 @@ import { createContext, use } from 'react';
 import type { CSSProperties } from 'react';
 import { IconButton, Notice, Select, Spinner } from '@jini-ai/ui-kit/react';
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
+import { InfoTip } from '@jini-ai/ui/admin-widgets';
 import type { ObservabilityGroup, ObservabilitySummary, TraceDetail } from '@open-marketing/contracts';
 import { LoadFailure } from '../../../shared/ui/LoadFailure.js';
 import { PageTabs } from '../../../shared/ui/PageTabs.js';
@@ -32,6 +33,7 @@ export function ObservabilityPage(props: ObservabilityHost) {
         { id: 'jobs', label: t('Jobs'), content: <ViewTable view="jobs" /> },
         { id: 'assistant-runs', label: t('Assistant runs'), content: <ViewTable view="assistant-runs" /> },
       ]} />
+      <LoadState />
       {summary.value && <StatusLine summary={summary.value} />}
     </section>
   </ModelContext>;
@@ -50,18 +52,22 @@ const valueCell = (cell: TableRow['cells'][number]) => <ValueCell key={cell.key}
 const slowestEntry = (entry: ObservabilityGroup['slowest'][number]) => <SlowestEntry key={entry.traceId + entry.startedAt} entry={entry} />;
 const waterfallStep = (row: WaterfallRow) => <Step key={row.span.spanId} row={row} />;
 
-/** Shared by every view: the time range and Refresh at the right end, then what is true of all the tables. */
+/** Shared by every view: the time range and Refresh, at the right end of the tab row. */
 function Controls() {
   const t = useT();
   const model = use(ModelContext)!;
-  const { summary } = model;
+  return <div className="observability-controls">
+    <Select label={t('Time range')} value={model.window} onValueChange={model.chooseWindow} options={[
+      { value: '1h', label: t('Last hour') }, { value: '24h', label: t('Last 24 hours') }, { value: '7d', label: t('Last 7 days') }]} />
+    <IconButton variant="ghost" className="om-icon-button" label={t('Refresh')} onPress={model.summary.retry} agentHandle="observability-refresh"><RemixIcon name="refresh-line" size={18} /></IconButton>
+  </div>;
+}
+
+/** Waiting for the timings, or why they are not here. */
+function LoadState() {
+  const t = useT();
+  const { summary } = use(ModelContext)!;
   return <>
-    <div className="observability-controls">
-      <Select label={t('Time range')} value={model.window} onValueChange={model.chooseWindow} options={[
-        { value: '1h', label: t('Last hour') }, { value: '24h', label: t('Last 24 hours') }, { value: '7d', label: t('Last 7 days') }]} />
-      <IconButton variant="ghost" className="om-icon-button" label={t('Refresh')} onPress={summary.retry} agentHandle="observability-refresh"><RemixIcon name="refresh-line" size={18} /></IconButton>
-    </div>
-    {summary.value && <p className="observability-help">{t('P95: 95 of 100 loads were this fast or faster. P50, P90 and P99 work the same way.')}</p>}
     {summary.failed && <LoadFailure message={t('Could not load the timings.')} onRetry={summary.retry} />}
     {summary.loading && !summary.value && <Spinner label={t('Loading timings…')} />}
   </>;
@@ -97,18 +103,30 @@ function ViewTable({ view }: { view: View }) {
   const summary = model.summary.value;
   if (!summary) return null;
   const groups = visibleGroups({ groups: summary.groups, view, sort: model.sort });
-  return <>
-    {view === 'database' && <p className="observability-help">{t('Only database queries that take 50 ms or longer are recorded.')}</p>}
-    {groups.length > 0 && <GroupTable groups={groups} />}
-    {groups.length === 0 && summary.recording && <p>{t('Nothing has been timed in this range yet.')}</p>}
-  </>;
+  if (groups.length > 0) return <GroupTable view={view} groups={groups} />;
+  return <p className="observability-empty">
+    {summary.recording && <span>{t('Nothing has been timed in this range yet.')}</span>}
+    <Notes view={view} />
+  </p>;
 }
 
-function GroupTable({ groups }: { groups: readonly ObservabilityGroup[] }) {
+/** What to know when reading the numbers, behind small icons: hover, focus or tap. */
+function Notes({ view }: { view: View }) {
+  const t = useT();
+  return <span className="observability-notes">
+    <InfoTip label={t('P95: 95 of 100 loads were this fast or faster. P50, P90 and P99 work the same way.')}
+      icon={<RemixIcon name="information-line" size={16} />} agentHandle={'observability-percentiles-' + view} />
+    {view === 'database' && <InfoTip label={t('Only database queries that take 50 ms or longer are recorded.')}
+      icon={<span className="observability-warning"><RemixIcon name="alert-fill" size={16} /></span>} agentHandle="observability-slow-queries" />}
+  </span>;
+}
+
+function GroupTable({ view, groups }: { view: View; groups: readonly ObservabilityGroup[] }) {
   const { t, locale } = useI18n();
   return <div className="observability-scroll"><table className="observability-table">
     <thead><tr>
-      <th scope="col">{t('Name')}</th>
+      {/* The header is named by its word alone, not by the notes beside it. */}
+      <th scope="col" aria-label={t('Name')}>{t('Name')}<Notes view={view} /></th>
       {columns.map(columnHeader)}
     </tr></thead>
     <tbody>{tableRows({ groups, columns, locale }).map(groupRows)}</tbody>
@@ -154,8 +172,10 @@ function SlowestEntry({ entry }: { entry: ObservabilityGroup['slowest'][number] 
   const times = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' });
   return <li>
     <button type="button" data-value={entry.traceId} aria-pressed={model.traceId === entry.traceId} onClick={model.chooseTrace}>
-      <span>{times.format(entry.startedAt)}</span><strong>{duration({ ms: entry.durationMs, locale })}</strong>
-      {entry.failed && <span className="observability-failed">{t('Failed')}</span>}
+      <span>{times.format(entry.startedAt)}</span>
+      <span className="observability-failed">{entry.failed && t('Failed')}</span>
+      <span className="observability-slowest-duration">{duration({ ms: entry.durationMs, locale })}</span>
+      <RemixIcon name={model.traceId === entry.traceId ? 'arrow-down-s-line' : 'arrow-right-s-line'} size={16} />
     </button></li>;
 }
 
