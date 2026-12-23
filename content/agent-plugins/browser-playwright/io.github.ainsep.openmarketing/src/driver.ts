@@ -167,10 +167,15 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
     return ok({ value: { op: "scroll" } });
   }
 
-  async function lookAt(input: { tab: TabState; request: BrowserLookRequest & { live?: true } }): Promise<Outcome<BrowserLookResult>> {
-    const { tab, request } = input;
+  function lookRefusal({ tab }: { tab: TabState }): Outcome<never> | undefined {
     if (tab.protected) return browserRefusal({ reason: "sensitive_field", detail: "use secure capture or handoff on this tab" });
     if (tab.dialog) return browserRefusal({ reason: "dialog_open", detail: "A dialog is holding this tab. Handle the dialog before looking again." });
+  }
+
+  async function lookAt(input: { tab: TabState; request: BrowserLookRequest & { live?: true } }): Promise<Outcome<BrowserLookResult>> {
+    const { tab, request } = input;
+    const refusal = lookRefusal({ tab });
+    if (refusal) return refusal;
     switch (request.op) {
       case "snapshot": { const taken = await snapshot({ tab, includeText: request.includeText, snapshotId: "s" + ++snapshots }); return taken.ok ? ok({ value: { op: "snapshot", snapshot: taken.value } }) : taken; }
       case "find": { const found = await find({ tab, query: request.query, role: request.role }); return found.ok ? ok({ value: { op: "find", matches: found.value } }) : found; }
