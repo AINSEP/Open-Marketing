@@ -1,8 +1,9 @@
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, StandardFonts, degrees } from 'pdf-lib';
 import { expect, it, vi } from 'vitest';
 import { boundedJsonSchema, type CallContext } from '@open-marketing/contracts';
 import { bindOfficePdfReads, officePdfTools } from '../src/composition/office-pdf.js';
 import { libraryName } from '../src/composition/office-files.js';
+import { findInPdf } from './pdf-library.js';
 import { OfficeError } from '@jini-ai/office/storage';
 
 const owner = ({ workspaceId }: { workspaceId: string }): CallContext => ({
@@ -73,6 +74,35 @@ it('returns where each match sits on the page for the viewer', async () => {
     expect(match!.bounds.width).toBeGreaterThan(0);
     expect(match!.bounds.height).toBeGreaterThan(0);
 });
+
+it('places a match in fractions of the page as shown, from the top left, on a turned page too', async () => {
+    const pdf = await PDFDocument.create();
+    const font = await pdf.embedFont(StandardFonts.Helvetica);
+    const width = (text: string) => font.widthOfTextAtSize(text, 20);
+    pdf.addPage([600, 800]).drawText('Payment terms', { x: 60, y: 700, size: 20, font });
+    const turned = pdf.addPage([600, 800]);
+    turned.setRotation(degrees(90));
+    turned.drawText('Payment due', { x: 100, y: 60, size: 20, font, rotate: degrees(90) });
+    const result = await findInPdf({ bytes: await pdf.save(), query: 'payment' });
+    const { value } = result as unknown as { value: { page: number; bounds: { x: number; y: number; width: number; height: number } }[] };
+    // The second page is shown 800 wide and 600 high.
+    const expected = [
+        { x: 60 / 600, y: (800 - 700 - 20) / 800, width: width('Payment terms') / 600, height: 20 / 800 },
+        { x: 60 / 800, y: (100 - 20) / 600, width: width('Payment due') / 800, height: 20 / 600 },
+    ];
+    expect(value.map(match => match.page)).toEqual([1, 2]);
+    for (const [index, { bounds }] of value.entries()) {
+        for (const side of ['x', 'y', 'width', 'height'] as const) expect(bounds[side], side).toBeCloseTo(expected[index]![side], 2);
+    }
+});
+
+it('says why a PDF that is too large cannot be searched', async () => {
+    const pdf = await PDFDocument.create();
+    pdf.addPage().drawText('Payment terms');
+    pdf.context.register(pdf.context.stream(new Uint8Array(64 * 1024 * 1024)));
+    expect(await findInPdf({ bytes: await pdf.save(), query: 'payment' })).toMatchObject({
+        ok: false, error: { message: 'This PDF is larger than 64 MB, which is too large to read or search.' } });
+}, 60_000);
 
 it('names a renamed document by its new title and keeps the extension', () => {
     expect(libraryName({ title: 'brief', originalFilename: 'brief.pdf' })).toBe('brief.pdf');

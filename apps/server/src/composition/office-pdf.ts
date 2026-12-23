@@ -5,7 +5,6 @@ import { idSchema, type CallContext } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { serviceDefinition } from '../om-tools/service-definition.js';
 import { officeToolAttempt } from './office-doc-tools.js';
-import { sharePdfEngine } from './pdf-engine.js';
 import type { bindOfficeLibrary, listOfficeLibrary } from './office-files.js';
 
 const target = z.strictObject({ id: idSchema.describe('PDF Library ID from om_pdf_list.') });
@@ -94,14 +93,12 @@ async function readPdf({ library, context, id }: { library: Library; context: Ca
 }
 
 async function pdfApi() {
-    await sharePdfEngine({});
-    const [{ createPdfLibEdits }, { openPdfViewer }, { createNodePdf }] = await Promise.all([
-        import('@jini-ai/office/pdf/pdf-lib'), import('@jini-ai/file-processor/read/pdf'), import('@jini-ai/office/pdf/pdfjs-node'),
+    const [{ createPdfLibEdits }, { openPdfViewer }] = await Promise.all([
+        import('@jini-ai/office/pdf/pdf-lib'), import('@jini-ai/file-processor/read/pdf'),
     ]);
-    const placed = createNodePdf({});
     const run = async <T>({ input, work }: { input: PdfBytes;
         work(viewer: Extract<Awaited<ReturnType<typeof openPdfViewer>>, { kind: 'ok' }>['value']): Promise<T> }): Promise<PdfResult<T>> => {
-        const opened = await openPdfViewer(input);
+        const opened = await openPdfViewer(input).catch(tooLarge);
         if (opened.kind !== 'ok') return { kind: 'error', message: opened.message };
         try {
             return { kind: 'ok', value: await work(opened.value) };
@@ -110,8 +107,14 @@ async function pdfApi() {
         }
     };
     return createPdf({ edits: createPdfLibEdits({}), text: {
-        // Find needs where text sits on the page, which the text viewer does not report.
-        layout: input => placed.layout(input),
+        // Find needs where text sits on the page. The viewer reports it with the PDF.js that reads uploads, the only one to load.
+        layout: input => run({ input, work: async viewer => {
+            const pages = [];
+            for (const page of input.pages ?? Array.from({ length: viewer.pageCount }, (_, index) => index + 1)) {
+                pages.push(await viewer.layout({ page, includeRules: input.includeRules ?? true, forSigning: input.forSigning ?? false }));
+            }
+            return pages;
+        } }),
         profile: input => run({ input, work: viewer => viewer.profile() }),
         extractText: input => run({ input, work: async viewer => {
             const result = await viewer.extractText({ pages: input.pages });
@@ -119,6 +122,12 @@ async function pdfApi() {
             return result.value;
         } }),
     } });
+}
+
+/** The viewer throws for a file over its size limit. The owner is told why in plain words. */
+function tooLarge(error: unknown) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'too_large')) throw error;
+    return { kind: 'unsupported', message: 'This PDF is larger than 64 MB, which is too large to read or search.' } as const;
 }
 
 function pdfValue<T>({ result }: { result: PdfResult<T> }): T {
