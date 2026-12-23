@@ -6,20 +6,7 @@
     "web"
   ],
   "live": false,
-  "seed": [
-    {
-      "do": "api",
-      "path": "/api/addons/v1/integrations/token",
-      "body": {
-        "pluginId": "linkedin-ads",
-        "connectionId": "fixture-linkedin-ads",
-        "plaintext": "c1-fake-linkedin-token"
-      },
-      "expect": {
-        "status": "saved"
-      }
-    }
-  ],
+  "seed": [],
   "steps": [
     {
       "do": "prompt",
@@ -32,9 +19,23 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
+            "toolId": "integrations_oauth_status",
+            "input": {
+              "pluginId": "linkedin-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_status",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
             "toolId": "vendor_linkedin_ads_accounts_discover",
             "input": {
-              "connectionId": "fixture-linkedin-ads",
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": null,
               "arguments": {}
             }
@@ -51,7 +52,7 @@
             "toolId": "om_ad_choices",
             "input": {
               "pluginId": "linkedin-ads",
-              "connectionId": "fixture-linkedin-ads",
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": "123",
               "kind": "campaign"
             }
@@ -68,6 +69,12 @@
   ],
   "expect": {
     "calls": [
+      {
+        "name": "integrations_oauth_status",
+        "result": {
+          "status": "completed"
+        }
+      },
       {
         "name": "vendor_linkedin_ads_accounts_discover",
         "result": {

@@ -8,7 +8,8 @@ const snapCampaign = '22222222-2222-2222-2222-222222222222';
 const bindings = {
   '88-reddit': { 'reddit-ads': 'a2_fixture' },
   '88-pinterest': { 'pinterest-ads': accountId },
-  '88-linkedin': { 'linkedin-ads': accountId },
+  // LinkedIn signs in by OAuth only, so c1-oauth-ads makes the connection and its binding; only the reads are here.
+  '88-linkedin': {},
   '88-tiktok': { 'tiktok-ads': accountId },
   '67-adstatus': { 'kakao-ads': accountId, 'line-ads': accountId, 'tiktok-ads': accountId },
   '69-adstatus': { 'pinterest-ads': accountId, 'reddit-ads': 'a2_fixture', 'snapchat-ads': snapAccount,

@@ -191,7 +191,9 @@ async function businessPublishFixture({ request }) {
 export function configureOAuthAdCoverage({ io, scenario }) {
   const lanes = { '70-oauthads': { providers, answer: adFixture }, '72-google': { providers, answer: adFixture },
     '91-google': { providers: providers.slice(0, 1), answer: adFixture },
-    '92-accounts': { providers, answer: adFixture }, '98-publish': { providers: gbpProviders, answer: businessPublishFixture } };
+    '92-accounts': { providers, answer: adFixture }, '98-publish': { providers: gbpProviders, answer: businessPublishFixture },
+    // Its account and campaign reads come from the c1-ad-status fixtures underneath.
+    '88-linkedin': { providers: providers.filter(({ pluginId }) => pluginId === 'linkedin-ads'), answer: async () => undefined } };
   const lane = lanes[scenario];
   if (!lane) return;
   configureOAuthSeed({ io, providers: lane.providers });
