@@ -10,7 +10,7 @@
     "saveTarget": "posthog"
   },
   "cardUrls": {
-    "posthog": { "baseUrl": "https://us.i.posthog.com" }
+    "posthog": { "baseUrl": "https://us.i.posthog.com", "helpUrl": "https://us.posthog.com/settings/project" }
   },
   "cardFields": {
     "posthog": {
