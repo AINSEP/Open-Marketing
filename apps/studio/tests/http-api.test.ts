@@ -372,3 +372,21 @@ it('gives the Office page a minute and marks a server that never answers as wort
     host.advance({ ms: 60_000 });
     expect(await calendar).toMatchObject({ ok: false, error: { code: 'expired', retryable: true } });
 });
+
+it('aborts with a reason that tells a request that timed out from one that was left', async () => {
+    const host = testRuntime();
+    const reasons: string[] = [];
+    const fetchUntilAbort: typeof fetch = (_url, init) => new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => {
+        reasons.push((init.signal!.reason as Error).name);
+        reject(init.signal!.reason);
+    }, { once: true }));
+    const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:4321', runtime: host.runtime, observer: { observe() {} }, fetch: fetchUntilAbort });
+    const timed = api.snapshot({ signal: new AbortController().signal });
+    host.advance({ ms: 15_000 });
+    await timed;
+    const owner = new AbortController();
+    const left = api.snapshot({ signal: owner.signal });
+    owner.abort();
+    await left;
+    expect(reasons).toEqual(['TimeoutError', 'AbortError']);
+});

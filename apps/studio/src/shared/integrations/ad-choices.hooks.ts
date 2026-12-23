@@ -4,6 +4,7 @@ import { adChoicesOutputSchema } from '@open-marketing/contracts';
 import type { z } from 'zod';
 import type { useT } from '@jini-ai/ui';
 import type { StudioApiPort, StudioRuntime } from '../api/index.js';
+import { timeoutReason } from '../observability/index.js';
 import { keepSelected, type NamedOption } from './ad-connections.hooks.js';
 
 export type AdChoiceQuery = { pluginId: string; connectionId: string; accountId: string | null; kind: 'account' | 'audience' | 'campaign' };
@@ -35,7 +36,7 @@ function limitedChoices(required: Read): Promise<Answer> {
   const { timers } = required.runtime;
   const controller = required.runtime.abort();
   return new Promise(resolve => {
-    const handle = timers.schedule({ delayMs: timeLimitMs, callback: () => { controller.abort(); resolve(null); } });
+    const handle = timers.schedule({ delayMs: timeLimitMs, callback: () => { controller.abort(timeoutReason()); resolve(null); } });
     const finish = ({ list }: { list: Answer }) => { timers.cancel({ handle }); resolve(list); };
     void callChoices({ ...required, signal: controller.signal }).then(list => finish({ list }), () => finish({ list: null }));
   });

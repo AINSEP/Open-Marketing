@@ -12,9 +12,14 @@ const maxRows = 200_000;
 const maxGroups = 500;
 const maxTraceSpans = 500;
 
-type Row = { row: number; kind: string; name: string; trace_id: string; started_at: number; ended_at: number; failed: number; attributes: string };
-type DetailRow = Omit<Row, 'row' | 'ended_at'> & { span_id: string; parent_span_id: string | null; ended_at: number | null; outcome: string | null };
-type Sample = { durationMs: number; traceId: string; startedAt: number; failed: boolean };
+type Row = { row: number; kind: string; name: string; trace_id: string; started_at: number; ended_at: number; outcome: string | null; failed: number; attributes: string };
+type DetailRow = Omit<Row, 'row' | 'ended_at'> & { span_id: string; parent_span_id: string | null; ended_at: number | null };
+type Sample = { durationMs: number; traceId: string; startedAt: number; failed: boolean; left: boolean };
+
+/** The person moved on before it finished. Never a failure, also for rows stored as one before. */
+function wasLeft({ outcome }: { outcome: string | null }): boolean {
+    return outcome === 'aborted';
+}
 
 function attributesOf({ text }: { text: string }): TraceSpan['attributes'] {
     try {
@@ -43,8 +48,12 @@ export function percentile(required: { sorted: readonly number[]; rank: number }
 }
 
 function group({ key, samples }: { key: { name: string; label: string }; samples: Sample[] }): ObservabilityGroup {
-    const sorted = samples.map(sample => sample.durationMs).sort((left, right) => left - right);
-    const slowest = [...samples].sort((left, right) => right.durationMs - left.durationMs).slice(0, 5);
+    // A left request's duration says when the person moved on, not how long the work takes, so it
+    // stays out of the timings. Where nothing finished, those durations are the only floor there is.
+    const finished = samples.filter(sample => !sample.left);
+    const timed = finished.length > 0 ? finished : samples;
+    const sorted = timed.map(sample => sample.durationMs).sort((left, right) => left - right);
+    const slowest = [...timed].sort((left, right) => right.durationMs - left.durationMs).slice(0, 5);
     return { ...key, count: samples.length, failures: samples.filter(sample => sample.failed).length,
         p50Ms: percentile({ sorted, rank: 50 }), p90Ms: percentile({ sorted, rank: 90 }),
         p95Ms: percentile({ sorted, rank: 95 }), p99Ms: percentile({ sorted, rank: 99 }),
@@ -61,7 +70,8 @@ function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): vo
         const entry = groups.get(id) ?? { key, samples: [] };
         groups.set(id, entry);
         const measured = attributes['om.duration_ms'];
-        entry.samples.push({ traceId: row.trace_id, startedAt: row.started_at, failed: row.failed !== 0,
+        const left = wasLeft(row);
+        entry.samples.push({ traceId: row.trace_id, startedAt: row.started_at, left, failed: row.failed !== 0 && !left,
             durationMs: Math.max(0, typeof measured === 'number' ? measured : row.ended_at - row.started_at) });
     }
 }
@@ -113,7 +123,7 @@ export function createTraceReader(required: { open: () => Database.Database; now
     }
 
     async function readGroups({ db, from }: { db: Database.Database; from: number }): Promise<{ groups: Groups; truncated: boolean }> {
-        const page = db.prepare<[number, number, number, number], Row>(`SELECT rowid AS row, kind, name, trace_id, started_at, ended_at, failed, attributes FROM spans
+        const page = db.prepare<[number, number, number, number], Row>(`SELECT rowid AS row, kind, name, trace_id, started_at, ended_at, outcome, failed, attributes FROM spans
             WHERE started_at >= ? AND ended_at IS NOT NULL AND (started_at, rowid) < (?, ?) ORDER BY started_at DESC, rowid DESC LIMIT ?`);
         const groups: Groups = new Map();
         let before: [number, number] = [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER];
@@ -185,5 +195,5 @@ function traceSpan(row: DetailRow): TraceSpan {
     const linked = attributes['om.parent_span_id'];
     return { spanId: row.span_id, parentSpanId: row.parent_span_id ?? (typeof linked === 'string' ? linked : null),
         ...spanKey({ kind: row.kind, name: row.name, attributes }), startedAt: row.started_at,
-        durationMs: typeof measured === 'number' ? measured : elapsed, outcome: row.outcome, failed: row.failed !== 0, attributes };
+        durationMs: typeof measured === 'number' ? measured : elapsed, outcome: row.outcome, failed: row.failed !== 0 && !wasLeft(row), attributes };
 }

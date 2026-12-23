@@ -3,6 +3,7 @@ import { pickerSelection, runtimeInventory, useStudioRuntimeInventory } from '..
 import { useInstalledAddons } from '../../shared/api/installed-addons.hooks.js';
 import type { WorkspaceLanguageProps } from '../../pages/sections/index.js';
 import { useHistoryNav } from "./history-nav.hooks.js";
+import { timeoutReason } from "../../shared/observability/index.js";
 import { useAppearance, usePortSnapshot } from "../../shared/ui/index.js";
 import type { AppearanceHost } from "../../shared/ui/index.js";
 import { useT } from "@jini-ai/ui";
@@ -202,7 +203,7 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
   useEffect(() => workspace ? rememberChatHistory({ session, storage, workspace }) : undefined, [session, storage, workspace]);
   useEffect(() => {
     const controller = runtime.abort();
-    const deadline = runtime.timers.schedule({ delayMs: 10000, callback: () => { controller.abort(); setError("Workspace request timed out. No external action is implied."); } });
+    const deadline = runtime.timers.schedule({ delayMs: 10000, callback: () => { controller.abort(timeoutReason()); setError("Workspace request timed out. No external action is implied."); } });
     const load = async (): Promise<void> => {
       const result = await api.snapshot({ signal: controller.signal });
       runtime.timers.cancel({ handle: deadline });

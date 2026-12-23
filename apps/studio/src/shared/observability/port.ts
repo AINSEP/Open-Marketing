@@ -30,7 +30,7 @@ function traceparent(ids: SpanIds): string { return `00-${ids.traceId}-${ids.spa
 function callOutcome(required: { statusCode?: number; error?: unknown }): Outcome {
   const name = required.error instanceof Error ? required.error.name : undefined;
   if (name === 'AbortError') return 'aborted';
-  if (name === 'TimeoutError') return 'timeout';
+  if (name === 'TimeoutError' || required.error === 'timeout') return 'timeout';
   return required.error !== undefined || (required.statusCode ?? 0) >= 400 ? 'error' : 'ok';
 }
 

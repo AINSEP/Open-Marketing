@@ -4,6 +4,10 @@ Open Marketing records how long pages, requests, database queries, outbound call
 The Observability page, under System, shows P50, P90, P95 and P99 for each one, and the slowest examples step by step.
 The assistant can answer the same questions with the `om_observability_summary` tool.
 
+A page or request you leave before it finishes is not a failure, and its time stays out of the percentiles, because it
+says when you moved on and not how long loading takes. A row where nothing finished shows how long people waited before
+leaving. Errors and timeouts count as failures.
+
 ## What is recorded
 
 Names, route templates (such as `GET /api/campaigns/:id`), statement kinds and table names, times and outcomes.
