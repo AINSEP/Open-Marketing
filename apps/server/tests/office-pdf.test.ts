@@ -78,7 +78,7 @@ it('returns where each match sits on the page for the viewer', async () => {
 it('places a match in fractions of the page as shown, from the top left, on a turned page too', async () => {
     const pdf = await PDFDocument.create();
     const font = await pdf.embedFont(StandardFonts.Helvetica);
-    const width = (text: string) => font.widthOfTextAtSize(text, 20);
+    const width = ({ text }: { text: string }) => font.widthOfTextAtSize(text, 20);
     pdf.addPage([600, 800]).drawText('Payment terms', { x: 60, y: 700, size: 20, font });
     const turned = pdf.addPage([600, 800]);
     turned.setRotation(degrees(90));
@@ -87,8 +87,8 @@ it('places a match in fractions of the page as shown, from the top left, on a tu
     const { value } = result as unknown as { value: { page: number; bounds: { x: number; y: number; width: number; height: number } }[] };
     // The second page is shown 800 wide and 600 high.
     const expected = [
-        { x: 60 / 600, y: (800 - 700 - 20) / 800, width: width('Payment terms') / 600, height: 20 / 800 },
-        { x: 60 / 800, y: (100 - 20) / 600, width: width('Payment due') / 800, height: 20 / 600 },
+        { x: 60 / 600, y: (800 - 700 - 20) / 800, width: width({ text: 'Payment terms' }) / 600, height: 20 / 800 },
+        { x: 60 / 800, y: (100 - 20) / 600, width: width({ text: 'Payment due' }) / 800, height: 20 / 600 },
     ];
     expect(value.map(match => match.page)).toEqual([1, 2]);
     for (const [index, { bounds }] of value.entries()) {
