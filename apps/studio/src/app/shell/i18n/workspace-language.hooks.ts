@@ -8,6 +8,7 @@ export function useWorkspaceLanguage({ api, unavailable }: { api: StudioApiPort;
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(unavailable);
   const pending = useRef(false);
+  const lastChoice = useRef<string>(undefined);
 
   // LanguageTab calls this with the tile's code. Apply only the acknowledged server value.
   const select: LanguageTabProps['onSelectLocale'] = async code => {
@@ -15,6 +16,7 @@ export function useWorkspaceLanguage({ api, unavailable }: { api: StudioApiPort;
     if (!api.setWorkspaceLanguage || pending.current || !selected.success) return;
     if (selected.data === locale && !failed) return;
     pending.current = true;
+    lastChoice.current = selected.data;
     setSaving(true);
     setFailed(false);
     try {
@@ -28,5 +30,14 @@ export function useWorkspaceLanguage({ api, unavailable }: { api: StudioApiPort;
     }
   };
 
-  return { select, saving, failed, writable: Boolean(api.setWorkspaceLanguage) };
+  /** The failure is either the last save or, before any save, the read at start-up. */
+  const reload = async () => {
+    const result = await api.workspaceLanguage?.({}).catch(() => null);
+    if (!result?.ok) return;
+    setLocale(result.value.locale);
+    setFailed(false);
+  };
+  const retry = () => { void (lastChoice.current ? select(lastChoice.current) : reload()); };
+
+  return { select, retry, saving, failed, writable: Boolean(api.setWorkspaceLanguage) };
 }

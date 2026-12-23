@@ -1,8 +1,9 @@
 import { useI18n, useT } from '@jini-ai/ui';
 import { Select } from '@jini-ai/ui/admin-widgets';
+import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import { keepSelected, pluginOptions } from '../../../shared/integrations/ad-connections.hooks.js';
-import { AdChoiceField } from '../../../shared/integrations/AdChoiceField.js';
+import { AccountCheck, AdChoiceField } from '../../../shared/integrations/AdChoiceField.js';
 import { useCampaignChoices, useTracking } from '../model/tracking.hooks.js';
 import type { TrackingCampaignKey, TrackingProps, TrackingTemplate } from '../model/tracking.hooks.js';
 
@@ -72,7 +73,7 @@ function renderPublishedForm(form: NonNullable<Tracking['readiness']>['published
 function CampaignRows({ tracking }: { tracking: Tracking }) {
   const t = useT();
   const { ads, campaignKeys } = tracking;
-  if (ads.failed) return <p className="error-notice" role="alert">{t("Connections could not be loaded.")}</p>;
+  if (ads.failed) return <><p className="error-notice" role="alert">{t("Connections could not be loaded.")}</p><RetryButton onRetry={ads.retry} /></>;
   if (ads.loading) return <p className="measure-help">{t("Loading…")}</p>;
   if (!ads.connections.length && !campaignKeys.some(key => key.pluginId)) {
     return <p className="measure-notice"><InlineCopy template={t("No connections available. {link} to connect an account, then return here.")} values={{ "{link}": <AgentPluginsLink /> }} /></p>;
@@ -108,6 +109,8 @@ function CampaignKeyFields({ index, tracking }: { index: number; tracking: Track
         text={{ label: t("Ad account"), numberLabel: t("Ad account number"), choose: t("Choose an ad account"), loading: t("Loading…"),
           failed: t("The list could not be loaded. Type the number instead."), empty: t("The list is empty. Type the number instead."),
           shortened: t("The list is shortened. If yours is missing, type its number.") }} />
+      <AccountCheck check={choices.accountCheck} accountId={value.accountId} text={{ checking: t('Loading…'), missing: t('This sign-in cannot find that account. Check the number.'),
+        failed: t('The account could not be checked.'), found: ({ name }) => t('Account found: {name}', { name }) }} />
       <AdChoiceField choices={choices.campaigns} value={value.vendorCampaignId} change={tracking.keyChanges[index]!.vendorCampaignId}
         agentHandle={"tracking-vendorCampaignId-" + index} hintId={help} translate={t}
         hint={t("Find it in your ad platform’s campaign list, next to the campaign or in its details.")}
