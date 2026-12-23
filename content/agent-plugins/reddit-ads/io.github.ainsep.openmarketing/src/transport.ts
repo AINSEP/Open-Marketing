@@ -1,3 +1,4 @@
+import { campaignChoices, campaignChoicesRequest } from "./ad-choices.js";
 import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import type { PluginCapabilitiesFactory, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { context, envelope, vendorId, projectStatus, projectMetrics } from "./metrics-status.js";
@@ -198,6 +199,16 @@ function prepareCapability(required: { dependencies: CapabilityDependencies; inp
   } catch { return failure({ code: "invalid_input" }); }
 }
 
+/** Audience names are not offered: campaigns only. One guarded read, no paging. */
+async function adChoices(required: { dependencies: CapabilityDependencies; input: Parameters<PluginCapability<"ad.choices.list.v1">>[0] }, optional?: CallOptions) {
+  const checked = prepareCapability(required, optional);
+  if (!checked.ok) return checked;
+  if (required.input.input.kind !== "campaign") return failure({ code: "not_implemented" });
+  const request = campaignChoicesRequest({ accountId: checked.value.connection.accountId });
+  const response = await requestCapability({ dependencies: required.dependencies, context: checked.value.context, request }, optional);
+  return response.ok ? campaignChoices({ body: response.value }) : response;
+}
+
 /** Read bounded UTC daily pages with vendor account currency and exact integers.
  * @example capabilities["report.metrics.v1"]({ context, connection, input: { grain: "account", days } })
  * @complexity One account GET plus <=50 report POSTs under a 25s pre-issue budget, each <=15s/1MiB; <=5,000 rows, no retries. */
@@ -286,6 +297,10 @@ async function readStatus(required: { dependencies: CapabilityDependencies; cont
 export const createCapabilities: PluginCapabilitiesFactory = required => {
   const configuration = pluginConfigurationSchema.extend({ accountId: accountIdSchema }).safeParse(required.configuration);
   return {
+    "ad.choices.list.v1": async (input, options) => {
+      if (!configuration.success) return failure({ code: "invalid_input" });
+      return adChoices({ dependencies: { ...required, configuration: configuration.data }, input }, options).catch(() => failure({ code: options?.signal?.aborted ? "cancelled" : "unavailable" }));
+    },
     "report.metrics.v1": async (input, options) => {
       if (!configuration.success) return failure({ code: "invalid_input" });
       return reportMetrics({ dependencies: { ...required, configuration: configuration.data }, input }, options).catch(() => failure({ code: options?.signal?.aborted ? "cancelled" : "unavailable" }));
