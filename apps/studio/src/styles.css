@@ -6,6 +6,7 @@
 @import "./themes/charts.css";
 @import "./shared/ui/native-dialog.css";
 @import "./shared/ui/icon-button.css";
+@import "./shared/ui/data-table.css";
 @import "@jini-ai/ui/interactive-ui.css" layer(jini-plugin.vendor);
 @import "./widgets/om-chat/A2uiSurface.css" layer(host-match);
 @import "./pages/playground/playground.css" layer(host-match);
