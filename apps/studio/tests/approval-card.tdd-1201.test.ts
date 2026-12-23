@@ -126,6 +126,15 @@ it('uses the workspace language and campaign timezone for launch dates', () => {
   expect(screen.getByText('15 déc. 2026 → 18 déc. 2026 · Asia/Tokyo')).toBeDefined();
 });
 
+it('writes the card expiry in the language of the person reading it', () => {
+  const { card, props } = spendCard();
+  // Midday in the middle of June 2090: the month and year are the same in every time zone.
+  const expiresAt = Date.UTC(2090, 5, 15, 12);
+  render(createElement(I18nProvider, { initialLocale: 'fr', dictionaries: {},
+    children: createElement(ApprovalCard, { ...props, card: { ...groupedCard({ card, usd: 247, jpy: 302 }), expiresAt } }) }));
+  expect(launch().getByText(/^Expires:/).textContent).toMatch(/^Expires: 1[56] juin 2090/);
+});
+
 it('shows the exact review to the owner and publishes only public state to page tools', async () => {
   const f = controlledApproval(); const card = { ...f.card, arguments: { target: 'private-review-fixture' } };
   const { container } = render(createElement('section', { 'data-agent-element': 'review-panel' }, createElement(ApprovalCard, { ...f.props, card })));
