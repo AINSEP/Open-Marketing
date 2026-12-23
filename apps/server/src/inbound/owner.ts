@@ -23,6 +23,8 @@ import type { ClockPort, IdPort } from '@open-marketing/contracts';
 import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, approvalResponseSchema, conversationCursorSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolPageSchema, toolResultSchema, toolSearchSchema } from '@open-marketing/contracts';
 import type { ApproverRef, CallContext, CallOptions, Outcome, PageQuery, StudioContribution } from '@open-marketing/contracts';
 import type { FormSubjectPort } from '@open-marketing/forms';
+import type { AuditService } from '@open-marketing/audit';
+import { readStudioActivity } from './studio-activity.js';
 import { stageSchema as leadStageInputSchema, type LeadsService } from '@open-marketing/leads';
 import { missingItems, type CampaignDetail } from '@open-marketing/campaigns';
 import type { CampaignRecord, CampaignRepoPort, NeutralCampaignRecord } from '@open-marketing/campaigns';
@@ -56,7 +58,8 @@ export interface OwnerServices {
     budgetAlerts?: import('./budget-alerts.js').BudgetAlertSettingsPort;
     accountLabel?(required: { context: CallContext; accountId: string }, optional?: CallOptions): Promise<Outcome<string>>;
     readonly confirmations: ConfirmationExchangePort;
-    formSubjects?: FormSubjectPort;
+    formSubjects?: Pick<FormSubjectPort, 'list'>;
+    audit?: AuditService;
     leads?: LeadsService;
     runs?: Omit<OwnerRunPort, 'start'> & {
         start(required: Parameters<OwnerRunPort['start']>[0], optional?: Omit<AssistantRunRequest, 'prompt'>): ReturnType<OwnerRunPort['start']>;
@@ -239,7 +242,7 @@ function serverMetric({ connected }: { connected: boolean }) {
 
 /** SQL-backed campaigns/allowance and the existing process-local pending card exchange. Reads are
  * sequential on the single kernel; this projection does not promise a multi-feature atomic snapshot.
- * @complexity Bounded reads, <=105 campaigns/50 cards and <=256 KiB presentation data.
+ * @complexity Bounded reads, <=105 campaigns/50 cards/50 activity rows and <=256 KiB presentation data.
  */
 export async function readStudioSnapshot(required: { context: CallContext; services: OwnerServices }): Promise<Outcome<z.infer<typeof routes.snapshot.schema>>> {
     const campaigns = await readCampaigns({ ...required, query: { limit: 100 } });
@@ -253,15 +256,14 @@ export async function readStudioSnapshot(required: { context: CallContext; servi
     if (!approvals.ok) return approvals;
     const allowance = await required.services.safety.getGenerationAllowanceView({ context: required.context });
     if (!allowance.ok) return allowance;
-    const activity = required.services.formSubjects ? await required.services.formSubjects.list({ context: required.context, limit: 50 }) : { ok: true as const, value: [] };
+    const activity = await readStudioActivity({ ...required.services, context: required.context });
     if (!activity.ok) return activity;
-    const activityRows = activity.value.map(item => ({ id: item.submissionId, title: 'Sandbox lead accepted', detail: 'Subject ' + item.subjectId, status: 'accepted' }));
     const rows = campaigns.value.items;
     const value: z.infer<typeof routes.snapshot.schema> = {
         workspace: required.context.scope.workspaceId, mode: 'connected',
         metrics: [serverMetric({ connected: connectionRows.some(row => row.status === 'saved') })],
         rows: { workspaces: recent.value, creative: [], 'media-library': [], campaigns: rows,
-            measure: [], connections: [], plugins: [], activity: activityRows, settings: [] },
+            measure: [], connections: [], plugins: [], activity: activity.value, settings: [] },
         messages: [], cards: approvals.value.items, allowance: allowance.value, contributions: required.services.contributions ?? [],
     };
     if (JSON.stringify(value).length > 262144) return localFailure({ code: 'limit_exceeded', message: 'Studio snapshot exceeds display bound' });

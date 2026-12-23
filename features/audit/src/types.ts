@@ -23,9 +23,10 @@ export type AuditEntry = z.infer<typeof auditEntrySchema>;
  * IDs must be opaque non-personal identifiers using letters, digits, colon, underscore or hyphen. */
 export type AuditReceipt = { readonly entryId: string; readonly recordedAt: number };
 /** Forward-only pagination: 1..100 entries, optionally filtered to an operation. */
-export type AuditQuery = PageQuery & { readonly operationId?: string };
+export type AuditQuery = PageQuery & { readonly operationId?: string; readonly newestFirst?: true };
 /** Cursor identifies the last returned entry; null means no further entries at read time. */
-export type AuditPage = Page<AuditEntry>;
+export type AuditListEntry = AuditEntry & { readonly receipt?: AuditReceipt };
+export type AuditPage = Page<AuditListEntry>;
 /** Required evidence must succeed before the caller starts a new effect.
  * @example const receipt = await audit.record({ context, entry }); if (!receipt.ok) return receipt;
  */

@@ -1,6 +1,6 @@
 import type { CallContext, CallOptions, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { AuditRedactorPort, AuditRepoPort } from "./ports.js";
-import type { AuditEntry, AuditPage, AuditQuery, AuditReceipt, AuditService } from "./types.js";
+import type { AuditEntry, AuditListEntry, AuditPage, AuditQuery, AuditReceipt, AuditService } from "./types.js";
 import { auditEntrySchema } from "./types.js";
 import { auditPageSchema, auditReceiptSchema, failure, parseOutcome, validateAppend, validateList } from "./validation.js";
 import { observe } from "./observation.js";
@@ -60,11 +60,12 @@ async function readPage(required: {
 async function redactPage(required: {
   redactor: AuditRedactorPort; context: CallContext; page: AuditPage; query: AuditQuery;
 }, optional?: CallOptions): Promise<Outcome<AuditPage>> {
-  const items: AuditEntry[] = [];
-  for (const entry of required.page.items) {
+  const items: AuditListEntry[] = [];
+  for (const { receipt, ...entry } of required.page.items) {
     const redacted = await redactEntry({ ...required, entry }, optional);
     if (!redacted.ok) return redacted;
-    items.push(redacted.value);
+    if (required.query.newestFirst && !receipt) return failure({ code: "protocol_mismatch" });
+    items.push(receipt ? { ...redacted.value, receipt } : redacted.value);
   }
   if (optional?.signal?.aborted) return failure({ code: "cancelled" });
   return { ok: true, value: { items, cursor: required.page.cursor } };

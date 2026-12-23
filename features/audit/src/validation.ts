@@ -12,10 +12,10 @@ const operationalIdentifierSchema = idSchema.refine(value => operationalId({ val
 /** Reject invalid injected IDs/clocks and malformed adapters before exposing a receipt. */
 export const auditReceiptSchema = z.strictObject({ entryId: operationalIdentifierSchema, recordedAt: epochSchema });
 /** Bound adapter output; a continuation must accompany at least one returned entry. */
-export const auditPageSchema = z.strictObject({ items: z.array(auditEntrySchema).max(100), cursor: operationalIdentifierSchema.nullable() })
+export const auditPageSchema = z.strictObject({ items: z.array(auditEntrySchema.safeExtend({ receipt: auditReceiptSchema.optional() })).max(100), cursor: operationalIdentifierSchema.nullable() })
   .refine(value => value.cursor === null || value.items.length > 0);
 /** Queries cannot request unbounded exports. */
-export const auditQuerySchema = pageQuerySchema.extend({ operationId: idSchema.optional() });
+export const auditQuerySchema = pageQuerySchema.extend({ operationId: idSchema.optional(), newestFirst: z.literal(true).optional() });
 const contextSchema = callContextSchema.refine(value => JSON.stringify(value).length <= 8192);
 const appendSchema = z.strictObject({ context: contextSchema, entry: auditEntrySchema });
 const listSchema = z.strictObject({ context: contextSchema, query: auditQuerySchema });

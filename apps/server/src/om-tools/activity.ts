@@ -4,6 +4,7 @@ import { serviceDefinition } from './service-definition.js';
 import { z } from 'zod';
 import { alertQuerySchema } from '../alerts/index.js';
 import { routes } from '../cli/http.js';
+import { auditTitle } from '../audit-title.js';
 
 export function auditDefinitions({ services }: { services: Pick<OmFeatureServices, 'audit'> }) {
     if (!services.audit) return [];
@@ -12,10 +13,15 @@ export function auditDefinitions({ services }: { services: Pick<OmFeatureService
 Use when: You need to inspect recorded changes or trace events from a particular operation.
 Don't use when: You need the current state of a background job — use om_jobs_get instead.
 Arguments: Omit operationId to browse all audit entries. Reuse the returned cursor for the next page.
-Returns: A page of redacted entries in items. Use cursor to continue the audit lookup.
+Returns: A page of redacted entries with plain titles in items. Use cursor to continue the audit lookup.
 Side effects: None; read-only.
 Fails when: The page or cursor is invalid (invalid_input) or the audit store cannot return the page (unavailable)`, policy: 'read', schema: pageQuerySchema.extend({ operationId: idSchema.optional().describe('Filter audit entries to this operation ID.') }),
-            invoke: ({ context, value: query, signal }) => services.audit!.list({ context, query }, { signal }) }),
+            invoke: async ({ context, value: query, signal }) => {
+                const result = await services.audit!.list({ context, query }, { signal });
+                if (!result.ok) return result;
+                const items = result.value.items.map(entry => ({ ...entry, title: auditTitle({ entry }) }));
+                return { ok: true, value: { ...result.value, items } };
+            } }),
             search: { keywords: ['audit trail', 'change log', 'who changed'],
                 queries: ['Who changed this campaign?', 'Show what happened during that operation.'] } },
     ];

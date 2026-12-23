@@ -110,6 +110,21 @@ export function AuditRepoPortSuite(required: { name: string; create(required: Re
       expect(await repo.list({ context: otherScope, query: { limit: 2, cursor: first.cursor! } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     });
 
+    it("pages newest receipts first with their recorded time", async () => {
+      const repo = create();
+      const older = entry();
+      const newer = entry({ kind: "outcome" });
+      const first = value({ outcome: await repo.append({ context: context(), entry: older }) });
+      const second = value({ outcome: await repo.append({ context: context(), entry: newer }) });
+      const query = { limit: 1, newestFirst: true as const };
+      expect(value({ outcome: await repo.list({ context: context(), query }) })).toEqual({
+        items: [{ ...newer, receipt: second }], cursor: second.entryId,
+      });
+      expect(value({ outcome: await repo.list({ context: context(), query: { ...query, cursor: second.entryId } }) })).toEqual({
+        items: [{ ...older, receipt: first }], cursor: null,
+      });
+    });
+
     it("rejects invalid boundaries and aborted writes without changing history", async () => {
       const repo = create();
       const invalid = entry({ references: Array.from({ length: 65 }, () => "ref") });
