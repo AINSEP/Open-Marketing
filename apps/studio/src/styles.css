@@ -193,9 +193,11 @@
 .workspace-main[data-agent-page="/chat"] > .canvas-content { max-width:none; margin:0; padding:0 }
 /* The sticky header keeps the toast in view below its controls. */
 .connection-toast-row { display:flex; justify-content:center; grid-column:1 / -1; min-inline-size:0 }
-/* Every page load starts by connecting. That short message floats, so the page does not jump under the pointer when it leaves. */
+/* Every page load starts by connecting. That short message floats, so the page does not jump under the pointer when it leaves,
+   and lets clicks through to what it covers. Only its own button takes them. */
 .connection-toast-row:has(> .tone-loading) { position:absolute; inset-block-start:100%; inset-inline:0; pointer-events:none }
-.connection-toast-row > .tone-loading { pointer-events:auto }
+.connection-toast-row > .tone-loading { pointer-events:none }
+.connection-toast-row > .tone-loading button { pointer-events:auto }
 .connection-toast { position:static; margin:0; display:flex; align-items:center; gap:var(--jini-space-3); max-width:min(32rem, 100%); padding:var(--jini-space-2) var(--jini-space-2) var(--jini-space-2) var(--jini-space-4); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-md); background:var(--jini-surface); box-shadow:var(--jini-control-shadow-hover); color:var(--jini-text); font-size:var(--jini-font-size-sm); transform:none }
 .connection-toast .jini-toast-body { display:flex; flex:1; align-items:center; gap:var(--jini-space-2); min-width:0 }
 .connection-toast.tone-loading .jini-toast-icon { color:var(--jini-warning) }
