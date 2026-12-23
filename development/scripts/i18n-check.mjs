@@ -86,7 +86,8 @@ const identicalCopy = Object.entries(commonSpellings).flatMap(([key, locales]) =
   locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' })));
 
 /** New text that shows in English everywhere until the next translation batch. Empty this list when that batch lands. */
-const awaitingTranslation = ['This chart could not be drawn.', 'Ready to use', 
+const awaitingTranslation = ['Pauses every ad in this account, not just one campaign.', 'Pauses every ad in this account, not just one campaign. Enter its ID to turn on the button.', 
+  "Ad account to pause",'This chart could not be drawn.', 'Ready to use', 
   "Control what the assistant does in a web browser, or stop it.",
   "Which browser the assistant uses",'Leave empty to use the sender address that comes with the provider.', 'The server sent a reply the app could not read.', 'Enter one fact or rule per line. The assistant uses the version you confirmed.', 'Logo IDs from Media', 'Enter one colour per line: the colour code, then where to use it. For example: #123456 Primary', 'Enter one font per line: the font name, then |, then where to use it. For example: Inter | body',
   'Could not load the mail provider.', 'This request expired before anyone answered. You can ask the assistant again.',

@@ -28,7 +28,7 @@ it('pauses ads through the same halt tool as the assistant', async () => {
   } });
   try {
     render(createElement(PauseAllAds, { api: f.api, runtime: f.runtime }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'Ad account ID' }), '123');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Ad account to pause' }), '123');
     await userEvent.click(screen.getByRole('button', { name: 'Pause all ads' }));
     expect(await screen.findByText('Local halt recorded. Remote ads are paused when the ad platform confirms.')).toBeDefined();
     expect(calls).toEqual([expect.objectContaining({ name: 'om_halt_account', input: { accountId: '123' } })]);
@@ -41,7 +41,7 @@ it('keeps the button disabled without a valid account and reports an unconfirmed
     render(createElement(PauseAllAds, { api: f.api, runtime: f.runtime }));
     const button = screen.getByRole('button', { name: 'Pause all ads' }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    await userEvent.type(screen.getByRole('textbox', { name: 'Ad account ID' }), '123');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Ad account to pause' }), '123');
     expect(button.disabled).toBe(false);
     await userEvent.click(button);
     expect(await screen.findByText('The halt could not be confirmed. Read the account status before trying again.')).toBeDefined();
@@ -61,7 +61,7 @@ it('shows the current halt and resumes its exact epoch through the shared tool',
   } });
   try {
     render(createElement(PauseAllAds, { api: f.api, runtime: f.runtime }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'Ad account ID' }), '123');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Ad account to pause' }), '123');
     expect(await screen.findByText('Halted')).toBeDefined();
     expect(screen.getByText('You paused all ads for this account. Nothing new is sent until you resume them.')).toBeDefined();
     expect((screen.getByRole('button', { name: 'Pause all ads' }) as HTMLButtonElement).disabled).toBe(true);

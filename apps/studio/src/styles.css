@@ -1033,6 +1033,8 @@ select:not([multiple]):not([size]) {
 }
 select:not([multiple]):not([size]):dir(rtl) { background-position:13px 50%, 18px 50% }
 /* Account controls: one form row, labels above, every control on the same baseline and height. */
+/* Account-wide controls stay apart from whatever campaign is open above them. */
+.domain-section:has(> .account-controls) { margin-block-start:var(--jini-space-6); padding-block-start:var(--jini-space-5); border-block-start:var(--jini-border-width) solid var(--jini-panel-border) }
 .account-controls { align-items:flex-end; gap:var(--jini-space-3); margin-block-end:var(--jini-space-6); padding-block-end:var(--jini-space-5); border-block-end:var(--jini-border-width) solid var(--jini-panel-border) }
 .account-controls > form { display:flex; flex-wrap:wrap; flex:0 1 auto; align-items:flex-end; gap:var(--jini-space-3) }
 .account-controls > form > .jini-field { inline-size:16rem; max-inline-size:100%; margin:0 }
