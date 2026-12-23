@@ -12,7 +12,7 @@ import { mountOfficePiece } from './office-mount.js';
 import { officePageAsset } from './office-assets.js';
 import type { OfficeTranslation } from './office-module.js';
 import { mountSlidesPage } from './browser.js';
-import { openImportedFiles, slidesLibrary } from './office-slides-library.js';
+import { openImportedFiles, slidesLibrary, slidesNotice } from './office-slides-library.js';
 import type { MountedOffice, OnSaveFailed, StudioOfficeHost } from './browser.js';
 import { deckDeletion, deckWrites, saveFailureText, officeBroken, officeFailure, officeInvoke, officeRoute, officeUnavailable, type OfficeSaveFailure, type OfficeView } from './office.js';
 
@@ -107,7 +107,8 @@ async function openOffice(input: OpenInput): Promise<Outcome<MountedOffice>> {
     if (!root) return officeBroken({ message: 'The Office fragment has no Office section' });
     input.release.push(openImportedFiles({ root }));
     const mounted = await mountSlidesPage({
-        files: slidesLibrary({ connection: { api, signal, session }, translate: input.translate }),
+        files: slidesLibrary({ connection: { api, signal, session }, translate: input.translate,
+            report: slidesNotice({ container: input.container }) }),
         host, assets, entry, slides, root, locale: input.locale, onSaveFailed: input.onSaveFailed, route: officeRoute({ hash: currentRoute() }),
         invoke: officeInvoke({ api, runtime, officeCommand: api.officeCommand, signal }),
         deleteDeck: deckDeletion({ api, runtime, signal }),

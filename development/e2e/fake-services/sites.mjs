@@ -120,8 +120,8 @@ async function replyWrite({ request, response, contacts, site, write, url }) {
     const bytes = Buffer.concat(chunks);
     const type = request.headers['content-type'] ?? '';
     const image = type.startsWith('multipart/form-data') ? await multipartImage({ bytes, type }) : undefined;
-    const { code, value, lost } = write({ url, body: image ? undefined : bytes.toString('utf8'), image });
-    contacts.push({ method: 'POST', path: url.pathname, site, refused: code !== 200, accepted: code === 200, lost: !!lost });
+    const { code, value, lost, checked } = write({ url, body: image ? undefined : bytes.toString('utf8'), image });
+    contacts.push({ method: 'POST', path: url.pathname, site, refused: code !== 200, accepted: code === 200, lost: !!lost, validateOnly: !!checked });
     if (lost) return response.destroy();
     response.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(value ?? {}));
   } catch {

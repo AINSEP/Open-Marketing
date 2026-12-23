@@ -17,11 +17,14 @@ export function createSpanDelivery(required: { host: Window; send: typeof fetch;
   const queue: BrowserSpan[] = [];
   let scheduled = false;
   let sending = false;
-  async function post(input: { spans: readonly BrowserSpan[] }): Promise<void> {
+  async function post(input: { spans: readonly BrowserSpan[]; leaving?: boolean }): Promise<void> {
     try {
-      // keepalive lets the request finish after the tab is closed.
-      await required.send(required.url, { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ spans: input.spans }), credentials: 'same-origin', keepalive: true });
+      // keepalive lets the request finish after the tab is closed. Only that last send uses it: the
+      // browser does not reliably report the end of a keepalive request.
+      const answer = await required.send(required.url, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ spans: input.spans }), credentials: 'same-origin', ...(input.leaving && { keepalive: true }) });
+      // An unread answer can leave the request open.
+      await answer.arrayBuffer();
     } catch { /* Lost measurements never affect the app. */ }
   }
   function sent(): void { sending = false; schedule(); }
@@ -46,6 +49,6 @@ export function createSpanDelivery(required: { host: Window; send: typeof fetch;
       if (queue.length > queueLimit) queue.shift();
       schedule();
     },
-    flush() { while (queue.length) void post({ spans: queue.splice(0, browserSpanBatchMaxSpans) }); },
+    flush() { while (queue.length) void post({ spans: queue.splice(0, browserSpanBatchMaxSpans), leaving: true }); },
   };
 }
