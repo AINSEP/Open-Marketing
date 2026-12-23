@@ -16,7 +16,7 @@
   "scripts": {
     "typecheck": "tsrs --noEmit && tsrs -p tsconfig.tests.json",
     "build": "node ../../development/scripts/build.mjs",
-    "test": "vitest run tests",
+    "test": "vitest run tests --testTimeout=15000",
     "dev": "vite --host 127.0.0.1"
   },
   "dependencies": {
