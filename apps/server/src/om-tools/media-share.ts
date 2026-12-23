@@ -4,8 +4,13 @@ import { localFailure } from '../composition/local-auth.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { mediaShareReviewSchema, type createMediaSharing } from '@open-marketing/media-library';
 import { serviceDefinition } from './service-definition.js';
+import type { MediaShareHistory } from '../composition/media-share-jobs.js';
+import { refusedBeforeJob } from './unsent-refusal.js';
 
-export function mediaShareDefinitions({ sharing }: { sharing?: ReturnType<typeof createMediaSharing> }): OmToolDefinition[] {
+/** Media sharing plus the job lookup that tells a refused link from one that may exist. */
+export type MediaShareService = ReturnType<typeof createMediaSharing> & { history?: MediaShareHistory };
+
+export function mediaShareDefinitions({ sharing }: { sharing?: MediaShareService }): OmToolDefinition[] {
     if (!sharing) return [];
     const create = serviceDefinition({ name: 'media_share', schema: mediaShareInputSchema, policy: 'write',
         capability: `Create a public viewing link for one saved media item.
@@ -28,12 +33,15 @@ Fails when: The provider or expiry is unsupported (invalid_input), sharing alrea
             return { ok: true, value: { share: share.value,
                 review: 'Anyone with this link can watch ' + filename + '. Share via ' + label + '?' + expiry } };
         },
-        invoke({ context, input, signal, reviewed }) {
+        async invoke({ context, input, signal, reviewed }) {
             const parsed = mediaShareInputSchema.safeParse(input);
             const share = mediaShareReviewSchema.safeParse(reviewed?.arguments.share);
-            if (!parsed.success || !share.success || !reviewed) return Promise.resolve(localFailure({ code: 'forbidden', message: 'Exact share approval required' }));
-            return sharing.create({ context, mediaId: parsed.data.mediaId, review: share.data, operationId: reviewed.envelope.operationId,
-                reviewedDigest: reviewed.envelope.argumentsDigest, signal });
+            if (!parsed.success || !share.success || !reviewed) return localFailure({ code: 'forbidden', message: 'Exact share approval required' });
+            const { operationId, argumentsDigest } = reviewed.envelope;
+            const result = await sharing.create({ context, mediaId: parsed.data.mediaId, review: share.data, operationId,
+                reviewedDigest: argumentsDigest, signal });
+            if (result.ok || !sharing.history) return result;
+            return refusedBeforeJob({ result, history: sharing.history }, { context, operationId });
         },
     }, serviceDefinition({ name: 'media_share_status', schema: mediaShareInputSchema.pick({ mediaId: true }), policy: 'read',
         capability: `List public links and available sharing providers for a saved file.

@@ -98,9 +98,9 @@ export function bindMediaSharing(input: { plugins?: ShareRuntime; db: Pick<SqlSe
             return result.ok ? { ok: true, value: result.value.accessToken } : result;
         },
     };
-    const sharing = createMediaSharing({ media: input.media, providers: plugins.providers, connections, clock: input.clock,
-        jobs: bindMediaShareJobs({ database: input.unit, clock: input.clock, ids: input.ids }),
-        store: createMediaShareStore({ db: input.db }), locked: ({ key, work }) => withSha256Lock({ key, criticalSection: work }) });
+    const jobs = bindMediaShareJobs({ database: input.unit, clock: input.clock, ids: input.ids });
+    const sharing = { history: jobs.history, ...createMediaSharing({ media: input.media, providers: plugins.providers, connections, clock: input.clock, jobs,
+        store: createMediaShareStore({ db: input.db }), locked: ({ key, work }) => withSha256Lock({ key, criticalSection: work }) }) };
     const media = { ...input.media, purge: (request: Parameters<typeof input.media.purge>[0], options?: Parameters<typeof input.media.purge>[1]) =>
         sharing.guardPurge({ context: request.context, mediaId: request.assetId, signal: options?.signal, work: () => input.media.purge(request, options) }) };
     return { sharing, media };
