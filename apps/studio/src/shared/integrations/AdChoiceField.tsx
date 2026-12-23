@@ -25,7 +25,7 @@ function inputChange({ change }: { change(input: { value: string }): void }) {
 
 function notice({ choices, text }: { choices: AdChoices; text: AdChoiceText }): string {
   if (choices.status === 'loading') return text.loading;
-  if (choices.status === 'failed') return text.failed;
+  if (choices.status === 'failed') return choices.reason ? '' : text.failed;
   return choices.status === 'ready' ? text.empty : '';
 }
 
@@ -36,6 +36,7 @@ export function AdChoiceField(props: AdChoiceFieldProps) {
 function TypedChoice({ choices, value, change, text, hint, hintId, agentHandle, name, required, className }: AdChoiceFieldProps) {
   const sentence = notice({ choices, text });
   return <>
+    {choices.reason && <p className="measure-help" role="note">{choices.reason}</p>}
     <label>{text.numberLabel} <input className={className} data-agent-element={agentHandle} name={name} maxLength={256} required={required} value={value} onChange={inputChange({ change })} aria-describedby={hintId} /></label>
     <p id={hintId} className="measure-help">{sentence && <span>{sentence} </span>}{hint}</p>
   </>;
@@ -51,4 +52,20 @@ function ListedChoice({ choices, value, change, text, hintId, agentHandle, name,
       <p id={hintId} className="measure-help">{text.shortened}</p>
     </>}
   </>;
+}
+
+export type AccountCheckText = { checking: string; found(input: { name: string }): string; missing: string; failed: string };
+
+function checkSentence({ check, accountId, text }: { check: AdChoices; accountId: string; text: AccountCheckText }): string {
+  if (check.status === 'idle') return '';
+  if (check.status === 'loading') return text.checking;
+  if (check.status === 'failed') return check.reason ?? text.failed;
+  const found = check.items.find(item => item.id === accountId);
+  return found ? text.found({ name: found.label }) : text.missing;
+}
+
+/** Says whether a typed account ID works, or why not. */
+export function AccountCheck({ check, accountId, text }: { check: AdChoices; accountId: string; text: AccountCheckText }) {
+  const sentence = checkSentence({ check, accountId, text });
+  return sentence ? <p className="measure-help" role="status">{sentence}</p> : null;
 }

@@ -18,7 +18,7 @@ export async function discoverAccounts(required: { dependencies: PluginCapabilit
   const configuration = discoveryConfiguration({ configuration: dependencies.configuration, call });
   if (!configuration.ok) return configuration;
   const { accountId } = input.value;
-  if (accountId === undefined) return failure({ code: "invalid_input", message: "TikTok cannot list advertisers from a pasted token. Give the advertiser ID from TikTok Ads Manager as accountId." });
+  if (accountId === undefined) return failure({ code: "invalid_input", message: "TikTok doesn't let Open Marketing list your advertisers. Enter the advertiser ID from TikTok Ads Manager." });
   const encoded = encodeTikTokCommand({ input: command, accountId });
   if (!encoded.ok) return encoded;
   if (encoded.value.method !== "GET") return failure({ code: "protocol_mismatch", message: "Expected advertiser GET" });

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { campaignKeySchema, epochSchema, parseBoundary } from '@open-marketing/contracts';
 import type { Outcome, ToolCall } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
-import { useAdChoices } from '../../../shared/integrations/ad-choices.hooks.js';
+import { useAccountCheck, useAdChoices } from '../../../shared/integrations/ad-choices.hooks.js';
 import { connectionFor, useAdConnections, type AdConnections } from '../../../shared/integrations/ad-connections.hooks.js';
 import type { MeasureAccount } from '../../../shared/integrations/default-account.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
@@ -68,7 +68,8 @@ export function useCampaignChoices({ api, runtime, ads, campaignKey }: { api: Tr
   const connection = connectionId ? { pluginId, connectionId } : null;
   const accounts = useAdChoices({ api, runtime, query: connection && { ...connection, accountId: null, kind: 'account' } });
   const campaigns = useAdChoices({ api, runtime, query: connection && accountId ? { ...connection, accountId, kind: 'campaign' } : null });
-  return { accounts, campaigns };
+  const accountCheck = useAccountCheck({ api, runtime, connection, accounts, accountId });
+  return { accounts, accountCheck, campaigns };
 }
 
 export function useTracking(required: TrackingProps) {

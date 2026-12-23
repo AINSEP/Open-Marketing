@@ -18,7 +18,7 @@ export async function discoverAccounts(required: { dependencies: PluginCapabilit
   const configuration = discoveryConfiguration({ configuration: dependencies.configuration, call });
   if (!configuration.ok) return configuration;
   const accountId = accountIdSchema.safeParse(input.value.accountId);
-  if (!accountId.success) return failure({ code: "invalid_input", message: "Give the ad account ID shown in Reddit Ads Manager as accountId." });
+  if (!accountId.success) return failure({ code: "invalid_input", message: "Enter the ad account ID shown in Reddit Ads Manager." });
   const request = { method: "GET" as const, url: "https://ads-api.reddit.com/api/v3/ad_accounts/" + accountId.data };
   // The host hands out a credential only for the account already bound, which is none yet.
   const { connectionId, accountId: bound } = configuration.value;

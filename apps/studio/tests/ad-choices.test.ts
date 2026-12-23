@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AdChoiceField } from '../src/shared/integrations/AdChoiceField.js';
+import { AccountCheck, AdChoiceField } from '../src/shared/integrations/AdChoiceField.js';
 import { readAdChoices, type AdChoices } from '../src/shared/integrations/ad-choices.hooks.js';
 import { connectionFor, type AdConnections } from '../src/shared/integrations/ad-connections.hooks.js';
 import { withChoice } from '../src/pages/tracking/model/tracking.hooks.js';
@@ -77,5 +77,31 @@ describe('choosing by name', () => {
     const key = { pluginId: 'fixture-ads', accountId: '42', vendorCampaignId: '7' };
     expect(withChoice({ key, field: 'accountId', value: '43' })).toEqual({ ...key, accountId: '43', vendorCampaignId: '' });
     expect(withChoice({ key, field: 'vendorCampaignId', value: '8' }).vendorCampaignId).toBe('8');
+  });
+});
+
+describe('checking a typed account ID', () => {
+  const checkText = { checking: 'Loading…', missing: 'Not found.', failed: 'Not checked.', found: ({ name }: { name: string }) => 'Found: ' + name };
+  const check = (state: AdChoices, accountId: string) => render(createElement(AccountCheck, { check: state, accountId, text: checkText }));
+
+  it('names the account for a right ID', () => {
+    check({ status: 'ready', items: list.items, hasMore: false }, '42');
+    expect(screen.getByRole('status').textContent).toBe('Found: Main account');
+  });
+  it('keeps what the platform said for a wrong ID and shows it above the field', async () => {
+    const host = testRuntime();
+    const tool = vi.fn(async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Enter the advertiser ID.', retryable: false } }));
+    const asked = { ...query, accountId: '9' };
+    expect(await readAdChoices({ api: apiWith(tool), runtime: host.runtime, query: asked })).toEqual({ reason: 'Enter the advertiser ID.' });
+    show({ status: 'failed', items: [], hasMore: false, reason: 'Enter the advertiser ID.' });
+    expect(screen.getByText('Enter the advertiser ID.')).toBeTruthy();
+    expect(screen.queryByText(text.failed)).toBeNull();
+    cleanup();
+    check({ status: 'ready', items: [], hasMore: false }, '9');
+    expect(screen.getByRole('status').textContent).toBe(checkText.missing);
+  });
+  it('says nothing when the platform lists the account', () => {
+    check({ status: 'idle', items: [], hasMore: false }, '42');
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });

@@ -23,6 +23,11 @@ describe('om_ad_choices', () => {
         expect(f.discover).toHaveBeenCalledWith(expect.objectContaining({ input: { connectionId: 'saved', accountId: null, operationId: 'op-1', arguments: {} } }));
         expect(f.invokeCapability).not.toHaveBeenCalled();
     });
+    it('checks one typed account ID through the same discovery read', async () => {
+        const f = harness({ discovered: { accounts: [], hasMore: false } });
+        expect(await f.call({ ...selection, accountId: '99', kind: 'account' })).toEqual({ ok: true, value: { items: [], hasMore: false } });
+        expect(f.discover).toHaveBeenCalledWith(expect.objectContaining({ input: { connectionId: 'saved', accountId: null, operationId: 'op-1', arguments: { accountId: '99' } } }));
+    });
     for (const kind of ['audience', 'campaign']) it(`refuses a ${kind} list without an account before reading anything`, async () => {
         const f = harness({});
         expect(await f.call({ ...selection, accountId: null, kind })).toMatchObject({ ok: false,

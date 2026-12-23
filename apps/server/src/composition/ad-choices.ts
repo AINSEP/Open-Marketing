@@ -11,7 +11,7 @@ import { localFailure } from './local-auth.js';
 const inputSchema = z.strictObject({
     pluginId: idSchema.describe('Plugin ID of the connected provider.'),
     connectionId: idSchema.describe('Saved connection ID from integration discovery.'),
-    accountId: idSchema.nullable().describe('Ad account ID. Null only when kind is account.'),
+    accountId: idSchema.nullable().describe('Ad account ID. For kind account: null to list all, or an ID to check that one account.'),
     kind: z.enum(['account', 'audience', 'campaign']).describe('Which names to list: ad accounts, or one account\'s audiences or campaigns.'),
 });
 const accountsSchema = z.object({ accounts: z.array(z.object({ accountId: idSchema, label: z.string().optional() })).max(100), hasMore: z.boolean() });
@@ -30,7 +30,7 @@ export function adChoicesTool(required: Required): OmToolDefinition {
         capability: `List the names and IDs of a connected ad platform's accounts, audiences or campaigns.
 Use when: You need an ad account, audience or campaign ID and only know its name.
 Don't use when: You want campaign numbers — use om_measure_results instead.
-Arguments: Pass the plugin and connection IDs of the saved integration and the kind of list. For audiences and campaigns also pass the accountId; for accounts pass null.
+Arguments: Pass the plugin and connection IDs of the saved integration and the kind of list. For audiences and campaigns also pass the accountId; for accounts pass null, or one accountId to check that this sign-in can use it (empty items means it cannot).
 Returns: items with id and label, at most 100. hasMore true means the list is shortened, so an ID may exist that is not listed.
 Side effects: None; read-only.
 Fails when: An account ID is missing for audiences or campaigns (invalid_input), the account is not linked to this workspace or the plugin has no such list (forbidden), or the platform cannot be read (unavailable)`,
@@ -59,7 +59,7 @@ async function listAccounts(required: Required & { plugins: Plugins; lookup: Loo
     const tool = accountDiscoveryDefinition({ definitions: definitions.value, pluginId: value.pluginId });
     if (!tool) return localFailure({ code: 'unavailable', message: 'This plugin cannot list ad accounts' });
     const discovered = await tool.invoke({ context, signal, input: { connectionId: value.connectionId, accountId: null,
-        operationId: required.ids.next({}), arguments: {} } });
+        operationId: required.ids.next({}), arguments: value.accountId === null ? {} : { accountId: value.accountId } } });
     if (!discovered.ok) return discovered;
     const found = parseBoundary({ schema: accountsSchema, input: discovered.value });
     if (!found.ok) return found;
