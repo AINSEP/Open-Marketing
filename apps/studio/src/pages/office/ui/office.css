@@ -4,6 +4,8 @@
 .om-office__plugin .jini-office-tabs { display: none }
 .om-office__plugin .jini-office-page { padding: 0 }
 .om-office__plugin .jini-office { background: transparent }
+/* The host's button shadow drew a box behind every file name and row icon on themes with a visible shadow. */
+.om-office__plugin :is(.jini-office-file-title, .jini-office-icon-button) { box-shadow: none }
 /* No gray Office pages. Jini paints its editors from --jini-surface, which is gray here; give them the page colour.
    Set on :root because spreadsheet menus, fullscreen slides and drag overlays render outside the page. */
 :root {

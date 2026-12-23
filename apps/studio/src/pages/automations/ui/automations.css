@@ -12,3 +12,5 @@
   background: var(--jini-bg); color: var(--jini-text);
   border: var(--jini-border-width, 1px) solid var(--jini-panel-border); border-radius: var(--jini-radius-sm);
 }
+/* One main action: the rule above paints every button alike. */
+.om-automations__plugin .jini-scheduler button[data-new] { background: var(--jini-accent); color: var(--jini-accent-ink); border-color: transparent; font-weight: var(--jini-font-weight-semibold) }
