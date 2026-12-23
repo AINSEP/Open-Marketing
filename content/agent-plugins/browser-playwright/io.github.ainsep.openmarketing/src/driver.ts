@@ -3,9 +3,8 @@ import type { BrowserActReceipt, BrowserCapabilities, BrowserDriver, BrowserHand
   BrowserTab, BrowserTabsRequest, BrowserTabsResult, CallOptions, Outcome } from "@open-marketing/contracts";
 import { perform, plan } from "./actions.js";
 import { createConnection } from "./connection.js";
-import type { Live, TabState } from "./connection.js";
+import type { BrowserBackendInput, Live, TabState } from "./connection.js";
 import type { launchChrome } from "./chrome.js";
-import type { OpenCdpRelay } from "./relay.js";
 import { find, holds, locate, readElement, snapshot } from "./snapshot.js";
 import { captureCredential } from "./credential-capture.js";
 
@@ -38,8 +37,8 @@ async function navigate({ page, url }: { page: TabState["page"]; url: string }):
 }
 
 /** BrowserDriver over OM's persistent Chrome profile with the desktop relay as a fallback. Construction is inert.
- * @example createBrowserBackend({ openCdpRelay, profileRoot }) */
-export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; profileRoot?: string },
+ * @example createBrowserBackend({ openCdpRelay }) */
+export function createBrowserBackend(required: BrowserBackendInput,
   optional: { launch?: typeof launchChrome } = {}): BrowserDriver {
   const connection = createConnection(required, optional);
   const capabilities = required.profileRoot ? { ...inappCapabilities, label: "Open Marketing Chrome" } : inappCapabilities;
@@ -79,7 +78,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
 
   function stale(input: { tab: TabState }): void { input.tab.generation += 1; input.tab.refs.clear(); }
 
-  async function listTabs(input: { live: Live; openedTabId?: string }): Promise<Outcome<BrowserTabsResult>> {
+  async function listTabs(input: { live: Live; openedTabId?: string; includeSites?: true }): Promise<Outcome<BrowserTabsResult>> {
     const visible = [...input.live.tabs.values()].filter(tab => !tab.released && !tab.page.isClosed());
     const idOf = new Map(visible.map(tab => [tab.page, tab.tabId]));
     const tabs: BrowserTab[] = await Promise.all(visible.map(async tab => {
@@ -91,7 +90,8 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
         title: tab.protected ? "" : title.slice(0, 512), active: (input.openedTabId ?? input.live.active) === tab.tabId,
         ...(openerTabId ? { openerTabId } : {}), controller: tab.controller, dialogOpen: tab.dialog !== undefined };
     }));
-    return ok({ value: { tabs } });
+    const recentSites = input.includeSites ? await input.live.profileSites?.list() : undefined;
+    return ok({ value: recentSites?.length ? { tabs, recentSites } : { tabs } });
   }
 
   async function openTab(input: { live: Live; url?: string }): Promise<Outcome<BrowserTabsResult>> {
@@ -215,7 +215,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
   return {
     capabilities: () => capabilities,
     tabs: (request, options) => guarded({ tabId: request.op === "list" || request.op === "open" ? undefined : request.tabId, run: (live, tab) => {
-      if (request.op === "list") return listTabs({ live });
+      if (request.op === "list") return listTabs({ live, includeSites: true });
       if (request.op === "open") return openTab({ live, url: request.url });
       return tabOp({ live, tab: tab!, request });
     } }, options),

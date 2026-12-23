@@ -1,4 +1,4 @@
-import { browserRefusal } from "@open-marketing/contracts";
+import { browserRecentSitesSchema, browserRefusal } from "@open-marketing/contracts";
 import type { BrowserDriver, BrowserElement, BrowserHandoffRequest,
   BrowserHandoffState, BrowserLookRequest, BrowserLookResult, BrowserTabsRequest, BrowserTabsResult, CallContext, CallOptions, Outcome } from "@open-marketing/contracts";
 import type { BrowserAuditPort, BrowserBackendsPort, BrowserDigest, BrowserFilesPort, BrowserSettingsPort } from "./ports.js";
@@ -57,6 +57,13 @@ function explainLookConflict({ result }: { result: Extract<Outcome<never>, { ok:
     case "browser.dialog_open": return browserRefusal({ reason: "dialog_open", detail: "A dialog is holding this tab. Handle the dialog before looking again." });
     default: return result;
   }
+}
+
+function readableSites({ sites, settings }: { sites: BrowserTabsResult["recentSites"]; settings: BrowserSettings }) {
+  const checked = browserRecentSitesSchema.safeParse(sites);
+  if (!checked.success) return [];
+  return checked.data.filter(({ origin }) => siteAllows({ access: siteAccess({ settings, origin }), write: false }))
+    .map(site => ({ ...site, title: pageLabel({ raw: site.title }) }));
 }
 
 const waitingForOwner = (): Outcome<never> => browserRefusal({ reason: "needs_user", detail: "the owner has this tab. Wait for Hand back in Browser" });
@@ -139,7 +146,8 @@ export function createBrowserService(required: BrowserServiceDeps) {
     const current = registry.openStatus(session);
     const unstable = pending > 0 || current.revision !== revision;
     const tabs = syncTabs({ ...session, list: result.value.tabs, opened: request.op === "open", unstable });
-    return ok({ value: { tabs } });
+    const recentSites = request.op === "list" ? readableSites({ sites: result.value.recentSites, settings: session.settings }) : [];
+    return ok({ value: recentSites.length ? { tabs, recentSites } : { tabs } });
   }
 
   function elementView(input: { element: BrowserElement }): BrowserElementView {

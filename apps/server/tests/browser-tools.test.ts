@@ -351,3 +351,17 @@ it('identifies a stale attachment before the run can be accepted', async () => {
         expect(JSON.stringify(events.mock.calls)).not.toContain('fixture-bind-token');
     } finally { await frontend.dispose({}); }
 });
+
+it('offers recent profile sites to a fresh chat through the tabs tool', async () => {
+    const f = fixture();
+    const recentSites = [{ origin: 'https://site.example', title: 'Welcome', visitedAt: 10 }];
+    f.driver.tabs = async () => ({ ok: true, value: { tabs: [], recentSites } });
+    const tabs = await tool({ browser: f.browser, name: 'om_browser_tabs' });
+    expect(tabs.description).toContain('may still be signed in');
+    expect(await tabs.invoke({ context: { ...agent, runId: 'new-run' }, input: { op: 'list' } })).toEqual({
+        ok: true, value: { tabs: [], recentSites },
+    });
+
+    f.driver.tabs = async () => ({ ok: true, value: { tabs: [], recentSites: [{ ...recentSites[0], origin: 'https://site.example/path?code=fixture' }] } });
+    expect(await tabs.invoke({ context: agent, input: { op: 'list' } })).toEqual({ ok: true, value: { tabs: [] } });
+});

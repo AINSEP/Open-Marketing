@@ -5,6 +5,7 @@ import type { OmTools } from '../om-tools.js';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { z } from 'zod';
 import { defaultFederationMessages } from '@jini-ai/mcp/federation';
 import { browserHandoffBodySchema, browserHandoffInput } from '../browser-handoff.js';
@@ -60,7 +61,7 @@ function isDriver(required: { value: unknown }): required is { value: BrowserDri
 }
 
 /** One driver per scope+backend, rebuilt when the plugin bytes or owner values change; the old driver is disposed. */
-function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOpener; openCdpRelay: CdpRelayOpener; stateRoot: string }) {
+function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOpener; openCdpRelay: CdpRelayOpener; stateRoot: string; clock: ClockPort }) {
     type Entry = { key: string; driver: BrowserDriver };
     type Backend = { context: CallContext; backendId: string };
     const drivers = new Map<string, Entry>();
@@ -74,7 +75,8 @@ function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOp
         const profileRoot = join(required.stateRoot, 'browser-profiles', scope);
         try {
             const created = { value: module.create({ openChannel: required.openChannel, openCdpRelay: required.openCdpRelay,
-                settings: values, profileRoot, stateRoot: required.stateRoot }, { clientInfo: { name: 'open-marketing', version: '1' } }) };
+                settings: values, profileRoot, stateRoot: required.stateRoot, clock: required.clock,
+                writeProfileJson: (input: { filePath: string; data: unknown }) => writeJsonFileAtomicAsync(input, { createParent: false }) }, { clientInfo: { name: 'open-marketing', version: '1' } }) };
             if (isDriver(created)) return ok({ value: { key, driver: created.value } });
         } catch { /* Driver factories fail at this boundary. */ }
         return localFailure({ code: 'not_implemented', message: 'Browser backend module unavailable' });
@@ -210,13 +212,13 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
     const settings = createOwnerBrowserSettings({ db: required.db });
     // The in-app browser relay exists only when the desktop app spawned this server with an IPC channel.
     const desktop = createDesktopBridge({ channel: required.desktop, artifactsDir: join(required.stateRoot, 'browser-artifacts') });
-    const backends = createBackends({ load, db: required.db, stateRoot: required.stateRoot,
+    const now = () => required.clock ? required.clock.now({}) : Date.now();
+    const backends = createBackends({ load, db: required.db, stateRoot: required.stateRoot, clock: { now },
         openChannel: createStdioChannelOpener({ env: required.env }), openCdpRelay: desktop.open });
     const automaticByRun = new Map<string, Promise<boolean>>();
     const companionChecks = new Map<string, Promise<boolean>>();
     const notConnectedUntil = new Map<string, number>();
     const workspaceKey = ({ context }: { context: CallContext }) => JSON.stringify([context.scope.ownerId, context.scope.workspaceId]);
-    const now = () => required.clock ? required.clock.now({}) : Date.now();
 
     /** Reads the companion's registration only; nothing is started. */
     async function companionInstalled({ context }: { context: CallContext }): Promise<boolean> {

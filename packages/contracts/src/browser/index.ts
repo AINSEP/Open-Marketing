@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { idSchema } from "../values/index.js";
+import { epochSchema, idSchema } from "../values/index.js";
 import type { AppError, CallOptions, Outcome } from "../values/index.js";
 
 /** Opaque per-snapshot ref; the backend maps it to its native ref. Any action or navigation makes it stale. */
@@ -37,7 +37,14 @@ export const browserTabsRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("history").describe("Move through tab history or reload."), tabId, direction: z.enum(["back", "forward", "reload"]).describe("History action to perform.") }),
 ]);
 export type BrowserTabsRequest = z.infer<typeof browserTabsRequestSchema>;
-export type BrowserTabsResult = { readonly tabs: readonly BrowserTab[] };
+export const browserRecentSiteLimit = 12;
+export const browserRecentSitesSchema = z.array(z.strictObject({
+  origin: z.url({ protocol: /^https?$/ }).max(320).refine(origin => new URL(origin).origin === origin),
+  title: z.string().max(200),
+  visitedAt: epochSchema,
+})).max(browserRecentSiteLimit);
+export type BrowserRecentSite = z.infer<typeof browserRecentSitesSchema>[number];
+export type BrowserTabsResult = { readonly tabs: readonly BrowserTab[]; readonly recentSites?: readonly BrowserRecentSite[] };
 
 /** Shared by wait, verify and act.expect (sent → confirmed). */
 export const browserConditionSchema = z.discriminatedUnion("kind", [

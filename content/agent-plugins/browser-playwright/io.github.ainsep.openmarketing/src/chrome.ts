@@ -4,10 +4,14 @@ import { mkdir, open, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { BrowserContext, Download } from "playwright-core";
 
+export function chromeProfile({ profileRoot }: { profileRoot: string }): string {
+  return join(profileRoot, "chrome");
+}
+
 /** The local Chrome channel runs visibly with its own persistent OM profile and browser sandbox. */
 export async function launchChrome(required: { profileRoot: string }): Promise<BrowserContext> {
   const { chromium } = await import("playwright-core");
-  const profile = join(required.profileRoot, "chrome");
+  const profile = chromeProfile(required);
   await mkdir(profile, { recursive: true, mode: 0o700 });
   return chromium.launchPersistentContext(profile, { channel: "chrome", headless: false, chromiumSandbox: true,
     timeout: 15_000, viewport: null });
