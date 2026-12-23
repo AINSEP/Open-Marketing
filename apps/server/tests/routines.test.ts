@@ -120,13 +120,13 @@ it('says how often a scheduled assistant run costs, and asks before deleting a s
         schedule: { kind: 'cron', expression: '*/5 * * * *', timezone: 'UTC' } }) });
     expect(created.tellOwner).toContain('about 288 runs a day on their AI account');
     if (!routines.tools.ok) throw new Error(routines.tools.error.message);
-    const cancel = routines.tools.value.find(tool => tool.name === 'om_scheduler_cancel')!;
-    expect(await cancel.prepareReview!({ context, input: { id: created.saved.id } })).toMatchObject({ ok: true, value: {
+    const remove = routines.tools.value.find(tool => tool.name === 'om_scheduler_delete')!;
+    const stop = routines.tools.value.find(tool => tool.name === 'om_scheduler_cancel')!;
+    expect(stop.prepareReview).toBeUndefined();
+    expect(await remove.prepareReview!({ context, input: { id: created.saved.id } })).toMatchObject({ ok: true, value: {
         reviewTitle: 'Delete this schedule permanently?', reviewFacts: [
             { label: 'Schedule', value: expect.stringContaining('Inbox check') },
             { label: 'What happens', value: expect.stringContaining('history no longer shows') }] } });
-    expect(cancel.argumentPolicy!({ input: { id: created.saved.id } })).toBe('destructive');
-    expect(cancel.argumentPolicy!({ input: { id: created.saved.id, runId: 'run-1' } })).toBe('write');
     await routines.stop({});
 });
 

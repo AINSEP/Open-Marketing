@@ -66,7 +66,7 @@ const codes: Readonly<Record<string, AppError['code']>> = { ABORTED: 'cancelled'
 type CallInput = { entry: ToolEntry; context: CallContext; value: unknown; signal?: AbortSignal };
 
 const day = 86_400_000;
-const deleteNote = '.\nApproval: deleting a schedule (no runId) shows an approval card. To stop it for now but keep it, use om_scheduler_pause, which needs none. Stopping one active run (with runId) needs none';
+const deleteNote = '.\nApproval: shows an approval card. To stop it for now but keep it, use om_scheduler_pause, which needs none';
 
 /** Every assistant run costs the owner's AI account, so a saved one says how many to expect. */
 function howOften({ saved, now }: { saved: unknown; now: number }): string {
@@ -116,12 +116,8 @@ export function bindSchedulerTools(required: { plugin: SchedulerPlugin; port(inp
 
 type Review = (input: { entry: ToolEntry; context: CallContext; value: unknown }) => ReturnType<NonNullable<OmToolDefinition['prepareReview']>>;
 
-const stopsOneRun = ({ input }: { input: unknown }) => z.object({ runId: z.string() }).safeParse(input).success;
-
-/** Cancel removes a schedule's history from view for good, so it is a delete and asks first. */
+/** Deleting removes a schedule's history from view for good, so it asks first. */
 async function deleteReview(required: { value: unknown; describe(): Promise<string[]> }): ReturnType<Review> {
-    // Stopping a run shows no card, so there is nothing to describe.
-    if (stopsOneRun({ input: required.value })) return { ok: true as const, value: {} };
     let named: string[];
     try { named = await required.describe(); }
     catch { return localFailure({ code: 'invalid_input', message: 'No schedule has that id. List schedules to get a current id.' }); }
@@ -134,12 +130,11 @@ async function deleteReview(required: { value: unknown; describe(): Promise<stri
 }
 
 function definition({ entry, call, review }: { entry: ToolEntry; call(input: CallInput): Promise<Outcome<unknown>>; review: Review }): OmToolDefinition {
-    const deletes = entry.name === 'scheduler_cancel';
+    const deletes = entry.name === 'scheduler_delete';
     const base = serviceDefinition({ name: 'om_' + entry.name, capability: entry.description.replace(/\.$/, '') + (deletes ? deleteNote : ''), schema: inputSchema,
         policy: entry.effect, invoke: input => call({ entry, ...input }),
         ...(deletes ? { prepareReview: input => review({ entry, ...input }) } : {}) });
     // Model APIs reject a top-level oneOf. The plugin re-validates every field at invoke time.
     const { oneOf: _oneOf, ...schema } = entry.inputSchema;
-    const argumentPolicy = deletes ? { argumentPolicy: ({ input }: { input: unknown }) => stopsOneRun({ input }) ? 'write' as const : 'destructive' as const } : {};
-    return { ...base, ...argumentPolicy, inputSchema: schema, ...searchFields({ entry }) };
+    return { ...base, inputSchema: schema, ...searchFields({ entry }) };
 }

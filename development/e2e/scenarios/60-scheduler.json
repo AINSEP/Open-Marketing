@@ -31,12 +31,12 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Remind me on January 8, 2027 at 9:00 UTC to send the invoice. Then rename my weekly review to Monday review, pause and resume it, show its history and cancel it.",
+      "text": "Remind me on January 8, 2027 at 9:00 UTC to send the invoice. Then rename my weekly review to Monday review, pause and resume it, show its history and delete it.",
       "decisions": [{
         "choice": "allow", "exact": true,
         "card": {
           "classification": "destructive",
-          "arguments": {"tool": "om_scheduler_cancel", "input": {"id": "{{weekly.saved.id}}"}}
+          "arguments": {"tool": "om_scheduler_delete", "input": {"id": "{{weekly.saved.id}}"}}
         }
       }]
     }
@@ -147,7 +147,7 @@
         {
           "name": "execute_delegated_tool",
           "input": {
-            "toolId": "om_scheduler_cancel",
+            "toolId": "om_scheduler_delete",
             "input": {
               "id": "{{weekly.saved.id}}"
             }
@@ -156,7 +156,7 @@
       ]
     },
     {
-      "after": "om_scheduler_cancel",
+      "after": "om_scheduler_delete",
       "calls": [
         {
           "name": "execute_readonly_delegated_tool",
@@ -240,7 +240,7 @@
         }
       },
       {
-        "name": "om_scheduler_cancel",
+        "name": "om_scheduler_delete",
         "result": {
           "status": "completed"
         },

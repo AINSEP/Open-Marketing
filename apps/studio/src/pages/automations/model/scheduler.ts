@@ -11,7 +11,7 @@ const pluginTools = { scheduler_context: 'om_scheduler_context', scheduler_list:
     scheduler_resume: 'om_scheduler_resume' } as const;
 function catalogTool({ name }: { name: string }) { return Object.entries(pluginTools).find(([plugin]) => plugin === name)?.[1]; }
 /** A chat call to one of these changes what the page lists. */
-export const schedulerWrites = /^(?:.*__)?om_scheduler_(?:create|update|pause|resume|cancel)$/;
+export const schedulerWrites = /^(?:.*__)?om_scheduler_(?:create|update|pause|resume|cancel|delete)$/;
 
 /** Bridge the plugin's invoke() onto OM's tool runner. The page shows `message` as it is.
  * Each call gets its own runner key, because the runner refuses a second call on a busy key. */

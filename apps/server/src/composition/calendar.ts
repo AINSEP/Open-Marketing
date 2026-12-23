@@ -46,6 +46,7 @@ const refusals: Readonly<Record<string, { code: AppError['code']; message: strin
     NOT_FOUND: { code: 'invalid_input', message: 'No calendar event with that eventId exists in this workspace (NOT_FOUND). List events to get a current eventId.' },
     CHANGED: { code: 'conflict', message: 'The calendar event changed after it was read (CHANGED). Get it again and retry with its current etag.' },
     ABORTED: { code: 'cancelled', message: 'The calendar request was cancelled (ABORTED).' },
+    EVENT_MISMATCH: { code: 'invalid_input', message: 'currentTitle or currentStart does not match that calendar event (EVENT_MISMATCH). Get the event again and pass its title and start.' },
     CALENDAR_UNAVAILABLE: { code: 'unavailable', message: 'Calendar storage is unavailable for this workspace (CALENDAR_UNAVAILABLE).' },
 };
 

@@ -163,6 +163,7 @@ function launchFailure(required: { error: unknown; exactSecrets: string[] }) {
  const code = z.object({ code: z.string() }).safeParse(required.error);
  const categories = { FILESYSTEM_POLICY_UNSUPPORTED: 'unsupported_policy', FILESYSTEM_POLICY_INVALID: 'unsupported_policy',
   NATIVE_TOOL_POLICY_UNSUPPORTED: 'unsupported_policy', AGENT_PERMISSION_MODE_INVALID: 'unsupported_policy',
+  NATIVE_TOOL_APPROVAL_REQUIRED: 'unsupported_policy',
   AGENT_MODEL_UNRESOLVED: 'unsupported_model', AGENT_BINARY_NOT_RESOLVED: 'missing_executable' } as const;
  return { code: 'unavailable', category: code.success ? categories[code.data.code as keyof typeof categories] ?? 'cli_failed' : 'cli_failed',
   detail: redactedErrorText(required) };

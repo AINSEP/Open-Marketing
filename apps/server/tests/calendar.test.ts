@@ -101,6 +101,9 @@ describe('calendar tools', () => {
             const result = await update.invoke({ context, input: { eventId: 'evt-1' } });
             expect(result).toMatchObject({ ok: false, error: { code: expected, message: expect.stringContaining('(' + code + ')') } });
         }
+        stores[0]!.reply = { error: 'EVENT_MISMATCH', message: 'plugin text' };
+        expect(await update.invoke({ context, input: { eventId: 'evt-1' } })).toMatchObject({ ok: false,
+            error: { code: 'invalid_input', message: expect.stringContaining('currentTitle or currentStart') } });
         stores[0]!.reply = 'not an object';
         expect(await update.invoke({ context, input: {} })).toMatchObject({ ok: false, error: { message: expect.stringContaining('CALENDAR_RESULT_INVALID') } });
     });
