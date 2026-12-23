@@ -5,6 +5,7 @@ import { idSchema, type CallContext } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { serviceDefinition } from '../om-tools/service-definition.js';
 import { officeToolAttempt } from './office-doc-tools.js';
+import { sharePdfEngine } from './pdf-engine.js';
 import type { bindOfficeLibrary, listOfficeLibrary } from './office-files.js';
 
 const target = z.strictObject({ id: idSchema.describe('PDF Library ID from om_pdf_list.') });
@@ -93,9 +94,11 @@ async function readPdf({ library, context, id }: { library: Library; context: Ca
 }
 
 async function pdfApi() {
-    const [{ createPdfLibEdits }, { openPdfViewer }] = await Promise.all([
-        import('@jini-ai/office/pdf/pdf-lib'), import('@jini-ai/file-processor/read/pdf'),
+    await sharePdfEngine({});
+    const [{ createPdfLibEdits }, { openPdfViewer }, { createNodePdf }] = await Promise.all([
+        import('@jini-ai/office/pdf/pdf-lib'), import('@jini-ai/file-processor/read/pdf'), import('@jini-ai/office/pdf/pdfjs-node'),
     ]);
+    const placed = createNodePdf({});
     const run = async <T>({ input, work }: { input: PdfBytes;
         work(viewer: Extract<Awaited<ReturnType<typeof openPdfViewer>>, { kind: 'ok' }>['value']): Promise<T> }): Promise<PdfResult<T>> => {
         const opened = await openPdfViewer(input);
@@ -107,6 +110,8 @@ async function pdfApi() {
         }
     };
     return createPdf({ edits: createPdfLibEdits({}), text: {
+        // Find needs where text sits on the page, which the text viewer does not report.
+        layout: input => placed.layout(input),
         profile: input => run({ input, work: viewer => viewer.profile() }),
         extractText: input => run({ input, work: async viewer => {
             const result = await viewer.extractText({ pages: input.pages });

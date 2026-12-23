@@ -18,7 +18,7 @@ import { awaitRelease, modelUpstream, setting } from './model.mjs';
 import { installPickerInventory } from './picker-fixture.mjs';
 import { createNodeAgentEffects } from '../../apps/server/dist/composition/agent.js';
 import { bootServer } from '../../apps/server/dist/composition/index.js';
-import { bundledCalendar, bundledOffice, createNodeBootIo } from '../../apps/server/dist/composition/serve.js';
+import { bundledCalendar, bundledOffice, bundledScheduler, createNodeBootIo } from '../../apps/server/dist/composition/serve.js';
 import { processChannel } from '../../apps/server/dist/composition/desktop-bridge.js';
 
 const configuration = z.object({
@@ -270,6 +270,7 @@ async function main() {
   const io = { ...createNodeBootIo({ projectRoot: root, studioRoot: join(root, 'apps/studio/dist'), ready }),
     alertEvaluationIntervalMs: alertIntervalMs({ now: Date.now() }),
     calendar: await bundledCalendar({ projectRoot: root }),
+    routines: await bundledScheduler({ projectRoot: root }),
     office: await bundledOffice({ projectRoot: root }),
     ...(config.fixture === 'hard3-creative' ? { renderSandboxImage: fixtureCreativeRenderer() } : {}) };
   io.connectorRegistryFetch = async () => Response.json({ servers: config.scenario === '82-connectors' ? [{ server: {

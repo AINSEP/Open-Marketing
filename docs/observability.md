@@ -1,7 +1,7 @@
 # Timing and logs
 
 Open Marketing records how long pages, requests, database queries, outbound calls, jobs and assistant runs take.
-Settings > Observability shows P50, P90, P95 and P99 for each one, and the slowest examples step by step.
+The Observability page, under System, shows P50, P90, P95 and P99 for each one, and the slowest examples step by step.
 The assistant can answer the same questions with the `om_observability_summary` tool.
 
 ## What is recorded
@@ -12,10 +12,11 @@ Never request bodies, query values, record ids in labels, tokens, prompts, messa
 ## On this computer (on by default)
 
 Records go to `observability.sqlite`, beside the app database in the state folder.
-They are kept for 14 days, up to 50 MB. Set `OM_TRACE=off` to stop recording. The file can be deleted while the app is stopped.
+They are kept for 60 days, up to 250 MB. Set `OM_TRACE=off` to stop recording. The file can be deleted while the app is stopped.
 
 Records are written in batches off the request path. If a write fails, the batch is dropped and counted in the file's
-`trace_counters` table; the request is not affected. Reading and sending timings is not itself recorded.
+`trace_counters` table; the request is not affected.
+The screen then shows "Problem saving" until a newer record is stored. Reading and sending timings is not itself recorded.
 If the file cannot be read, the screen and the tool say that nothing is being recorded, one warning is logged and
 the file is left as it is.
 

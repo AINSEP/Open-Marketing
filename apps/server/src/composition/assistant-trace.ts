@@ -11,7 +11,7 @@ import { runSpanAttributes } from './work-trace.js';
 const operation = 'server.assistant.run';
 const deltaPayload = z.object({ text: z.string() });
 
-interface TraceRun {
+export interface TraceRun {
     runId: string; context: CallContext; conversationId: string; prompt: string; bearer: string;
 }
 interface Dependencies {

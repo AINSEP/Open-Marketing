@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { expect, it } from 'vitest';
-import type { CallContext, UnitOfWork } from '@open-marketing/contracts';
+import type { CallContext, SqlSession } from '@open-marketing/contracts';
 import { draftLink, draftProblem } from '../src/composition/organic-schedules.js';
 import { insertSchedule, settleSchedule } from '../src/composition/organic-schedule-store.js';
 import { bindPostDrafts, linkDraft, unlinkDraft } from '../src/composition/post-drafts.js';
@@ -13,15 +13,14 @@ function fixture() {
     const native = new Database(':memory:');
     for (const migration of ['0010_organic_schedules', '0016_post_drafts'])
         native.exec(readFileSync(new URL('../migrations/' + migration + '.sql', import.meta.url), 'utf8'));
-    const session = { async query<Row>({ text, values = [] }: { text: string; values?: unknown[] }) {
+    const session: SqlSession = { async query<Row extends Record<string, unknown>>({ text, values = [] }: { text: string; values?: unknown[] }) {
         const statement = native.prepare(text);
         const parameters = Object.fromEntries(values.map((value, index) => [String(index + 1), value]));
         if (statement.reader) { const rows = statement.all(parameters) as Row[]; return { rows, rowCount: rows.length }; }
         return { rows: [] as Row[], rowCount: statement.run(parameters).changes };
-    } };
-    const unit = { transaction: ({ work }: { work(input: { session: typeof session }): unknown }) => work({ session }) } as unknown as UnitOfWork;
+    }, transaction: ({ work }) => work({ session }) };
     let now = 1000;
-    return { ...bindPostDrafts({ unit, clock: { now: () => now++ } }), session, unit };
+    return { ...bindPostDrafts({ unit: session, clock: { now: () => now++ } }), session, unit };
 }
 
 it('saves a draft without a publisher and refuses an older copy', async () => {

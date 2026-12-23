@@ -8,6 +8,10 @@
 .observability-help, .observability-kind { color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 .observability-kind { display:block }
 .observability-failed { color:var(--jini-danger); margin-inline-start:var(--jini-space-2, 8px) }
+.observability-status { display:flex; flex-wrap:wrap; gap:var(--jini-space-2, 8px) var(--jini-space-3, 12px); margin:0; font-size:var(--jini-font-size-sm) }
+.observability-status div { display:flex; gap:var(--jini-space-1, 4px) }
+.observability-status dt { color:var(--jini-text-muted) }
+.observability-status dd { margin:0 }
 .observability-scroll { overflow-x:auto }
 .observability-table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
 .observability-table th, .observability-table td { padding:var(--jini-space-2, 8px); text-align:end; border-bottom:var(--jini-border-width, 1px) solid var(--jini-border); white-space:nowrap }

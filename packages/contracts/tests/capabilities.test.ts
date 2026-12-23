@@ -163,12 +163,15 @@ it("rejects malformed budget currency", () => {
     campaigns: [{ vendorCampaignId: "a", status: "active", disapprovalDescriptions: [], currentBudget: { kind: "daily", amountMicros: "1", currency: "usd" } }] }).success).toBe(false);
 });
 
-it("validates exact-plan dry-run boundaries without accepting unsupported vendor results", () => {
+it("validates exact-plan dry-run boundaries, including a check the vendor cannot make", () => {
   const input = { operationId: "op", plan: { name: "fixture" } };
   expect(campaignValidateInputSchema.parse(input)).toEqual(input);
   expect(campaignValidateInputSchema.safeParse({ ...input, admitted: true }).success).toBe(false);
   expect(campaignValidateOutputSchema.parse({ status: "validated" })).toEqual({ status: "validated" });
-  expect(campaignValidateOutputSchema.safeParse({ status: "unsupported" }).success).toBe(false);
+  const unchecked = { status: "unsupported", notValidated: ["campaign", "adset", "creative", "ad"] };
+  expect(campaignValidateOutputSchema.parse(unchecked)).toEqual(unchecked);
+  expect(campaignValidateOutputSchema.safeParse({ status: "unknown" }).success).toBe(false);
+  expect(campaignValidateOutputSchema.safeParse({ ...unchecked, admitted: true }).success).toBe(false);
   const evidence = { pluginDigest: "a".repeat(64), schemaFingerprint: "b".repeat(64), argumentsDigest: "c".repeat(64), status: "validated", evidenceDigest: "d".repeat(64) };
   expect(campaignValidationEvidenceSchema.parse(evidence)).toEqual(evidence);
   expect(campaignValidationEvidenceSchema.safeParse({ ...evidence, evidenceDigest: "not-hex" }).success).toBe(false);

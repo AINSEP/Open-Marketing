@@ -1,4 +1,4 @@
-import { campaignGoalKeys, campaignGoalMessages } from './campaign-goals-i18n.js';
+import { campaignGoalsI18n } from './campaign-goals-i18n.js';
 import { handControlKeys, handControlMessages } from './hand-controls-copy.js';
 import { brandProfileI18n } from './brand-profile-i18n.js';
 const existing = {
@@ -5913,6 +5913,6 @@ const campaignMessages = {
 export const workspaceCanvasI18n = Object.fromEntries(Object.entries(existing).map(([locale, messages]) =>
   [locale, { ...messages, ...Object.fromEntries(campaignKeys.map((key, index) => [key, campaignMessages[locale as keyof typeof existing][index]])),
     ...Object.fromEntries(handControlKeys.map((key, index) => [key, handControlMessages[locale as keyof typeof existing][index]])),
-    ...Object.fromEntries(campaignGoalKeys.map((key, index) => [key, campaignGoalMessages[locale][index]])),
+    ...campaignGoalsI18n[locale],
     ...brandProfileI18n[locale] }],
 ));

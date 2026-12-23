@@ -122,6 +122,8 @@ export function createIntegrations(required: IntegrationDependencies): Integrati
             const completed = await required.service.completeConnect({ callback: { ...parsed.value, redirectUri } }, options);
             if (!completed.ok) return completed;
             const activated = await required.connected?.({ context: input.context, pluginId: completed.value.pluginId });
+            // Drops a cached "discovery unavailable" and its cooldown, so the next lookup asks with the new sign-in.
+            required.connectionChanged?.({ context: input.context, pluginId: completed.value.pluginId });
             if (activated && !activated.ok) return activated;
             return publicSummary({ summary: completed.value });
         } }, options),

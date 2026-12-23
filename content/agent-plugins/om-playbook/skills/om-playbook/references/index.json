@@ -44,6 +44,7 @@
     "marketplace/freelancers",
     "marketplace/plugins",
     "marketplace/sponsorships",
+    "observability",
     "plugins"
   ]
 }

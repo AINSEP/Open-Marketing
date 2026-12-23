@@ -76,7 +76,7 @@ it('removes the name, email and phone from schedules and leaves other text alone
         job: { kind: 'agent-run', input: { prompt: 'Email mark.hale@example.test about renewal', notifyWhen: 'always' } } } });
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
-        expect(await erase({ routines })).toMatchObject({ ok: true, value: { complete: true } });
+        expect(await erase({ routines })).toBe('clear');
     }
     const listed = await call({ routines, name: 'om_scheduler_list', input: {} });
     expect(listed).not.toMatch(/Mark\s+Hale|mark\.hale|555-0100/);
@@ -92,7 +92,7 @@ it('stays unfinished while a fired reminder and its notice still name the person
     const routines = await open();
     await remind({ routines, text: 'Call Mark Hale', at: '2027-01-04T09:00:00Z' });
     await vi.advanceTimersByTimeAsync(3_600_000 + 60_000);
-    expect(await erase({ routines })).toMatchObject({ ok: true, value: { complete: false } });
+    expect(await erase({ routines })).toBe('remaining');
     await routines.stop({});
 });
 

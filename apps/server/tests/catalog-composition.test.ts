@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from 'fflate';
 import { bindHostedConnectors } from '../src/composition/hosted-connectors.js';
 import { connectorCatalogDefinitions } from '../src/om-tools/connectors.js';
 import { createOAuthUrlGuard } from '@jini-ai/oauth';
@@ -45,7 +46,8 @@ import { bindSandboxCreative } from '../src/composition/creative.js';
 import * as creativeComposition from '../src/composition/creative.js';
 import type { SandboxImageRenderer } from '../src/composition/creative-sandbox.js';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
-import { createNodeBootIo } from '../src/composition/serve.js';
+import { bundledScheduler, createNodeBootIo } from '../src/composition/serve.js';
+import { bindSchedulerTools } from '../src/composition/scheduler.js';
 import { createFormWorkers } from '../src/composition/workers.js';
 import { buildOmToolDefinitions, createOmTools } from '../src/om-tools.js';
 import type { OmFeatureServices } from '../src/om-tools.js';
@@ -93,6 +95,15 @@ function answerAudit() {
 }
 
 function value<T>(required: { result: Outcome<T> }): T { if (!required.result.ok) throw new Error('Fixture precondition: ' + required.result.error.message); return required.result.value; }
+/** The smallest package the upload check accepts as a presentation. */
+function presentationBytes(): Buffer {
+    const namespace = 'http://schemas.openxmlformats.org';
+    return Buffer.from(zipSync({
+        '[Content_Types].xml': strToU8(`<Types xmlns="${namespace}/package/2006/content-types"><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>`),
+        '_rels/.rels': strToU8(`<Relationships xmlns="${namespace}/package/2006/relationships"><Relationship Id="rId1" Type="${namespace}/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>`),
+        'ppt/presentation.xml': strToU8(`<presentation xmlns="${namespace}/presentationml/2006/main"/>`),
+    }, { level: 0 }));
+}
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
 const imageUrl = 'https://fixture.invalid/generated.png';
 async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxImageRenderer; publisher?: OmToolDefinition } = {}) {
@@ -358,7 +369,7 @@ describe('shared generation completion', () => {
             const creative = f.services.creative!;
             creative.service = { ...creative.service, async pollDue() {
                 polls += 1;
-                return { ok: false, error: { code: 'unavailable', message: 'Generation runtime unavailable' } };
+                return { ok: false, error: { code: 'unavailable', message: 'Generation runtime unavailable', retryable: false } };
             } };
             value({ result: f.workers.start({}) });
             await f.tick(); await f.tick(); now += 4999; await f.tick();
@@ -540,7 +551,7 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
         sealFile: { async read() { return undefined; }, async rotate() { throw new Error('Unexpected fixture seal rotation'); } } });
     const services = { ...f.services, tracking: { snippet: unavailable, readiness: unavailable }, reporting, mediaSharing, localAccess,
         formSettings: { forms: f.forms.forms, publications: f.forms.publications, clock: f.clock, ids: f.ids },
-        alerts: { list: unavailable, acknowledge: unavailable }, browser, campaignDeployment, campaignPause: unavailable,
+        alerts: { list: unavailable, acknowledge: unavailable }, budgetAlerts: { get: unavailable, setSwitch: unavailable, setLink: unavailable }, browser, campaignDeployment, campaignPause: unavailable,
         savedReports: bindSavedReports({ unit: f.database.unit, clock: f.clock }), audience: bindAudience({ unit: f.database.unit, clock: f.clock, leads: f.services.leads! }) };
     const providerSettings = { unit: { transaction: unavailable }, addons: { list: unavailable }, agentPluginState: unavailable } as never;
     const addons = catalogAddonFixture();
@@ -563,8 +574,11 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
     const connectorTools = connectorCatalogDefinitions({ hosted, catalog: {
         list: async () => ({ listings: [], dropped: 0, stale: false, nextCursor: null }), find: async () => undefined,
     } });
+    // The Automations page calls these; only their definitions are needed, so no scheduler runs.
+    const scheduler = await bundledScheduler({ projectRoot: fileURLToPath(new URL('../../..', import.meta.url)) });
+    const schedulerTools = value({ result: bindSchedulerTools({ plugin: scheduler!.plugin, port: () => ({}), timeZone: 'UTC', now: () => f.clock.now({}) }) });
     const definitions = [...base, ...value({ result: await backends.definitions({ context: f.owner }) }), ...office.definitions,
-        ...documentTools, ...sheetTools, ...pdfTools, ...connectorTools, ...bootOnlyDefinitions({ fixture: f })];
+        ...documentTools, ...sheetTools, ...pdfTools, ...connectorTools, ...schedulerTools, ...bootOnlyDefinitions({ fixture: f })];
     return { services, definitions };
 }
 
@@ -678,7 +692,7 @@ describe('real feature catalog composition', () => {
             const target = { pluginId: 'unknown-plugin', connectionId: 'fixture-connection', accountId: '123', dailyBudget: budget, expectedExposure: budget };
             const unknown = { ...plan, targets: [target] };
             const known = { ...plan, targets: [{ ...target, pluginId: addon.id }] };
-            const save = ({ operationId, input }: { operationId: string; input: unknown }) =>
+            const save = ({ operationId, input }: { operationId: string; input: ToolCall['input'] }) =>
                 tools.dispatch({ context: f.owner, call: { name: 'om_campaign_save_local', operationId, input } });
             for (const [operationId, extra] of [['cost', { targetCostPerLead: budget }], ['offer', { offer: 'Spring offer' }]] as const) {
                 expect(await save({ operationId, input: { campaign: unknown, ...extra } }))
@@ -1363,7 +1377,7 @@ it('renames a document that is in no folder by title alone and keeps its other d
             filename: 'brief.csv', kind: 'document', contentTypes: ['image/png'] }) });
         const assetId = staged.record.id;
         const kept = { alt: 'Alternative', caption: 'Caption', credit: 'Credit' };
-        const update = ({ operationId, details }: { operationId: string; details: object }) =>
+        const update = ({ operationId, details }: { operationId: string; details: Record<string, string> }) =>
             f.tools.dispatch({ context: f.owner, call: { name: 'om_media_update_details', operationId, input: { assetId, details } } });
         expect(await update({ operationId: 'describe', details: { title: 'brief', ...kept } })).toMatchObject({ ok: true, value: { status: 'completed' } });
         expect(await update({ operationId: 'rename', details: { title: 'Signed brief' } })).toMatchObject({
@@ -1382,7 +1396,7 @@ it('lists pictures and presentations for the Slides pickers', async () => {
         const upload = async ({ filename, bytes, kind }: { filename: string; bytes: Buffer; kind: 'media' | 'document' }) =>
             value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes, filename, kind, contentTypes: ['image/png'] }) }).record.id;
         const picture = await upload({ filename: 'banner.png', bytes: png, kind: 'media' });
-        const deck = await upload({ filename: 'pitch.pptx', bytes: Buffer.from('PK\u0003\u0004deck'), kind: 'document' });
+        const deck = await upload({ filename: 'pitch.pptx', bytes: presentationBytes(), kind: 'document' });
         const list = listOfficeLibrary({ media: f.media });
         expect((await list({ context: f.owner, pattern: 'image' })).items.map(({ id }) => id)).toEqual([picture]);
         expect((await list({ context: f.owner, pattern: /\.pptx$/iu })).items.map(({ id }) => id)).toEqual([deck]);

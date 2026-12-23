@@ -70,6 +70,7 @@ const tabChecks = {
   activity: ({ scope }) => exact({ scope, text: 'Your jobs, approvals, and outcomes will appear here.' }).waitFor(),
   localAccess: ({ scope }) => scope.getByRole('radio', { name: /^Open:/, checked: true }).waitFor(),
   chartRenderer: ({ scope }) => scope.getByRole('combobox', { name: 'Chart renderer', exact: true }).waitFor(),
+  budgetAlerts: ({ scope }) => scope.getByRole('region', { name: 'Pause campaigns on budget alerts', exact: true }).waitFor(),
   allowance: ({ scope }) => scope.getByRole('heading', { name: 'Paid sending', exact: true }).waitFor(),
   language: ({ scope }) => scope.locator('[data-agent-element="settings-language-option-en"][aria-checked=true]').waitFor(),
   async developer({ scope }) {
@@ -153,6 +154,16 @@ routeChecks['/audience'] = async ({ scope }) => {
 routeChecks['/reports'] = async ({ scope }) => {
   await scope.getByRole('region', { name: 'Saved reports' }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Reports fell back to a planned sketch');
+};
+// Observability is recording, and each view it switches to settles on its table or its empty note.
+routeChecks.observability = async ({ scope }) => {
+  const settled = () => scope.getByRole('table').or(scope.getByText('Nothing has been timed in this range yet.', { exact: true })).first().waitFor();
+  await settled();
+  const requests = scope.getByRole('button', { name: 'Requests', exact: true });
+  await requests.click();
+  await requests.and(scope.locator('[aria-pressed="true"]')).waitFor();
+  await settled();
+  assert.equal(await scope.getByText('Timings are not being recorded right now.').count(), 0, 'Observability is not recording');
 };
 // Calendar is the Calendar agent plugin's own page: its mounted fragment, or a note that sends the owner to Agent Plugins.
 routeChecks['/calendar'] = async ({ scope }) => {

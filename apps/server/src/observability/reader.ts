@@ -1,6 +1,7 @@
 /** Percentiles and one trace's spans, read from the local store's `spans` table over its own connection.
  * Exact from stored spans. Reads are paged with a yield between pages, so requests keep being served.
  * A file that cannot be read answers as not recording; the file is left as it is. */
+import { statSync } from 'node:fs';
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import type Database from 'better-sqlite3';
 import type { ObservabilityGroup, ObservabilitySummary, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
@@ -15,11 +16,11 @@ type Row = { row: number; kind: string; name: string; trace_id: string; started_
 type DetailRow = Omit<Row, 'row' | 'ended_at'> & { span_id: string; parent_span_id: string | null; ended_at: number | null; outcome: string | null };
 type Sample = { durationMs: number; traceId: string; startedAt: number; failed: boolean };
 
-function attributesOf(text: string): TraceSpan['attributes'] {
+function attributesOf({ text }: { text: string }): TraceSpan['attributes'] {
     try {
         const value: unknown = JSON.parse(text);
         if (typeof value !== 'object' || value === null) return {};
-        return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => typeof item === 'string' ? [[key, item.slice(0, 256)]]
+        return Object.fromEntries(Object.entries(value).flatMap(([key, item]): [string, string | number | boolean][] => typeof item === 'string' ? [[key, item.slice(0, 256)]]
             : typeof item === 'number' || typeof item === 'boolean' ? [[key, item]] : []));
     } catch { return {}; }
 }
@@ -54,7 +55,7 @@ type Groups = Map<string, { key: { name: string; label: string }; samples: Sampl
 
 function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): void {
     for (const row of rows) {
-        const attributes = attributesOf(row.attributes);
+        const attributes = attributesOf({ text: row.attributes });
         const key = spanKey({ kind: row.kind, name: row.name, attributes });
         const id = key.name + '\n' + key.label;
         const entry = groups.get(id) ?? { key, samples: [] };
@@ -65,8 +66,25 @@ function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): vo
     }
 }
 
+/** Neither answer walks the file: the count is the span of row ids (near enough, since the oldest rows are pruned
+ * first) and the last time comes from the end of the time index. */
+function storedRecords({ db }: { db: Database.Database | undefined }): { records: number; lastRecordAt: number | null } {
+    return db?.prepare<[], { records: number; lastRecordAt: number | null }>(
+        `SELECT COALESCE((SELECT MAX(rowid) FROM spans) - (SELECT MIN(rowid) FROM spans) + 1, 0) AS records,
+            (SELECT MAX(started_at) FROM spans) AS lastRecordAt`).get()
+        ?? { records: 0, lastRecordAt: null };
+}
+
+/** The store's size with its write-ahead log; null when there is no file to measure. */
+export function storeBytes({ path }: { path: string }): number | null {
+    const sizes = [path, path + '-wal'].map(file => statSync(file, { throwIfNoEntry: false })?.size);
+    return sizes[0] === undefined ? null : sizes[0] + (sizes[1] ?? 0);
+}
+
 export function createTraceReader(required: { open: () => Database.Database; now: () => number },
-    optional: { warn?: (input: { error: unknown }) => void } = {}) {
+    optional: { warn?: (input: { error: unknown }) => void; fileBytes?: () => number | null;
+        failedAt?: () => number | null; exporting?: boolean } = {}) {
+    const exporting = optional.exporting ?? false;
     let connection: Database.Database | undefined;
     /** One warning per outage; a good read arms it again. */
     let warned = false;
@@ -76,7 +94,7 @@ export function createTraceReader(required: { open: () => Database.Database; now
         try { held?.close(); } catch { /* A broken handle is dropped either way. */ }
     }
     /** Drops the handle so the next read opens the file again. */
-    function unreadable(error: unknown): void {
+    function unreadable({ error }: { error: unknown }): void {
         close();
         if (!warned) optional.warn?.({ error });
         warned = true;
@@ -85,9 +103,12 @@ export function createTraceReader(required: { open: () => Database.Database; now
     function database(): Database.Database | undefined {
         connection ??= required.open();
         const table = connection.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='spans'").get();
-        // The index only speeds reads up, so a file that refuses writes is still read.
-        try { if (table) connection.exec('CREATE INDEX IF NOT EXISTS om_spans_by_time ON spans (started_at)'); }
-        catch { /* Read without it. */ }
+        // The indexes only speed reads up, so a file that refuses writes is still read.
+        try {
+            if (table) connection.exec(`CREATE INDEX IF NOT EXISTS om_spans_by_time ON spans (started_at);
+                CREATE INDEX IF NOT EXISTS om_spans_by_trace ON spans (trace_id, started_at)`);
+        }
+        catch { /* Read without them. */ }
         return table ? connection : undefined;
     }
 
@@ -107,11 +128,19 @@ export function createTraceReader(required: { open: () => Database.Database; now
         return { groups, truncated: true };
     }
 
+    /** A record that started after the last failed write shows that saving works again. */
+    function unsaved({ lastRecordAt }: { lastRecordAt: number | null }): boolean {
+        const failedAt = optional.failedAt?.() ?? null;
+        return failedAt !== null && (lastRecordAt === null || lastRecordAt <= failedAt);
+    }
+
     async function readSummary({ window }: { window: ObservabilityWindow }, range: { from: number; to: number }): Promise<ObservabilitySummary> {
         const db = database();
         const read = db ? await readGroups({ db, from: range.from }) : { groups: new Map() as Groups, truncated: false };
         const groups = [...read.groups.values()].map(group).sort((left, right) => right.p95Ms - left.p95Ms);
-        return { window, ...range, recording: true, truncated: read.truncated || groups.length > maxGroups, groups: groups.slice(0, maxGroups) };
+        const stored = storedRecords({ db });
+        const status = { ...stored, fileBytes: optional.fileBytes?.() ?? null, saveFailed: unsaved(stored), exporting };
+        return { window, ...range, recording: true, truncated: read.truncated || groups.length > maxGroups, groups: groups.slice(0, maxGroups), status };
     }
 
     async function summary({ window }: { window: ObservabilityWindow }): Promise<ObservabilitySummary> {
@@ -122,8 +151,9 @@ export function createTraceReader(required: { open: () => Database.Database; now
             warned = false;
             return result;
         } catch (error) {
-            unreadable(error);
-            return { window, ...range, recording: false, truncated: false, groups: [] };
+            unreadable({ error });
+            return { window, ...range, recording: false, truncated: false, groups: [],
+                status: { lastRecordAt: null, records: 0, fileBytes: null, saveFailed: false, exporting } };
         }
     }
 
@@ -139,7 +169,7 @@ export function createTraceReader(required: { open: () => Database.Database; now
             warned = false;
             return result;
         } catch (error) {
-            unreadable(error);
+            unreadable({ error });
             return { traceId, truncated: false, spans: [] };
         }
     }
@@ -149,7 +179,7 @@ export function createTraceReader(required: { open: () => Database.Database; now
 export type TraceReader = ReturnType<typeof createTraceReader>;
 
 function traceSpan(row: DetailRow): TraceSpan {
-    const attributes = attributesOf(row.attributes);
+    const attributes = attributesOf({ text: row.attributes });
     const measured = attributes['om.duration_ms'];
     const elapsed = row.ended_at === null ? null : Math.max(0, row.ended_at - row.started_at);
     const linked = attributes['om.parent_span_id'];

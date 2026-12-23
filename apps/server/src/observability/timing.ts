@@ -13,7 +13,7 @@ export const slowQueryMs = 50;
 const slowQueriesPerRequest = 20;
 const traceparentPattern = /^00-((?!0{32})[0-9a-f]{32})-((?!0{16})[0-9a-f]{16})-[0-9a-f]{2}$/;
 
-export function parseTraceparent(value: string | undefined): { traceId: string; spanId: string } | undefined {
+export function parseTraceparent({ value }: { value?: string }): { traceId: string; spanId: string } | undefined {
     const match = value === undefined ? null : traceparentPattern.exec(value);
     return match ? { traceId: match[1]!, spanId: match[2]! } : undefined;
 }
@@ -28,7 +28,7 @@ type Sinks = {
 };
 
 function httpAttributes({ request, label }: { request: HttpRequest; label: string }) {
-    const parent = parseTraceparent(request.headers?.traceparent);
+    const parent = parseTraceparent({ value: request.headers?.traceparent });
     return { parent, options: {
         attributes: { 'om.label': label, 'http.method': request.method, ...(parent ? { 'om.parent_span_id': parent.spanId } : {}) },
         ...(parent ? { traceparent: request.headers?.traceparent } : {}),
@@ -63,15 +63,15 @@ export function createTiming(required: Sinks) {
         const { operation, table } = input.describe();
         const label = table ? operation + ' ' + table : operation;
         record({ port: required.port, name: 'db.query', attributes: { 'om.label': label, 'om.duration_ms': Math.round(input.durationMs) },
-            failed: input.failed }, { overrides: required.local?.overrides, times: endingNow(input.durationMs) });
+            failed: input.failed }, { overrides: required.local?.overrides, times: endingNow(input) });
     }
 
     function browser(input: { spans: readonly BrowserSpan[] }): number {
         const local = required.local;
         if (!local) return 0;
         for (const span of input.spans) {
-            const ids = parseTraceparent(span.traceparent)!;
-            const label = span.name === 'api.call' ? routeLabel(splitRoute(span.label)) : span.label;
+            const ids = parseTraceparent({ value: span.traceparent })!;
+            const label = span.name === 'api.call' ? routeLabel(splitRoute({ route: span.label })) : span.label;
             const attributes = { 'om.label': label, ...(span.parentSpanId ? { 'om.parent_span_id': span.parentSpanId } : {}),
                 ...(span.name === 'page.open' ? vitalAttributes(span.vitals) : {}) };
             outside(() => record({ port: local.port, name: span.name, attributes, failed: span.outcome !== 'ok' },
@@ -95,10 +95,10 @@ export function createTiming(required: Sinks) {
     }
 
     /** One `job.run` span per handled job; `failed` reads the handler's own result. */
-    function job<T>(input: { kind: string; run: () => Promise<T>; failed: (result: T) => boolean }): Promise<T> {
+    function job<T>(input: { kind: string; run: () => Promise<T>; failed: (required: { result: T }) => boolean }): Promise<T> {
         return required.tracker.trace({ name: 'job.run', run: async span => {
             const result = await input.run();
-            const failed = input.failed(result);
+            const failed = input.failed({ result });
             span.setOutcome({ outcome: failed ? 'error' : 'ok', failed });
             return result;
         } }, { attributes: { 'om.label': input.kind } });
@@ -108,12 +108,12 @@ export function createTiming(required: Sinks) {
 }
 export type Timing = ReturnType<typeof createTiming>;
 
-function endingNow(durationMs: number): [number, number] {
+function endingNow({ durationMs }: { durationMs: number }): [number, number] {
     const end = Date.now();
     return [end - Math.round(durationMs), end];
 }
 
-function splitRoute(route: string): { method: string; path: string } {
+function splitRoute({ route }: { route: string }): { method: string; path: string } {
     const [method = '', path = ''] = route.split(' ', 2);
     return { method, path };
 }

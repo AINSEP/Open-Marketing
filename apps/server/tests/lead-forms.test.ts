@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { bindLeadForms } from '../src/composition/lead-forms.js';
 
-const context = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner' as const }, correlationId: 'c', traceId: 't', runId: 'r' };
+const context = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner' as const, ownerId: 'owner' }, correlationId: 'c', traceId: 't', runId: 'r' };
 const account = { context, pluginId: 'fixture-ads', connectionId: 'connection', accountId: 'account' };
 
 it('saves submissions once, keeps their time and consent, and counts the ones it cannot save', async () => {

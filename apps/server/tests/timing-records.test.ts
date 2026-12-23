@@ -28,7 +28,7 @@ describe('route labels', () => {
 
 describe('statements', () => {
     it('reads keywords only', () => {
-        expect(describeStatement("SELECT secret FROM lead WHERE email='person@example.test'")).toEqual({ operation: 'select', table: 'lead' });
+        expect(describeStatement({ sql: "SELECT secret FROM lead WHERE email='person@example.test'" })).toEqual({ operation: 'select', table: 'lead' });
     });
 
     it('times each run without changing the result', () => {
@@ -46,8 +46,8 @@ describe('statements', () => {
 
 describe('timing', () => {
     it('accepts only a well formed traceparent', () => {
-        expect(parseTraceparent(traceparent)).toEqual({ traceId, spanId: '00f067aa0ba902b7' });
-        expect(parseTraceparent('00-' + '0'.repeat(32) + '-00f067aa0ba902b7-01')).toBeUndefined();
+        expect(parseTraceparent({ value: traceparent })).toEqual({ traceId, spanId: '00f067aa0ba902b7' });
+        expect(parseTraceparent({ value: '00-' + '0'.repeat(32) + '-00f067aa0ba902b7-01' })).toBeUndefined();
     });
 
     it('accepts no browser span when nothing is stored locally', () => {
@@ -79,7 +79,23 @@ describe('reader', () => {
         expect(summary.groups).toEqual([expect.objectContaining({ name: 'http', label: 'GET /api/status', count: 100, failures: 2,
             p50Ms: 50, p90Ms: 90, p95Ms: 95, p99Ms: 99 })]);
         expect(summary.groups[0]!.slowest[0]).toMatchObject({ traceId, durationMs: 100, failed: true });
+        // An existing file gets the index that keeps opening one trace from scanning every span.
+        expect(db.prepare<[string], { detail: string }>('EXPLAIN QUERY PLAN SELECT span_id FROM spans WHERE trace_id = ?').all(traceId))
+            .toEqual([expect.objectContaining({ detail: expect.stringContaining('om_spans_by_trace') })]);
         expect(reader.trace({ traceId }).spans).toHaveLength(100);
+        reader.close();
+    });
+
+    it('reports a failed write until a newer record is stored', async () => {
+        const db = spans();
+        let failedAt: number | null = null;
+        const reader = createTraceReader({ open: () => db, now: () => 2000 }, { failedAt: () => failedAt });
+        const saveFailed = async () => (await reader.summary({ window: '1h' })).status.saveFailed;
+        expect(await saveFailed()).toBe(false);
+        failedAt = 1500;
+        expect(await saveFailed()).toBe(true);
+        failedAt = 500;
+        expect(await saveFailed()).toBe(false);
         reader.close();
     });
 
@@ -121,7 +137,8 @@ describe('owner endpoints', () => {
 
     it('answers with no records when there is no local store', async () => {
         expect((await call({ method: 'GET', path: '/api/observability/summary' })).body)
-            .toEqual({ ok: true, value: { window: '24h', from: 5, to: 5, recording: false, truncated: false, groups: [] } });
+            .toEqual({ ok: true, value: { window: '24h', from: 5, to: 5, recording: false, truncated: false, groups: [],
+                status: { lastRecordAt: null, records: 0, fileBytes: null, saveFailed: false, exporting: false } } });
         expect((await call({ method: 'GET', path: '/api/observability/traces/' + traceId })).status).toBe(200);
     });
 

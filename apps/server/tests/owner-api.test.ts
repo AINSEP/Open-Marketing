@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { bindAddonFederationSessions } from '../src/composition/addon-federation.js';
 import { createNodeFederationEffects } from '../src/composition/addon-federation-node.js';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { CallContext, Outcome, ObserverEvent } from '@open-marketing/contracts';
 import { createSqlCampaignRepo, type CampaignSqlPort } from '@open-marketing/campaigns';
 import { createSqlSafetyRepo, createMemoryConfirmationExchange, digestArguments, type EffectRequest } from '@open-marketing/safety';
@@ -373,7 +373,7 @@ it('real boot serves studio HTTP configuration, keeps read-only allowance free o
     const handles: Database.Database[] = [];
     const events: ObserverEvent[] = [];
     const io = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)), studioRoot, ready() {} });
-    const input = { env: { OM_STATE_ROOT: stateRoot }, io: { ...io, openSqlite(required: { path: string }) { const native = io.openSqlite(required); handles.push(native); return native; } },
+    const input = { env: { OM_STATE_ROOT: stateRoot }, io: { ...io, openSqlite(required: { path: string }) { const native = io.openSqlite(required); if (basename(required.path) === 'om.sqlite') handles.push(native); return native; } },
         ids: { next: () => randomUUID() }, clock: { now: () => 1000 }, observer: { observe: (event: ObserverEvent) => { events.push(event); } } };
     let server = value({ result: await bootServer(input) });
     try {

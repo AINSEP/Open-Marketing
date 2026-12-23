@@ -1,6 +1,6 @@
 /** Campaign offer and cost per lead copy. Each locale follows the key order. */
-export const campaignGoalKeys = ["Offer", "No offer", "This offer is no longer in the brand kit.", "The confirmed brand kit has no offers yet.", "Open Brand", "Target cost per lead", "Actual cost per lead (last 30 days)", "Not enough data yet", "Check the target cost per lead before saving."];
-export const campaignGoalMessages: Readonly<Record<string, readonly string[]>> = {
+const keys = ["Offer", "No offer", "This offer is no longer in the brand kit.", "The confirmed brand kit has no offers yet.", "Open Brand", "Target cost per lead", "Actual cost per lead (last 30 days)", "Not enough data yet", "Check the target cost per lead before saving."];
+const rows: Readonly<Record<string, readonly string[]>> = {
   "es": ["Oferta", "Sin oferta", "Esta oferta ya no está en el kit de marca.", "El kit de marca confirmado aún no tiene ofertas.", "Abrir Marca", "Coste objetivo por cliente potencial", "Coste real por cliente potencial (últimos 30 días)", "Aún no hay datos suficientes", "Revisa el coste objetivo por cliente potencial antes de guardar."],
   "id": ["Penawaran", "Tanpa penawaran", "Penawaran ini tidak lagi ada di kit merek.", "Kit merek yang dikonfirmasi belum memiliki penawaran.", "Buka Merek", "Target biaya per prospek", "Biaya aktual per prospek (30 hari terakhir)", "Data belum cukup", "Periksa target biaya per prospek sebelum menyimpan."],
   "de": ["Angebot", "Kein Angebot", "Dieses Angebot ist nicht mehr im Markenpaket.", "Das bestätigte Markenpaket enthält noch keine Angebote.", "Marke öffnen", "Zielkosten pro Lead", "Tatsächliche Kosten pro Lead (letzte 30 Tage)", "Noch nicht genügend Daten", "Prüfe vor dem Speichern die Zielkosten pro Lead."],
@@ -23,3 +23,6 @@ export const campaignGoalMessages: Readonly<Record<string, readonly string[]>> =
   "ur": ["پیشکش", "کوئی پیشکش نہیں", "یہ پیشکش اب برانڈ کِٹ میں نہیں ہے۔", "تصدیق شدہ برانڈ کِٹ میں ابھی کوئی پیشکش نہیں ہے۔", "برانڈ کھولیں", "فی لیڈ ہدف لاگت", "فی لیڈ اصل لاگت (پچھلے 30 دن)", "ابھی کافی ڈیٹا نہیں ہے", "محفوظ کرنے سے پہلے فی لیڈ ہدف لاگت جانچیں۔"],
   "bn": ["অফার", "কোনো অফার নেই", "এই অফারটি আর ব্র্যান্ড কিটে নেই।", "নিশ্চিত করা ব্র্যান্ড কিটে এখনও কোনো অফার নেই।", "ব্র্যান্ড খুলুন", "প্রতি লিডের লক্ষ্য খরচ", "প্রতি লিডের প্রকৃত খরচ (গত ৩০ দিন)", "এখনও যথেষ্ট তথ্য নেই", "সংরক্ষণের আগে প্রতি লিডের লক্ষ্য খরচ যাচাই করুন।"],
 };
+
+export const campaignGoalsI18n: Record<string, Record<string, string>> = Object.fromEntries(Object.entries(rows).map(
+  ([locale, values]) => [locale, Object.fromEntries(keys.map((key, index) => [key, values[index]]))]));

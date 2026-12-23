@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
-import { loadScenarios } from '../e2e/scenario.mjs';
-
-const scenarios = await loadScenarios({ directory: fileURLToPath(new URL('../e2e/scenarios', import.meta.url)) });
+// The case module itself: the scenario loader needs built packages, which the gate job does not have.
+import { longChat as long } from '../e2e/hard/long-chat.mjs';
 
 test('the long chat case runs five live cases in one conversation and allows only the halt', () => {
-  const long = scenarios.find(({ id }) => id === '87-long');
+  assert.equal(long.id, '87-long');
   assert.ok(long.long, 'Without long, every live CLI lane would run it');
   const prompts = long.steps.filter(step => step.do === 'prompt');
   assert.ok(!long.steps.some(step => step.do === 'newChat'));

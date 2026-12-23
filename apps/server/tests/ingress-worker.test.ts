@@ -1103,8 +1103,9 @@ it('waits longer after a failed phase and finishes once it recovers', async () =
         f.native.exec("CREATE TRIGGER fail_purge BEFORE UPDATE ON contact_identifier BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
         await tick({ f, workers });
         expect(stored({ f, requestId })).toEqual({ phase: 'purgeLocal', status: 'failed' });
-        // Deferred, not failed, and not due again straight away.
-        expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
+        // Deferred (stored as a retry with the attempt refunded), not failed, and not due again straight away.
+        expect(erasureJobs({ f })).toEqual([{ state: 'retry' }]);
+        expect(f.native.prepare("SELECT attempts FROM job WHERE operation='privacy.advance'").get()).toEqual({ attempts: 0 });
         expect(await tick({ f, workers, ms: 24 * 60 * 60 * 1000 })).toBe('idle');
         f.native.exec('DROP TRIGGER fail_purge');
         await tick({ f, workers });
@@ -1135,7 +1136,7 @@ it('stays unfinished while a past lead alert names the person, with the lead dat
         if (!request.ok) throw new Error('Missing request');
         expect(describeErasure({ request: request.value }).waiting).toEqual([{ participantId: 'schedules',
             reason: 'Past alerts or scheduled reminders still name this person, or could not be checked.' }]);
-        expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
+        expect(erasureJobs({ f })).toEqual([{ state: 'retry' }]);
 
         // Sent after the purge: no contact comes back, whatever the form answers the sender.
         const late = (await form({ fixture: f })).fields;
@@ -1157,6 +1158,7 @@ it('queues a request left without a runnable job, at start', async () => {
         await resume();
         expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
         // Recorded before requests were queued.
+        f.native.exec("DELETE FROM job_attempt WHERE job_id IN (SELECT id FROM job WHERE operation='privacy.advance')");
         f.native.exec("DELETE FROM job WHERE operation='privacy.advance'");
         await resume();
         expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
@@ -1211,9 +1213,9 @@ it('erases the typed answers of submissions that never became a contact, keeping
     const f = await fixture({});
     try {
         const first = await accepted({ f, email: 'refused@example.test' });
-        const send = async (email: string) => (await submit({ fixture: f, fields: { ...(await form({ fixture: f })).fields, email } })).submissionId;
-        const same = await send('refused@example.test');
-        const other = await send('someone-else@example.test');
+        const send = async ({ email }: { email: string }) => (await submit({ fixture: f, fields: { ...(await form({ fixture: f })).fields, email } })).submissionId;
+        const same = await send({ email: 'refused@example.test' });
+        const other = await send({ email: 'someone-else@example.test' });
 
         const purged = await f.adapters().forms.subjects.purgeSubject({ context: f.context, subjectId: first.subjectId });
         expect(purged).toMatchObject({ ok: true });
@@ -1223,7 +1225,7 @@ it('erases the typed answers of submissions that never became a contact, keeping
 
         // Refused after the erasure step: the job that refuses it clears it.
         await erase({ f, subjectId: first.subjectId });
-        const late = await send('refused@example.test');
+        const late = await send({ email: 'refused@example.test' });
         const workers = erasureWorkers({ f });
         for (let turn = 0; turn < 8; turn++) await tick({ f, workers });
         expect(answersOf({ f, submissionId: late })).toBe('{}');

@@ -25,6 +25,7 @@ import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarg
  * Top bar settings gear: lucide-static-1.61.0/package/icons/settings.svg
  * Assistant FAB: lucide-static-1.61.0/package/icons/bot.svg
  * Group chevron: lucide-static-1.61.0/package/icons/chevron-down.svg
+ * Observability: lucide-static-1.61.0/package/icons/gauge.svg
  * Forms, Brand and Messaging use simple Studio-authored icons. All constants are trusted markup.
  */
 /*
@@ -106,6 +107,7 @@ export const NAV_ICONS = {
   "inbox": "<polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\" />\n  <path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\" />",
   "automations": "<rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M7 11v4a2 2 0 0 0 2 2h4\" />\n  <rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\" />",
   "reports": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" />\n  <path d=\"M14 2v5a1 1 0 0 0 1 1h5\" />\n  <path d=\"M8 18v-2\" />\n  <path d=\"M12 18v-4\" />\n  <path d=\"M16 18v-6\" />",
+  "observability": "<path d=\"m12 14 4-4\" />\n  <path d=\"M3.34 19a10 10 0 1 1 17.32 0\" />",
   "rail": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />\n  <path d=\"m16 15-3-3 3-3\" />",
   "gear": "<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />",
   "back": "<path d=\"m12 19-7-7 7-7\" />\n  <path d=\"M19 12H5\" />",
@@ -132,6 +134,7 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/settings/brand": { label: "Brand", description: "Set your business name, logo, colours and how you want to sound.", icon: NAV_ICONS.brand },
   "/settings/messaging": { label: "Messaging", description: "See who sends your messages and how people can opt out.", icon: NAV_ICONS.messaging },
   appearance: { label: "Appearance", description: "Theme, light or dark, and accent for this device.", icon: NAV_ICONS.appearance },
+  observability: { label: "Observability", description: "See how long pages and requests take on this computer, and whether recording is on.", icon: NAV_ICONS.observability },
   browser: { label: "Browser", description: "What the assistant can do in a web browser, and a stop button.", icon: NAV_ICONS.browser },
   "/addons/plugins": { label: "Plugins", description: "Upload and manage your workspace plugins.", icon: NAV_ICONS.plugins },
   "/addons/agent-plugins": { label: "Agent Plugins", description: "Manage assistant capabilities and their skills.", icon: NAV_ICONS.agentPlugins },
@@ -175,14 +178,14 @@ export const NAV_TOP = ["workspaces", "/ai-agents", "/chat", "playground"] as co
 
 /** Literal sidebar destinations in display order. */
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
-  { label: "CREATE", targets: ["creative", "media-library", "campaigns", "/calendar"] },
-  { label: "AUDIENCE", targets: ["/audience", "/inbox"] },
+  { label: "CREATE", targets: ["creative", "media-library", "campaigns", "/calendar", "/settings/brand"] },
+  { label: "AUDIENCE", targets: ["/audience", "/inbox", "/settings/forms", "/settings/messaging"] },
   { label: "OFFICE", targets: ["/docs", "/slides", "/spreadsheets", "/pdf"] },
   { label: "INSIGHTS", targets: ["measure", "/reports", "activity"] },
   { label: "AUTOMATE", targets: ["/automations", "browser"] },
   { label: "MARKETPLACE", targets: ["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"] },
   { label: "ADD-ONS", targets: [] },
-  { label: "SYSTEM", targets: ["settings", "appearance", "/settings/forms", "/settings/brand", "/settings/messaging"] },
+  { label: "SYSTEM", targets: ["settings", "appearance", "observability"] },
 ];
 
 /** Bind server-contributed add-on links without changing the permitted routes. */

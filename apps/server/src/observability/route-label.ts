@@ -4,18 +4,18 @@ import { routeDispositions } from '../inbound/route-parity.js';
 
 const assetTemplate = '/:studioAsset';
 
-function pattern(template: string): RegExp {
+function pattern({ template }: { template: string }): RegExp {
     const source = template.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
         .replace(/:path\b/g, '.+').replace(/:[A-Za-z]+/g, '[^/]+');
     return new RegExp('^' + source + '$');
 }
 
-const parameterCount = (template: string): number => template.split(':').length - 1;
+const parameterCount = ({ template }: { template: string }): number => template.split(':').length - 1;
 
 const templates = [...new Set([...routeDispositions.keys()].map(key => key.replace(/ \[.*\]$/, '')))]
-    .map(key => { const [method = '', template = ''] = key.split(' ', 2); return { method, template, matcher: pattern(template) }; })
+    .map(key => { const [method = '', template = ''] = key.split(' ', 2); return { method, template, matcher: pattern({ template }) }; })
     .filter(route => route.template !== assetTemplate)
-    .sort((left, right) => parameterCount(left.template) - parameterCount(right.template));
+    .sort((left, right) => parameterCount(left) - parameterCount(right));
 
 /** Every studio asset is one label; anything unknown is `unmatched`.
  * @example routeLabel({ method: 'GET', path: '/api/campaigns/abc' }) // 'GET /api/campaigns/:id' */

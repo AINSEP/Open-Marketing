@@ -87,11 +87,5 @@
         "page.scroll",
         "page.wait_for"
     ],
-    "jini-guide": [
-        "addon_agent_plugin_calendar_5152790e",
-        "addon_agent_plugin_office_5cc3f828",
-        "addon_agent_plugin_higgsfield_media_731eab44",
-        "addon_agent_plugin_google_workspace_a1f88ed9",
-        "addon_agent_plugin_spreadsheets_eb2bfd49"
-    ]
+    "jini-guide": []
 }

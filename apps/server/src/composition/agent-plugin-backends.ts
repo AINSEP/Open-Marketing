@@ -1,4 +1,5 @@
 import type { WorkTrace } from './work-trace.js';
+import { capabilityDescriptions } from './capability-descriptions.js';
 import { cooldownRefusal, type createEgressLane, type EgressAttempt } from './egress-lane.js';
 /** Installed vendor namespaces contribute to the ONE catalog. Vendor codecs stay in their packages. */
 import { createHash } from 'node:crypto';
@@ -465,8 +466,10 @@ function capabilityContributions(required: { module: Namespace; state: AgentPlug
         const catalog = capabilityCatalog[capability.capabilityId];
         const effects = effectiveCapabilityEffects({ capabilityId: capability.capabilityId, declaredEffects: capability.effects });
         if (!effects.ok || !catalog.input) throw new Error('Capability unavailable');
-        return { capability, ownerOnly: assistantWriteCapabilities.has(capability.capabilityId) ? true as const : undefined, name: capability.capabilityId, description: 'Plugin capability ' + capability.capabilityId,
-            effects: effects.value, inputSchema: z.toJSONSchema(catalog.input, { io: 'input' }),
+        const written = capabilityDescriptions[capability.capabilityId];
+        const schema = z.toJSONSchema(catalog.input, { io: 'input' });
+        return { capability, ownerOnly: assistantWriteCapabilities.has(capability.capabilityId) ? true as const : undefined, name: capability.capabilityId, description: written?.description ?? 'Plugin capability ' + capability.capabilityId,
+            effects: effects.value, inputSchema: written ? { ...schema, description: written.arguments } : schema,
             parse: input => parseBoundary<unknown>({ schema: catalog.input!, input: input.input }) };
     });
 }
@@ -1503,8 +1506,9 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
     const inputSchema: Record<string, unknown> = z.toJSONSchema(selectionSchema, { io: 'input' });
     const properties = inputSchema.properties as Record<string, unknown>;
     properties.arguments = contribution.inputSchema;
-    // Preserve shallow descriptors' fingerprints. Hoist only plans that exceed the wire depth.
-    if (contribution.name === deploymentName && !toolDescriptorSchema.shape.inputSchema.safeParse(inputSchema).success) {
+    // Preserve shallow descriptors' fingerprints. Hoist only plans too deep to fingerprint: digests stop at
+    // depth 16, while a descriptor allows 64, so the descriptor check cannot decide this.
+    if (contribution.name === deploymentName && !digestArguments({ arguments: inputSchema }).ok) {
         const args = contribution.inputSchema.properties as { plan: Record<string, unknown> };
         const { $schema: _dialect, ...deploymentPlan } = args.plan;
         inputSchema.$defs = { deploymentPlan };

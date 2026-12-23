@@ -383,17 +383,24 @@ function ownerMediaRequest(required: OwnerInput): Promise<HttpResponse> | HttpRe
     return required.request.method === 'POST' ? uploadOwnerMedia({ ...required, media }) : listOwnerMedia({ ...required, media });
 }
 
+/** Route families that own everything under their prefix. */
+function prefixRoute(required: OwnerInput): Promise<HttpResponse> | HttpResponse | undefined {
+    if (required.request.path.startsWith('/api/frontend-sessions/')) return required.services.ui?.sessions
+        ? required.services.ui.sessions.handle(required) : { status: 503, body: localFailure({ message: 'Frontend transport unavailable' }) };
+    if (required.request.path === '/api/tools' || required.request.path.startsWith('/api/tools/')) return ownerToolRequest(required);
+    if (required.request.path.startsWith('/api/addons/v1/')) return addonOwnerRequest(required);
+    if (required.request.path.startsWith('/api/observability/')) return handleObservabilityRequest(required);
+    return undefined;
+}
+
 /** Fixed owner route dispatcher. Caller MUST authenticate and derive scope before invocation.
  * Success on answer is recorded only; no route constructs or dispatches vendor dependencies.
  * @example handleOwnerRequest({ request, context: authenticatedOwner, services });
  * @complexity O(path length) routing, fixed route set; each operation has bounded reads/body.
  */
 export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResponse> {
-    if (required.request.path.startsWith('/api/frontend-sessions/')) return required.services.ui?.sessions
-        ? required.services.ui.sessions.handle(required) : { status: 503, body: localFailure({ message: 'Frontend transport unavailable' }) };
-    if (required.request.path === '/api/tools' || required.request.path.startsWith('/api/tools/')) return ownerToolRequest(required);
-    if (required.request.path.startsWith('/api/addons/v1/')) return addonOwnerRequest(required);
-    if (required.request.path.startsWith('/api/observability/')) return handleObservabilityRequest(required);
+    const prefixed = prefixRoute(required);
+    if (prefixed) return prefixed;
     switch (required.request.method + ' ' + required.request.path) {
         case 'POST /api/dev/events': return captureEvent(required);
         case 'GET /api/dev/events': return respond({ outcome: required.services.recentEvents

@@ -18,7 +18,7 @@ import { rememberChatHistory, restoreChatHistory } from './chat-history.js';
 import type { StudioApiPort, StudioSnapshot } from "../../shared/api/index.js";
 import type { StudioRuntime } from "../../shared/api/index.js";
 import type { StudioChartHost } from '../../features/chart-providers/index.js';
-import { NAV_TOP, ROUTES, SOON_TARGETS, isAddonTarget, isCanvasTarget, isMarketplaceTarget, isPlannedTarget, navigationGroups } from "../../shared/navigation/index.js";
+import { NAV_GROUPS, NAV_TOP, ROUTES, SOON_TARGETS, isAddonTarget, isCanvasTarget, isMarketplaceTarget, isPlannedTarget, navigationGroups } from "../../shared/navigation/index.js";
 import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
 import { stopBrowser } from '../../pages/browser/index.js';
 import { emptyOperationReview } from '../../shared/api/tool-operation.js';
@@ -242,6 +242,11 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
   useEffect(() => { setOverride(null); }, [forced]);
   const effectiveRail = override ?? (rail || forced);
   const [closed, setClosed] = useState<readonly string[]>([]);
+  // A page opened by its address or by the assistant is shown in an open group.
+  useEffect(() => {
+    const home = NAV_GROUPS.find(group => group.targets.includes(required.target));
+    if (home) setClosed(value => value.filter(label => label !== home.label));
+  }, [required.target]);
   const toggleRail = useCallback((): void => {
     if (forced) setOverride(value => !(value ?? true));
     else setRail(value => !value);
@@ -262,10 +267,16 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
   const groups: readonly NavGroup[] = navigation.map(group => ({
     label: t(group.label), id: "nav-" + group.label.toLowerCase(), open: !closed.includes(group.label),
     toggle: () => setClosed(value => value.includes(group.label) ? value.filter(label => label !== group.label) : [...value, group.label]),
-    links: group.targets.filter(route => route !== 'settings' || required.settingsReady).map(route => link({ route })),
+    links: group.targets.filter(route => isListed({ route, settingsReady: required.settingsReady, timings: Boolean(required.api.observability) })).map(route => link({ route })),
   }));
   return { rail: effectiveRail, toggleRail, primary: NAV_TOP.map(route => link({ route })), groups,
     toggleLabel: effectiveRail ? t("Expand sidebar") : t("Collapse sidebar") };
+}
+
+/** Settings waits for its data; Observability exists only where timings can be read. */
+function isListed({ route, settingsReady, timings }: { route: StudioNavigationTarget; settingsReady: boolean; timings: boolean }): boolean {
+  if (route === 'settings') return settingsReady;
+  return route !== 'observability' || timings;
 }
 
 /** Modified clicks keep the browser's copy and open-link behavior. */

@@ -1,9 +1,10 @@
 /** Pure shaping of the observability answers: page names, sort order, durations and the waterfall. */
+import type { useT } from '@jini-ai/ui';
 import type { ObservabilityGroup, TraceSpan } from '@open-marketing/contracts';
 import { pageLabel } from '../../../shared/observability/index.js';
 import { ROUTES } from '../../../shared/navigation/index.js';
 
-export type View = 'pages' | 'actions';
+export type View = 'pages' | 'requests' | 'database' | 'jobs' | 'assistant-runs';
 export type SortKey = 'p50Ms' | 'p90Ms' | 'p95Ms' | 'p99Ms' | 'count' | 'failures';
 export interface WaterfallRow { readonly span: TraceSpan; readonly depth: number; readonly left: number; readonly width: number }
 
@@ -20,18 +21,35 @@ const kinds: Readonly<Record<string, string>> = {
 export function kindName(required: { name: string }): string { return kinds[required.name] ?? required.name; }
 
 /** A page shows its sidebar name (translated); everything else its fixed label. */
-export function spanTitle(required: { name: string; label: string; t: (key: string) => string }): string {
+export function spanTitle(required: { name: string; label: string; t: ReturnType<typeof useT> }): string {
   const page = required.name === 'page.open' ? pageNames.get(required.label) : undefined;
   return page ? required.t(page) : required.label;
 }
 
 export function groupKey(required: { group: ObservabilityGroup }): string { return required.group.name + ' ' + required.group.label; }
 
-/** Pages or everything else, largest value of the chosen column first. */
+/** Which table each kind of span belongs to; anything else is a request. */
+const views: Readonly<Record<string, View>> = {
+  'page.open': 'pages', 'db.query': 'database', 'job.run': 'jobs', 'server.boot': 'jobs', 'server.boot.phase': 'jobs',
+  'agent.run': 'assistant-runs', 'server.tool.call': 'assistant-runs', 'server.plugin.call': 'assistant-runs',
+};
+
+/** The groups of one table, largest value of the chosen column first. */
 export function visibleGroups(required: { groups: readonly ObservabilityGroup[]; view: View; sort: SortKey }): ObservabilityGroup[] {
-  const pages = required.view === 'pages';
-  return required.groups.filter(group => (group.name === 'page.open') === pages)
+  return required.groups.filter(group => (views[group.name] ?? 'requests') === required.view)
     .sort((first, second) => second[required.sort] - first[required.sort]);
+}
+
+/** The value cells of one table row, in the order the columns are given. */
+export function rowCells(required: { group: ObservabilityGroup; columns: readonly { readonly key: SortKey }[]; locale: string }): { key: SortKey; text: string }[] {
+  const { group, locale } = required;
+  return required.columns.map(({ key }) => ({ key, text: key === 'count' || key === 'failures'
+    ? group[key].toLocaleString(locale) : duration({ ms: group[key], locale }) }));
+}
+
+/** A file size in megabytes, to one decimal. */
+export function megabytes(required: { bytes: number; locale: string }): string {
+  return new Intl.NumberFormat(required.locale, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 }).format(required.bytes / 1_000_000);
 }
 
 const longUnits = [['hour', 3_600_000], ['minute', 60_000]] as const;
