@@ -134,7 +134,7 @@ import { createMemoryAccountDispatchLock, createSqlConfirmationExchange, createS
 import { handleOwnerRequest, type OwnerServices } from '../inbound/owner.js';
 import type { HttpRequest, HttpListenerPort, LifecyclePort, HttpResponse } from '../ports.js';
 import { handleMcpRequest, handleOmRequest, type RunGrantVerifierPort } from '../inbound/om.js';
-import { createNodeHttpListener, prepareStudioAssets, serveStudioAsset, type HttpEffects, type NodeHttpListener } from '../inbound/http.js';
+import { createNodeHttpListener, prepareStudioAssets, serveBuildIdentity, serveStudioAsset, type HttpEffects, type NodeHttpListener } from '../inbound/http.js';
 import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { createSqliteDataSchemaReader } from './data-schema.js';
 import { createSqlCollectionsHost } from '../collections/sql.js';
@@ -295,6 +295,7 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
     if (matchesRoute({ request: required.request, route: 'GET /health' })) {
         return { status: 200, body: { ok: true, value: { ready: true, mode: 'local' } } };
     }
+    if (matchesRoute({ request: required.request, route: 'GET /build-identity' })) return serveBuildIdentity(required);
     if (required.request.path.startsWith('/f/') || required.request.path === '/c' || required.request.path === '/web-events.js' || required.request.path.startsWith('/consent') || required.request.path.startsWith('/hooks/agent-plugins/')) {
         const trace = ownerContext({ request: required.request, context: required.context, ids: required.ids });
         return handlePublicRequest({ ...required.publicServices, request: required.request,

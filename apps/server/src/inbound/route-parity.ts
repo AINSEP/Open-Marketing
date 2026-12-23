@@ -106,6 +106,7 @@ const exempt = [
     ['public-page', 'Public form, cookie/consent collection, or sandbox frame asset', ['GET /f/:slug', 'POST /f/:slug', 'GET /web-events.js',
         'POST /c', 'DELETE /c', 'POST /consent', 'GET /consent/client.min.js', 'GET /sandbox-proxy']],
     ['health', 'Loopback readiness probe', ['GET /health']],
+    ['health', 'Open tabs learn that the server now runs a newer build', ['GET /build-identity']],
 ] as const satisfies readonly (readonly [Reason, string, readonly string[]])[];
 
 export const routeDispositions: ReadonlyMap<string, Disposition> = new Map<string, Disposition>([

@@ -25,7 +25,7 @@ import { loadCliEnvironment } from '../src/composition/cli.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { localApprover, readLocalOwner, writeLocalEndpoint } from '../src/composition/local-auth.js';
 import { runOmCli } from '../src/cli/index.js';
-import { createNodeHttpListener, serveStudioAsset } from '../src/inbound/http.js';
+import { createNodeHttpListener, serveBuildIdentity, serveStudioAsset } from '../src/inbound/http.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import { createOAuthUrlGuard, type OAuthHttpPorts } from '@jini-ai/oauth';
 import { oauthCallbackPath, oauthMetadataSchema } from '../src/integration-oauth-contracts.js';
@@ -1103,4 +1103,17 @@ it('publishes lead-form edits as a new version and refuses edits to a stale publ
         expect(stale).toMatchObject({ ok: false, error: { code: 'conflict' } });
         expect(await call({ name: 'om_forms_list', input: {} })).toEqual({ ok: true, value: { status: 'completed', output: [{ slug: 'lead', publicationId: edited.value.output.publicationId, responseCount: expect.any(Number) }] } });
     } finally { await f.close(); }
+});
+
+it('reports a build identity that changes only when Studio is rebuilt', async () => {
+    const fixture = await createFixture({});
+    try {
+        const studioRoot = await fs.realpath(fixture.studioRoot);
+        const read = async () => (await serveBuildIdentity({ fs, studioRoot })).body;
+        const first = await read();
+        expect(first).toEqual({ buildIdentity: expect.stringMatching(/^[0-9a-f]{64}$/) });
+        expect(await read()).toEqual(first);
+        await fs.appendFile(join(studioRoot, 'index.html'), '<!-- newer build -->');
+        expect(await read()).not.toEqual(first);
+    } finally { await fixture.close(); }
 });

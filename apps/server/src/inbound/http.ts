@@ -1,5 +1,6 @@
 /** Node transport only: bounded metadata/body reads, static studio assets, explicit lifecycle. */
 import { browserSpanBatchMaxBytes, observabilityBrowserSpansPath } from '@open-marketing/contracts';
+import { createHash } from 'node:crypto';
 import { addAbortListener } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readBoundedBody } from '@jini-ai/http-kit/node-bridge';
@@ -257,6 +258,14 @@ export async function prepareStudioAssets(required: { fs: LocalFilesystem; studi
         await readLocalFile({ fs: required.fs, path: join(root, 'index.html'), maxBytes: 1048576 });
         return { ok: true, value: root };
     } catch { return localFailure({ message: 'Built studio assets are unavailable; build @open-marketing/studio first' }); }
+}
+
+/** Changes whenever Studio is rebuilt, because the built index names content-hashed files. Open tabs compare it. */
+export async function serveBuildIdentity(required: { fs: LocalFilesystem; studioRoot: string }): Promise<HttpResponse> {
+    try {
+        const index = await readLocalFile({ fs: required.fs, path: join(required.studioRoot, 'index.html'), maxBytes: 1048576 });
+        return { status: 200, body: { buildIdentity: createHash('sha256').update(index).digest('hex') } };
+    } catch { return { status: 404, body: localFailure({ message: 'Built studio assets are unavailable' }) }; }
 }
 
 /** The file to serve: /assets paths name real built files. A page address is one with no extension, or a browser
