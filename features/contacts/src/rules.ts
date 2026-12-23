@@ -20,6 +20,7 @@ function distinctReplacement({ retire, identifiers }: { retire?: { kind: string;
   return identifiers.every(identifier => identifier.kind !== retire?.kind || !retire.digests.includes(identifier.identifierDigest));
 }
 export const getSchema = z.strictObject({ context: contextSchema, subjectId: idSchema });
+export const canonicalIdsSchema = z.strictObject({ context: contextSchema, subjectIds: z.array(idSchema).max(500) });
 export const purgeSchema = getSchema.extend({ context: callContextSchema });
 /** Owner browsing: live canonical roots only, paged by immutable creation order. */
 export const listSchema = z.strictObject({ context: callContextSchema, page: z.strictObject({ limit: z.number().int().min(1).max(100), cursor: z.string().max(16).regex(/^(0|[1-9][0-9]*)$/).optional() }) });

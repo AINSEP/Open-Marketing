@@ -5,6 +5,7 @@ import { z } from "zod";
 import { visitChannelSchema, type VisitChannel, type VisitSummary, type WebEvent } from "./types.js";
 
 export const visitScanLimit = 50_000;
+export const canonicalBatchSize = 500;
 const rowSchema = z.strictObject({
   subjectId: idSchema.nullable(), anonymousId: idSchema.nullable(),
   occurredAt: epochSchema, channel: z.string().nullable(),
@@ -27,26 +28,50 @@ export function taggedChannel({ properties }: { properties: WebEvent["properties
   return mediumChannels.get(medium) ?? (medium ? undefined : mediumChannels.get(source)) ?? "Other tagged";
 }
 
-/** Point each row at its surviving contact, so a merged person is counted once. One lookup per subject. */
+/** Point each row at its surviving contact, so a merged person is counted once. Only subjects that
+ * the summary can count (scanned and inside the window) are looked up, in batches. */
 export async function canonicalVisits(required: {
-  events: readonly unknown[]; context: CallContext; subjects?: CanonicalSubjectPort;
+  events: readonly unknown[]; context: CallContext; window: TimeWindow; subjects?: CanonicalSubjectPort;
 }, optional?: CallOptions): Promise<Outcome<readonly unknown[]>> {
-  const { events, context, subjects } = required;
+  const { events, context, window, subjects } = required;
   if (!subjects) return { ok: true, value: events };
-  const roots = new Map<string, string>();
-  const resolved: unknown[] = [];
-  for (const raw of events) {
+  const roots = await resolveRoots({ ids: countedSubjects({ events, window }), context, subjects }, optional);
+  if (!roots.ok) return roots;
+  return { ok: true, value: events.map(raw => atRoot({ raw, roots: roots.value })) };
+}
+
+function countedSubjects({ events, window }: { events: readonly unknown[]; window: TimeWindow }): string[] {
+  const ids = new Set<string>();
+  for (const raw of events.slice(0, visitScanLimit)) {
     const row = rowSchema.safeParse(raw);
-    if (!row.success || !row.data.subjectId) { resolved.push(raw); continue; }
-    const { subjectId } = row.data;
-    if (!roots.has(subjectId)) {
-      const root = await subjects.canonical({ context, subjectId }, optional);
-      if (!root.ok) return root;
-      roots.set(subjectId, root.value);
-    }
-    resolved.push({ ...row.data, subjectId: roots.get(subjectId) });
+    if (row.success && row.data.subjectId && inWindow({ event: row.data, window })) ids.add(row.data.subjectId);
   }
-  return { ok: true, value: resolved };
+  return [...ids];
+}
+
+async function resolveRoots(required: {
+  ids: readonly string[]; context: CallContext; subjects: CanonicalSubjectPort;
+}, optional?: CallOptions): Promise<Outcome<Map<string, string>>> {
+  const { ids, context, subjects } = required;
+  const roots = new Map<string, string>();
+  for (let start = 0; start < ids.length; start += canonicalBatchSize) {
+    const batch = await subjects.canonical({ context, subjectIds: ids.slice(start, start + canonicalBatchSize) }, optional);
+    if (!batch.ok) return batch;
+    for (const [id, root] of batch.value) roots.set(id, root);
+  }
+  return { ok: true, value: roots };
+}
+
+/** Unparsable rows pass through unchanged, so the summary still reports them. */
+function atRoot({ raw, roots }: { raw: unknown; roots: ReadonlyMap<string, string> }): unknown {
+  const row = rowSchema.safeParse(raw);
+  if (!row.success || !row.data.subjectId) return raw;
+  const root = roots.get(row.data.subjectId);
+  return root ? { ...row.data, subjectId: root } : raw;
+}
+
+function inWindow({ event, window }: { event: SummaryEvent; window: TimeWindow }): boolean {
+  return event.occurredAt >= window.start && event.occurredAt < window.end;
 }
 
 /** Read newest stored landings up to the scan limit and assign each person to their earliest
@@ -72,7 +97,7 @@ function firstLandings({ events, window }: { events: readonly unknown[]; window:
     const row = rowSchema.safeParse(raw);
     if (!row.success) return { ok: false, error: { code: "unavailable", message: "Stored visit summary row unavailable", retryable: true } };
     const event = row.data;
-    if (event.occurredAt >= window.start && event.occurredAt < window.end) keepEarlierLanding({ earliest, event });
+    if (inWindow({ event, window })) keepEarlierLanding({ earliest, event });
   }
   return { ok: true, value: earliest };
 }

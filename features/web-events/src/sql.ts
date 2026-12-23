@@ -26,7 +26,7 @@ export function createSqlWebEventRepo(required: SqlOptions, optional?: { subject
       const rows = await transaction({ ...required, options, work: session => readVisitRows({ session, input }) });
       if (!rows.ok) return rows;
       // Outside the transaction: the contacts lookup opens its own.
-      const events = await canonicalVisits({ events: rows.value, context: input.context, subjects: optional?.subjects }, options);
+      const events = await canonicalVisits({ events: rows.value, context: input.context, window: input.window, subjects: optional?.subjects }, options);
       return events.ok ? summarizeVisits({ events: events.value, window: input.window }) : events;
     },
     async lastHeartbeat(input, options) {

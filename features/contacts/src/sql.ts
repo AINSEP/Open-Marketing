@@ -3,12 +3,18 @@ import { epochSchema, idSchema, parseBoundary } from "@open-marketing/contracts"
 import type { CallContext, CallOptions, Outcome, ServiceContext, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { ContactRepoPort } from "./ports.js";
 import type { Identifier, RetainedDigest, Subject, SubjectPage } from "./types.js";
-import { boundary, canonicalPair, failure, findSchema, getSchema, identifierSchema, listSchema, mergeSchema, purgeSchema, retainedDigestsSchema, stableKind, storedIdentifiersSchema, subjectSchema, timezoneSchema, validateWrite } from "./rules.js";
+import { boundary, canonicalIdsSchema, canonicalPair, failure, findSchema, getSchema, identifierSchema, listSchema, mergeSchema, purgeSchema, retainedDigestsSchema, stableKind, storedIdentifiersSchema, subjectSchema, timezoneSchema, validateWrite } from "./rules.js";
 
 type Context = CallContext | ServiceContext;
 type Loaded = { subject: Subject; erased: boolean };
 const rowSchema = z.strictObject({ subject_id: idSchema, created_at: epochSchema, creation_order: epochSchema, merged_into: idSchema.nullable(), timezone: timezoneSchema.nullable(), erased: z.union([z.literal(0), z.literal(1)]) });
 const identifierColumns = "identifier_id AS identifierId, subject_id AS subjectId, kind, normalized_value AS normalizedValue, normalization_version AS normalizationVersion, identifier_digest AS identifierDigest, key_version AS keyVersion";
+const rootRowSchema = z.strictObject({ startId: idSchema, rootId: idSchema.nullable() });
+const rootsSql = `WITH RECURSIVE chain(start_id, subject_id, merged_into, hops) AS (
+  SELECT subject_id, subject_id, merged_into, 1 FROM contact_subject WHERE owner_id=$1 AND workspace_id=$2 AND subject_id IN (SELECT value FROM json_each($3))
+  UNION ALL SELECT chain.start_id, parent.subject_id, parent.merged_into, chain.hops + 1 FROM chain JOIN contact_subject parent
+    ON parent.owner_id=$1 AND parent.workspace_id=$2 AND parent.subject_id=chain.merged_into WHERE chain.hops < 100
+) SELECT start_id AS startId, MAX(CASE WHEN merged_into IS NULL THEN subject_id END) AS rootId FROM chain GROUP BY start_id`;
 const treeSql = `WITH RECURSIVE members(subject_id) AS (
   SELECT subject_id FROM contact_subject WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3
   UNION SELECT child.subject_id FROM contact_subject child JOIN members ON child.merged_into=members.subject_id
@@ -57,6 +63,11 @@ export function createSqlContactRepo(required: { uow: UnitOfWork }): ContactRepo
       if (!parsed.ok) return parsed;
       return sqlCall({ uow: required.uow, work: async ({ session }) => readDigests({ session, input: parsed.value }) }, options);
     },
+    async canonicalIds(input, options) {
+      const parsed = parseBoundary({ schema: canonicalIdsSchema, input });
+      if (!parsed.ok) return parsed;
+      return sqlCall({ uow: required.uow, work: async ({ session }) => readRoots({ session, input: parsed.value }) }, options);
+    },
     async purgeIdentifiers(input, options) {
       const parsed = parseBoundary({ schema: purgeSchema, input });
       if (!parsed.ok) return parsed;
@@ -104,6 +115,20 @@ async function readDigests(required: { session: SqlSession; input: Parameters<Co
   const digests = retainedDigestsSchema.safeParse(rows.rows);
   if (!digests.success) return failure({ code: "unavailable", message: "Invalid stored identifiers" });
   return { ok: true, value: digests.data };
+}
+
+/** One query walks every requested merge chain. A chain with no surviving end is corrupt. @complexity <=100 hops per ID. */
+async function readRoots(required: { session: SqlSession; input: Parameters<ContactRepoPort["canonicalIds"]>[0] }): Promise<Outcome<ReadonlyMap<string, string>>> {
+  const { session, input } = required;
+  const result = await session.query({ text: rootsSql, values: [...scopeValues(input), JSON.stringify(input.subjectIds)] });
+  const roots = new Map(input.subjectIds.map(id => [id, id]));
+  for (const raw of result.rows) {
+    const row = rootRowSchema.safeParse(raw);
+    if (!row.success) return failure({ code: "unavailable", message: "Invalid stored subject" });
+    if (!row.data.rootId) return failure({ code: "conflict", message: "Invalid merge chain" });
+    roots.set(row.data.startId, row.data.rootId);
+  }
+  return { ok: true, value: roots };
 }
 
 /** Driver errors are redacted outside the transaction, so partial writes roll back first. */

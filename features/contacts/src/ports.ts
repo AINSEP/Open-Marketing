@@ -12,6 +12,9 @@ export interface ContactRepoPort {
   /** Digests of every address the person has had, retired and erased ones included.
    * @example repo.retainedDigests({ context, subjectId }) */
   retainedDigests(required: { context: CallContext | ServiceContext; subjectId: string }, optional?: CallOptions): Promise<Outcome<readonly RetainedDigest[]>>;
+  /** Surviving contact for each given ID, in one bounded read (at most 500 IDs). An unknown ID keeps itself.
+   * @example repo.canonicalIds({ context, subjectIds: ['merged'] }) */
+  canonicalIds(required: { context: CallContext | ServiceContext; subjectIds: readonly string[] }, optional?: CallOptions): Promise<Outcome<ReadonlyMap<string, string>>>;
   /** Live canonical roots (not merged, not erased) by creation order; cursor is the last creationOrder.
    * @example repo.list({ context, page: { limit: 50 } }) */
   list(required: { context: CallContext; page: { limit: number; cursor?: string } }, optional?: CallOptions): Promise<Outcome<SubjectPage>>;

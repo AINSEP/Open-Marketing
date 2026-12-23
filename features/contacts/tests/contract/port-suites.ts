@@ -41,6 +41,13 @@ export function contactRepoSuite(required: { name: string; create: () => { repo:
       await repo.purgeIdentifiers({ context, subjectId: "one" });
       expect(await repo.retainedDigests({ context, subjectId: "one" })).toEqual(kept);
     });
+    it("maps many IDs to their surviving contact in one call", async () => {
+      for (const [index, id] of ["one", "two", "three"].entries()) await repo.upsert({ context, subject: subject({ id }), identifiers: [identifier({ subjectId: id, id, digest: String(index + 1).repeat(64) })] });
+      await repo.merge({ context, sourceSubjectId: "three", targetSubjectId: "two", mergedAt: 200 });
+      await repo.merge({ context, sourceSubjectId: "two", targetSubjectId: "one", mergedAt: 201 });
+      expect(await repo.canonicalIds({ context, subjectIds: ["three", "one", "unknown"] }))
+        .toEqual({ ok: true, value: new Map([["three", "one"], ["one", "one"], ["unknown", "unknown"]]) });
+    });
     it("lists live canonical roots in creation order, paged, without merged or erased subjects", async () => {
       for (const [index, id] of ["one", "two", "three", "four"].entries()) await repo.upsert({ context, subject: subject({ id }), identifiers: [identifier({ subjectId: id, id, digest: String(index + 1).repeat(64) })] });
       await repo.merge({ context, sourceSubjectId: "two", targetSubjectId: "one", mergedAt: 200 });

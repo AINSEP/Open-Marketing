@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { CanonicalSubjectPort, WebEventRepoPort } from "../index.js";
 import { createMemoryWebEventRepo, createSqlWebEventRepo } from "../index.js";
+import { canonicalBatchSize, canonicalVisits } from "../summary.js";
 import { clockFixture, context, event, sqliteFixture, touch } from "./fixtures.js";
 
 /** Contact "merged" was folded into "survivor" after its landing was recorded. */
-const subjects: CanonicalSubjectPort = { async canonical({ subjectId }) {
-  return { ok: true, value: subjectId === "merged" ? "survivor" : subjectId };
+const subjects: CanonicalSubjectPort = { async canonical({ subjectIds }) {
+  return { ok: true, value: new Map(subjectIds.map(id => [id, id === "merged" ? "survivor" : id])) };
 } };
 
 async function summary(required: { repo: WebEventRepoPort }) {
@@ -20,6 +21,18 @@ async function summary(required: { repo: WebEventRepoPort }) {
 const once = { ok: true, value: { partial: false, rows: [{ channel: "Email", visitors: 1 }] } };
 
 describe("merged contacts in the visit summary", () => {
+  it("looks up only subjects in the window, in batches", async () => {
+    const calls: number[] = [];
+    const counting: CanonicalSubjectPort = { async canonical({ subjectIds }) {
+      calls.push(subjectIds.length);
+      return { ok: true, value: new Map() };
+    } };
+    const row = (subjectId: string, occurredAt: number) => ({ subjectId, anonymousId: null, occurredAt, channel: null });
+    const events = [...Array.from({ length: 1_200 }, (_, index) => row("in-" + (index % 600), 10)), row("outside", 200)];
+    await canonicalVisits({ events, context, window: { start: 0, end: 100 }, subjects: counting });
+    expect(calls).toEqual([canonicalBatchSize, 100]);
+  });
+
   it("memory counts one visitor", async () => {
     expect(await summary({ repo: createMemoryWebEventRepo(clockFixture(), { subjects }) })).toEqual(once);
   });

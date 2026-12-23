@@ -3,7 +3,8 @@ import type { AttributionTouch, Visit, VisitSummary, WebEvent } from "./types.js
 
 /** Contacts owns merge lineage, so the caller adapts it. Events keep the subject they were recorded with. */
 export interface CanonicalSubjectPort {
-  canonical(required: { context: CallContext; subjectId: string }, optional?: CallOptions): Promise<Outcome<string>>;
+  /** Surviving subject for each ID, at most `canonicalBatchSize` per call. A missing ID keeps itself. */
+  canonical(required: { context: CallContext; subjectIds: readonly string[] }, optional?: CallOptions): Promise<Outcome<ReadonlyMap<string, string>>>;
 }
 
 /** Scoped event/visit storage with deduplication and bounded reads (limit 1..100).

@@ -23,7 +23,7 @@ export function createMemoryWebEventRepo(required: { clock: ClockPort }, optiona
       const prefix = scopePrefix(input);
       const recent = scopedHistory.get(prefix)?.slice(-(visitScanLimit + 1)).reverse() ?? [];
       const rows = recent.map(({ event }) => summaryEvent({ event, prefix, anonymousVisits }));
-      const events = await canonicalVisits({ events: rows, context: input.context, subjects: optional?.subjects }, options);
+      const events = await canonicalVisits({ events: rows, context: input.context, window: input.window, subjects: optional?.subjects }, options);
       return events.ok ? summarizeVisits({ events: events.value, window: input.window }) : events;
     },
     async lastHeartbeat(input, options) {

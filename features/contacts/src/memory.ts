@@ -2,7 +2,7 @@ import { parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, Outcome, Scope, ServiceContext } from "@open-marketing/contracts";
 import type { ContactRepoPort } from "./ports.js";
 import type { Identifier, RetainedDigest, Subject, SubjectPage } from "./types.js";
-import { boundary, canonicalPair, failure, findSchema, getSchema, listSchema, mergeSchema, purgeSchema, scopeKey, stableKind, storedIdentifiersSchema, validateWrite } from "./rules.js";
+import { canonicalIdsSchema, boundary, canonicalPair, failure, findSchema, getSchema, listSchema, mergeSchema, purgeSchema, scopeKey, stableKind, storedIdentifiersSchema, validateWrite } from "./rules.js";
 
 type StoredIdentifier = { scope: string; identifier: Identifier; retired?: boolean };
 type Store = { subjects: Map<string, Subject>; identifiers: Map<string, StoredIdentifier>; erased: Set<string>; order: number };
@@ -43,6 +43,7 @@ export function createMemoryContactRepo(_required: Record<string, never>): Conta
       return { ok: true, value: identifiers.data };
     } }, options); },
     async retainedDigests(input, options) { return boundary({ work: async () => retainedDigests({ store, input }), }, options); },
+    async canonicalIds(input, options) { return boundary({ work: async () => canonicalIds({ store, input }), }, options); },
     async purgeIdentifiers(input, options) { return boundary({ work: async () => purge({ store, input }), }, options); },
     async list(input, options) { return boundary({ work: async () => list({ store, input }) }, options); },
   };
@@ -61,6 +62,17 @@ function root(required: { store: Store; context: CallContext | ServiceContext; s
   }
   if (seen.size >= 100) return failure({ code: "conflict", message: "Merge chain too long" });
   return { ok: true, value: structuredClone(current) };
+}
+function canonicalIds({ store, input }: { store: Store; input: Parameters<ContactRepoPort["canonicalIds"]>[0] }): Outcome<ReadonlyMap<string, string>> {
+  const parsed = parseBoundary({ schema: canonicalIdsSchema, input });
+  if (!parsed.ok) return parsed;
+  const roots = new Map<string, string>();
+  for (const subjectId of parsed.value.subjectIds) {
+    const subject = root({ store, context: input.context, subjectId });
+    if (!subject.ok) return subject;
+    roots.set(subjectId, subject.value?.subjectId ?? subjectId);
+  }
+  return { ok: true, value: roots };
 }
 function retainedDigests({ store, input }: { store: Store; input: Parameters<ContactRepoPort["retainedDigests"]>[0] }): Outcome<readonly RetainedDigest[]> {
   const parsed = parseBoundary({ schema: getSchema, input });
