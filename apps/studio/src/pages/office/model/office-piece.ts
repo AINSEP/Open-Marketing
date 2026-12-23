@@ -102,6 +102,17 @@ export function officeAction({ root, label, run }: { root: HTMLElement; label: s
     return button;
 }
 
+/** With nothing in the Library, an empty list and a dead button only look broken: leave both out. */
+export function officeImport({ root, source, label, run }: {
+    root: HTMLElement; source: { wrapper: HTMLElement; select: HTMLSelectElement }; label: string; run(): void;
+}) {
+    if (source.select.options.length === 0) return [];
+    const group = root.ownerDocument.createElement('div');
+    group.className = 'om-office__import';
+    group.append(source.wrapper, officeAction({ root, label, run }));
+    return [group];
+}
+
 export async function officeLibraryPicker({ root, label, connection, kind }: {
     root: HTMLElement; label: string; connection: Pick<PieceConnection, 'api' | 'signal'>; kind: 'word' | 'sheet' | 'pdf';
 }) {

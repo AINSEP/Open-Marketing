@@ -3,7 +3,7 @@ import { boundedJsonSchema } from '@open-marketing/contracts';
 import type { SheetDocument, SheetEdit, SheetPatch } from '@jini-ai/office/spreadsheets';
 import type { mountSheetGrid } from '@jini-ai/office/spreadsheets/univer';
 import {
-    downloadOfficeFile, failure, importOfficePage, lastingSignal, officeAction, officeField, officeLibraryPicker, listOfficeFiles,
+    downloadOfficeFile, failure, importOfficePage, lastingSignal, officeAction, officeField, officeImport, officeLibraryPicker, listOfficeFiles,
     openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool, type PieceAdapter, type PieceConnection, type PieceScope,
 } from './office-piece.js';
 import { sheetCharts } from './office-sheet-charts.js';
@@ -211,10 +211,11 @@ async function spreadsheetControls({ scope, connection }: { scope: PieceScope; c
             if (!signal.aborted) openOfficeRecord({ piece: 'spreadsheet', ref: record.parse(value).id });
         }).catch((error: unknown) => { if (!signal.aborted) status.textContent = error instanceof Error ? error.message : String(error); });
     };
-    const importSheet = officeAction({ root, label: t('Open from Library'), run: () =>
+    const importing = officeImport({ root, source: library, label: t('Open from Library'), run: () =>
         open({ name: 'om_sheet_import', input: { reference: library.select.value } }) });
-    importSheet.disabled = library.select.options.length === 0;
-    toolbar.append(title.wrapper, officeAction({ root, label: t('New spreadsheet'), run: () =>
-        open({ name: 'om_sheet_create', input: { title: title.input.value } }) }), library.wrapper, importSheet, status);
+    const create = officeAction({ root, label: t('New spreadsheet'), run: () =>
+        open({ name: 'om_sheet_create', input: { title: title.input.value } }) });
+    create.className = 'primary-button';
+    toolbar.append(title.wrapper, create, ...importing, status);
     return toolbar;
 }
