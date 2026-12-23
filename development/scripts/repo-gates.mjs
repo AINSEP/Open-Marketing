@@ -6,6 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pluginFingerprintErrors } from './refresh-plugin-fingerprints.mjs';
 
 const manifestPath = 'apps/server/src/composition/migrations.ts';
 const tsrsPlatforms = ['darwin-arm64', 'darwin-x64', 'linux-arm64-gnu', 'linux-arm64-musl', 'linux-x64-gnu',
@@ -63,5 +64,6 @@ export function checkRepoGates({ root = process.cwd() } = {}, { pullRequest = Bo
     ...migrationErrors({ entries: migrationEntries({ source: read({ root, path: manifestPath }) }) },
       { main: pullRequest ? mainEntries({ root }) : [], base }),
     ...lockfileErrors({ lockfile: read({ root, path: 'pnpm-lock.yaml' }), version }),
+    ...pluginFingerprintErrors({ root }),
   ];
 }

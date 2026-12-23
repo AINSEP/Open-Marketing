@@ -1,3 +1,8 @@
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pluginFingerprintErrors } from '../scripts/refresh-plugin-fingerprints.mjs';
 import { describe, it, expect } from 'vitest';
 import { migrationEntries, migrationErrors, lockfileErrors, checkRepoGates } from '../scripts/repo-gates.mjs';
 
@@ -32,4 +37,29 @@ describe('tsrs lockfile gate', () => {
   it('passes on this repository', () => {
     expect(checkRepoGates({ root: process.cwd() }, { pullRequest: false })).toEqual([]);
   });
+});
+
+it('names the stale manifest and the exact refresh command after a shared source changes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'om-fingerprints-'));
+  const directory = 'content/agent-plugins/example';
+  const namespace = 'io.github.ainsep.openmarketing';
+  try {
+    await mkdir(join(root, 'development'));
+    await mkdir(join(root, directory, namespace, 'src'), { recursive: true });
+    await writeFile(join(root, 'development/plugin-source-fingerprints.json'), JSON.stringify({
+      example: { 'commands.ts reporting.ts': ['report.v1'] },
+    }));
+    await writeFile(join(root, directory, namespace, 'src/commands.ts'), 'commands');
+    const source = join(root, directory, namespace, 'src/reporting.ts');
+    await writeFile(source, 'reports');
+    const schemaFingerprint = createHash('sha256').update('commandsreports').digest('hex');
+    await writeFile(join(root, directory, 'plugin.json'), JSON.stringify({
+      extensions: { [namespace]: { capabilities: [{ capabilityId: 'report.v1', schemaFingerprint }] } },
+    }));
+    expect(pluginFingerprintErrors({ root })).toEqual([]);
+    await writeFile(source, 'new reports');
+    expect(pluginFingerprintErrors({ root })).toEqual([
+      'content/agent-plugins/example/plugin.json: stale fingerprint for commands.ts reporting.ts; run node development/scripts/refresh-plugin-fingerprints.mjs --registered example commands.ts reporting.ts',
+    ]);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
