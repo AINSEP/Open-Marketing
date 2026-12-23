@@ -329,6 +329,16 @@ it('lists the skills that come with agent plugins, built in and added', async ()
   expect(screen.queryByRole('heading', { name: 'No skills installed' })).toBeNull();
 });
 
+it('does not say no skills are installed before the agent plugins have been read', async () => {
+  const catalog = Promise.withResolvers<Awaited<ReturnType<List>>>();
+  const list: List = ({ query }) => query.kind === 'skill' ? Promise.resolve({ ok: true, value: { items: [], cursor: null } }) : catalog.promise;
+  render(createElement(SkillsPage, { ...fixture({ list }) }));
+  await act(async () => undefined);
+  expect(screen.queryByRole('heading', { name: 'No skills installed' })).toBeNull();
+  await act(async () => catalog.resolve({ ok: true, value: { items: [], cursor: null } }));
+  expect((await screen.findByRole('heading', { name: 'No skills installed' })).textContent).toBe('No skills installed');
+});
+
 it('P5 filters by account type and gives every agent plugin without a logo the same monogram tile', async () => {
   const ads: AddonSummary = { id: 'search-ads', kind: 'agent-plugin', name: 'Search Ads', description: '', version: '1', revision: '1', enabled: true, accountKinds: ['ad'] };
   const social: AddonSummary = { ...ads, id: 'social-posts', name: 'Social Posts', accountKinds: ['social'] };

@@ -5,7 +5,7 @@ import type { PackagePageProps } from './packages.hooks.js';
 /** Skills that arrive inside agent plugins. */
 export function usePluginSkills({ api, runtime, revision }: Pick<PackagePageProps, 'api' | 'runtime'> & { revision?: number }) {
   const catalog = useInstalledAddons({ api, runtime, addonRevision: revision, enabled: Boolean(api.addons) });
-  return { error: catalog.error, plugins: catalog.items.filter(addon => addon.kind === 'agent-plugin' && addon.enabled && addon.skills?.length) };
+  return { loading: catalog.loading, error: catalog.error, plugins: catalog.items.filter(addon => addon.kind === 'agent-plugin' && addon.enabled && addon.skills?.length) };
 }
 
 /** One row per skill, with built-in plugins apart from the added ones. */

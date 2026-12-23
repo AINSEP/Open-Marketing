@@ -36,7 +36,8 @@ export function useInstalledAddons({ api, runtime, enabled, addonRevision }: {
 }) {
   const [items, setItems] = useState<AddonList['items']>([]);
   const [refresh, setRefresh] = useState(0);
-  const [loading, setLoading] = useState(false);
+  // True from the first render, so nobody reads the still-empty list as "nothing installed".
+  const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState('');
   const reload = useCallback(() => setRefresh(version => version + 1), []);
   useEffect(() => {
