@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import {
- cliDeclarationSchema, cliFailureSchema, cliLaunchSchema, cliHostEnvironmentSchema, assistantUsageSchema, a2uiSurfacePayloadSchema, approvalPayloadSchema, assistantContextSchema, assistantRunRequestSchema,
+ cliDeclarationSchema, cliFailureSchema, cliLaunchSchema, cliHostEnvironmentSchema, assistantUsageSchema, cliSessionSchema, reportedUsageSchema, a2uiSurfacePayloadSchema, approvalPayloadSchema, assistantContextSchema, assistantRunRequestSchema,
  assistantSettingsSchema, assistantSettingsStatusSchema, cliProviderEnvAllowed, cliProviderEnvQuery, cliProviderEnvValue, parseCliProviderEnvQuery, cliRuntimeSchema, boundedJsonSchema, conversationListSchema,
  conversationReadSchema, conversationSchema, frontendInvocationSchema, frontendResultSchema,
  modelProviderSchema, navigationActionSchema, navigationTargetSchema, operationPollSchema, runEventSchema, startRunSchema,
@@ -168,15 +168,22 @@ it('accepts legacy screen identifiers and bounds each typed selection', () => {
  expect(conversationNavigationSchema.safeParse({ kind: 'open-conversation', conversationId: 'chat', messages: [] }).success).toBe(false);
 });
 
-it('accepts additive provider/effort and flat usage while preserving unknown cost', () => {
+it('accepts additive provider/effort and flat token usage', () => {
  expect(assistantSettingsSchema.parse({ ...settings, provider: 'openai', effort: 'high' }).provider).toBe('openai');
  expect(assistantSettingsSchema.parse({ ...settings, provider: 'acme-models' }).provider).toBe('acme-models');
  for (const provider of ['', 'x'.repeat(257)]) expect(assistantSettingsSchema.safeParse({ ...settings, provider }).success).toBe(false);
- const usage = assistantUsageSchema.parse({ kind: 'usage', complete: false, costBasis: 'unavailable', durationMs: 8000 });
- expect(usage.costUsdMicros).toBeUndefined(); expect(usage.totalCostUsdMicros).toBeUndefined();
- expect(assistantUsageSchema.parse({ ...usage, costUsdMicros: '70000' }).costUsdMicros).toBe('70000');
- for (const costUsdMicros of [0.07, '-1', '0.5', '007']) expect(assistantUsageSchema.safeParse({ ...usage, costUsdMicros }).success).toBe(false);
+ const usage = assistantUsageSchema.parse({ kind: 'usage', durationMs: 8000 });
+ expect(usage).toEqual({ kind: 'usage', durationMs: 8000 });
  expect(assistantUsageSchema.safeParse({ ...usage, inputTokens: -1 }).success).toBe(false);
+});
+
+it('reads usage and session records saved by older versions and drops their money fields', () => {
+ const digest = 'a'.repeat(64);
+ expect(assistantUsageSchema.parse({ kind: 'usage', inputTokens: 2, costUsdMicros: '70000', totalCostUsdMicros: '80000', complete: true, costBasis: 'estimated' }))
+  .toEqual({ kind: 'usage', inputTokens: 2 });
+ expect(reportedUsageSchema.parse({ inputTokens: 3, outputTokens: 1, costUsdMicros: '125000' })).toEqual({ inputTokens: 3, outputTokens: 1 });
+ const session = { sessionRef: 'session', sessionKey: digest, systemDigest: digest, screenDigest: digest };
+ expect(cliSessionSchema.parse({ ...session, cumulativeCostUsdMicros: '200000' })).toEqual(session);
 });
 
 const providerModel = { id: "example-model", label: "Example model", efforts: [{ id: "default", label: "Default", request: {} }] };

@@ -20,7 +20,7 @@ import { createNodeHttpListener } from '../src/inbound/http.js';
 import { handleModelRequest, type ModelCredentials, type ModelTrace, type ModelUpstream } from '../src/inbound/model.js';
 import type { HttpResponse } from '../src/ports.js';
 import { captureUsage, emptyUsage } from '../src/model-protocols.js';
-import { appendUsage, requestEstimate } from '../src/model-usage.js';
+import { appendUsage } from '../src/model-usage.js';
 
 const path = '/api/agent/v1/model/anthropic/v1/messages';
 const token = 'fixture-run-token'.padEnd(64, 'x');
@@ -165,7 +165,7 @@ for (const transport of ['memory', 'http'] as const) describe('model broker / ' 
         try {
             const response = await f.request({ path: paths[provider], body: payloads[provider], headers: { authorization: 'Bearer ' + token, 'x-goog-api-key': token } });
             expect(response.status).toBe(200); await response.text();
-            expect(evidence.map(row => row[1])).toEqual(['intent', 'completion']); expect(BigInt(JSON.parse(String(evidence[1][9])).costUsdMicros)).toBeGreaterThan(0n);
+            expect(evidence.map(row => row[1])).toEqual(['intent', 'completion']); expect(Number(evidence[1][7])).toBeGreaterThan(0);
             const native = f.upstreamRequests[0]; const body = JSON.parse(native.body);
             if (provider === 'anthropic') { expect(native.url).toBe('https://api.anthropic.com/v1/messages'); expect(body.output_config).toEqual({ effort: 'high' }); }
             if (provider === 'openai') { expect(native.url).toBe('https://api.openai.com/v1/chat/completions'); expect(native.headers.authorization).toBe('Bearer ' + secret); expect(body.reasoning_effort).toBe('high'); expect(body.stream_options.include_usage).toBe(true); }
@@ -521,13 +521,10 @@ it('revocation during streaming fails without a second dispatch', async () => {
     } finally { await f.dispose(); }
 });
 
-it('replaces cumulative snapshots and never charges reasoning/cache tokens twice', async () => {
+it('replaces cumulative snapshots and never counts reasoning/cache tokens twice', async () => {
  const usage = emptyUsage();
  for (const output of [3, 7, 7]) captureUsage({ protocol: 'openai', usage, data: JSON.stringify({ usage: { prompt_tokens: 100, completion_tokens: output, prompt_tokens_details: { cached_tokens: 20 }, completion_tokens_details: { reasoning_tokens: 4 } } }) });
- expect(usage.output).toBe(7);
- expect(requestEstimate({ pricing: credentialsFixture({ provider: 'openai' }).declaration.models[0].pricing, usage })).toBe('242'); // 80*1.75 + 20*0.175 + 7*14 = 241.5 micros, half-even
- const unknown = emptyUsage();
- expect(requestEstimate({ usage: unknown })).toBeUndefined();
+ expect(usage).toMatchObject({ input: 100, output: 7, cachedRead: 20 });
  expect(() => captureUsage({ protocol: 'openai', usage, data: '{"usage":{"prompt_tokens":-1,"completion_tokens":7}}' })).toThrow();
 });
 
@@ -574,25 +571,19 @@ it('merges a declared google effort recursively while validated contents, tools 
  } finally { await f.dispose(); }
 });
 
-it('prices declared cache-write categories and keeps absent consumed rates unknown in receipts', async () => {
+it('keeps cache-write categories in receipts and records tokens without money', async () => {
  const usage = emptyUsage();
  captureUsage({ protocol: 'anthropic', usage, data: JSON.stringify({ type: 'message_start', message: { usage: { input_tokens: 10,
   cache_read_input_tokens: 5, cache_creation_input_tokens: 5, cache_creation: { ephemeral_5m_input_tokens: 2, ephemeral_1h_input_tokens: 3 } } } }) });
  captureUsage({ protocol: 'anthropic', usage, data: '{"type":"message_delta","usage":{"output_tokens":4}}' });
  captureUsage({ protocol: 'anthropic', usage, data: '{"type":"message_stop"}' });
- const pricing = { inputUsdPerMTok: '2', outputUsdPerMTok: '10', cachedInputUsdPerMTok: '0.10',
-  cacheWriteUsdPerMTok: { '5m': '2.50', '1h': '4' }, source: 'https://models.example.test/prices', observedOn: '2026-10-28' };
  const f = await fixture({ transport: 'memory' });
  const rows: unknown[][] = [];
  const db: NonNullable<Parameters<typeof handleModelRequest>[0]['usage']>['db'] = { async query(input) { rows.push(input.values!); return { rows: [], rowCount: 1 }; } };
  try {
-  const cases = [pricing, undefined, { ...pricing, cacheWriteUsdPerMTok: { '5m': '2.50' } }, { ...pricing, cachedInputUsdPerMTok: undefined }];
-  for (const [index, rates] of cases.entries()) await appendUsage({ db, grant: f.grant, requestId: String(index), kind: 'completion', provider: 'acme-models', model: 'custom-chat', now: 1000, usage, pricing: rates });
-  const receipts = rows.map(row => JSON.parse(String(row[9])));
+  await appendUsage({ db, grant: f.grant, requestId: '0', kind: 'completion', provider: 'acme-models', model: 'custom-chat', now: 1000, usage });
   expect(usage).toMatchObject({ input: 20, output: 4, cachedRead: 5, cacheWrite: { '5m': 2, '1h': 3 } });
-  expect(receipts[0]).toMatchObject({ costUsdMicros: '78', source: pricing.source, observedOn: pricing.observedOn,
-   rates: { inputUsdPerMTok: '2', cacheWriteUsdPerMTok: pricing.cacheWriteUsdPerMTok } });
-  for (const receipt of receipts.slice(1)) expect(receipt.costUsdMicros).toBeUndefined();
-  expect(receipts[0]).not.toHaveProperty('pricingDate');
+  expect(rows[0].slice(6, 8)).toEqual([20, 4]);
+  expect(JSON.parse(String(rows[0][8]))).toEqual({ provider: 'acme-models', model: 'custom-chat', usage });
  } finally { await f.dispose(); }
 });

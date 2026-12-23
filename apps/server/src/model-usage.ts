@@ -1,65 +1,32 @@
 /** Server-owned request evidence. No agent-supplied number can establish a charge. */
-// JINI gap: The model broker emits request ledger rows; it has no OM conversation-prefix read model or pricing provenance fields.
+// JINI gap: The model broker emits request ledger rows; it has no OM per-run read model over them.
 import { z } from 'zod';
-import type { AssistantUsage, ModelProvider, RunGrantMetadata } from '@open-marketing/contracts';
-import { decimalToMicros, reportedUsageSchema } from '@open-marketing/contracts';
+import type { AssistantUsage, RunGrantMetadata } from '@open-marketing/contracts';
+import { reportedUsageSchema } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { RequestUsage } from './model-protocols.js';
 
 import type { AssistantEventReads, UsageScope } from './assistant-event-reads.js';
 
-type Pricing = ModelProvider['models'][number]['pricing'];
-/** Convert only consumed categories; missing rates stay unknown rather than becoming free. */
-function pricedTokens(required: { tokens: number; rate?: string }): bigint | undefined {
- if (required.tokens === 0) return 0n;
- if (required.rate === undefined) return undefined;
- const rate = decimalToMicros({ value: required.rate, rounding: 'reject' });
- return rate.ok ? BigInt(rate.value) * BigInt(required.tokens) : undefined;
-}
-/** Declared decimal rates and normalized inclusive totals; half-even rounding once per request.
- * @example requestEstimate({ pricing: model.pricing, usage });
- * @complexity O(1) exact integer arithmetic; no I/O or protocol assumptions.
- */
-export function requestEstimate(required: { pricing?: Pricing; usage: RequestUsage }): string | undefined {
- const { usage, pricing } = required;
- if (!pricing || usage.unpriced || usage.input === undefined || usage.output === undefined) return undefined;
- const uncached = usage.input - usage.cachedRead - usage.cacheWrite['5m'] - usage.cacheWrite['1h'];
- if (uncached < 0) return undefined;
- const costs = [pricedTokens({ tokens: uncached, rate: pricing.inputUsdPerMTok }),
-  pricedTokens({ tokens: usage.output, rate: pricing.outputUsdPerMTok }),
-  pricedTokens({ tokens: usage.cachedRead, rate: pricing.cachedInputUsdPerMTok }),
-  pricedTokens({ tokens: usage.cacheWrite['5m'], rate: pricing.cacheWriteUsdPerMTok?.['5m'] }),
-  pricedTokens({ tokens: usage.cacheWrite['1h'], rate: pricing.cacheWriteUsdPerMTok?.['1h'] })];
- if (costs.some(cost => cost === undefined)) return undefined;
- const weighted = (costs as bigint[]).reduce((sum, cost) => sum + cost, 0n);
- const cost = decimalToMicros({ value: `${weighted}e-12`, rounding: 'half_even' });
- return cost.ok ? cost.value : undefined;
-}
 /** Append intent before egress and at most one completion after EOF. No updates/deletes/retries.
  * An absent completion proves an unknown outcome after interruption or process loss. O(1) write.
  */
-export async function appendUsage(required: { db: CampaignSqlPort; grant: RunGrantMetadata; requestId: string; kind: 'intent' | 'completion'; provider: string; model: string; now: number; pricing?: Pricing; usage?: RequestUsage }): Promise<void> {
- const cost = required.usage?.stopped ? requestEstimate({ pricing: required.pricing, usage: required.usage }) : undefined;
- const { source, observedOn, ...rates } = required.pricing ?? {};
- const written = await required.db.query({ text: 'INSERT INTO om_model_usage(request_id,kind,run_id,owner_id,workspace_id,recorded_at,input_tokens,output_tokens,cost_usd,evidence_json) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10 WHERE $2=\'completion\' OR (SELECT COUNT(*) FROM om_model_usage WHERE run_id=$3 AND owner_id=$4 AND workspace_id=$5 AND kind=\'intent\')<25',
+export async function appendUsage(required: { db: CampaignSqlPort; grant: RunGrantMetadata; requestId: string; kind: 'intent' | 'completion'; provider: string; model: string; now: number; usage?: RequestUsage }): Promise<void> {
+ const written = await required.db.query({ text: 'INSERT INTO om_model_usage(request_id,kind,run_id,owner_id,workspace_id,recorded_at,input_tokens,output_tokens,evidence_json) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9 WHERE $2=\'completion\' OR (SELECT COUNT(*) FROM om_model_usage WHERE run_id=$3 AND owner_id=$4 AND workspace_id=$5 AND kind=\'intent\')<25',
   values: [required.requestId, required.kind, required.grant.runId, required.grant.scope.ownerId, required.grant.scope.workspaceId, required.now,
-   required.usage?.input ?? null, required.usage?.output ?? null, null,
-   JSON.stringify({ provider: required.provider, model: required.model, source, observedOn, rates: required.pricing && rates, usage: required.usage, costUsdMicros: cost })] });
+   required.usage?.input ?? null, required.usage?.output ?? null,
+   JSON.stringify({ provider: required.provider, model: required.model, usage: required.usage })] });
  if (written.rowCount !== 1) throw new Error('Model request limit reached');
 }
-/** Read scoped turn usage and the conversation prefix when its transcript still exists. */
+/** Read one turn's token counts and duration; a count the AI never reported stays absent. */
 export async function readUsage(required: UsageScope & { eventReads: Pick<AssistantEventReads, 'usageEvidence'> }): Promise<AssistantUsage> {
  const { runId, ownerId, workspaceId } = required;
- const rows = await required.eventReads.usageEvidence({ runId, ownerId, workspaceId });
- const turns = rows.filter(row => row.mode !== 'sandbox').map(usageTurn);
- const current = turns.find(turn => turn.runId === required.runId);
- const hasTranscript = rows[0]?.transcript_position != null;
- const known = turns.flatMap(turn => turn.costUsdMicros === undefined ? [] : [BigInt(turn.costUsdMicros)]);
- return { kind: 'usage', costBasis: current?.costBasis ?? 'unavailable', complete: hasTranscript && turns.length > 0 && turns.every(turn => turn.costUsdMicros !== undefined),
-  ...current?.usage, costUsdMicros: current?.costUsdMicros,
-  totalCostUsdMicros: hasTranscript && known.length ? String(known.reduce((sum, cost) => sum + cost, 0n)) : undefined };
+ const [row] = await required.eventReads.usageEvidence({ runId, ownerId, workspaceId });
+ if (!row || row.mode === 'sandbox') return { kind: 'usage' };
+ return { kind: 'usage', durationMs: row.duration == null ? undefined : Math.max(0, Number(row.duration)),
+  ...(row.mode === 'cli' ? cliUsage({ terminal: row.terminal }) : modelUsage({ row })) };
 }
-/** Malformed/absent reports never become zero dollars or server charge evidence. */
+/** Malformed or absent reports contribute no counts. */
 function cliUsage(required: { terminal: unknown }): z.infer<typeof reportedUsageSchema> {
  try {
   if (typeof required.terminal !== 'string' || required.terminal.length > 65536) return {};
@@ -67,14 +34,8 @@ function cliUsage(required: { terminal: unknown }): z.infer<typeof reportedUsage
   return envelope.success ? envelope.data.payload.usage ?? {} : {};
  } catch { return {}; }
 }
-function usageTurn(row: Record<string, unknown>) {
- const reported = row.mode === 'cli' ? cliUsage({ terminal: row.terminal }) : undefined;
- const priced = Number(row.intents) > 0 && row.intents === row.receipts && row.receipts === row.priced;
- const cost = reported ? reported.costUsdMicros : priced ? String(row.cost) : undefined;
- const basis = row.mode === 'cli' ? 'reported' : 'estimated';
- return { runId: row.run_id, costUsdMicros: cost, costBasis: (cost === undefined ? 'unavailable' : basis) as AssistantUsage['costBasis'],
-  usage: { durationMs: row.duration == null ? undefined : Math.max(0, Number(row.duration)),
-   inputTokens: reported ? reported.inputTokens : optionalCount({ value: row.input_tokens }),
-   outputTokens: reported ? reported.outputTokens : optionalCount({ value: row.output_tokens }) } };
+function modelUsage(required: { row: Record<string, unknown> }): z.infer<typeof reportedUsageSchema> {
+ const { row } = required;
+ return { inputTokens: optionalCount({ value: row.input_tokens }), outputTokens: optionalCount({ value: row.output_tokens }) };
 }
 function optionalCount(required: { value: unknown }): number | undefined { return required.value == null ? undefined : Number(required.value); }

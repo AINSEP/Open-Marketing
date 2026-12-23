@@ -15,13 +15,11 @@ function receipt(required: { fixture: Fixture }) {
  return cliSessionSchema.parse(payload?.cliSession);
 }
 
-async function priorSession(required: { runtimeId?: string; cumulativeCostUsd?: number } = {}) {
+async function priorSession(required: { runtimeId?: string } = {}) {
  const f = await cliFixture({ adapter: 'structural', runtimeId: required.runtimeId });
  try {
   await f.runtime.startRun(f.request); await f.entered;
   await f.emitText({ text: 'First reply' });
-  if (required.cumulativeCostUsd !== undefined) await f.emitNative({ event: 'agent',
-   data: { type: 'usage', cumulativeCostUsd: required.cumulativeCostUsd, costSessionId: sessionRef } });
   await f.finish({ sessionRef }); await f.ended;
   return receipt({ fixture: f });
  } finally { await f.close(); }
@@ -200,18 +198,17 @@ describe('native resume', () => {
   } finally { await f.close(); }
  });
 
- it('reports the change in cumulative cost without subtracting turn-local token counts', async () => {
+ it('resumes a session record saved by an older version and does not carry its cost on', async () => {
   const f = await cliFixture({ adapter: 'structural', runtimeId: 'claude' });
   try {
-   Object.assign(f.context, { cliSession: await priorSession({ runtimeId: 'claude', cumulativeCostUsd: 0.125 }) });
+   const saved = await priorSession({ runtimeId: 'claude' });
+   Object.assign(f.context, { cliSession: { ...saved, cumulativeCostUsdMicros: '125000' } });
    await f.runtime.startRun(f.request); await f.entered;
    await f.emitText({ text: 'Next reply' });
    await f.emitNative({ event: 'agent', data: { type: 'usage', usage: { input_tokens: 3, output_tokens: 2 }, cumulativeCostUsd: 0.2, costSessionId: sessionRef } });
    await f.finish({ sessionRef }); await f.ended;
-   expect(f.publications.at(-1)?.payload).toMatchObject({
-    usage: { inputTokens: 3, outputTokens: 2, costUsdMicros: '75000' },
-    cliSession: { sessionRef, cumulativeCostUsdMicros: '200000' },
-   });
+   expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 3, outputTokens: 2 }, cliSession: expect.objectContaining({ sessionRef }) });
+   expect(f.publications.at(-1)?.payload).not.toHaveProperty('cliSession.cumulativeCostUsdMicros');
   } finally { await f.close(); }
  });
 

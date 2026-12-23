@@ -194,10 +194,9 @@ async function dispatchModel({ input, grant, modelTrace, lifetime, selection, ro
     const { signal, cancel } = lifetime;
     const { settings, apiKey, declaration, wire } = selection;
     const provider = route.providerId;
-    const pricing = declaration.models.find(model => model.id === settings.model)?.pricing;
     const trace = traceIdentifiers({ input, grant });
     const requestId = input.usage?.ids.next({});
-    if (input.usage) await appendUsage({ db: input.usage.db, grant, requestId: requestId!, kind: 'intent', provider, model: settings.model, pricing, now: input.clock.now({}) });
+    if (input.usage) await appendUsage({ db: input.usage.db, grant, requestId: requestId!, kind: 'intent', provider, model: settings.model, now: input.clock.now({}) });
     const current = await verifyModelGrant({ input, authorization });
     if (!current.ok || current.value.grantId !== grant.grantId || signal.aborted) {
         await cancel(); return rejected({ status: 403, code: 'forbidden' });
@@ -216,7 +215,7 @@ async function dispatchModel({ input, grant, modelTrace, lifetime, selection, ro
         observe({ input, grant, outcome: 'streaming' });
         return { status: 200, body: null, contentType: 'text/event-stream; charset=utf-8',
             stream: { chunks: cleanStream({ reader, signal, deadline: lifetime.deadline, status: response.status, input, grant, authorization, provider,
-                protocol: declaration.protocol, pricing, model: settings.model, requestId, secrets, modelTrace }), cancel } };
+                protocol: declaration.protocol, model: settings.model, requestId, secrets, modelTrace }), cancel } };
     } catch (error) {
         const diagnostic = reportStreamInterruption({ input, grant, modelTrace, deadline: lifetime.deadline, signal, error, secrets });
         await cancel();
@@ -253,7 +252,7 @@ function reportStreamInterruption({ error, signal, deadline, secrets, ...evidenc
  * Invalid UTF-8, an oversized line/stream, interruption or revoked authority aborts the socket.
  * @complexity O(s) time, <=64 KiB pending line and <=2 MiB total incoming data. No replay.
  */
-async function* cleanStream(required: { reader: ReadableStreamDefaultReader<Uint8Array>; signal: AbortSignal; deadline: AbortSignal; status: number; input: BrokerInput; grant: RunGrantMetadata; authorization: string; provider: string; protocol: ModelProtocol; pricing?: ModelProvider['models'][number]['pricing']; model: string; requestId?: string; secrets: readonly string[]; modelTrace?: ModelTrace }): AsyncIterable<Uint8Array> {
+async function* cleanStream(required: { reader: ReadableStreamDefaultReader<Uint8Array>; signal: AbortSignal; deadline: AbortSignal; status: number; input: BrokerInput; grant: RunGrantMetadata; authorization: string; provider: string; protocol: ModelProtocol; model: string; requestId?: string; secrets: readonly string[]; modelTrace?: ModelTrace }): AsyncIterable<Uint8Array> {
     const usage = emptyUsage();
     const encoder = new TextEncoder();
     const pending: Uint8Array[] = [];
@@ -286,11 +285,11 @@ function checkVendorFrame({ event, data, status, secrets, ...evidence }: Pick<Pa
     throw new UpstreamStreamError();
 }
 
-async function completeStream({ input, grant, requestId, provider, model, pricing, modelTrace, usage }: Pick<Parameters<typeof cleanStream>[0],
-    'input' | 'grant' | 'requestId' | 'provider' | 'model' | 'pricing' | 'modelTrace'> & { usage: RequestUsage }): Promise<void> {
+async function completeStream({ input, grant, requestId, provider, model, modelTrace, usage }: Pick<Parameters<typeof cleanStream>[0],
+    'input' | 'grant' | 'requestId' | 'provider' | 'model' | 'modelTrace'> & { usage: RequestUsage }): Promise<void> {
     if (!usage.stopped) throw new Error('Model stream ended before completion');
     if (input.usage) await appendUsage({ db: input.usage.db, grant, requestId: requestId!, kind: 'completion', provider,
-        model, pricing, usage, now: input.clock.now({}) });
+        model, usage, now: input.clock.now({}) });
     modelTrace?.usage({ usage: { inputTokens: usage.input, outputTokens: usage.output } });
 }
 

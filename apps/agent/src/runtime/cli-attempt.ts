@@ -151,11 +151,10 @@ function settleNativeAttempt(required: Pick<Attempt, 'input' | 'resume'> & Retur
  const quiet = !activity && !snapshot;
  if (!succeeded && resume && state !== 'cancelled' && sessionRef !== resume.sessionRef && quiet)
   return { retry: true, category: required.failure?.category, detail: required.detail({ message: required.failure?.detail }) };
- const { usage, cumulativeCostUsdMicros } = nativeUsage({ snapshot, sessionRef, resume });
+ const usage = nativeUsage({ snapshot });
  if (usage) required.input.onUsage(usage);
  if (!succeeded) throw { ...cliFailed, ...required.failure, detail: required.failure?.detail ?? unansweredDetail({ state, output }) };
- const session = sessionRef ? { sessionRef, sessionKey, systemDigest, screenDigest,
-  ...(cumulativeCostUsdMicros === undefined ? {} : { cumulativeCostUsdMicros }) } : undefined;
+ const session = sessionRef ? { sessionRef, sessionKey, systemDigest, screenDigest } : undefined;
  return { retry: false, session };
 }
 

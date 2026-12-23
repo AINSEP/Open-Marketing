@@ -166,9 +166,10 @@ export const surfaceAcknowledgementSchema = z.discriminatedUnion("status", [
 ]);
 export type SurfaceAcknowledgement = z.infer<typeof surfaceAcknowledgementSchema>;
 
-/** Bounded terminal usage reported by the native runtime for display. */
-export const reportedUsageSchema = z.strictObject({ inputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
- outputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(), costUsdMicros: z.string().regex(/^(0|[1-9][0-9]{0,29})$/).optional() });
+/** Bounded terminal usage reported by the native runtime for display.
+ * Not strict on purpose: terminal events saved by older versions carry more fields, which are dropped here. */
+export const reportedUsageSchema = z.object({ inputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+ outputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() });
 
 /** Producers redact diagnostics before attaching them to a terminal event. */
 export const assistantFailureDetailMaxChars = 500;

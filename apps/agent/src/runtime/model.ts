@@ -20,7 +20,7 @@ interface ModelRun {
     reply: { started: boolean; breakBeforeText: boolean };
     redactor?: StreamingRedactor;
     replyLimit?: ReturnType<typeof createReplyLimit>;
-    usage?: { inputTokens?: number; outputTokens?: number; costUsdMicros?: string };
+    usage?: { inputTokens?: number; outputTokens?: number };
     replaceableEvents: Set<number>;
     terminal: boolean; settled: boolean; bytes: number; savedToolBytes: number; savedInputBytes: number; limitReached?: string; serviceDetail?: string; serviceFailure?: ServiceFailure; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }

@@ -522,12 +522,12 @@ describe("transport failures and configuration", () => {
   });
 });
 
-it('prints authoritative estimated usage after a completed ask', async () => {
- const usage = { kind: 'usage', inputTokens: 10, outputTokens: 5, durationMs: 8000, costUsdMicros: '70000', totalCostUsdMicros: '580000', complete: true, costBasis: 'estimated' };
+it('prints the server token counts after a completed ask', async () => {
+ const usage = { kind: 'usage', inputTokens: 10, outputTokens: 5, durationMs: 8000 };
  const event = { protocolVersion: 1, eventId: 'done', runId: 'run-8', sequence: 1, correlationId: 'correlation-7', traceId: 'trace-9', kind: 'ended', payload: {} };
  const f = fixture({ responses: [success({ value: { runId: 'run-8', status: 'pending' } }), success({ value: { runId: 'run-8', status: 'completed', events: [event], usage } })] });
  expect((await runOmCli({ argv: ['ask', 'fixture'], runtime: f.runtime })).ok).toBe(true);
- const usageLines = f.stdout.join('').split('\n').filter(line => line.startsWith('[Usage estimate] '));
+ const usageLines = f.stdout.join('').split('\n').filter(line => line.startsWith('[Usage] '));
  expect(usageLines).toHaveLength(1);
- expect(JSON.parse(usageLines[0].slice('[Usage estimate] '.length))).toEqual(usage);
+ expect(JSON.parse(usageLines[0].slice('[Usage] '.length))).toEqual(usage);
 });

@@ -16,7 +16,7 @@ import { usageEvents } from '../src/features/chat-run/index.js';
 import { updateChatSurface } from '../src/features/chat-run/model/a2ui-slot.js';
 import { createHttpStudioApi, parseStudioEvent } from '../src/shared/api/index.js';
 import { getAgentDef } from '@jini-ai/agent-runtime';
-import { conversationUsage, formatUsageCost } from '@jini-ai/chat';
+import { conversationUsage } from '@jini-ai/chat';
 import { stubStudioDialogs, testStudio, TestChatProviders } from './support/studio.js';
 
 afterEach(() => { cleanup(); localStorage.clear(); });
@@ -509,24 +509,22 @@ it('shows the draft, attachment names and signed-in account without opening the 
   } finally { host.dispose(); }
 });
 
-it('uses Jini prefix totals without inventing zero-cost unknown replies and preserves estimate provenance', () => {
-  const first = usageEvents({ usage: { kind: 'usage', costUsdMicros: '70000', durationMs: 8000, costBasis: 'estimated', complete: false } });
-  const unknown = usageEvents({ usage: { kind: 'usage', costUsdMicros: '99000000', durationMs: 1000, costBasis: 'unavailable', complete: false } });
-  expect(first).toContainEqual({ kind: 'ext', name: 'om.usage-evidence', data: { costBasis: 'estimated', complete: false, totalCostUsdMicros: undefined } });
-  expect(unknown[0]).not.toHaveProperty('costUsd');
+it('gives Jini token counts and time without any money', () => {
+  const first = usageEvents({ usage: { kind: 'usage', inputTokens: 12, outputTokens: 3, durationMs: 8000 } });
+  const unknown = usageEvents({ usage: { kind: 'usage', durationMs: 1000 } });
+  for (const events of [first, unknown]) expect(events[0]).not.toHaveProperty('costUsd');
   const messages = [{ id: 'one', role: 'assistant' as const, content: 'one', events: first }, { id: 'two', role: 'assistant' as const, content: 'two', events: unknown }];
   const totals = conversationUsage({ messages });
-  expect(totals.get('one')?.totalCostUsd).toBe(.07);
+  expect(totals.get('one')?.totalCostUsd).toBeUndefined();
   expect(totals.get('two')?.costUsd).toBeUndefined();
-  expect(formatUsageCost({ costUsd: .07, totalCostUsd: .07 })).toBe('$0.07 · total $0.07');
 });
 
-it('confines fabricated timing and prices to sample transcript presentation', () => {
+it('confines fabricated timing to sample transcript presentation', () => {
   const host = testStudio();
   try {
     const state = { ...host.props.session.getSnapshot(), messages: [{ id: 'reply', role: 'assistant' as const, text: 'Fixture' }] };
     expect(savedMessages({ state })[0].events).toBeUndefined();
-    expect(savedMessages({ state, sample: true })[0].events).toContainEqual({ kind: 'usage', durationMs: 8000, costUsd: .07 });
+    expect(savedMessages({ state, sample: true })[0].events).toContainEqual({ kind: 'usage', durationMs: 8000 });
   } finally { host.dispose(); }
 });
 
@@ -550,14 +548,11 @@ function serverUsageFixture(required: { usage: AssistantUsage; cancelled: boolea
 }
 
 it.each([
-  { name: 'estimated completion', cancelled: false, durationMs: 13000, costBasis: 'estimated', costUsdMicros: '230000', complete: true, line: 'Done · 13s · $0.23 · total $0.23' },
-  { name: 'reported cost', cancelled: false, durationMs: 31000, costBasis: 'reported', costUsdMicros: '190000', complete: true, line: 'Done · 31s · $0.19 · total $0.19' },
-  { name: 'unavailable cost with tokens', cancelled: false, durationMs: 21000, costBasis: 'unavailable', complete: false, outputTokens: 120, line: 'Done · 21s' },
-  { name: 'unavailable cost', cancelled: false, durationMs: 21000, costBasis: 'unavailable', complete: false, line: 'Done · 21s' },
-  { name: 'partial cancellation', cancelled: true, durationMs: 23000, costBasis: 'estimated', costUsdMicros: '110000', complete: false, line: 'Stopped · 23s · $0.11 · total $0.11' },
-] as const)('renders server usage through Jini for $name without sample prices or false success', async scenario => {
-  const usage: AssistantUsage = { kind: 'usage', durationMs: scenario.durationMs, costBasis: scenario.costBasis,
-    complete: scenario.complete, ...('outputTokens' in scenario ? { outputTokens: scenario.outputTokens } : {}), ...('costUsdMicros' in scenario ? { costUsdMicros: scenario.costUsdMicros } : {}) };
+  { name: 'completion', cancelled: false, durationMs: 13000, line: 'Done · 13s' },
+  { name: 'completion with tokens', cancelled: false, durationMs: 21000, outputTokens: 120, line: 'Done · 21s' },
+  { name: 'cancellation', cancelled: true, durationMs: 23000, line: 'Stopped · 23s' },
+] as const)('renders server usage through Jini for $name without sample timing or false success', async scenario => {
+  const usage: AssistantUsage = { kind: 'usage', durationMs: scenario.durationMs, ...('outputTokens' in scenario ? { outputTokens: scenario.outputTokens } : {}) };
   const host = serverUsageFixture({ usage, cancelled: scenario.cancelled });
   try {
     await host.props.session.refresh();
@@ -577,15 +572,14 @@ it.each([
     expect(host.usageRequests).toEqual(['server-run']);
     expect(host.props.session.getSnapshot().mode).toBe('model');
     expect(host.props.session.getSnapshot().status).toBe(scenario.cancelled ? 'cancelled' : 'complete');
-    expect(view.container.textContent).not.toMatch(/Sample timing|\$0\.07/);
+    expect(view.container.textContent).not.toMatch(/Sample timing/);
     if (scenario.cancelled) expect(line.textContent).not.toContain('Done');
-    if (scenario.costBasis === 'unavailable') expect(line.textContent).not.toContain('$');
+    expect(line.textContent).not.toContain('$');
   } finally { host.completion.resolve(); host.dispose(); }
 });
 
 it('a server run keeps streaming while the dock is closed and reopened', async () => {
-  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', durationMs: 13000,
-    costBasis: 'estimated', costUsdMicros: '230000', complete: true } });
+  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', durationMs: 13000 } });
   const start = vi.spyOn(host.props.api, 'start'), cancel = vi.spyOn(host.props.api, 'cancel');
   try {
     await host.props.session.refresh();
@@ -603,7 +597,7 @@ it('a server run keeps streaming while the dock is closed and reopened', async (
     await act(async () => { host.completion.resolve(); });
     const line = await screen.findByRole('note');
     expect(screen.getAllByRole('note')).toHaveLength(1);
-    expect(line.textContent?.replace('●', '').trim()).toBe('Done · 13s · $0.23 · total $0.23');
+    expect(line.textContent?.replace('●', '').trim()).toBe('Done · 13s');
     expect(screen.getByText('Server reply')).toBeDefined();
     expect(start).toHaveBeenCalledTimes(1);
     expect(cancel).not.toHaveBeenCalled();
@@ -922,7 +916,7 @@ it('stages a ZIP as a file alongside four images and still rejects a fifth image
 });
 
 it('shares ten document slots across picker, paste and drop and waits for a message before sending', async () => {
-  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', costBasis: 'unavailable', complete: false } });
+  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage' } });
   // Radix menus open on pointerdown, so the two menu clicks stay real; everything else is fireEvent.
   const user = userEvent.setup({ delay: null }), start = vi.spyOn(host.props.api, 'start');
   const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
@@ -1110,7 +1104,7 @@ it('reserves overlapping batches before upload and releases failed or aborted re
 });
 
 it('counts queued images and documents until cancellation or run acceptance and opens capacity for the next turn', async () => {
-  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', costBasis: 'unavailable', complete: false } });
+  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage' } });
   const received: (readonly ChatAttachmentRef[])[] = [];
   const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
   const files = imageFiles({ count: 5, prefix: 'queued' });
@@ -1277,14 +1271,11 @@ for (const installed of [false, true]) it('keeps the connection composer entry a
   view.unmount();
  } finally { host.dispose(); }
 });
-it('shows reported CLI costs and preserves the server partial total without deriving token prices', () => {
- const events = usageEvents({ usage: { kind: 'usage', costBasis: 'reported', costUsdMicros: '125000', totalCostUsdMicros: '375000', complete: false, inputTokens: 12 } });
- expect(events[0]).toMatchObject({ kind: 'usage', costUsd: .125, inputTokens: 12 });
- expect(events[1]).toMatchObject({ kind: 'ext', name: 'om.usage-evidence', data: { costBasis: 'reported', complete: false, totalCostUsdMicros: '375000' } });
- const unknown = usageEvents({ usage: { kind: 'usage', costBasis: 'unavailable', totalCostUsdMicros: '375000', complete: false, inputTokens: 12, durationMs: 4000 } });
- expect(unknown[1]).toEqual({ kind: 'ext', name: 'om.usage-tokens', data: { count: 12 } });
- expect(unknown[0]).toMatchObject({ kind: 'usage', inputTokens: 12, durationMs: 4000 });
- expect(unknown[0]).not.toHaveProperty('costUsd');
+it('keeps reported token counts and leaves unreported ones absent', () => {
+ const events = usageEvents({ usage: { kind: 'usage', inputTokens: 12, durationMs: 4000 } });
+ expect(events[0]).toMatchObject({ kind: 'usage', inputTokens: 12, durationMs: 4000 });
+ expect(events[0]).not.toHaveProperty('costUsd');
+ expect(events[1]).toEqual({ kind: 'ext', name: 'om.usage-tokens', data: { count: 12 } });
 });
 
 it('renders the approval decision beside its saved assistant reply after reopening a chat', async () => {

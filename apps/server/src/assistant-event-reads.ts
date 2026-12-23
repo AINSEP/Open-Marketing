@@ -66,17 +66,12 @@ export function bindAssistantEventReads(required: { kernel: Pick<KyselyKernel<un
    return rows.reverse().map(row => ({ call: JSON.parse(row.call) as unknown, result: JSON.parse(row.result) as unknown }));
   },
   usageEvidence: required => kernel.query(sql<Record<string, unknown>>`SELECT r.run_id, json_extract(r.settings_json,'$.settings.mode') AS mode,
- COUNT(CASE WHEN u.kind='intent' THEN 1 END) AS intents, COUNT(CASE WHEN u.kind='completion' THEN 1 END) AS receipts,
- COUNT(json_extract(u.evidence_json,'$.costUsdMicros')) AS priced, SUM(u.input_tokens) AS input_tokens, SUM(u.output_tokens) AS output_tokens,
- CAST(SUM(CAST(json_extract(u.evidence_json,'$.costUsdMicros') AS INTEGER)) AS TEXT) AS cost,
- m.position AS transcript_position, m.ended_at-COALESCE(m.started_at,m.created_at) AS duration,
+ SUM(u.input_tokens) AS input_tokens, SUM(u.output_tokens) AS output_tokens,
+ m.ended_at-COALESCE(m.started_at,m.created_at) AS duration,
  (SELECT e.data FROM jini_event_log_entries e WHERE e.run_id=r.run_id AND e.event IN ('ended','cancelled','error') ORDER BY e.cursor DESC LIMIT 1) AS terminal
  FROM om_assistant_runs r LEFT JOIN ai_chat_messages m ON m.id=r.message_id
  LEFT JOIN om_model_usage u ON u.run_id=r.run_id AND u.owner_id=r.owner_id AND u.workspace_id=r.workspace_id
- WHERE r.owner_id=${required.ownerId} AND r.workspace_id=${required.workspaceId}
- AND r.conversation_id=(SELECT conversation_id FROM om_assistant_runs WHERE run_id=${required.runId} AND owner_id=${required.ownerId} AND workspace_id=${required.workspaceId})
- AND (m.position <= (SELECT position FROM ai_chat_messages WHERE run_id=${required.runId} AND role='assistant')
-   OR (m.id IS NULL AND r.run_id=${required.runId}))
- GROUP BY r.run_id,m.position ORDER BY m.position`),
+ WHERE r.run_id=${required.runId} AND r.owner_id=${required.ownerId} AND r.workspace_id=${required.workspaceId}
+ GROUP BY r.run_id,m.position`),
  };
 }
