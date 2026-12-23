@@ -29,7 +29,7 @@ function monthAt(required: { day: number }): DayRange {
 }
 
 /** Monday to Sunday. Day ordinal 0 (1970-01-01) was a Thursday. */
-function weekAt(required: { day: number }): DayRange {
+export function weekAt(required: { day: number }): DayRange {
  const first = required.day - ((((required.day + 3) % 7) + 7) % 7);
  return { first, last: first + 6 };
 }
