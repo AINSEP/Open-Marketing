@@ -9,7 +9,7 @@ import { useApprovalCard } from "./ApprovalCard.hooks.js";
 import type { ApprovalCardProps, ApprovalButton } from "./ApprovalCard.hooks.js";
 
 /** `generic` marks a chat summary that knows nothing about the tool, so the card lists its arguments. */
-type Preview = { title: string; description: string; content?: string; destination?: string; media?: readonly string[]; generic?: boolean };
+type Preview = { title: string; description: string; content?: string; destination?: string; media?: readonly string[]; generic?: boolean; details?: Record<string, unknown> };
 type Card = ReturnType<typeof useApprovalCard>;
 type CardProps = ApprovalCardProps & { preview?: Preview; titleId?: string };
 
@@ -74,7 +74,7 @@ function ReviewBody({ card, preview, launch, activation }: { card: Card; preview
     {launch ? <CampaignReview launch={launch} compact={compact} /> : preview && <PreviewDraft preview={preview} />}
     {activation && <ActivationReview activation={activation} capEdit={card.capEdit} />}
     <ArgumentList {...list} />
-    <ReviewDetails card={card} listed={Boolean(list.args || launch || activation)} />
+    <ReviewDetails card={card} inputs={preview?.details} listed={Boolean(list.args || launch || activation)} />
     <Choices card={card} compact={compact} />
     {(!compact || card.disabled) && <DecisionStatus card={card} />}
   </>;
@@ -132,9 +132,9 @@ const renderMediaName = ((name: string, index: number) => <li key={index}>{name}
 /** Plain words come first: the card itself, then Details. The exact request and its ids stay one more step away,
  * closed; nothing the decision is checked against is removed. Cards with no readable inputs (refused, or chat
  * settings) already carry a plain sentence, which stays in view. `listed` means the card shows the inputs above. */
-function ReviewDetails({ card, listed }: { card: Card; listed?: boolean }) {
+function ReviewDetails({ card, inputs, listed }: { card: Card; inputs?: Record<string, unknown>; listed?: boolean }) {
   const t = useApprovalText();
-  const args = card.readableArguments;
+  const args = inputs ?? card.readableArguments;
   if (!args) return <><ExactArguments card={card} /><TechnicalDetails card={card} /></>;
   const technical = <TechnicalDetails card={card} request={<ExactArguments card={card} />} />;
   if (listed) return technical;

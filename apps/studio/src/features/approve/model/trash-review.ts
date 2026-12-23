@@ -8,10 +8,13 @@ const reviewSchema = z.object({ ids: z.array(idSchema).min(1).max(25), names: z.
 export function trashReview({ args, t, locale }: { args: Record<string, unknown>; t: ApprovalText; locale?: string }) {
   const empty = args.tool === 'om_media_empty_trash';
   if (!empty && args.tool !== 'om_media_trash_batch') return undefined;
-  const parsed = reviewSchema.safeParse(empty ? args.emptyTrash : args.trashBatch);
+  const field = empty ? 'emptyTrash' : 'trashBatch';
+  const parsed = reviewSchema.safeParse(args[field]);
   if (!parsed.success) return undefined;
-  const names = parsed.data.names;
+  const { ids, names } = parsed.data;
   const count = t('Count: {count}', { count: new Intl.NumberFormat(locale).format(names.length) });
   const consequence = empty ? t('These items will be permanently deleted.') : t('You can restore these items from Trash.');
-  return { title: empty ? t('Empty Trash permanently?') : t('Move these items to Trash?'), description: `${count} · ${consequence}`, media: names };
+  // The card already lists every name, so the readable list in Details leaves them out.
+  return { title: empty ? t('Empty Trash permanently?') : t('Move these items to Trash?'), description: `${count} · ${consequence}`, media: names,
+    details: { ...args, [field]: { ids } } };
 }

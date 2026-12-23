@@ -55,6 +55,7 @@ it.each([
   expect(article.querySelector('header')?.textContent).toContain(description);
   // The names the person reads sit on the card itself; Details keeps the full inputs, closed.
   expect(within(article.querySelector<HTMLElement>(':scope > ul')!).getAllByRole('listitem').map(item => item.textContent)).toEqual(names);
+  for (const name of names) expect(within(article).getAllByText(name, { exact: true })).toHaveLength(1);
   expect(article.querySelector('details')?.open).toBe(false);
   expect(within(article).getAllByRole('button')).toHaveLength(2);
 });
