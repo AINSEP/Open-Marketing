@@ -4,11 +4,10 @@ import { skillGroups, type usePluginSkills } from '../model/plugin-skills.hooks.
 type SkillRows = ReturnType<typeof skillGroups>['builtIn'];
 
 /** Read-only: plugin skills are switched with their plugin. */
-export function PluginSkills({ error, plugins }: Pick<ReturnType<typeof usePluginSkills>, 'error' | 'plugins'>) {
+export function PluginSkills({ plugins }: Pick<ReturnType<typeof usePluginSkills>, 'plugins'>) {
   const t = useT();
   const groups = skillGroups({ plugins });
   return <>
-    {error && <p role="alert" className="error-notice">{t(error)}</p>}
     <SkillGroup title={t('Built in')} rows={groups.builtIn} />
     <SkillGroup title={t('From agent plugins')} rows={groups.added} />
   </>;

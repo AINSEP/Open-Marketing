@@ -21,7 +21,7 @@ export function PackagePage(props: PackagePageProps) {
   const page = usePackages(props);
   return <section className="settings-card" data-page="addons-packages" aria-label={t('Installed add-ons')}>
     {page.busy && <p role="status">{t('Updating add-ons…')}</p>}
-    <PackageErrors message={page.error || props.integrations?.error} onRetry={page.refresh} />
+    <PackageErrors message={page.error || props.integrations?.error || props.otherError} onRetry={page.refresh} />
     {page.notice && <p role="status">{page.notice}</p>}
     <PageTabs key={props.kind} page={packageRoutes[props.kind]} tabs={[
       { id: 'installed', label: t('Installed'), icon: <PageTabIcon path="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5" />, content: <InstalledPackages page={page} kind={props.kind} integrations={props.integrations} onOpenChat={props.onOpenChat} hasOtherSkills={props.hasOtherSkills} /> },
@@ -148,7 +148,7 @@ export function AgentPluginsPage(props: Omit<PackagePageProps, 'kind'>) {
 }
 export function SkillsPage(props: Omit<PackagePageProps, 'kind'>) {
   const plugin = usePluginSkills({ api: props.api, runtime: props.runtime, revision: props.reconnectVersion });
-  return <><PackagePage {...props} kind="skill" hasOtherSkills={plugin.loading || plugin.plugins.length > 0} /><PluginSkills {...plugin} /></>;
+  return <><PackagePage {...props} kind="skill" hasOtherSkills={plugin.loading || plugin.plugins.length > 0} otherError={plugin.error} /><PluginSkills {...plugin} /></>;
 }
 
 /** The AI Agents page reuses package rows and inspection with management links. */
