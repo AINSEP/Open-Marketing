@@ -65,6 +65,9 @@
     /* The full-screen dock must not scroll-chain to the page. */
     html:has(.shell[data-chat-open=true]) { overflow:hidden; }
   }
+  /* Icon-only buttons (Jini's and plugins') set their own size; the text-button minimum above stretched them
+     into ovals. :where keeps this at the strength of `button`, so any class rule still wins. */
+  button:where([aria-label]:has(> svg:only-child, > i[class^="ri-"]:only-child)) { min-height:var(--jini-space-6) }
   @media(prefers-reduced-motion:reduce) {
     * { scroll-behavior:auto!important }
   }
