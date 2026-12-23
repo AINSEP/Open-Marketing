@@ -20,10 +20,10 @@ const kinds: Readonly<Record<string, string>> = {
 /** Translation key of the kind of work a span measured. */
 export function kindName(required: { name: string }): string { return kinds[required.name] ?? required.name; }
 
-/** A page shows its sidebar name (translated); everything else its fixed label. */
+/** A page shows its sidebar name (translated); everything else its fixed label, or its kind when none was recorded. */
 export function spanTitle(required: { name: string; label: string; t: ReturnType<typeof useT> }): string {
   const page = required.name === 'page.open' ? pageNames.get(required.label) : undefined;
-  return page ? required.t(page) : required.label;
+  return page || !required.label ? required.t(page ?? kindName(required)) : required.label;
 }
 
 export function groupKey(required: { group: ObservabilityGroup }): string { return required.group.name + ' ' + required.group.label; }
