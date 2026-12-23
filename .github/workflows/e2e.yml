@@ -289,7 +289,7 @@ jobs:
           name: e2e-build
       - run: tar -xzf e2e-dist.tgz
       - name: Install Chromium and system dependencies
-        timeout-minutes: 8
+        timeout-minutes: 16
         run: bash development/e2e/install-chromium.sh
       - name: Photograph the screens
         env:
