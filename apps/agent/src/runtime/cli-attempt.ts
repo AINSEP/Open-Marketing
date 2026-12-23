@@ -45,7 +45,7 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
 }
 
 /** A CLI left on its default model only says which one it used in its status events. */
-function reportModel({ input, status }: { input: Input; status: { model?: unknown } }): void {
+function reportModel({ input, status }: { input: Input; status: Readonly<Record<string, unknown>> }): void {
  if (typeof status.model === 'string' && status.model) input.onReport?.({ model: status.model.slice(0, 200) });
 }
 

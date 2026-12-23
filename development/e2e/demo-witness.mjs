@@ -48,7 +48,8 @@ async function overlapReport({ dock, boxes, hit }) {
   const names = ['copy', 'reply', 'context chip', 'title', 'usage line', 'AI picker', 'microphone'];
   const list = await dock.locator('.jini-message-list').evaluate((/** @type {Element} */ element) =>
     ({ scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }));
-  return `Dock parts overlap: ${hit.map(index => `${names[index]} ${JSON.stringify(boxes[index])}`).join(' and ')}; transcript ${JSON.stringify(list)}`;
+  const [first, second] = hit;
+  return `Dock parts overlap: ${names[first]} ${JSON.stringify(boxes[first])} and ${names[second]} ${JSON.stringify(boxes[second])}; transcript ${JSON.stringify(list)}`;
 }
 
 function overlaps({ a, b }) {

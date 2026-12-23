@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { expect, it, vi } from 'vitest';
+import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
 import { createErrorReporter } from '@jini-ai/core/errors/reporter';
 import { incidentLog } from '../src/composition/sqlite-trace.js';
@@ -55,10 +55,10 @@ it('gives an outside export the type and code, never a message or stack', () => 
 
 it('exports an outbound call without the host it went to, and hands its result and error back unchanged', async () => {
     const calls: unknown[] = [];
-    const port = { trackOutboundCall() { throw new Error('The host reached the export'); }, trackOperation: (input: unknown) => {
+    const port: ObservabilityPort = { ...createNoopObservabilityPort({}), trackOutboundCall() { throw new Error('The host reached the export'); }, trackOperation: input => {
         calls.push(input);
-        return { run: <T>(work: () => T) => work(), end: (verdict: unknown) => { calls.push(verdict); } };
-    } } as unknown as ObservabilityPort;
+        return { run: work => work(), end: verdict => { calls.push(verdict); } };
+    } };
     const { trackOutboundCall } = hostlessCalls({ port });
     const url = 'https://private-site.example.test:8443/people?email=person@example.test';
     const read = trackOutboundCall({ method: 'GET', url });
@@ -76,14 +76,13 @@ it('exports an outbound call without the host it went to, and hands its result a
 });
 
 it('writes the error number, step and class of an incident to the server log, never its message or stack', () => {
-    const lines: unknown[] = [];
-    const keep = (...line: unknown[]) => { lines.push(line); };
+    const logger = { warn: vi.fn(), error: vi.fn() };
     const { port, seen } = sink();
     const reporter = createErrorReporter({ ids: { newId: () => 'ERR-ABCD-ABCD-ABCD-ABCD' }, clock: { nowMs: () => 0 },
-        logger: incidentLog({ logger: { warn: keep, error: keep } }), catalog: createErrorCatalog({ sentences: [], scopes: [] }),
+        logger: incidentLog({ logger }), catalog: createErrorCatalog({ sentences: [], scopes: [] }),
         versions: { app: 'fixture', jini: 'fixture' }, observability: port });
     reporter.record({ error: new TypeError('no account for person@example.test'), step: 'Call tool', operation: 'om.tools.invoke' });
-    const written = JSON.stringify(lines);
+    const written = JSON.stringify([logger.warn.mock.calls, logger.error.mock.calls]);
     for (const part of ['ERR-ABCD-ABCD-ABCD-ABCD', 'Call tool', 'TypeError']) expect(written).toContain(part);
     for (const part of ['no account', 'person@', 'trace-error-text']) expect(written).not.toContain(part);
     expect(seen).toHaveLength(1);

@@ -1,4 +1,4 @@
-import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { HttpClientPort } from '@jini-ai/core/primitives';
 import { createTracker } from '@jini-ai/diagnostics/observability/node';
 import { describe, expect, it, vi } from 'vitest';
@@ -20,7 +20,7 @@ function answering() {
 describe('outbound call timing', () => {
     it('times the guarded client once the trace store is bound', async () => {
         const ends: unknown[] = [];
-        const trackOutboundCall = vi.fn(() => ({ run: <T>(work: () => T) => work(), end: (outcome: unknown) => { ends.push(outcome); } }));
+        const trackOutboundCall = vi.fn<ObservabilityPort['trackOutboundCall']>(() => ({ run: work => work(), end: outcome => { ends.push(outcome); } }));
         const outbound = createOutboundTiming();
         const { client, urls } = answering();
         const timed = outbound.wrapClient({ client });
@@ -48,9 +48,9 @@ describe('outbound call timing', () => {
 describe('job timing', () => {
     it('records how long a claimed job was due, its try and its retries', async () => {
         const seen: unknown[] = [];
-        const port = { ...createNoopObservabilityPort({}), trackOperation: (input: { attributes?: unknown }) => {
+        const port: ObservabilityPort = { ...createNoopObservabilityPort({}), trackOperation: input => {
             seen.push(input.attributes);
-            return { run: <T>(work: () => T) => work(), end() {} };
+            return { run: work => work(), end() {} };
         } };
         const timing = createTiming({ tracker: createTracker({ observability: port }), port });
         const claims = noteClaims({ clock: { now: () => 1000 }, dispatcher: {

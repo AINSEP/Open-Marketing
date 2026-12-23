@@ -85,10 +85,14 @@ const commonSpellings = {
 const identicalCopy = Object.entries(commonSpellings).flatMap(([key, locales]) =>
   locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' })));
 
+/** New text that shows in English everywhere until the next translation batch. Empty this list when that batch lands. */
+const awaitingTranslation = ['This request expired before anyone answered. You can ask the assistant again.'];
+
 function translationProblem({ text, key, locale, allow }) {
   if (typeof text !== 'string' || text.trim() === '') return 'empty or invalid translation';
   if (placeholderSignature({ text }) !== placeholderSignature({ text: key })) return 'placeholder mismatch';
   if (locale === 'en') return text === key ? null : 'English must match its source key';
+  if (awaitingTranslation.includes(key)) return null;
   if (text.trim() === key && !allow.some(({ locale: code, key: source, reason }) => code === locale && source === key && reason.trim())) {
     return 'identical to English without a reviewed exception';
   }

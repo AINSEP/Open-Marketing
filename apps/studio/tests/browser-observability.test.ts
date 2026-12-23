@@ -158,23 +158,25 @@ it('records a timed out call as a timeout and a left one as aborted', () => {
 });
 
 it('gives load timings to the document load only and counts layout shift for each page on its own', () => {
-  const report = new Map<string, (entries: object[]) => void>();
-  class Observer {
-    constructor(private readonly take: (list: { getEntries(): object[] }) => void) {}
-    observe({ type }: { type: string }) { report.set(type, entries => this.take({ getEntries: () => entries })); }
-    disconnect() {}
-  }
+  const observe = vi.fn();
+  const Observer = vi.fn(function () { return { observe, disconnect() {} }; });
+  // Each watcher makes one observer and starts it once, so both call lists share an order.
+  const report = ({ type, entries }: { type: string; entries: object[] }) => {
+    const index = observe.mock.calls.findIndex(([options]) => options.type === type);
+    const take = (Observer.mock.calls as unknown[][])[index]![0] as PerformanceObserverCallback;
+    take({ getEntries: () => entries } as unknown as PerformanceObserverEntryList, {} as PerformanceObserver);
+  };
   const { spans, observability } = setup();
   const origin = window.performance.timeOrigin;
   watchWebVitals({ host: { PerformanceObserver: Observer, performance: { timeOrigin: origin } } as unknown as Window & typeof globalThis, observability });
-  const shift = (value: number) => report.get('layout-shift')!([{ startTime: observability.now() - origin + 1, value, hadRecentInput: false }]);
+  const shift = ({ value }: { value: number }) => report({ type: 'layout-shift', entries: [{ startTime: observability.now() - origin + 1, value, hadRecentInput: false }] });
   const load = observability.openPage({ page: 'reports', startedAt: Math.round(origin) }, { documentLoad: true });
-  report.get('largest-contentful-paint')!([{ startTime: 40 }]);
-  shift(0.25);
+  report({ type: 'largest-contentful-paint', entries: [{ startTime: 40 }] });
+  shift({ value: 0.25 });
   load.end({ outcome: 'ok', endedAt: observability.now() });
   const next = observability.openPage({ page: 'office', startedAt: observability.now() });
-  report.get('largest-contentful-paint')!([{ startTime: 25_000 }]);
-  shift(0.125);
+  report({ type: 'largest-contentful-paint', entries: [{ startTime: 25_000 }] });
+  shift({ value: 0.125 });
   next.end({ outcome: 'ok', endedAt: observability.now() });
   observability.flush();
   expect(spans.map(span => span.name === 'page.open' && span.vitals)).toEqual([{ lcpMs: 40, cls: 0.25 }, { cls: 0.125 }]);
