@@ -110,7 +110,7 @@
   display:flex; flex-direction:column
 }
 .brand { display:flex; align-items:center; gap:10px; font-family:var(--jini-font-heading); font-weight:700; min-height:34px; white-space:nowrap }
-.brand-mark { display:grid; place-items:center; width:28px; height:28px; flex-shrink:0; border:0; border-radius:8px; background:var(--jini-accent); color:var(--jini-theme-light-bg, var(--jini-theme-dark-text)); font-size:14px }
+.brand-mark { display:grid; place-items:center; width:28px; height:28px; flex-shrink:0; border:0; border-radius:8px; background:var(--jini-accent); color:var(--jini-accent-ink); font-size:14px }
 .history-nav { display:flex; flex:none; gap:var(--jini-space-1) }
 .history-button:disabled { opacity:.4; cursor:default }
 .history-button:disabled:hover { background:transparent }
@@ -119,7 +119,7 @@
 .topbar-chat-slot { display:contents }
 .topbar-button, .topbar .chat-fab { position:static; display:grid; place-items:center; width:32px; height:32px; min-height:0; padding:0; border-radius:var(--jini-radius-md); background:transparent; border:0; color:var(--jini-text); box-shadow:none; cursor:pointer }
 .topbar-button:hover, .topbar .chat-fab:hover:enabled { background:var(--jini-surface-hover, var(--jini-surface)) }
-.topbar-button[data-active=true], .topbar-button[aria-expanded=true], .topbar .chat-fab[aria-expanded=true] { color:var(--jini-accent) }
+.topbar-button[data-active=true], .topbar-button[aria-expanded=true], .topbar .chat-fab[aria-expanded=true] { color:var(--jini-accent-strong) }
 .topbar .chat-fab svg { width:18px; height:18px }
 .nav-groups { flex:1; min-height:0; overflow-y:auto; padding-bottom:24px; scrollbar-width:none }
 .nav-groups::-webkit-scrollbar { display:none }

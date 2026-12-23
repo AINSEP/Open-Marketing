@@ -16,8 +16,8 @@
   --jini-control-bg: #ffffff; --jini-control-border: #737373; --jini-control-shadow: none;
   --jini-control-shadow-hover: none; --jini-control-shadow-pressed: none; --jini-control-shadow-inset: none;
   --jini-metric-bg: #ffffff; --jini-metric-text: var(--jini-text); --jini-metric-muted: var(--jini-muted); --jini-metric-border: var(--jini-panel-border);
-  --jini-nav-active-bg: var(--jini-primary); --jini-nav-active-text: var(--jini-primary-ink); --jini-nav-active-shadow: none; --jini-nav-active-indicator: transparent;
-  --jini-tab-bg: var(--jini-surface); --jini-tab-active-bg: var(--jini-primary); --jini-tab-active-text: var(--jini-primary-ink); --jini-tab-radius: 4px;
+  --jini-nav-active-bg: var(--jini-accent); --jini-nav-active-text: var(--jini-accent-ink); --jini-nav-active-shadow: none; --jini-nav-active-indicator: transparent;
+  --jini-tab-bg: var(--jini-surface); --jini-tab-active-bg: var(--jini-accent); --jini-tab-active-text: var(--jini-accent-ink); --jini-tab-radius: 4px;
   --jini-border-width: 1px; --jini-radius: 8px; --jini-radius-sm: 4px; --jini-radius-lg: 12px; --jini-radius-nav: 4px; --jini-radius-pill: 999px; --jini-radius-circle: 50%;
   --jini-font-body: "DM Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --jini-font-heading: "Space Grotesk Variable", var(--jini-font-body); --jini-font-mono: "SF Mono", Menlo, Consolas, monospace;
@@ -46,8 +46,8 @@
   --jini-control-bg: #101010; --jini-control-border: #737373; --jini-control-shadow: none;
   --jini-control-shadow-hover: none; --jini-control-shadow-pressed: none; --jini-control-shadow-inset: none;
   --jini-metric-bg: #101010; --jini-metric-text: var(--jini-text); --jini-metric-muted: var(--jini-muted); --jini-metric-border: var(--jini-panel-border);
-  --jini-nav-active-bg: var(--jini-primary); --jini-nav-active-text: var(--jini-primary-ink); --jini-nav-active-shadow: none; --jini-nav-active-indicator: transparent;
-  --jini-tab-bg: var(--jini-surface); --jini-tab-active-bg: var(--jini-primary); --jini-tab-active-text: var(--jini-primary-ink); --jini-tab-radius: 4px;
+  --jini-nav-active-bg: var(--jini-accent); --jini-nav-active-text: var(--jini-accent-ink); --jini-nav-active-shadow: none; --jini-nav-active-indicator: transparent;
+  --jini-tab-bg: var(--jini-surface); --jini-tab-active-bg: var(--jini-accent); --jini-tab-active-text: var(--jini-accent-ink); --jini-tab-radius: 4px;
   --jini-border-width: 1px; --jini-radius: 8px; --jini-radius-sm: 4px; --jini-radius-lg: 12px; --jini-radius-nav: 4px; --jini-radius-pill: 999px; --jini-radius-circle: 50%;
   --jini-font-body: "DM Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --jini-font-heading: "Space Grotesk Variable", var(--jini-font-body); --jini-font-mono: "SF Mono", Menlo, Consolas, monospace;
