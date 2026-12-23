@@ -4,6 +4,7 @@ import { z } from "zod";
 import { campaignActivationInputSchema, campaignActivationName, campaignActivationReviewSchema, campaignValidationEvidenceSchema, confirmationCardSchema, moneySchema, neutralCampaignLaunchSchema, parseBoundary } from "@open-marketing/contracts";
 import type { ApprovalResponse, ConfirmationCard, Outcome } from "@open-marketing/contracts";
 import { isSafeUiValue } from "../../../shared/api/index.js";
+import { formatDateTime } from '../../../shared/ui/format-date.js';
 
 function denied<T>(): Outcome<T> { return { ok: false, error: { code: "forbidden", message: "Card is unavailable, expired, or does not permit this choice", retryable: false } }; }
 /** Reject unsafe display data intact. Client checks add friction and never grant authority. */
@@ -69,7 +70,7 @@ type Amount = { currency: string; minorUnits: number };
 
 function expiryDate({ epoch, locale }: { epoch: number; locale: string }) {
   if (epoch > 8640000000000000) return String(epoch);
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'long', timeZone: 'UTC' }).format(epoch);
+  return formatDateTime({ value: epoch, locale });
 }
 
 /** Display an optional grouped summary without replacing or altering the complete frozen arguments.

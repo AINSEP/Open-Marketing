@@ -4,6 +4,7 @@ import { useI18n } from '@jini-ai/ui';
 import { z } from 'zod';
 import { epochSchema, idSchema, metricValuesSchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import { formatDateTime } from '../../../shared/ui/format-date.js';
 
 /** OM-verified lead count, or the server's reason it is unavailable. */
 const leadCountSchema = z.discriminatedUnion('status', [z.object({ status: z.literal('available'), count: epochSchema }),
@@ -79,8 +80,7 @@ export function reportingPeriod({ locale, t, days, missingDays }: Copy & { days:
 type ReportObservation = z.infer<typeof weeklySchema>['observations'][number] & { finality?: 'provisional' | 'final' };
 export function observationText({ item, locale, t }: Copy & { item: ReportObservation }) {
   const day = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeZone: 'UTC' });
-  const instant = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'long', timeZone: 'UTC' });
-  const formatInstant = ({ value }: { value: number }) => locale === 'en' ? new Date(value).toISOString() : instant.format(value);
+  const formatInstant = ({ value }: { value: number }) => formatDateTime({ value, locale });
   const vars = { day: locale === 'en' ? item.day : day.format(Date.parse(item.day)), freshness: item.freshness === 'fresh' ? t('fresh') : t('stale'),
     retrieved: formatInstant({ value: item.retrievedAt }), through: item.finality && item.dataThrough === 0 ? t('unknown') : formatInstant({ value: item.dataThrough }),
     finality: item.finality === 'final' ? t('final') : t('provisional') };

@@ -1,4 +1,5 @@
-import { useT } from '@jini-ai/ui';
+import { useT, useI18n } from '@jini-ai/ui';
+import { formatDate } from '../../../shared/ui/format-date.js';
 import { Select } from '@jini-ai/ui-kit/react';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import { ShareExpiryControls } from '@jini-ai/devops/react/site-share-expiry';
@@ -52,9 +53,9 @@ function renderRecord({ labels, ...input }: Omit<RecordProps, 'share' | 'label'>
 }
 
 function MediaShareRecord(input: { share: ShareRecord; label: string; busy: boolean; now: number; revoke(input: { provider: string }): Promise<void> }) {
-    const t = useT();
+    const { t, locale } = useI18n();
     const state = useShareRecord(input);
-    const expiry = input.share.expiresAt === undefined ? undefined : new Date(input.share.expiresAt).toLocaleDateString();
+    const expiry = input.share.expiresAt === undefined ? undefined : formatDate({ value: new Date(input.share.expiresAt).getTime(), locale });
     return <section className="media-share-record" aria-label={input.label}>
         <strong>{input.label}</strong>
         {state.expired && <p>{t('Link expired')}</p>}

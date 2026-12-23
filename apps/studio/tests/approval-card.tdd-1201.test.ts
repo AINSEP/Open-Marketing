@@ -115,7 +115,7 @@ it('shows grouped schedule, expiry, creatives and the separate activation review
   expect(summary.getByText(/^traffic/).textContent).toBe('traffic · 2 ad accounts');
   expect(summary.getByText('Dec 15, 2026 → Dec 18, 2026 · Asia/Tokyo')).toBeDefined();
   expect(summary.getByText(/^Images to send:/).textContent).toBe('Images to send: 1');
-  expect(summary.getByText(/^Expires:/).textContent).toBe('Expires: Jan 1, 1970, 12:05:01 AM UTC');
+  expect(summary.getByText(/^Expires:/).textContent).toBe('Expires: ' + new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'long' }).format(301000));
   expect(summary.getByText(/Turning ads on/).textContent).toBe('The budgets shown are settings for later. Turning ads on requires a separate approval.');
 });
 
