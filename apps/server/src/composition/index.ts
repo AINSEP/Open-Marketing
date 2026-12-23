@@ -30,6 +30,8 @@ import { createBootPhases, type TimeBootStep } from '../observability/timing.js'
 import { timeDatabase } from '../observability/database-timing.js';
 import type { OutboundTiming } from '../observability/outbound.js';
 import { createRecentEvents } from '../recent-events.js';
+import { assistantRunUsage, usageFromRecentEvent, withApprovalUsage, withConnectionUsage, withInstallUsage, withToolUsage } from '../product-usage/capture.js';
+import { bindProductUsage, type ProductUsageHost } from './product-analytics.js';
 import { keepError, keepPageError } from '../observability/errors.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
 import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
@@ -208,7 +210,7 @@ export interface BootedServer { readonly studioUrl: string;
     /** For the process that started the server only. Never log or store the returned link. */
     renewSignInLink(required: Record<string, never>): string;
     stop(required: Record<string, never>): Promise<Outcome<void>> }
-interface BootResources { routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
+interface BootResources { usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }): void {
@@ -262,6 +264,7 @@ async function closeResources(required: { resources: BootResources }): Promise<O
     } catch { result = localFailure({ message: 'Add-on cleanup failed' }); }
     required.resources.privacy?.participants.dispose({});
     required.resources.recentEvents?.dispose({});
+    await required.resources.usage?.dispose({});
     await required.resources.trace?.dispose();
     try { if (required.resources.native?.open) required.resources.native.close(); }
     catch { return localFailure({ message: 'SQLite cleanup failed' }); }
@@ -453,6 +456,11 @@ export async function bootServer(required: {
             readSql: async ({ path }) => (await readLocalFile({ fs: required.io.fs,
                 path: join(required.io.projectRoot, path), maxBytes: 1048576 })).toString('utf8') });
         await provisionWorkspace({ database: database.workspace, scope: context.scope });
+        // Add-ons and connections are bound later; the host reads them when it refreshes.
+        const usage = resources.usage = await bindProductUsage({ db: database.workspace, context, ids: required.ids, env: required.env,
+            loadModule: required.io.loadPluginModule, sources: () => resources.addons && { integrations,
+                addons: { addons: resources.addons.addons, agentPluginState: input => resources.addons!.agentPluginState(input),
+                    discoverAgentPlugins: resources.addons.discoverAgentPlugins } } });
         observeBoot({ ...required, context, operation: 'server.boot.database', outcome: 'ready' });
         phase = phases.enter({ name: 'local access settings' });
         const sealFile = localAccessSealFile({ fs: required.io.fs, stateRoot: config.value.stateRoot, randomToken: required.io.randomToken,
@@ -481,25 +489,32 @@ export async function bootServer(required: {
                     approval: { response: answer.response, approver: answer.approver } } });
                 return recorded.ok ? recordCampaignDeploymentCancel({ session, context, answer }) : recorded;
             } });
+        resources.confirmations = withApprovalUsage({ confirmations: resources.confirmations, track: usage.track });
         const campaignDb: CampaignSqlPort = database.workspace;
         const providers: OAuthProviderRegistry = Object.assign(new Map<string, IntegrationOAuthProvider>(), { generation: 0 });
         const addonsChanged = (input: { context: CallContext; pluginId?: string }) => {
             if (input.pluginId) resources.addons?.federation?.invalidateCatalog({ pluginId: input.pluginId });
             resources.frontend?.addonsChanged(input);
+            void resources.usage?.refresh({});
         };
         const syncProvider: SyncAddonOAuth = input => syncOAuthProvider({ ...input, providers, addons: resources.addons, observer: required.observer });
-        const integrations = bindServerIntegrations({ db: campaignDb, clock: required.clock, ids: required.ids,
+        const integrations = withConnectionUsage({ track: usage.track, integrations: bindServerIntegrations({ db: campaignDb, clock: required.clock, ids: required.ids,
             observer: required.observer, io: required.io, stateRoot: config.value.stateRoot, masterHex: required.env.OM_CREDENTIAL_KEY,
             providers,
             connected: input => enableConnectedPlugin({ ...input, addons: resources.addons?.addons }), connectionChanged: addonsChanged,
             agentPluginState: async input => resources.addons?.agentPluginState(input) ?? null,
             readCredentialCards: async (input, options) => resources.addons?.readCredentialCards(input, options) ?? localFailure({ message: 'Connection cards unavailable' }),
             readCredentialAsset: async input => resources.addons?.readCredentialAsset(input) ?? localFailure({ message: 'Connection asset unavailable' }),
-            redirectUri: () => { const origin = listener.origin({}); return origin ? origin + oauthCallbackPath : null; } });
+            redirectUri: () => { const origin = listener.origin({}); return origin ? origin + oauthCallbackPath : null; } }) });
         const { tracker, timing } = resources.trace;
         const services: OwnerServices & OmFeatureServices = {
             contributions: composeStudioContributions(),
-            recentEvents: resources.recentEvents = createRecentEvents({}, { captured: ({ event }) => keepPageError({ port: resources.trace!.port, event }) }),
+            usage,
+            recentEvents: resources.recentEvents = createRecentEvents({}, { captured: ({ event }) => {
+                keepPageError({ port: resources.trace!.port, event });
+                const used = usageFromRecentEvent({ event });
+                if (used) usage.track(used);
+            } }),
             memory: createMemoryMonitor({ ports: { appPid: desktopPid({ env: required.env }), serverPid: process.pid, agentPid: () => resources.agent?.pid({}) ?? null,
                 platform: process.platform, now: () => Date.now(),
                 listUsage: () => listProcessUsage({}), samplePrivateMemory: input => sampleProcessPrivateMemory({ pids: input.pids, platform: process.platform }) } }),
@@ -514,7 +529,7 @@ export async function bootServer(required: {
         let connectorFederation: ReturnType<typeof composeBootConnectors>['federation'];
         let readWorkspaceDocument: WorkspaceDocumentReader | undefined;
         resources.addons = bindBootAddons({ ...required, generation: () => federationGeneration, hosted: () => connectorFederation, readWorkspaceDocument: async (input, options) => readWorkspaceDocument?.(input, options), oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider, changed: addonsChanged, timeStep: phases.step });
-        services.addons = resources.addons?.addons;
+        services.addons = resources.addons && withInstallUsage({ addons: resources.addons.addons, track: usage.track });
         services.handleChartRequest = resources.addons?.handleChartRequest;
         const calendar = bootCalendar({ calendar: required.io.calendar, addons: resources.addons, native: resources.native, unit: database.unit, timeZone: config.value.timezone, observer: required.observer });
         services.handleCalendarRequest = calendar?.handleRequest;
@@ -564,7 +579,7 @@ export async function bootServer(required: {
         const eventLog = await createKernelSqliteEventLog({ kernel: chatKernel, clock: { nowMs: () => required.clock.now({}) } },
             { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
         const workspaceClock = { clock: { nowMs: () => required.clock.now({}) }, timeZone: config.value.timezone };
-        const persistence = createAssistantRuns({ workspaceClock, eventReads, eventLog, kernel: chatKernel, conversations, media, exactSecrets, clock: required.clock, ids: required.ids, observer: required.observer,
+        const persistence = createAssistantRuns({ observeRun: assistantRunUsage({ track: usage.track }), workspaceClock, eventReads, eventLog, kernel: chatKernel, conversations, media, exactSecrets, clock: required.clock, ids: required.ids, observer: required.observer,
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         readWorkspaceDocument = persistence.readWorkspaceDocument;
@@ -696,7 +711,7 @@ export async function bootServer(required: {
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
         services.leadForms = bindLeadForms({ host: pluginBackends, manual: services.leadEntry! });
-        resources.tools = createOmTools({ store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }), clock: required.clock, observer: required.observer,
+        resources.tools = createOmTools({ store: withToolUsage({ track: usage.track, store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }) }), clock: required.clock, observer: required.observer,
             confirmations: resources.confirmations, testSelfApproval, isScheduledRun: input => !!resources.routines?.isScheduledRun(input), authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
         phase = phases.enter({ name: 'tool recovery' });
         await restoreTools({ tools: resources.tools, context });
@@ -711,6 +726,8 @@ export async function bootServer(required: {
         const runtime = await startBootRuntime({ app: resources.app, listener, agent, resources, setPhase: input => { phase = phases.enter({ name: input.phase }); } });
         if (!runtime.ok) { await stopResources({ resources }); return runtime; }
         const origin = runtime.value;
+        // Connected analytics services load after start-up, so a slow one never delays it.
+        void usage.refresh({}).then(() => usage.track({ name: 'app_started' }));
         await syncInstalledOAuthProviders({ context, addons: resources.addons, observer: required.observer }, { providers });
         await provisionMediaShareClients({ context, integrations, clients: sharePlugins?.clients });
         phase = phases.enter({ name: 'creative recovery' });

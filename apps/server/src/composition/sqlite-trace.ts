@@ -136,8 +136,8 @@ function sqliteTraceContributions({ loadModule }: { loadModule: LoadModule }) {
 }
 
 /** One bundled Jini provider plugin, admitted only when its entry matches the manifest digest. */
-export async function providerContributions(required: { loadModule: LoadModule; id: string;
-    schema: z.ZodType<{ version: string; integrity: Readonly<Record<string, string>> }> }) {
+export async function providerContributions<Manifest extends { version: string; integrity: Readonly<Record<string, string>> }>(
+    required: { loadModule: LoadModule; id: string; schema: z.ZodType<Manifest> }) {
     const manifestPath = createRequire(import.meta.url).resolve('@jini-ai/provider-plugins/' + required.id);
     const manifest = required.schema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
     const entry = join(dirname(manifestPath), entryName);
@@ -149,7 +149,7 @@ export async function providerContributions(required: { loadModule: LoadModule; 
     const registry = createPluginContributionRegistry({});
     // The headless plugin claims only providers. Sealing never creates a tool or invocation SDK.
     registry.replace({ contributions: capture.seal({ sdk: {} as PluginSdk }) });
-    return { registry, version: manifest.version };
+    return { registry, version: manifest.version, manifest };
 }
 
 export function hasMethods({ port, methods }: { port: unknown; methods: readonly string[] }): boolean {

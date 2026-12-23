@@ -175,6 +175,9 @@ importers:
       '@jini-ai/agentic':
         specifier: 0.7.48
         version: 0.7.48(@jini-ai/core@0.7.48)(react@19.2.0)
+      '@jini-ai/analytics':
+        specifier: 0.7.48
+        version: 0.7.48
       '@jini-ai/chat':
         specifier: 0.7.48
         version: 0.7.48(737b2945cea2792915f5a2e1e1d864c5)
@@ -1674,6 +1677,9 @@ packages:
     peerDependenciesMeta:
       react:
         optional: true
+
+  '@jini-ai/analytics@0.7.48':
+    resolution: {integrity: sha512-l2Ag7fssH+2AsRc1vPnJ0BgEcyNICd9NHDOUCPYe1V+0hhs8n5tAjMlV9ux2CoNFiiDJIhcrUS0jayVi0j10eA==}
 
   '@jini-ai/chat@0.7.48':
     resolution: {integrity: sha512-B5eEiCHdYKooBlPO3VIdXuQaIzLKeqEFeYroi4/ffWhS0+w3xlaViK50Zi6mebyfEi6Or0etglDuaUG947Ne+w==}
@@ -7383,6 +7389,10 @@ snapshots:
       zod: 4.6.7
     optionalDependencies:
       react: 19.2.0
+
+  '@jini-ai/analytics@0.7.48':
+    dependencies:
+      '@jini-ai/core': 0.7.48
 
   '@jini-ai/chat@0.7.48(737b2945cea2792915f5a2e1e1d864c5)':
     dependencies:

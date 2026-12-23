@@ -1,5 +1,6 @@
 import type { AssistantRunRequest } from '@open-marketing/contracts';
 import type { ConversationDisposition, ConversationMove } from '@open-marketing/contracts';
+import type { ProductUsageSettings } from '@open-marketing/contracts';
 import type { VoiceInputSource } from '@jini-ai/voice';
 import type { CampaignDetail } from '@open-marketing/campaign-wire';
 import type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStatus, OAuthStatus } from "./lead-oauth.js";
@@ -139,6 +140,10 @@ export interface StudioApiPort {
     read(required: { signal: AbortSignal }): Promise<Outcome<{ localAccess: LocalAccess }>>;
     lock(required: Record<string, never>): Promise<Outcome<{ localAccess: 'locked'; mcpToken: string }>>;
     requestOpen(required: Record<string, never>): Promise<Outcome<{ localAccess: LocalAccess }>>;
+  };
+  readonly usageSharing?: {
+    read(required: { signal: AbortSignal }): Promise<Outcome<ProductUsageSettings>>;
+    write(required: ProductUsageSettings): Promise<Outcome<ProductUsageSettings>>;
   };
   workspaceLanguage?(required: { signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ locale: Locale }>>;
   setWorkspaceLanguage?(required: { locale: Locale; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ locale: Locale }>>;

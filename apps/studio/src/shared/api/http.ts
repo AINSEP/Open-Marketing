@@ -2,6 +2,7 @@ import { conversationMoveSchema } from '@open-marketing/contracts';
 import { observabilitySummaryPath, observabilitySummarySchema, observabilityTracesPath, observabilityWindowSchema, traceDetailSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccessStatusSchema, memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
+import { productUsageSettingsSchema, usageSharingPath } from '@open-marketing/contracts';
 import { budgetAlertSettingsSchema, budgetAlertLinkSchema, tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema, syncProblemListSchema } from '@open-marketing/contracts';
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
 import { z } from 'zod';
@@ -236,6 +237,12 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             lock: () => request({ dependencies: required, origin, path: localAccessPath, method: 'POST', body: { localAccess: 'locked' },
                 parse: value => parseBoundary({ schema: localAccessLockSchema, input: value.input }) }),
             requestOpen: () => action({ name: localAccessSetTool, input: { localAccess: 'open' }, schema: localAccessStatusSchema }),
+        },
+        usageSharing: {
+            read: ({ signal }) => request({ dependencies: required, origin, path: usageSharingPath, method: 'GET', signal,
+                parse: value => parseBoundary({ schema: productUsageSettingsSchema, input: value.input }) }),
+            write: ({ enabled }) => request({ dependencies: required, origin, path: usageSharingPath, method: 'POST', body: { enabled },
+                parse: value => parseBoundary({ schema: productUsageSettingsSchema, input: value.input }) }),
         },
         browserState: input => request({ dependencies: required, origin, path: '/api/browser/state', method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserOwnerStateSchema, input: value.input }) }),

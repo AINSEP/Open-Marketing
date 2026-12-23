@@ -15,7 +15,7 @@ export const coverage = {
   connections: [['25'], {}],
   plugins: [['25'], packages],
   activity: [['25'], { leads: 'leads', alerts: 'alerts', activity: 'activity' }],
-  settings: [['13', '25'], { 'local-access': 'localAccess', 'chart-renderer': 'chartRenderer',
+  settings: [['13', '25'], { 'local-access': 'localAccess', 'usage-sharing': 'usageSharing', 'chart-renderer': 'chartRenderer',
     'budget-alerts': 'budgetAlerts',
     allowance: 'allowance', language: 'language', developer: 'developer' }],
   '/settings/brand': [['25'], {}],

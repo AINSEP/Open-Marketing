@@ -105,7 +105,8 @@ const awaitingTranslation = ['Add connector', 'No connectors added yet', 'Turned
   "Results can't be fetched for {connection}, account {account}.", "Results that can't be fetched", 'The platform refused access.',
   'The sign-in expired.', 'The platform could not be reached.', 'Fetching keeps failing.', 'Since {since}.', 'Last results arrived {last}.',
   'No results have arrived yet.', 'Reconnect with a sign-in that has access, or disconnect.', 'Check the connection, or disconnect it.',
-  'Open Marketing still tries, less often.', 'Nothing is fetched until you reconnect.', 'Reconnect or disconnect'];
+  'Open Marketing still tries, less often.', 'Nothing is fetched until you reconnect.', 'Reconnect or disconnect',
+  'Usage sharing', 'Share anonymous usage', 'Counts which screens and actions you use, never what you type or who you are. Nothing is sent until you connect an analytics add-on.', 'Usage sharing could not be loaded', 'Not saved. Try again.'];
 
 function translationProblem({ text, key, locale, allow }) {
   if (typeof text !== 'string' || text.trim() === '') return 'empty or invalid translation';
