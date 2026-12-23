@@ -23,5 +23,5 @@ export const staleBuildDictionaries = {
   "hi": { "This tab is running an older version. Reload to get the new one.": "यह टैब पुराना संस्करण चला रहा है। नया संस्करण पाने के लिए दोबारा लोड करें।", "Reload": "दोबारा लोड करें" },
   "ur": { "This tab is running an older version. Reload to get the new one.": "یہ ٹیب پرانا ورژن چلا رہا ہے۔ نیا ورژن حاصل کرنے کے لیے دوبارہ لوڈ کریں۔", "Reload": "دوبارہ لوڈ کریں" },
   "bn": { "This tab is running an older version. Reload to get the new one.": "এই ট্যাবটি পুরোনো সংস্করণ চালাচ্ছে। নতুনটি পেতে আবার লোড করুন।", "Reload": "আবার লোড করুন" },
-  "en": {},
+  "en": { "This tab is running an older version. Reload to get the new one.": "This tab is running an older version. Reload to get the new one.", "Reload": "Reload" },
 } satisfies Record<Locale, Record<string, string>>;
