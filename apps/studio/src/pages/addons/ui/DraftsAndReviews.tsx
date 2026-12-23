@@ -10,7 +10,7 @@ export function DraftsAndReviews(props: Props) {
   const { t } = useI18n();
   const state = useDraftsAndReviews(props);
   return <>
-    <section className="settings-card" aria-label={t('Email drafts')} data-agent-element="email-drafts">
+    <section className="settings-card email-drafts" aria-label={t('Email drafts')} data-agent-element="email-drafts">
       <h2>{t('Email drafts')}</h2>
       <p>{t('Drafts and reviews stay in this workspace. Nothing is sent, and no consent is recorded.')}</p>
       <button type="button" onClick={state.refresh}>{t('Refresh drafts and reviews')}</button>

@@ -55,7 +55,7 @@ function MailProviderFields({ mail }: { mail: ReturnType<typeof useMailProvider>
       options={[{ value: '', label: t('None') }, ...mail.options]} />
     <TextField label={t('From address')} type="email" value={mail.alertFrom} onValueChange={mail.changeFrom} placeholder={t('Default from plugin')}
       ref={applyMailFromLimit} attrs={{ 'aria-describedby': 'mail-from-hint' }} disabled={mail.busy || !mail.settings} />
-    <p id="mail-from-hint" className="muted">{t('Default from plugin when empty.')}</p>
+    <p id="mail-from-hint" className="muted">{t('Leave empty to use the sender address that comes with the provider.')}</p>
     <Button variant="secondary" onPress={mail.resetFrom} disabled={mail.busy || !mail.settings}>{t('Use plugin default')}</Button>
     <div className="integration-actions"><Button onPress={mail.save} disabled={mail.busy || !mail.canSave}>{t('Save mail provider')}</Button>
       <Button variant="secondary" onPress={mail.refresh} disabled={mail.busy}>{t('Refresh mail providers')}</Button></div>
