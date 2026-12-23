@@ -1356,22 +1356,23 @@ it('trusts the bundled Calendar page without admitting an Open Marketing backend
     } finally { await binding.dispose(); await f.dispose(); }
 });
 
-it('keeps a page verdict for the tool catalog until the package is switched off or on', async () => {
+it('keeps a trusted page verdict across requests until the package is switched off or on', async () => {
     const f = await fixture({});
     const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });
     const pluginId = 'calendar';
-    const toolPage = () => binding.findTrustedToolPage({ context, pluginId });
+    const trustedPage = () => binding.findTrustedPage({ context, pluginId });
     try {
         const source = new URL('../../../content/agent-plugins/calendar/package-source.json', import.meta.url);
         await writeBundledFixture({ root: f.root, pluginId, files: { 'package-source.json': await fs.readFile(source) } });
         value({ result: await binding.start() });
-        const first = await toolPage();
+        const first = await trustedPage();
         expect(first).toMatchObject({ pluginId });
-        expect(await toolPage()).toBe(first);
+        // One page asks once per file and command, one after another. A new object means a new walk.
+        expect(await trustedPage()).toBe(first);
         value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: pluginId, enabled: false } }) });
-        expect(await toolPage()).toBeUndefined();
+        expect(await trustedPage()).toBeUndefined();
         value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: pluginId, enabled: true } }) });
-        const again = await toolPage();
+        const again = await trustedPage();
         expect(again).toMatchObject({ pluginId });
         expect(again).not.toBe(first);
     } finally { await binding.dispose(); await f.dispose(); }

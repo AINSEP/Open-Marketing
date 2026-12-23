@@ -180,8 +180,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return completed;
     }
     let pageCheck: Promise<Awaited<ReturnType<typeof lifecycle.findTrustedPluginPackages>>> | undefined;
-    /** Verdicts the tool catalog reuses between changes. Pages and their files never read these. */
-    const toolVerdicts = new Map<string, object>();
+    /** Trusted page verdicts kept between package changes, for page requests and the tool catalog alike. */
+    const pageVerdicts = new Map<string, object>();
     let packageGeneration = 0;
     return { addons, packageDirectory, externalMcp, registry, charts, discoverAgentPlugins, readCredentialCards,
         markCatalogFailed({ pluginId }: { pluginId: string }) { failedCatalogs.add(pluginId); },
@@ -213,16 +213,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             if (current.verdict !== 'active') return null;
             return readPluginState({ ...input, catalog, bundled: record.origin === 'bundled' });
         },
-        /** The verdict a host page reads its fragment and assets through: the bundled package must be
-         * switched on in the catalog, active in Jini's activation record, and still carry the digest this
-         * build shipped. Anything else (disabled, uploaded over, tampered) returns undefined.
-         * @complexity O(installed plugins), one activation read each. */
-        async findTrustedPage(input: { context: CallContext; pluginId: string }): Promise<object | undefined> {
-            assertScope(input);
-            if (!(await repo.readAgentPlugin(input))?.enabled) return undefined;
-            return trustedPage(input);
-        },
-        findTrustedToolPage,
+        findTrustedPage,
         // Coordinator selects this only after the existing owner cookie/origin authentication.
         async handleChartRequest(input: { request: HttpRequest; context: CallContext }) {
             try { assertScope(input); }
@@ -510,9 +501,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return overlay ? JSON.stringify(projectHostManifest({ manifest: JSON.parse(raw), overlay })) : raw;
     }
 
-    /** Page files are asked for together and each check hashes the installed packages, so reads that arrive while
-     * one is running share it (pageCheck). Nothing is kept afterwards: the next read verifies the files again. */
-    async function trustedPage(input: { pluginId: string }) {
+    /** Page files are asked for together and each check walks every installed package, so reads that arrive while
+     * one is running share it (pageCheck). findTrustedPage decides what is kept afterwards. */
+    async function verifyPage(input: { pluginId: string }) {
         pageCheck ??= lifecycle.findTrustedPluginPackages({ workspaceId: scopeId, filename: 'plugin.json', contribution: 'Plugin pages', requireActive: true })
             .finally(() => { pageCheck = undefined; });
         const verdicts = await pageCheck;
@@ -521,27 +512,31 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
 
     function dropPackageReads(): void {
         catalogDisplays.clear();
-        toolVerdicts.clear();
+        pageVerdicts.clear();
         pageCheck = undefined;
         packageGeneration += 1;
     }
 
-    /** Whether a bundled page's tools are listed; asked on every tool call, so a trusted verdict is kept per
-     * catalog revision until a package changes. Refusals are not kept, and the catalog switch and Jini's
-     * activation record are still read each time. */
-    async function findTrustedToolPage(input: { context: CallContext; pluginId: string }): Promise<object | undefined> {
+    /** The verdict a host page reads its fragment and assets through, and that decides whether its tools are
+     * listed: the bundled package must be switched on in the catalog, active in Jini's activation record, and
+     * still carry the digest this build shipped. Anything else (disabled, uploaded over) returns undefined.
+     * The lookup walks every installed revision of every plugin and a page asks once per file and command, so a
+     * trusted verdict is kept per catalog revision until a package changes. The catalog switch and the
+     * activation record are still read each time, and refusals are not kept.
+     * @complexity Two reads when kept; otherwise one walk of the installed packages. */
+    async function findTrustedPage(input: { context: CallContext; pluginId: string }): Promise<object | undefined> {
         assertScope(input);
         const row = await repo.readAgentPlugin(input);
         if (!row?.enabled) return undefined;
         const key = JSON.stringify([row.id, row.revision]);
-        const kept = toolVerdicts.get(key);
+        const kept = pageVerdicts.get(key);
         if (kept) {
             const activation = await lifecycle.resolveAgentPluginActivation({ workspaceRoot: world.root, pluginId: input.pluginId });
             return activation.verdict === 'active' ? kept : undefined;
         }
         const generation = packageGeneration;
-        const found = await trustedPage(input);
-        if (found && generation === packageGeneration) toolVerdicts.set(key, found);
+        const found = await verifyPage(input);
+        if (found && generation === packageGeneration) pageVerdicts.set(key, found);
         return found;
     }
 

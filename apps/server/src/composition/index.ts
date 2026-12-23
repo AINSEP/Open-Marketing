@@ -1188,7 +1188,7 @@ function bootOffice(required: { office?: BundledOffice; addons: BootResources['a
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId: officePluginId });
     const page = createPluginPage({ reader: { ...bundled.page, findVerdict }, entryPath: officeEntryPath, assetPrefix: officeAssetPrefix });
     return {
-        definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await addons.findTrustedToolPage({ context: input.context, pluginId: officePluginId })
+        definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await findVerdict(input)
             ? [...office.definitions, ...documentTools, ...sheetTools, ...pdfTools] : [] }),
         handleRequest: (input: { request: HttpRequest; context: CallContext }) => handleOfficePageRequest({ ...input, page, findVerdict, run: command => runOfficeCommand({ command, office, documents, sheets, pdfReads, listLibrary }), observer: required.observer }),
     };
@@ -1200,7 +1200,7 @@ async function openBootRoutines({ bundled, ...input }: Omit<Parameters<typeof op
 }
 
 /** The scheduler's tools and page show only while the add-on catalog trusts the bundled package; saved schedules still fire.
- * @complexity One trusted-package lookup per page request; catalog requests reuse it until a package changes. */
+ * @complexity Page and catalog requests reuse one trusted-package lookup until a package changes. */
 function bootRoutines(required: { routines: BootResources['routines']; addons: BootResources['addons']; reader: Omit<SchedulerPageReader, 'findVerdict'> | undefined; observer: ObserverPort }) {
     const { routines, addons, reader } = required;
     if (!routines || !addons) return undefined;
@@ -1209,7 +1209,7 @@ function bootRoutines(required: { routines: BootResources['routines']; addons: B
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId });
     const page = reader && createSchedulerPage({ reader: { ...reader, findVerdict } });
     return {
-        definitions: async (input: { context: CallContext }) => await addons.findTrustedToolPage({ context: input.context, pluginId }) ? routines.tools : { ok: true as const, value: [] },
+        definitions: async (input: { context: CallContext }) => await findVerdict(input) ? routines.tools : { ok: true as const, value: [] },
         handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleSchedulerPageRequest({ ...input, page, observer: required.observer }) : undefined,
     };
 }
@@ -1218,7 +1218,7 @@ function bootRoutines(required: { routines: BootResources['routines']; addons: B
  * source with its own failure status.
  * Tools and page appear only while the add-on catalog trusts the bundled Calendar package (switched on,
  * active, shipped digest), so turning the add-on off removes both on the next request.
- * @complexity O(calendar tools) once at boot; one trusted-package lookup per page request, reused by the catalog. */
+ * @complexity O(calendar tools) once at boot; page and catalog requests reuse one trusted-package lookup. */
 function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: BootResources['addons']; native: Database.Database; unit: UnitOfWork; timeZone: string; observer: ObserverPort }) {
     const addons = required.addons;
     if (!required.calendar || !addons) return undefined;
@@ -1229,7 +1229,7 @@ function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: Bo
     const reader = required.calendar.page;
     const page = reader ? createCalendarPage({ reader: { ...reader, findVerdict }, timeZone: required.timeZone }) : undefined;
     return {
-        definitions: async (input: { context: CallContext }) => await addons.findTrustedToolPage({ context: input.context, pluginId }) ? tools : { ok: true as const, value: [] },
+        definitions: async (input: { context: CallContext }) => await findVerdict(input) ? tools : { ok: true as const, value: [] },
         handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleCalendarPageRequest({ ...input, calendar: page, observer: required.observer }) : undefined,
     };
 }
