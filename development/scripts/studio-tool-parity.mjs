@@ -153,7 +153,8 @@ function validSaveImport({ element, binding }) {
 
 export function studioWriteOccurrences({ file, source }) {
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  const constants = new Map([['workspaceLanguagePath', ['/api/workspace/language']], ['localAccessPath', ['/api/settings/local-access']]]);
+  const constants = new Map([['workspaceLanguagePath', ['/api/workspace/language']], ['localAccessPath', ['/api/settings/local-access']],
+    ['usageSharingPath', ['/api/workspace/usage-sharing']]]);
   const occurrences = [];
   const fetchAliases = new Set();
   const requestAliases = new Map();
