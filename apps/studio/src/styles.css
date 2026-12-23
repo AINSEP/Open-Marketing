@@ -565,9 +565,9 @@ select.jini-select.jini-input {
 /* Tovu rows: compact identity, fixed state/switch zone, then inspect/remove icons.
    Measurements map to density-aware Jini spacing and semantic theme colours. */
 .settings-card[data-page=addons-packages] { background:transparent; border:0; padding:0; box-shadow:none }
-.settings-card .package-list { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--jini-space-2); width:100%; min-width:0; border:0; margin:var(--jini-space-4) 0; padding:0 }
+.settings-card .package-list { container-type:inline-size; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--jini-space-2); width:100%; min-width:0; border:0; margin:var(--jini-space-4) 0; padding:0 }
 .settings-card .package-row {
-  display:grid; grid-template-columns:auto minmax(0,1fr) auto; grid-template-areas:"glyph detail connect" "glyph detail actions" "expanded expanded expanded"; align-items:center; gap:var(--jini-space-3);
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; grid-template-areas:"glyph detail connect actions" "expanded expanded expanded expanded"; align-items:center; gap:var(--jini-space-3);
   width:100%; min-width:0; max-width:100%;
   padding:calc(var(--jini-space-3) + var(--jini-space-1) / 4) var(--jini-space-4);
   border:var(--jini-border-width) solid var(--jini-panel-border);
@@ -578,13 +578,18 @@ select.jini-select.jini-input {
 .package-row[data-enabled=true] .package-glyph { color:var(--jini-accent-strong); border-color:var(--jini-accent-strong) }
 .package-detail { grid-area:detail; min-width:0 }
 .package-glyph, .package-logo { grid-area:glyph }
-.package-connect { grid-area:connect; justify-self:end; align-self:start }
+.package-connect { grid-area:connect; justify-self:end }
 .package-expanded { grid-area:expanded }
 .package-name .integration-status { margin-left:var(--jini-space-2); vertical-align:middle }
 .package-status { min-width:calc(var(--jini-space-8) * 2); text-align:right; font-size:var(--jini-font-size-2xs); font-weight:var(--jini-font-weight-semibold); color:var(--jini-text-muted) }
 .package-status[data-enabled=true] { color:var(--jini-text) }
 .package-actions { display:flex; flex-wrap:wrap; max-width:100%; align-items:center; gap:var(--jini-space-3); grid-area:actions; justify-self:end }
 .settings-card .package-actions button { margin:0; box-shadow:none }
+/* A narrow list (phone, or with the chat open) stacks the controls under the name instead of squeezing it. */
+@container (max-width:34rem) {
+  .settings-card .package-row { grid-template-columns:auto minmax(0,1fr); grid-template-areas:"glyph detail" ". connect" ". actions" "expanded expanded" }
+  .package-connect, .package-actions { justify-self:start }
+}
 .settings-card .package-icon { display:grid; place-items:center; min-height:var(--jini-space-7); width:var(--jini-space-7); padding:0; border:0; background:transparent; color:var(--jini-text-muted) }
 .settings-card .package-switch { position:relative; flex-shrink:0; width:calc(var(--jini-space-8) - var(--jini-space-1) / 2); height:calc(var(--jini-space-5) + var(--jini-space-1) / 2); min-height:0; padding:0; border:var(--jini-border-width) solid var(--jini-border-strong); border-radius:var(--jini-radius-pill); background:var(--jini-border-strong) }
 .package-switch span { position:absolute; top:calc(var(--jini-space-1) / 2); left:calc(var(--jini-space-1) / 2); width:var(--jini-space-4); height:var(--jini-space-4); border-radius:var(--jini-radius-pill); background:var(--jini-control-thumb-bg); box-shadow:var(--jini-control-thumb-shadow-strong) }
