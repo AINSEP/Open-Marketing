@@ -94,7 +94,10 @@ const browserFailureReasonSchema = z.union([
 export const toolFailureDetailSchema = z.union([
  z.literal([...Object.values(toolFailureDetails), browserDownloadMessage, 'Image source blocked by outbound policy',
   'The ad account is halted.', 'A halt is pending for the ad account.',
-  'Campaign account halted before any write was sent']),
+  'Campaign account halted before any write was sent',
+  'Address belongs to another contact. Merge the contacts if they are the same person.',
+  'This contact already has that address. Use om_contacts_remove_address to remove the old one.',
+  'Saved address has already changed']),
  z.templateLiteral([
   z.string().regex(/^(?=.{1,160}$)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]{1,6}\])*$/),
   ': ',

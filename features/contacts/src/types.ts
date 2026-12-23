@@ -38,7 +38,8 @@ export interface SubjectPage { readonly items: readonly Subject[]; readonly curs
 export interface ContactService {
   editAddress(required: { context: CallContext; subjectId: string; kind: "email" | "phone"; oldValue: string; newValue?: string }, optional?: CallOptions): Promise<Outcome<Subject>>;
   upsert(required: { context: CallContext; identifiers: readonly IdentifierInput[]; timezone?: string }, optional?: CallOptions): Promise<Outcome<Subject>>;
-  resolve(required: { context: CallContext; identifier: IdentifierInput }, optional?: CallOptions): Promise<Outcome<Subject>>;
+  /** Retired addresses still resolve, for opt-outs and erasure. Senders pass savedOnly to refuse them. */
+  resolve(required: { context: CallContext; identifier: IdentifierInput; savedOnly?: boolean }, optional?: CallOptions): Promise<Outcome<Subject>>;
   merge(required: { context: CallContext; sourceSubjectId: string; targetSubjectId: string }, optional?: CallOptions): Promise<Outcome<Subject>>;
   identifiersFor(required: { context: CallContext | ServiceContext; subjectId: string; destination: string; purpose: string }, optional?: CallOptions): Promise<Outcome<DestinationIdentifiers>>;
   /** Owner browsing of live canonical contacts, metadata only. */

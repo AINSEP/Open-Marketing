@@ -113,13 +113,24 @@ function prepareIdentifiers(required: { dependencies: Dependencies; subjectId: s
   return { ok: true, value: identifiers };
 }
 async function resolve(required: { dependencies: Dependencies; input: Parameters<ContactService["resolve"]>[0]; options?: CallOptions }): Promise<Outcome<Subject>> {
-  const parsed = parseBoundary({ schema: z.strictObject({ context: callContextSchema, identifier: inputSchema }), input: required.input });
+  const parsed = parseBoundary({ schema: z.strictObject({ context: callContextSchema, identifier: inputSchema, savedOnly: z.boolean().optional() }), input: required.input });
   if (!parsed.ok) return parsed;
   if (!stableKind(parsed.value.identifier)) return failure({ code: "invalid_input", message: "Click identifiers cannot resolve a subject" });
   const normalized = normalizeInput({ identifier: parsed.value.identifier });
   if (!normalized.ok) return normalized;
-  const outcome = await lookup({ ...required, context: parsed.value.context, identifier: { kind: parsed.value.identifier.kind, normalizedValue: normalized.value } });
-  return requireSubject({ outcome });
+  const identifier = { kind: parsed.value.identifier.kind, normalizedValue: normalized.value };
+  const subject = requireSubject({ outcome: await lookup({ ...required, context: parsed.value.context, identifier }) });
+  if (!subject.ok || !parsed.value.savedOnly) return subject;
+  // Retired addresses keep their digest, so lookup alone would let a send borrow this contact's consent.
+  const saved = await hasSavedAddress({ ...required, context: parsed.value.context, subjectId: subject.value.subjectId, identifier });
+  if (!saved.ok) return saved;
+  return saved.value ? subject : failure({ code: "forbidden", message: "Address is no longer saved for this contact" });
+}
+async function hasSavedAddress(required: { dependencies: Dependencies; context: CallContext; subjectId: string; identifier: Normalized; options?: CallOptions }): Promise<Outcome<boolean>> {
+  const loaded = await required.dependencies.repo.identifiersFor({ context: required.context, subjectId: required.subjectId }, required.options);
+  if (!loaded.ok) return loaded;
+  const { kind, normalizedValue } = required.identifier;
+  return { ok: true, value: loaded.value.some(item => item.kind === kind && item.normalizedValue === normalizedValue) };
 }
 const editAddressSchema = z.strictObject({
   context: callContextSchema, subjectId: idSchema, kind: z.enum(["email", "phone"]),
@@ -157,6 +168,10 @@ async function replacementIdentifiers(required: { dependencies: Dependencies; co
   const owner = await lookup({ ...required, identifier });
   if (!owner.ok) return owner;
   if (owner.value && owner.value.subjectId !== required.subjectId) return failure({ code: "conflict", message: "Address belongs to another contact. Merge the contacts if they are the same person." });
+  // Otherwise the "correction" is only a removal, which needs the delete approval card.
+  const saved = await hasSavedAddress({ ...required, identifier });
+  if (!saved.ok) return saved;
+  if (saved.value) return failure({ code: "conflict", message: "This contact already has that address. Use om_contacts_remove_address to remove the old one." });
   return prepareIdentifiers({ ...required, identifiers: [identifier] });
 }
 

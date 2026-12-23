@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import type { CallContext, Outcome } from "@open-marketing/contracts";
+import { toolFailureDetailSchema, type CallContext, type Outcome } from "@open-marketing/contracts";
 import { createContactService, createMemoryContactRepo, createSqlContactRepo, destinationIdentifierHash, identifierDigest, normalizePhoneE164 } from "../index.js";
 import type { ContactRepoPort, ContactSuppressionPort, IdentifierInput, Subject } from "../index.js";
 import { canonicalPair } from "../src/rules.js";
@@ -71,11 +71,26 @@ describe("contacts service identity", () => {
       const sent = value({ outcome: await service.identifiersFor(sharing({ subjectId })) });
       expect(sent.identifiers).toEqual({ email: value({ outcome: destinationIdentifierHash({ normalizedValue: "alice.correct@example.test" }) }) });
       expect(value({ outcome: await service.resolve({ context, identifier: email }) }).subjectId).toBe(subjectId);
+      expect(await service.resolve({ context, identifier: email, savedOnly: true })).toMatchObject({ ok: false, error: { code: "forbidden" } });
       value({ outcome: await service.editAddress({ ...edit, oldValue: "alice.correct@example.test" }) });
       expect(value({ outcome: await repo.identifiersFor({ context, subjectId }) })).toEqual([]);
       expect(value({ outcome: await service.upsert({ context, identifiers: [email] }) }).subjectId).toBe(subjectId);
       expect(value({ outcome: await repo.identifiersFor({ context, subjectId }) }).map(item => item.normalizedValue)).toEqual(["alice@example.test"]);
     } finally { sql?.close(); }
+  });
+  it("keeps both addresses when a correction targets one the contact already has, and tells the assistant why", async () => {
+    const { service, repo } = fixture();
+    const second = { kind: "email" as const, raw: "second@example.test" };
+    const occupied = { kind: "email" as const, raw: "occupied@example.test" };
+    const { subjectId } = value({ outcome: await service.upsert({ context, identifiers: [email, second] }) });
+    value({ outcome: await service.upsert({ context, identifiers: [occupied] }) });
+    for (const newValue of [second.raw, occupied.raw]) {
+      const refused = await service.editAddress({ context, subjectId, kind: "email", oldValue: email.raw, newValue });
+      expect(refused).toMatchObject({ ok: false, error: { code: "conflict" } });
+      // Unlisted messages reach the assistant only as a generic conflict.
+      expect(toolFailureDetailSchema.safeParse(refused.ok ? "" : refused.error.message).success).toBe(true);
+    }
+    expect(value({ outcome: await repo.identifiersFor({ context, subjectId }) })).toHaveLength(2);
   });
   it("keeps email aliases/dots and opaque customer ID case distinct", async () => {
     const { service } = fixture();

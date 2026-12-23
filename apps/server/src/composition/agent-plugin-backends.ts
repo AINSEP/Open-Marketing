@@ -249,13 +249,17 @@ function messageFailed(required: { reason: string }): Outcome<{ status: 'failed'
     return { ok: true, value: { status: 'failed', reason: required.reason } };
 }
 
+const recipientRefusals: Readonly<Record<string, string>> = {
+    'Subject not found': 'unknown_recipient', 'Address is no longer saved for this contact': 'address_removed',
+};
+
 /** Resolve a known contact, then keep merged consent current under the same lane as STOP ingress.
  * No plugin call or reservation precedes the decision. @complexity One resolve + bounded lineage.
  */
 async function dispatchMessage(required: MessageCall): Promise<Outcome<unknown>> {
     const messaging = required.dependencies.messaging!;
-    const contact = await messaging.contacts.resolve({ context: required.context, identifier: { kind: 'phone', raw: required.input.recipient } }, { signal: required.signal });
-    if (!contact.ok) return messageFailed({ reason: contact.error.message === 'Subject not found' ? 'unknown_recipient' : 'recipient_unavailable' });
+    const contact = await messaging.contacts.resolve({ context: required.context, identifier: { kind: 'phone', raw: required.input.recipient }, savedOnly: true }, { signal: required.signal });
+    if (!contact.ok) return messageFailed({ reason: recipientRefusals[contact.error.message] ?? 'recipient_unavailable' });
     const execution = await messageExecution(required);
     if (!execution) return messageFailed({ reason: 'not_implemented' });
     const subjectId = contact.value.subjectId;

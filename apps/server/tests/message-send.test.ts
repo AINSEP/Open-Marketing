@@ -140,6 +140,15 @@ it('refuses recipients outside OM contacts', async () => {
         expect(f.sendMessage).not.toHaveBeenCalled(); expect(f.reserve).not.toHaveBeenCalled();
     } finally { await f.close(); }
 });
+it('refuses a removed or corrected phone despite the contact\'s consent', async () => {
+    const f = await fixture();
+    try {
+        const { subjectId } = value({ result: await f.identity.contacts.resolve({ context, identifier: { kind: 'phone', raw: recipient } }) });
+        value({ result: await f.identity.contacts.editAddress({ context, subjectId, kind: 'phone', oldValue: recipient, newValue: '+12133734251' }) });
+        expect(await f.invoke()).toMatchObject({ value: { status: 'failed', reason: 'address_removed' } });
+        expect(f.sendMessage).not.toHaveBeenCalled(); expect(f.reserve).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
 it('refuses quotes above the exact approved ceiling before reserving', async () => {
     const f = await fixture({ amount: 501 });
     try {
