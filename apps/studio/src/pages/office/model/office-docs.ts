@@ -106,6 +106,15 @@ function officeStatus({ controls, error }: { controls: HTMLElement; error: unkno
     controls.querySelector('[role="status"]')!.textContent = error instanceof Error ? error.message : String(error);
 }
 
+/** With no Word file in the Library, an empty list and a dead button only look broken: leave both out. */
+function wordImport({ root, source, label, run }: { root: HTMLElement; source: { wrapper: HTMLElement; select: HTMLSelectElement }; label: string; run(): void }) {
+    if (source.select.options.length === 0) return [];
+    const group = root.ownerDocument.createElement('div');
+    group.className = 'om-office__import';
+    group.append(source.wrapper, officeAction({ root, label, run }));
+    return [group];
+}
+
 async function documentControls({ scope, tools, connection, changed }: {
     scope: PieceScope; tools: ReturnType<typeof docsTools>; connection: PieceConnection; changed(input: { value: unknown }): void;
 }) {
@@ -144,10 +153,9 @@ async function documentControls({ scope, tools, connection, changed }: {
             } }));
     } else {
         const source = await officeLibraryPicker({ root, label: t('Word file from Library'), connection, kind: 'word' });
-        const importWord = officeAction({ root, label: t('Import Word file'), run: submit({ name: 'import_files', input: () => ({ reference: source.select.value }) }) });
-        importWord.disabled = source.select.options.length === 0;
+        const importing = wordImport({ root, source, label: t('Import Word file'), run: submit({ name: 'import_files', input: () => ({ reference: source.select.value }) }) });
         toolbar.append(title.wrapper, officeAction({ root, label: t('New document'), run: submit({ name: 'create', input: () => ({ title: title.input.value }) }) }),
-            source.wrapper, importWord);
+            ...importing);
     }
     toolbar.append(status);
     return toolbar;
