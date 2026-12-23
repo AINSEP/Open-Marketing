@@ -541,7 +541,7 @@ export async function bootServer(required: {
         const measure = createSqlMeasureRepo({ database: measureDb, jobs: { async enqueue() { return localFailure({ code: 'forbidden', message: 'Conversions denied in local sandbox' }); } } }, { observer: required.observer });
         resources.privacy = bindPrivacy({ unit: database.unit, identity, subjects: forms.subjects, measure, clock: required.clock, ids: required.ids, observer: required.observer, subjectLane },
             // The scheduler opens later in boot; erasure asks for it when it runs.
-            { schedules: async input => await resources.routines?.erase(input) ?? { left: 0 } });
+            { schedules: async input => await resources.routines?.erase(input) ?? { left: 0, waiting: false } });
         const publicServices: BootRequestInput['publicServices'] = { forms, identity, visits, clock: required.clock, observer: required.observer, campaigns: services.campaigns, publicOrigin: config.value.publicOrigin,
             consent: { store: consentReceiptStore({ stateRoot: config.value.stateRoot }), ids: () => required.ids.next({}),
                 limiter: createConsentLimiter({ clock: required.clock }) },

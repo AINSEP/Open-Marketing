@@ -67,7 +67,7 @@ async function fixture(_input: Record<string, never>) {
     await fs.mkdir(studioRoot);
     await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><head></head><body>Fixture</body>');
     let now = 1792000000123;
-    const hooks: { schedules?: () => Promise<{ left: number }> } = {};
+    const hooks: { schedules?: () => Promise<{ left: number; waiting: boolean }> } = {};
     const clock: ClockPort = { now: () => now };
     const ids = { next: () => randomUUID() };
     const events: ObserverEvent[] = [];
@@ -138,7 +138,7 @@ async function fixture(_input: Record<string, never>) {
         return { forms, identity, visits, database, campaigns, links, subjectLane, manualLeads, consent: { store: consentStore(), ids: () => randomUUID() },
             jobs: createSqlJobRepo({ database: database.unit, clock, ids, retryPolicy: formRetryPolicy }),
             privacy: bindPrivacy({ unit: database.unit, subjectLane, identity, subjects: forms.subjects, measure, clock, ids, observer },
-                { schedules: async () => await hooks.schedules?.() ?? { left: 0 } }) };
+                { schedules: async () => await hooks.schedules?.() ?? { left: 0, waiting: false } }) };
     }
     try { await start(); } catch (error) { if (native?.open) native.close(); await removeStateRoot({ path: directory }); throw error; }
     return {
@@ -1208,7 +1208,7 @@ it('finishes a request whose addresses were already purged, by their kept digest
     try {
         const { subjectId } = await accepted({ f, email: 'stuck@example.test' });
         let left = 1;
-        f.hooks.schedules = async () => ({ left });
+        f.hooks.schedules = async () => ({ left, waiting: false });
         const requestId = await erase({ f, subjectId });
         const workers = erasureWorkers({ f });
         for (let turn = 0; turn < 8; turn++) await tick({ f, workers });
@@ -1275,7 +1275,7 @@ it('keeps what the schedules check searches with until it succeeds, then erases 
         let calls = 0;
         f.hooks.schedules = async () => {
             if (++calls === 1) throw new Error('store unavailable');
-            return { left: 0 };
+            return { left: 0, waiting: false };
         };
         const requestId = await erase({ f, subjectId: first.subjectId });
         const workers = erasureWorkers({ f });
