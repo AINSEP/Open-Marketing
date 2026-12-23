@@ -10,7 +10,7 @@ import { errorEventDetail, errorEventFailure } from './cli-failure.js';
 import { replyGuidance } from './reply-language.js';
 import { savedToolRequest, savedToolResult } from './saved-tool-result.js';
 import { createReplyFilter } from './reply-filter.js';
-import { createReplyLimit } from './reply-limit.js';
+import { createReplyLimit, outputLimitNotice } from './reply-limit.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
 
 export type { ModelClient } from '../ports.js';
@@ -335,6 +335,12 @@ async function performModelTurn(required: Turn): Promise<void> {
         executeTool: call => callOmTool({ call, state, deps }), onEvent: event => providerEvent({ event, ...required }),
     }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: agentPluginUsageLimit, signal: state.signal, datePrompt });
     if (!active(required)) throw new Error('Model run interrupted');
+    // The answer so far is real; say it is incomplete instead of reporting a failed run.
+    if (result.stopReason === 'output_limit') {
+        flushRedactor(required);
+        appendText({ ...required, text: outputLimitNotice });
+        return;
+    }
     if (result.stopReason !== 'stop') throw new Error('Model turn interrupted');
 }
 

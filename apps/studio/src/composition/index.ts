@@ -5,7 +5,9 @@ import { StudioErrorBoundary } from "../app/shell/StudioErrorBoundary.js";
 import { createElement, Fragment } from "react";
 import type { Root } from "react-dom/client";
 import { StudioI18n } from "../app/shell/i18n/StudioI18n.js";
+import { createStudioWords, type StudioWords } from "../app/shell/i18n/studio-words.js";
 import { createSampleStudioApi, createStudioToolOperations, instrumentStudioApi } from "../shared/api/index.js";
+import { createFrontendConnection } from './frontend-connection.js';
 import { createProjectionRevisions } from '../shared/api/projections.js';
 import { startBrowserTelemetry, watchUncaughtErrors, type StudioObservability } from '../shared/observability/index.js';
 import type { StudioApiPort } from "../shared/api/index.js";
@@ -44,6 +46,7 @@ export interface StudioAppDependencies { readonly root: Root; readonly runtime: 
   readonly calendar?: StudioCalendarHost;
   readonly scheduler?: StudioSchedulerHost;
   readonly office?: StudioOfficeHost;
+  readonly words?: StudioWords;
   readonly frontend?: { root: HTMLElement; transport: StudioFrontendTransport;
     reducedMotion(required: Record<string, never>): boolean;
     scroll(required: { element: Element; options: ScrollIntoViewOptions }): void };
@@ -64,18 +67,16 @@ export function createStudioApp(required: StudioAppDependencies) {
       let mounted = true;
       let addonRevision = 0;
       let connectorSignIn: string | undefined;
-      let online: boolean | undefined;
       let reconnectVersion = 0;
       let signInRequired = false;
       const projections = createProjectionRevisions();
       const addonsChanged = () => { if (!mounted) return; addonRevision++; paint(); };
-      const frontendConnection = (input: { online: boolean }): void => {
-        if (!mounted || online === input.online) return;
-        if (online === false && input.online) { reconnectVersion++; addonRevision++; }
-        online = input.online;
-        if (online) for (const projection of Object.values(projections)) projection.invalidate();
+      const connection = createFrontendConnection({ timers: required.runtime.timers, changed({ reload, reconnected }) {
+        if (!mounted) return;
+        if (reload && reconnected) { reconnectVersion++; addonRevision++; }
+        if (reload) for (const projection of Object.values(projections)) projection.invalidate();
         paint();
-      };
+      } });
       const source = required.api ?? createSampleStudioApi({ runtime: required.runtime });
       const toolOperations = source.toolOperations ?? createStudioToolOperations();
       const { api, runtime } = instrumentStudioApi({ api: { ...source, toolOperations, projections }, runtime: required.runtime, observability: required.observability ?? createNoopObservabilityPort({}) });
@@ -111,7 +112,7 @@ export function createStudioApp(required: StudioAppDependencies) {
           ? { ...configured, openStream: browserFrontendStream({ fetch: configured.fetchStream, onSignInRequired: requireSignIn }) }
           : configured;
         return bindPageActions({ runtime, driver: page.driver, transport,
-          currentRun: session.currentRun, navigation: destinations?.tools, watch: watch?.execute, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onAddonsChanged: addonsChanged, onConnection: input => { if (!input.online) watch?.end(); frontendConnection(input); },
+          currentRun: session.currentRun, navigation: destinations?.tools, watch: watch?.execute, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onAddonsChanged: addonsChanged, onConnection: input => { if (!input.online) watch?.end(); connection.report(input); },
           onConnectorSignIn: ({ href }) => { connectorSignIn = href; paint(); },
           onProjectionChanged: ({ projection }) => projections[projection].invalidate(),
           onError: () => { /* Individual requests report typed failures via the server relay. */ } });
@@ -119,16 +120,17 @@ export function createStudioApp(required: StudioAppDependencies) {
       async function reattachFrontend({ signal }: { signal: AbortSignal }) {
         if (signal.aborted || !mounted || !bridge || signInRequired) return;
         bridge.close();
-        frontendConnection({ online: false });
+        connection.report({ online: false });
         bridge = openFrontend();
         return bridge?.rebind({ signal });
       }
       bridge = openFrontend();
       const controller = runtime.abort();
+      const words = required.words ?? createStudioWords();
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
       function paint() {
         if (!language || !mounted) return;
-        const shell = signInRequired ? createElement(StudioSignInRecovery) : createElement(StudioI18n, { api, navigation, session, runtime, appearance, doc, watch, chatDisplay, ...language, online, reconnectVersion, addonRevision, connectorSignIn,
+        const shell = signInRequired ? createElement(StudioSignInRecovery) : createElement(StudioI18n, { api, navigation, session, runtime, appearance, doc, watch, chatDisplay, words, ...language, online: connection.isOnline(), reconnectVersion, addonRevision, connectorSignIn,
           charts: required.charts ? { host: required.charts, revision: addonRevision } : undefined, calendar: required.calendar, scheduler: required.scheduler, office: required.office });
         const content = createElement(KitProvider, { overlayContainer: doc?.body,
           children: createElement(UiKitProvider, { kit: studioUiKit,
@@ -138,11 +140,13 @@ export function createStudioApp(required: StudioAppDependencies) {
       async function loadLanguage() {
         try {
           const result = await api.workspaceLanguage?.({ signal: controller.signal });
-          language = { initialLocale: result?.ok ? result.value.locale : 'en', languageUnavailable: result?.ok === false };
+          const initialLocale = result?.ok ? result.value.locale : 'en';
+          await words.load({ locale: initialLocale });
+          language = { initialLocale, languageUnavailable: result?.ok === false };
         } catch { language = { initialLocale: 'en', languageUnavailable: true }; }
         paint();
       }
-      stopCurrent = () => { mounted = false; controller.abort(); toolOperations.dispose(); bridge?.close(); unsubscribeWatch(); watch?.dispose(); page?.dispose(); required.root.unmount(); packs?.clearPaint(); session.dispose(); stopTelemetry(); stopErrors(); navigation.dispose(); };
+      stopCurrent = () => { mounted = false; connection.dispose(); controller.abort(); toolOperations.dispose(); bridge?.close(); unsubscribeWatch(); watch?.dispose(); page?.dispose(); required.root.unmount(); packs?.clearPaint(); session.dispose(); stopTelemetry(); stopErrors(); navigation.dispose(); };
       void loadLanguage();
     },
     stop() { stopCurrent?.(); stopCurrent = null; },

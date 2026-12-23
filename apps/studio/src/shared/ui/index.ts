@@ -5,7 +5,6 @@ export { pageTabWriteHandles } from './page-tab-handles.js';
 export type { PageTabsProps, PageSection } from './PageTabs.js';
 export { applyAppearance, useAppearance } from "./appearance.hooks.js";
 export type { ModePreference, AdminThemeId, AppearanceHost } from "./appearance.hooks.js";
-export { sharedUiDictionaries } from './list-filter-i18n.js';
 export { pageTabHandle } from './page-tab-handles.js';
 export { PluginLogo } from './PluginLogo.js';
 export { DialogClose } from './DialogClose.js';

@@ -12,6 +12,8 @@ import { createStudioApp } from '../src/composition/index.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
 import { testRuntime } from './support/runtime.js';
+import { createStudioWords } from '../src/app/shell/i18n/studio-words.js';
+import { readyWords, studioDictionaries, translatedLocales } from './support/words.js';
 import { isValidElementHandle } from '@jini-ai/core/agent-handles';
 import { screenDriver } from './support/page-driver.js';
 import { openChatSettings } from './support/render.js';
@@ -24,19 +26,19 @@ afterEach(() => {
   document.documentElement.removeAttribute('dir');
 });
 
-it('loads every project dictionary and checks key, translation and placeholder parity', () => {
+it('checks every shipped language file against the English source', () => {
   const script = fileURLToPath(new FileURL('../../../development/scripts/i18n-check.mjs', import.meta.url));
   expect(execFileSync(process.execPath, [script], { encoding: 'utf8', timeout: 30_000 })).toMatch(/i18n parity PASS/);
 }, 35_000);
 
-function mountWorkspace({ locale }: { locale: Locale }) {
+function mountWorkspace({ locale, words = readyWords() }: { locale: Locale; words?: ReturnType<typeof readyWords> }) {
   const { runtime } = testRuntime();
   const api = createSampleStudioApi({ runtime });
   const write = vi.fn(api.setWorkspaceLanguage!);
   const root = document.createElement('div');
   document.body.append(root);
   window.location.hash = '#settings?tab=language';
-  const app = createStudioApp({ root: createRoot(root), api: { ...api, setWorkspaceLanguage: write }, runtime, browser: browserRoutes({ host: window }), doc: document });
+  const app = createStudioApp({ root: createRoot(root), api: { ...api, setWorkspaceLanguage: write }, words, runtime, browser: browserRoutes({ host: window }), doc: document });
   return {
     api, write, root, runtime,
     async start() {
@@ -84,7 +86,7 @@ it('waits for the workspace language before painting and aborts it when Studio s
   const deferred = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof api.workspaceLanguage>>>>();
   api.workspaceLanguage = input => { signal = input.signal; return deferred.promise; };
   const root = { render: vi.fn(), unmount: vi.fn() };
-  const app = createStudioApp({ root, api, runtime, browser: null });
+  const app = createStudioApp({ root, api, words: readyWords(), runtime, browser: null });
   app.start();
   expect(root.render).not.toHaveBeenCalled();
   app.stop();
@@ -103,7 +105,7 @@ it('shows the French sidebar Settings link at its final position once workspace 
   const pending = Promise.withResolvers<Awaited<ReturnType<typeof api.snapshot>>>();
   const root = document.createElement('div');
   document.body.append(root);
-  const app = createStudioApp({ root: createRoot(root), api: { ...api, snapshot: () => pending.promise }, runtime, browser: browserRoutes({ host: window }), doc: document });
+  const app = createStudioApp({ root: createRoot(root), api: { ...api, snapshot: () => pending.promise }, words: readyWords(), runtime, browser: browserRoutes({ host: window }), doc: document });
   try {
     await act(async () => app.start());
     expect(screen.getByRole('link', { name: /^Médias$/ })).toBeDefined();
@@ -138,6 +140,51 @@ it('updates the live provider and document direction only after the workspace sa
   } finally { await studio.stop(); }
 }, 30_000);
 
+it('loads no words for English, and only the chosen language after a switch', async () => {
+  const asked: string[] = [];
+  const studio = mountWorkspace({ locale: 'en', words: readyWords({ request: ({ locale }) => { asked.push(locale); } }) });
+  try {
+    await studio.start();
+    expect(asked).toEqual([]);
+    for (const name of [/español/, /English/, /español/]) await act(async () => { fireEvent.click(screen.getByRole('radio', { name })); });
+    expect(screen.getByRole('radiogroup', { name: 'Idioma' })).toBeDefined();
+    expect(asked).toEqual(['es']);
+  } finally { await studio.stop(); }
+}, 30_000);
+
+it('keeps the current language when its words cannot be fetched, and shows it after a retry', async () => {
+  let fetches = 0;
+  const words = readyWords({ request: () => { fetches += 1; if (fetches === 1) throw new Error('Fixture offline'); } });
+  const studio = mountWorkspace({ locale: 'en', words });
+  try {
+    await studio.start();
+    await act(async () => { fireEvent.click(screen.getByRole('radio', { name: /español/ })); });
+    expect(screen.getByRole('alert').textContent).toContain('Workspace language unavailable.');
+    expect(document.documentElement.lang).toBe('en');
+    await act(async () => { fireEvent.click(within(screen.getByRole('alert')).getByRole('button')); });
+    expect(document.documentElement.lang).toBe('es');
+    expect(screen.queryByRole('alert')).toBeNull();
+  } finally { await studio.stop(); }
+}, 30_000);
+
+it('opens in English with a retry when the saved language cannot be fetched at start-up', async () => {
+  let fetches = 0;
+  const words = readyWords({ request: () => { fetches += 1; if (fetches === 1) throw new Error('Fixture offline'); } });
+  const studio = mountWorkspace({ locale: 'es', words });
+  try {
+    await studio.start();
+    expect(document.documentElement.lang).toBe('en');
+    await act(async () => { fireEvent.click(within(screen.getByRole('alert')).getByRole('button')); });
+    expect(document.documentElement.lang).toBe('es');
+  } finally { await studio.stop(); }
+}, 30_000);
+
+it('ships a word file for every language Studio offers', async () => {
+  const words = createStudioWords();
+  for (const locale of translatedLocales) await words.load({ locale });
+  expect(words.dictionaries).toMatchObject(studioDictionaries);
+});
+
 it.each([
   { locale: 'en', title: 'Approve this action?', allow: 'Allow once', count: 'Count: 2' },
   { locale: 'es', title: '¿Aprobar esta acción?', allow: 'Permitir una vez', count: 'Cantidad: 2' },
@@ -147,7 +194,7 @@ it.each([
   const snapshot = await api.snapshot({});
   if (!snapshot.ok) throw new Error('Expected sample approval cards');
   const card = { ...snapshot.value.cards[0]!, classification: 'write' as const, arguments: { tool: 'vendor_fixture_write', input: { count: 2 } } };
-  render(createElement(I18nProvider, { initialLocale: locale, syncDocumentAttributes: false, children:
+  render(createElement(I18nProvider, { initialLocale: locale, dictionaries: studioDictionaries, syncDocumentAttributes: false, children:
     createElement(ChatApproval, { card, api, runtime, sample: true }) }));
   expect(document.querySelector('.approval-card[data-agent-element]')).toBeNull();
   expect(screen.getByRole('heading', { name: title })).toBeDefined();

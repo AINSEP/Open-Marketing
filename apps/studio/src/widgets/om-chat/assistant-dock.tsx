@@ -18,7 +18,7 @@ import { Toast, useT } from '@jini-ai/ui';
 import { InfoTip } from '@jini-ai/ui/admin-widgets';
 import { Button, Switch } from '@jini-ai/ui-kit/react';
 import { redactChatText } from '../../features/chat-run/index.js';
-import { translateAssistantLabel } from './dock-chrome.hooks.js';
+import { translateAssistantLabel, useAssistantLabels } from './dock-chrome.hooks.js';
 import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { assistantTitleKey, dockStateDeps, dockStateHooks, dockStateOverrides } from './assistant-dock-state.hooks.js';
 import { DockHost, useDockHost } from './dock-host.hooks.js';
@@ -86,9 +86,10 @@ function StudioPane(bound: KitChatPaneProps) {
 function StudioHeader(props: ComponentProps<NonNullable<PaneBinding['kit']['DockCleanupHeader']>>) {
   const kit = useAdminKit();
   const { section } = useDockHost().watch;
+  const translateAiAssistant = useAssistantLabels();
   return <AdminKitProvider kit={{ ...kit, chat: { ...kit.chat, ConversationList: StudioConversationList },
     components: { ...kit.components, InfoTip: StudioHeaderTip } }}>
-    <DockCleanupHeader {...props} DockHeader={DockHeader} headerActions={<DockHeaderActions />}
+    <DockCleanupHeader {...props} translateAiAssistant={translateAiAssistant} DockHeader={DockHeader} headerActions={<DockHeaderActions />}
       additionalSettingsMenuSections={section ? [...(props.additionalSettingsMenuSections ?? []), section] : props.additionalSettingsMenuSections}
       runtime={props.runtime && { ...props.runtime, visible: { useClaudeInChrome: false, preferSubagents: false } }} />
   </AdminKitProvider>;

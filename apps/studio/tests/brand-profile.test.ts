@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { toolOperationSchema, watchMessageSchema, type ConfirmationCard, type ToolCall, type ToolOperation } from '@open-marketing/contracts';
-import { workspaceCanvasI18n } from '../src/widgets/workspace-canvas/index.js';
+import { studioDictionaries } from './support/words.js';
 import { BrandProfile } from '../src/widgets/workspace-canvas/ui/BrandProfile.js';
 import { readBrandRevision, useBrandProfile, type BrandProfileProps } from '../src/widgets/workspace-canvas/ui/BrandProfile.hooks.js';
 import { createProjectionRevisions } from '../src/shared/api/projections.js';
@@ -119,7 +119,7 @@ it('adds and removes translated offers without changing the editor hook order', 
   const errors = vi.spyOn(console, 'error');
   try {
     const page = createElement(BrandProfile, f.props);
-    render(createElement(I18nProvider, { initialLocale: 'es', dictionaries: workspaceCanvasI18n, children: page }));
+    render(createElement(I18nProvider, { initialLocale: 'es', dictionaries: studioDictionaries, children: page }));
     await screen.findByRole('group', { name: 'Oferta 1' });
     fireEvent.click(screen.getByRole('button', { name: 'Añadir oferta' }));
     expect(screen.getByRole('group', { name: 'Oferta 2' })).toBeDefined();

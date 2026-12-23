@@ -9,7 +9,6 @@ import { watchPreferenceSchema } from '@open-marketing/contracts';
 import type { DockSettingsMenuSection } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
 import { useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { ChatDisplayStorage } from '../../shared/ui/chat-display.js';
-import { omChatDictionaries } from './om-chat-i18n.js';
 
 type Fab = ComponentProps<typeof ChatFab>;
 const storageKey = 'om.chat-fab.v1';
@@ -21,7 +20,13 @@ export function dockText({ key, t, locale }: Pick<I18nContextValue, 'locale' | '
 }
 
 export function translateAssistantLabel({ key, locale }: { key: string; locale: string }) {
-  return translateDock({ key, locale, hostDictionary: omChatDictionaries });
+  return translateDock({ key, locale, hostDictionary: {} });
+}
+
+/** The header asks for its labels by key; give it Studio's words before Jini's. */
+export function useAssistantLabels(): typeof translateAssistantLabel {
+  const { t } = useI18n();
+  return useMemo(() => label => dockText({ ...label, t }), [t]);
 }
 
 // The shared notice assumes that picking sets a readable filesystem root. Studio sends references only.

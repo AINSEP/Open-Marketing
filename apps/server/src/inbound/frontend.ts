@@ -79,6 +79,11 @@ export function createFrontendSessions(required: {
     const pending = new Map<string, Pending>();
     const deliveries = new Map<string, ChartDelivery>();
     let disposed = false;
+    // Every change notice has a number, so a page that reconnects can tell whether it missed one.
+    // The first attachment's id names this server run: after a restart no earlier number matches.
+    let serverRun: string | undefined;
+    let changeCount = 0;
+    const lastChange = () => `${serverRun}.${changeCount}`;
     let disconnects = Promise.resolve();
     let disconnectFailure: { reason: unknown } | undefined;
 
@@ -241,7 +246,8 @@ export function createFrontendSessions(required: {
         const cleanup = streamLifetime({ session, signal: input.request.signal, schedule: required.schedule, live: () => [...bindings.values()].some(binding => binding.session === session && !binding.completed && binding.expiresAt > required.clock.now({})) });
         sessions.set(session.id, session);
         logAttachment({ ...input, outcome: 'attached' });
-        enqueue({ session, value: { type: 'attached', sessionId: session.id, bindToken: session.token } });
+        serverRun ??= session.id;
+        enqueue({ session, value: { type: 'attached', sessionId: session.id, bindToken: session.token, changes: lastChange() } });
         if (input.request.signal?.aborted) session.close();
         return { status: 200, body: undefined, contentType: 'text/event-stream; charset=utf-8',
             headers: { 'x-accel-buffering': 'no' }, stream: { chunks: sessionFrames({ session, settleDisconnects }), async cancel() { session.close(); await settleDisconnects(); } } };
@@ -309,9 +315,10 @@ export function createFrontendSessions(required: {
         },
     };
     function notify({ context, message }: { context: CallContext; message: { type: 'addons-changed' } | { type: 'projection-changed'; projection: WorkspaceProjection } }): void {
+        changeCount++;
         for (const session of sessions.values()) {
             if (sameOwner({ left: session.context, right: context }))
-                enqueue({ session, value: { ...message, frontendSessionId: session.id } });
+                enqueue({ session, value: { ...message, frontendSessionId: session.id, changes: lastChange() } });
         }
     }
     return { frontend,

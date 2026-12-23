@@ -13,6 +13,7 @@ import { testRuntime } from './support/runtime.js';
 import { screenDriver } from './support/page-driver.js';
 import { executePageCapability } from '@jini-ai/agentic';
 import { I18nProvider } from '@jini-ai/ui';
+import { studioDictionaries } from './support/words.js';
 
 afterEach(cleanup);
 
@@ -121,7 +122,7 @@ it('shows grouped schedule, expiry, creatives and the separate activation review
 
 it('uses the workspace language and campaign timezone for launch dates', () => {
   const { card, props } = spendCard();
-  render(createElement(I18nProvider, { initialLocale: 'fr', dictionaries: {},
+  render(createElement(I18nProvider, { initialLocale: 'fr', dictionaries: studioDictionaries,
     children: createElement(ApprovalCard, { ...props, card: groupedCard({ card, usd: 247, jpy: 302 }) }) }));
   expect(screen.getByText('15 déc. 2026 → 18 déc. 2026 · Asia/Tokyo')).toBeDefined();
 });
@@ -130,7 +131,7 @@ it('writes the card expiry in the language of the person reading it', () => {
   const { card, props } = spendCard();
   // Midday in the middle of June 2090: the month and year are the same in every time zone.
   const expiresAt = Date.UTC(2090, 5, 15, 12);
-  render(createElement(I18nProvider, { initialLocale: 'fr', dictionaries: {},
+  render(createElement(I18nProvider, { initialLocale: 'fr', dictionaries: studioDictionaries,
     children: createElement(ApprovalCard, { ...props, card: { ...groupedCard({ card, usd: 247, jpy: 302 }), expiresAt } }) }));
   const region = within(screen.getByRole('region', { name: 'Lancement groupé de la campagne' }));
   expect(region.getByText(/^Expiration\s:/).textContent).toMatch(/^Expiration\s:\s1[56] juin 2090/);
