@@ -136,7 +136,7 @@ export function createNodeAgentEffects(required: { projectRoot: string; stateRoo
                 stdio: ['ignore', 'pipe', 'pipe'], shell: false,
             });
             child.once('exit', input.exited); child.once('error', input.exited);
-            readCliDiagnostics({ stream: child.stderr, receive: input.cliDiagnostic });
+            readCliDiagnostics({ stream: child.stderr, receive: input.cliDiagnostic, exactSecrets: [input.controlToken, input.grantKey] });
             const ready = await awaitReadiness({ child, runtime });
             child.stdout?.resume();
             if (!ready.ok) { await stopChild({ child, directory, runtime }); return ready; }
@@ -166,8 +166,8 @@ const sandboxEvent = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('error'), payload: z.strictObject({ code: z.literal('unavailable') }) }),
 ]);
 
-function observe(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }): void {
-    try { required.observer.observe({ operation: required.operation, outcome: required.outcome, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
+function observe(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }, optional: { vendorMessage?: string } = {}): void {
+    try { required.observer.observe({ operation: required.operation, outcome: required.outcome, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId, ...(optional.vendorMessage ? { vendorMessage: optional.vendorMessage } : {}) }); }
     catch { /* Diagnostics cannot widen or revoke committed authority. */ }
 }
 
@@ -298,9 +298,9 @@ export function createLocalAgent(required: {
         available = false;
         await Promise.allSettled([...runs.values()].map(run => terminate({ run, status: 'interrupted' })));
     }
-    function cliDiagnostic({ runId, outcome }: CliDiagnostic): void {
+    function cliDiagnostic({ runId, outcome, vendorMessage }: CliDiagnostic): void {
         const run = runs.get(runId);
-        if (run?.mode === 'cli') observe({ ...required, context: run.context, operation: 'agent.cli.progress', outcome });
+        if (run?.mode === 'cli') observe({ ...required, context: run.context, operation: 'agent.cli.progress', outcome }, { vendorMessage });
     }
 
     function ownerRun(input: { context: CallContext; runId: string }): Outcome<LocalRun> {
