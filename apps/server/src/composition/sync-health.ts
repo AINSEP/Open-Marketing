@@ -88,19 +88,22 @@ function accountAssessments(required: { connections: readonly ConnectionSummary[
 
 /** Every bound account of a saved connection whose results cannot be fetched, at most 100.
  * Disconnected accounts are left out.
+ * Reads as its own service, because the assistant asks too and agents may not list connections;
+ * only plain reasons and account ids leave here.
  * @example await readSyncProblems({ context, db, unit, bindings })
  * @complexity <=20 page reads and one grouped job read; O(accounts) output. */
 export async function readSyncProblems(required: Source & { bindings: AccountBindingListPort }, options?: CallOptions): Promise<Outcome<SyncProblem[]>> {
+    const context: CallContext = { ...required.context, principal: { kind: 'service', serviceId: 'om-sync-health-reader' } };
     try {
         const connections = await readBoundedPages({ readPage: (input, callOptions) => listCredentialConnections({ ...input,
-            context: required.context, db: required.db }, callOptions) }, options);
+            context, db: required.db }, callOptions) }, options);
         if (!connections.ok) return connections;
         const bindings = await readBoundedPages({ readPage: (input, callOptions) => required.bindings.listAccountBindings({ ...input,
-            context: required.context }, callOptions) }, options);
+            context }, callOptions) }, options);
         if (!bindings.ok) return bindings;
-        const times = await credentialConnectTimes({ context: required.context, db: required.db }, options);
+        const times = await credentialConnectTimes({ context, db: required.db }, options);
         if (!times.ok) return times;
-        const histories = await readHistories({ ...required, connectionId: null });
+        const histories = await readHistories({ ...required, context, connectionId: null });
         const problems = accountAssessments({ connections: connections.value, bindings: bindings.value, times: times.value, histories });
         return { ok: true, value: problems.slice(0, 100) };
     } catch { return localFailure({ code: 'unavailable', message: 'Result fetch status unavailable' }); }

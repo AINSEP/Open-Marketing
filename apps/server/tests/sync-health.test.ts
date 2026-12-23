@@ -82,6 +82,9 @@ it('reports a refused account at once, spaces the next tries and clears on a new
         const results = savedResultsDefinition({ reporting: f.reporting });
         expect(await results.invoke({ context, input: {}, signal: new AbortController().signal }))
             .toEqual({ ok: true, value: { problems: [refused] } });
+        const assistant: CallContext = { ...context, principal: { kind: 'agent', runId: 'sync-run', agentInstanceId: 'sync-agent' } };
+        expect(await results.invoke({ context: assistant, input: {}, signal: new AbortController().signal }))
+            .toEqual({ ok: true, value: { problems: [refused] } });
 
         const audit = createSqlCredentialAudit({ db: f.database.workspace, clock: f.clock, ids: f.ids });
         value({ result: await audit.record({ context, connectionId: key.connectionId, operation: 'credentials.connect' }) });
