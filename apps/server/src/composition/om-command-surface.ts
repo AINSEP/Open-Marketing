@@ -56,9 +56,19 @@ function rankedCommandCatalog({ commands }: Pick<CommandSurfaceHost<Caller>, 'co
     return { describe: query.describe, search: (request, options) => {
         if (!/[\p{L}\p{N}]/u.test(request.query)) return [];
         const hits = query.search(request, { limit: snapshot.length });
+        preferNamedRemoteTool({ hits, query: request.query });
         preferWorkspaceCommands({ hits, query: request.query });
         return hits.slice(0, options?.limit ?? hits.length);
     } };
+}
+
+/** A connected tool searched by its own name comes first. Relevance alone can rank a local command
+ * with richer search words above it, and the caller then runs the wrong command. */
+function preferNamedRemoteTool({ hits, query }: { hits: { id: string }[]; query: string }) {
+    const name = query.trim().toLowerCase();
+    if (!name.includes('_')) return;
+    const named = hits.filter(({ id }) => /^(vendor|mcp)_/.test(id) && id.toLowerCase().endsWith('_' + name));
+    hits.splice(0, hits.length, ...named, ...hits.filter(hit => !named.includes(hit)));
 }
 
 /** Keep Jini relevance order except where the same action and object have an OM command. */
