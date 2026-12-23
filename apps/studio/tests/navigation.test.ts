@@ -74,7 +74,7 @@ it("keeps Dashboard, Chat and AI Agents above grouped destinations with distinct
   const { NAV_TOP, NAV_GROUPS, ROUTES, NAV_ICONS } = await import("../src/shared/navigation/index.js");
   expect(NAV_GROUPS.map(group => group.label)).toEqual(["CREATE", "AUDIENCE", "OFFICE", "INSIGHTS", "AUTOMATE", "MARKETPLACE", "ADD-ONS", "SYSTEM"]);
   const targets = [...NAV_TOP, ...navigationGroups({ contributions: addonEntries }).flatMap(group => group.targets)];
-  expect(targets).toEqual(["workspaces", "/ai-agents", "/chat", "playground", "creative", "media-library", "campaigns", "/calendar", "/settings/brand",
+  expect(targets).toEqual(["workspaces", "/ai-agents", "/chat", "playground", "creative", "media-library", "/vidcut", "campaigns", "/calendar", "/settings/brand",
     "/audience", "/inbox", "/settings/forms", "/settings/messaging", "/docs", "/slides", "/spreadsheets", "/pdf", "measure", "/reports", "activity", "/automations", "browser",
     "/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins",
     "/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/connect", "settings", "appearance", "observability"]);

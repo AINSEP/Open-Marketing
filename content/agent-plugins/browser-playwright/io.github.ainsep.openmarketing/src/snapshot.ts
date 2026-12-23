@@ -4,6 +4,8 @@ import type { BrowserCondition, BrowserElement, BrowserSnapshot, Outcome } from 
 import type { TabState } from "./connection.js";
 
 const lookTimeoutMs = 2000;
+const outlineTimeoutMs = 8000;
+const pageChanged = "The page changed while it was being read. Take a fresh snapshot.";
 const outlineLimit = 40_960;
 /** Roles whose snapshot line can carry a value; each one is reported in `fields` with its DOM attributes. */
 const fieldRoles = new Set(["textbox", "searchbox", "combobox", "listbox", "spinbutton", "slider", "checkbox", "radio", "switch", "option"]);
@@ -49,7 +51,7 @@ export async function describe(required: { tab: TabState; ref: string }): Promis
 async function describeLive(required: { tab: TabState; ref: string }): Promise<Outcome<BrowserElement>> {
   const { tab } = required;
   const generation = tab.generation;
-  const raw = await tab.page.ariaSnapshot({ mode: "ai", timeout: 10_000 });
+  const raw = await tab.page.ariaSnapshot({ mode: "ai", timeout: outlineTimeoutMs });
   if (tab.generation !== generation) return browserRefusal({ reason: "stale_ref" });
   readOutline({ tab, raw });
   return describe(required);
@@ -91,16 +93,30 @@ function capFields(required: { fields: BrowserElement[] }): BrowserElement[] {
 /** aria snapshot (pierces open shadow roots and out-of-process iframes) plus DOM attributes for every field line. */
 export async function snapshot(required: { tab: TabState; includeText: boolean; snapshotId: string }): Promise<Outcome<BrowserSnapshot>> {
   const { tab } = required;
-  const raw = await tab.page.ariaSnapshot({ mode: "ai", timeout: 10_000 });
+  const generation = tab.generation;
+  const raw = await tab.page.ariaSnapshot({ mode: "ai", timeout: outlineTimeoutMs });
+  if (tab.generation !== generation) return browserRefusal({ reason: "stale_ref", detail: pageChanged });
   const read = readOutline({ tab, raw });
-  const described = await Promise.all(read.fieldRefs.map(ref => describe({ tab, ref })));
+  const [described, heading] = await Promise.all([
+    Promise.all(read.fieldRefs.map(ref => describe({ tab, ref }))),
+    snapshotHeading({ page: tab.page, includeText: required.includeText }),
+  ]);
+  if (tab.generation !== generation) return browserRefusal({ reason: "stale_ref", detail: pageChanged });
   const fields = capFields({ fields: described.flatMap(item => item.ok ? [item.value] : []) });
   const top = originOf({ url: tab.page.url() });
   const frames = tab.page.frames().slice(1).map(frame => originOf({ url: frame.url() })).filter((origin): origin is string => !!origin && origin !== top)
     .slice(0, 32).map(origin => ({ origin, shared: true }));
-  const text = required.includeText ? (await tab.page.locator("body").innerText({ timeout: lookTimeoutMs }).catch(() => "")).slice(0, 16_384) : undefined;
-  return ok({ value: { snapshotId: required.snapshotId, url: tab.page.url().slice(0, 2048), title: (await tab.page.title().catch(() => "")).slice(0, 512),
-    outline: read.outline, ...(text === undefined ? {} : { text }), fields, frames, truncated: read.truncated } });
+  return ok({ value: { snapshotId: required.snapshotId, url: tab.page.url().slice(0, 2048), ...heading,
+    outline: read.outline, fields, frames, truncated: read.truncated } });
+}
+
+async function snapshotHeading({ page, includeText }: { page: Page; includeText: boolean }): Promise<{ title: string; text?: string }> {
+  // Read the current document without waiting for load or for a separate body query. A page that is too busy to
+  // answer still gets its outline, with an empty title.
+  return page.locator(":root").evaluate((root, withText) => ({
+    title: root.ownerDocument.title.slice(0, 512),
+    ...(withText ? { text: (root.ownerDocument.body?.innerText ?? "").slice(0, 16_384) } : {}),
+  }), includeText, { timeout: lookTimeoutMs }).catch(() => ({ title: "", ...(includeText ? { text: "" } : {}) }));
 }
 
 export function originOf(required: { url: string }): string | undefined {
@@ -108,9 +124,12 @@ export function originOf(required: { url: string }): string | undefined {
 }
 
 /** Element matches by accessible name (case-insensitive), from a fresh snapshot. */
-export async function find(required: { tab: TabState; query: string; role?: string; snapshotId: string }): Promise<Outcome<BrowserElement[]>> {
-  const taken = await snapshot({ tab: required.tab, includeText: false, snapshotId: required.snapshotId });
-  if (!taken.ok) return taken;
+export async function find(required: { tab: TabState; query: string; role?: string }): Promise<Outcome<BrowserElement[]>> {
+  const { tab } = required;
+  const generation = tab.generation;
+  const raw = await tab.page.ariaSnapshot({ mode: "ai", timeout: outlineTimeoutMs });
+  if (tab.generation !== generation) return browserRefusal({ reason: "stale_ref", detail: pageChanged });
+  readOutline({ tab, raw });
   const query = required.query.toLowerCase();
   const refs = [...required.tab.refs.entries()].filter(([, entry]) => entry.name.toLowerCase().includes(query) && (!required.role || entry.role === required.role)).slice(0, 25);
   const matches = await Promise.all(refs.map(([native]) => describe({ tab: required.tab, ref: required.tab.generation + "." + native })));

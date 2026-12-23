@@ -197,3 +197,11 @@ it('keeps a Google negative keyword proposal with its query evidence for review'
   expect(skill).toContain('save it with `om_memory_save`: campaign, ad group, date range');
   expect(skill).toContain('marked as proposed and not');
 });
+
+it('routes social image publication from the preview to the connected post tool and its card', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const creative = JSON.parse(read({ path: 'om-playbook/skills/om-playbook/references/creative.json' }));
+  expect(skill).toContain('The post tool opens the exact approval card.');
+  expect(skill).toContain('Never ask them to type “Approve” or share a browser tab to grant approval.');
+  expect(creative.explanation).toContain('answer the approval card opened by that tool');
+});

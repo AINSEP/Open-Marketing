@@ -119,8 +119,8 @@ function memoryStores(required: { now(): number }): ConversationStoreFactory {
   return store;
  };
 }
-async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?: Parameters<typeof createConversations>[0]['integrations']; addons?: Parameters<typeof createConversations>[0]['addons'] | null; cliInventory?: Parameters<typeof createConversations>[0]['cliInventory']; closeLiveChat?: Parameters<typeof createConversations>[0]['closeLiveChat']; beforeChatUpgrade?(required: { native: Database.Database }): void } = {}) {
- const native = new Database(':memory:'); native.pragma('foreign_keys = ON');
+async function fixture(required: { filename?: string; adapter?: 'memory' | 'sqlite'; integrations?: Parameters<typeof createConversations>[0]['integrations']; addons?: Parameters<typeof createConversations>[0]['addons'] | null; cliInventory?: Parameters<typeof createConversations>[0]['cliInventory']; closeLiveChat?: Parameters<typeof createConversations>[0]['closeLiveChat']; beforeChatUpgrade?(required: { native: Database.Database }): void } = {}) {
+ const native = new Database(required.filename ?? ':memory:'); native.pragma('foreign_keys = ON');
  native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0001_assistant.sql'), 'utf8'));
  native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0005_chat_backend.sql'), 'utf8'));
  native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0006_alerts.sql'), 'utf8'));
@@ -367,6 +367,25 @@ it('Jini commits acceptance before launch; exact duplicates persist once, change
   expect(f.native.prepare('SELECT cursor, event, data, dedupe_key FROM jini_event_log_entries WHERE run_id=?').all(receipt.runId))
    .toEqual([{ cursor: 1, event: 'started', data: JSON.stringify(first), dedupe_key: first.eventId }]);
  } finally { f.close(); }
+});
+it('commits the new chat and typed message to disk before dispatch', async () => {
+ const directory = await mkdtemp(join(tmpdir(), 'om-chat-acceptance-'));
+ const filename = join(directory, 'chat.sqlite');
+ const f = await fixture({ filename });
+ try {
+  const launch = vi.fn(async (input: { conversationId: string; runId: string }) => {
+   const native = new Database(filename, { readonly: true });
+   try {
+    expect(native.prepare('SELECT id FROM ai_chats WHERE id = ? AND scope_id = ? AND owner_id = ?')
+     .get(input.conversationId, context.scope.workspaceId, context.scope.ownerId)).toEqual({ id: input.conversationId });
+    expect(native.prepare("SELECT content FROM ai_chat_messages WHERE conversation_id = ? AND role = 'user'")
+     .all(input.conversationId)).toEqual([{ content: 'My question' }]);
+    return { ok: true as const, value: { ...input, status: 'pending' as const } };
+   } finally { native.close(); }
+  });
+  value({ result: await f.runs.start({ context, prompt: 'Composer hint. My question', typed: 'My question', launch }) });
+  expect(launch).toHaveBeenCalledOnce();
+ } finally { f.close(); await fs.rm(directory, { recursive: true, force: true }); }
 });
 it('persists the redacted launch refusal on the accepted run', async () => {
  const f = await fixture();

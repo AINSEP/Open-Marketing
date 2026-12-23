@@ -1,3 +1,4 @@
+import { observeFailureCause } from './failure-detail.js';
 /** Server-only connection use cases. Plaintext leaves only through trusted credential access. */
 import { z } from 'zod';
 import { conversionSettingsDeclarationSchema, conversionSettingsValuesSchema, setConversionSettingsSchema, pluginSecretQuerySchema, pluginSecretSetSchema, credentialPluginStatusSchema, digestSchema, oauthClientStatusSchema, oauthChallengeSchema, appErrorSchema, callContextSchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, idSchema,
@@ -441,7 +442,8 @@ async function declaredSecrets(required: {
     dependencies: IntegrationDependencies; context: CallContext; pluginId: string;
 }, optional?: CallOptions): Promise<Outcome<Readonly<Record<string, string>> | null>> {
     const { dependencies, context, pluginId } = required;
-    const manifest = await Promise.resolve().then(() => dependencies.readCredentialCards?.({ context, pluginId })).catch(() => undefined);
+    const manifest = await Promise.resolve().then(() => dependencies.readCredentialCards?.({ context, pluginId })).catch(error =>
+        observeFailureCause({ observer: dependencies.observer, context, operation: 'integrations.credentials.declarations', error }, { credentialRead: true }));
     if (!manifest?.ok) return { ok: true, value: null };
     const secretFields = [...new Set(manifest.value.credentialCards.filter(card => card.saveKind === 'plugin-secret').flatMap(card => card.secretFields ?? []).map(field => field.name))];
     if (!secretFields.length) return { ok: true, value: null };

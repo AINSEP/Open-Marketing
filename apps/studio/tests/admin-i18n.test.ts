@@ -67,12 +67,13 @@ function placeholders({ text }: { text: string }) {
   return (text.match(/\{\w+\}/g) ?? []).sort();
 }
 
-describe.each(Object.entries(sections).map(([name, copy]) => ({ name, copy })))('$name dictionary', ({ copy }) => {
+describe.each(Object.entries(sections).map(([name, copy]) => ({ name, copy })))('$name dictionary', ({ name, copy }) => {
   const keys = Object.keys(copy.es).sort();
   const translate = createDictionaryTranslator({ featureDictionary: copy });
 
   it('has the supported non-English locales in order and retains English source keys', () => {
-    expect(Object.keys(copy)).toEqual(nonEnglish);
+    expect(Object.keys(copy)).toEqual(name === 'packages' ? ['en', ...nonEnglish] : nonEnglish);
+    if (name === 'packages') expect(packageDictionaries.en).toEqual(Object.fromEntries(keys.map(key => [key, key])));
     expect(keys.length).toBeGreaterThan(0);
     expect(keys.map(key => translate({ locale: 'en', key }))).toEqual(keys);
   });
@@ -85,6 +86,19 @@ describe.each(Object.entries(sections).map(([name, copy]) => ({ name, copy })))(
       expect(placeholders({ text: dictionary[key] }), key).toEqual(placeholders({ text: key }));
     }
   });
+});
+
+it('keeps the new add-on failure keys in the same order and in English in every locale', () => {
+  const expected = [
+    'Add-on files could not be read.',
+    'Add-on tools could not load.',
+    'The add-on did not answer.',
+  ];
+  for (const locale of supportedLocales) {
+    const copy = packageDictionaries[locale];
+    expect(Object.keys(copy).filter(key => expected.includes(key))).toEqual(expected);
+    expect(expected.map(key => copy[key as keyof typeof copy])).toEqual(expected);
+  }
 });
 
 const literalCopySources = [

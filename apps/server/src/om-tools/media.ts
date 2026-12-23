@@ -1,6 +1,7 @@
 import { idSchema, pageQuerySchema, digestSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
-import { sniffContentType } from '@jini-ai/cms/media';
+import { DOCUMENT_CONTENT_TYPES, sniffContentType } from '@jini-ai/cms/media';
+import type { ChatMedia } from '../composition/catalog.js';
 import { localImportPath, type ReadLocalImport } from '../composition/local-import.js';
 import { mediaItem } from '../inbound/media.js';
 import { assetImportRequestSchema, mediaFolderNameSchema, placementCropRequestSchema, provenanceLinkSchema, type Asset, type AssetPage, type MediaLibrary } from '@open-marketing/media-library';
@@ -11,29 +12,42 @@ import { serviceDefinition, workspaceItemReview } from './service-definition.js'
  * callable media stubs. Provenance success is a JSON receipt instead of Outcome<void>.
  * @complexity O(1) calls; inputs and dispatcher outputs are bounded to 64 KiB.
  */
-function localMediaDefinitions({ media, read }: { media: MediaLibrary; read?: ReadLocalImport }): OmToolDefinition[] {
+export type LocalMediaLibrary = MediaLibrary & Partial<Pick<ChatMedia, 'uploadAttachment'>>;
+
+type LoadedLocalFile = { bytes: Uint8Array; name: string };
+const documentExtensions = new Set([...Object.keys(DOCUMENT_CONTENT_TYPES), 'markdown', 'tsv']);
+
+function storeLocalFile({ media, context, file }: { media: LocalMediaLibrary; context: CallContext; file: LoadedLocalFile }, options?: { signal?: AbortSignal }): Promise<Outcome<Asset>> {
+    const contentType = sniffContentType({ bytes: file.bytes });
+    const input = { context, bytes: file.bytes, filename: file.name, contentTypes: [contentType] };
+    if (contentType.startsWith('image/')) return media.uploadImage(input, options);
+    const extension = file.name.toLowerCase().split('.').pop();
+    if (media.uploadAttachment && extension && documentExtensions.has(extension)) {
+        return media.uploadAttachment({ ...input, kind: 'document' }, options);
+    }
+    return Promise.resolve({ ok: false, error: { code: 'invalid_input', message: 'Save a supported image or document, such as PNG, PDF or Markdown, then try again.', retryable: false } });
+}
+
+function localMediaDefinitions({ media, read }: { media: LocalMediaLibrary; read?: ReadLocalImport }): OmToolDefinition[] {
     if (!read) return [];
-    return [serviceDefinition({ name: 'media_import_file', capability: `Import a local image into the workspace Media library.
-Use when: The user named a file or the runtime generated an image in this conversation’s workspace.
+    return [serviceDefinition({ name: 'media_import_file', capability: `Save a local image or document to Media for use in chat.
+Use when: You generated a file in this conversation’s working directory or the person named a local file to save. Save it to Media before making a link or preview.
 Don't use when: The source is a web URL — use media_import_from_url.
-Arguments: Provide a local filesystem path.
-Returns: The saved asset ID and display URL.
-Side effects: Saves an image locally without publishing it.
-Fails when: The file is unreadable, outside your authority, too large, or an unsupported image.`,
+Arguments: Give the file path in this conversation’s working directory, or the exact path the person gave you. Export pages as PDF or Markdown before importing.
+Returns: The saved assetId and displayUrl. Use displayUrl for the chat link or image preview.
+Side effects: Saves a private copy to Media.
+Fails when: The file cannot be read, is outside your authority, or has an unsupported type.`,
         policy: 'write', schema: z.strictObject({ path: localImportPath }), async invoke({ context, value, signal }) {
             const loaded = await read({ context, ...value, maxBytes: 10_000_000 }, { signal });
             if (!loaded.ok) return loaded;
-            const contentType = sniffContentType({ bytes: loaded.value.bytes });
-            if (!contentType) return { ok: false, error: { code: 'invalid_input', message: 'path: has an invalid format', retryable: false } };
-            const stored = await media.uploadImage({ context, bytes: loaded.value.bytes, filename: loaded.value.name,
-                contentTypes: [contentType] }, { signal });
+            const stored = await storeLocalFile({ media, context, file: loaded.value }, { signal });
             if (!stored.ok) return stored;
             const assetId = stored.value.record.id;
             return { ok: true, value: { assetId, displayUrl: '/api/media/' + encodeURIComponent(assetId) + '/content' } };
         } })];
 }
 
-export function mediaDefinitions(required: { media?: MediaLibrary; readLocalImport?: ReadLocalImport }) {
+export function mediaDefinitions(required: { media?: LocalMediaLibrary; readLocalImport?: ReadLocalImport }) {
     const media = required.media;
     if (!media) return [];
     return [

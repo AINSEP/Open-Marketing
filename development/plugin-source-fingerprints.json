@@ -1,0 +1,121 @@
+{
+  "amazon-ads": {
+    "commands.ts reporting.ts": ["campaign.read.v1", "report.account-spend.v1", "report.request.v1"],
+    "campaign-translation.ts campaign-deployment.ts": ["campaign.create-draft.v1"]
+  },
+  "amazon-ses": {
+    "commands.ts": ["email.account-read.v1", "email.identity-read.v1"]
+  },
+  "google-ads": {
+    "account-discovery.ts": ["accounts.discover.v1"],
+    "ad-choices.ts": ["ad.choices.list.v1"],
+    "read-capabilities.ts": ["lead.forms-list.v1", "lead.submissions-read.v1", "campaign.validate.v1", "report.metrics.v1", "campaign.status.v1", "tracking.tag.v1"],
+    "negative-keywords.ts": ["add.negative.keyword.v1"],
+    "schemas.ts": ["google-ads.search.v1", "google-ads.reporting.v1", "google-ads.stop.v1", "google-ads.conversions.v1"]
+  },
+  "google-business-profile": {
+    "posts.ts": ["organic.publish.v1"]
+  },
+  "hubspot": {
+    "commands.ts": ["crm.records-read.v1", "crm.records-write.v1", "crm.records-delete.v1", "crm.records-bulk-write.v1"]
+  },
+  "kakao-ads": {
+    "commands.ts": ["campaign.read.v1"],
+    "reporting.ts": ["report.account-spend.v1"],
+    "capabilities.ts": ["campaign.status.v1"]
+  },
+  "line-ads": {
+    "commands.ts": ["campaign.read.v1", "report.account-spend.v1"],
+    "campaign-deployment.ts campaign-translation.ts commands.ts transport.ts": ["campaign.create-paused.v1"],
+    "transport.ts reporting.ts": ["campaign.status.v1", "report.metrics.v1"]
+  },
+  "linkedin-ads": {
+    "account-discovery.ts": ["accounts.discover.v1"],
+    "ad-choices.ts": ["ad.choices.list.v1"],
+    "commands.ts": ["campaign.read.v1", "campaign.create-paused.v1", "campaign.activate-exact.v1", "campaign.pause.v1", "conversion.rules-read.v1", "conversion.setup.v1", "lead.forms-read.v1"],
+    "campaign-deployment.ts": ["campaign.create-draft.v1"],
+    "transport.ts": ["campaign.stop-only.v1"],
+    "reporting.ts": ["report.account-spend.v1"],
+    "capi.ts": ["conversion.deliver.v1"],
+    "capabilities.ts": ["report.metrics.v1", "campaign.status.v1"]
+  },
+  "meta-ads": {
+    "campaign-deployment.ts": ["campaign.create-paused.v1"],
+    "campaign-controls.ts": ["campaign.activate-exact.v1", "campaign.cut.v1", "campaign.stop-only.v1"],
+    "campaign-activation-evidence.ts": ["campaign.activation-evidence.v1"],
+    "capi-normalization.ts capi.ts": ["conversion.signup-trial.v1"],
+    "account-discovery.ts": ["accounts.discover.v1"],
+    "token-access.ts": ["token.access.v1"],
+    "instagram.ts": ["instagram.accounts.v1", "instagram.publish-post.v1", "instagram.post-status.v1", "instagram.media-insights.v1"],
+    "read-capabilities.ts": ["campaign.validate.v1", "report.metrics.v1", "campaign.status.v1", "tracking.tag.v1"],
+    "lead-forms.ts": ["lead.forms-list.v1", "lead.submissions-read.v1"],
+    "audiences.ts": ["audience.member.add.v1"],
+    "ad-choices.ts": ["ad.choices.list.v1"],
+    "connection-doctor.ts": ["setup.check.v1"]
+  },
+  "microsoft-ads": {
+    "commands.ts": ["campaign.read.v1"],
+    "reporting.ts": ["report.account-spend.v1", "report.metrics.v1"],
+    "campaign-translation.ts": ["campaign.create-paused.v1"],
+    "capi.ts": ["conversion.deliver.v1"]
+  },
+  "naver-ads": {
+    "commands.ts": ["campaign.read.v1"],
+    "reporting.ts": ["report.account-spend.v1"],
+    "transport.ts reporting.ts": ["report.metrics.v1", "campaign.status.v1"]
+  },
+  "pinterest-ads": {
+    "account-discovery.ts": ["accounts.discover.v1"],
+    "ad-choices.ts": ["ad.choices.list.v1"],
+    "commands.ts": ["campaign.read.v1"],
+    "reporting.ts": ["report.account-spend.v1"],
+    "campaign-translation.ts": ["campaign.create-paused.v1"],
+    "capi.ts": ["conversion.deliver.v1"],
+    "metrics-status.ts transport.ts": ["report.metrics.v1", "campaign.status.v1"]
+  },
+  "reddit-ads": {
+    "account-discovery.ts": ["accounts.discover.v1"],
+    "ad-choices.ts": ["ad.choices.list.v1"],
+    "commands.ts": ["reddit_ads.list_businesses.v1"],
+    "reporting.ts": ["report.account-spend.v1"],
+    "metrics-status.ts transport.ts": ["report.metrics.v1", "campaign.status.v1"]
+  },
+  "resend-email": {
+    "commands.ts": ["email.domains-read.v1"]
+  },
+  "snapchat-ads": {
+    "commands.ts": ["campaign.read.v1"],
+    "reporting.ts": ["report.account-spend.v1"],
+    "campaign-translation.ts": ["campaign.create-paused.v1"],
+    "capi.ts": ["conversion.deliver.v1"],
+    "metrics-status.ts transport.ts": ["report.metrics.v1", "campaign.status.v1"]
+  },
+  "tiktok-ads": {
+    "capabilities.ts": ["report.metrics.v1", "campaign.status.v1"],
+    "account-discovery.ts": ["accounts.discover.v1"],
+    "ad-choices.ts": ["ad.choices.list.v1"]
+  },
+  "twilio-sms": {
+    "account-discovery.ts": ["accounts.discover.v1"],
+    "commands.ts": ["sms.read.v1"]
+  },
+  "vk-ads": {
+    "commands.ts": ["campaign.read.v1"]
+  },
+  "whatsapp-business": {
+    "account-discovery.ts": ["accounts.discover.v1"],
+    "commands.ts": ["whatsapp.read.v1"]
+  },
+  "x-ads": {
+    "campaign-deployment.ts": ["campaign.create-paused.v1"],
+    "capi.ts": ["conversion.deliver.v1"],
+    "commands.ts": ["campaign.read.v1"],
+    "reporting.ts": ["report.account-spend.v1", "report.metrics.v1", "campaign.status.v1"]
+  },
+  "yandex-direct": {
+    "commands.ts transport.ts": ["campaign.read.v1"],
+    "commands.ts reporting.ts transport.ts": ["report.account-spend.v1"],
+    "commands.ts campaign-translation.ts campaign-deployment.ts": ["campaign.create-draft.v1"],
+    "capabilities.ts": ["report.metrics.v1", "campaign.status.v1"]
+  }
+}

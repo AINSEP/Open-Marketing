@@ -26,7 +26,7 @@ import type { AccountBindingListPort, AccountBindingLookupPort, WorkspaceListing
 import type { ScopedJobs } from '@open-marketing/jobs';
 import type { AuditService } from '@open-marketing/audit';
 import type { BrandRepoPort } from '@open-marketing/brand';
-import type { MediaLibrary } from '@open-marketing/media-library';
+import type { LocalMediaLibrary } from './media.js';
 import type { CreativeToolBinding, OmToolDefinition } from '../om-tool-types.js';
 import type { CollectionsHost } from '../collections/types.js';
 import type { DataSchemaReader } from './data-describe.js';
@@ -39,7 +39,7 @@ export interface OmFeatureServices {
     alerts?: Pick<ReturnType<typeof bindAlerts>, 'list' | 'acknowledge'>;
     budgetAlerts?: import('../inbound/budget-alerts.js').BudgetAlertSettingsPort;
     brand?: { repo: BrandRepoPort; clock: ClockPort };
-    media?: MediaLibrary;
+    media?: LocalMediaLibrary;
     readLocalImport?: ReadLocalImport;
     workspaceMemory?: WorkspaceMemory;
     web?: WebReader;

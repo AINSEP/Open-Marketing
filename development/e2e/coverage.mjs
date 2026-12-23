@@ -170,6 +170,7 @@ const plannedNote = async ({ scope }) => {
   await scope.getByRole('note').filter({ hasText: /^Soon This page is not open yet\.$/ }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 1, 'Planned page lost its layout sketch');
 };
+routeChecks['/vidcut'] = plannedNote;
 routeChecks['/inbox'] = plannedNote;
 // Audience and Reports are open pages: their own list or empty state, never a planned sketch.
 routeChecks['/audience'] = async ({ scope }) => {

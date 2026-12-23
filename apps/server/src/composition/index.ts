@@ -20,7 +20,8 @@ import { createFederationGenerationHost, type FederationGenerationHost } from '.
 import type { SandboxImageRenderer } from './creative-sandbox.js';
 import { bindAccountTool } from './account-binding.js';
 import { adChoicesTool } from './ad-choices.js';
-import { createWorkTrace, traceStep, type WorkTrace } from './work-trace.js';
+import { createWorkTrace } from './work-trace.js';
+import { withOptionalTools } from './optional-tools.js';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { serverFailureSecrets } from '../failure-detail.js';
@@ -46,7 +47,7 @@ import { buildOmToolDefinitions, createOmTools, runCancelDefinition, runCancelTo
 import { withProjectionInvalidation } from '../om-tools/projection-invalidation.js';
 import { runOmSiteGuide, siteGuideDefinition } from '../site-guide.js';
 import { readSiteGuideReferences } from '../site-guide-references.js';
-import type { OmTools, OmToolDefinition } from '../om-tools.js';
+import type { OmTools } from '../om-tools.js';
 import type { YamlReaderPort } from '@jini-ai/agentic/skills/install';
 import type { ExternalMcpSessions } from '../external-mcp.js';
 import { bindAddonFederationSessions } from './addon-federation.js';
@@ -694,17 +695,17 @@ export async function bootServer(required: {
                     adChoicesTool({ context: context!, ids: required.ids, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
-                // Running a host tool skips federation refresh and plugin discovery.
-                if (value.some(tool => tool.name === input.name)) return { ok: true, value };
-                await traceStep({ trace: traceWork, context: input.context, label: 'tool.catalog.connectors',
-                    run: async () => ({ ok: true as const, value: await connectorFederation?.refresh({}) }) });
-                return appendExtraDefinitions({ value, sources: [
-                    { operation: 'tool.catalog.backends', source: pluginBackends },
-                    { operation: 'tool.catalog.federation', source: resources.addons?.federation },
-                    { operation: 'tool.catalog.calendar', source: calendar },
-                    { operation: 'tool.catalog.office', source: office },
-                    { operation: 'tool.catalog.routines', source: routines },
-                ], input, observer: required.observer, trace: traceWork });
+                return withOptionalTools({ host: value, input, observer: required.observer, trace: traceWork,
+                    refreshConnectors: async () => connectorFederation?.refresh({}),
+                    shipped: [
+                        { operation: 'tool.catalog.calendar', source: calendar },
+                        { operation: 'tool.catalog.office', source: office },
+                        { operation: 'tool.catalog.routines', source: routines },
+                    ],
+                    installed: [
+                        { operation: 'tool.catalog.backends', source: pluginBackends },
+                        { operation: 'tool.catalog.federation', source: resources.addons?.federation },
+                    ] });
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
         services.leadForms = bindLeadForms({ host: pluginBackends, manual: services.leadEntry! });
@@ -1130,7 +1131,7 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
     binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,
         readChoices: readSqlAddonChoices(required),
         effects: required.io.addonEffects({ clock: required.clock, ids: required.ids }), yamlReader: required.io.addonYaml,
-        sessions: federation ?? unavailableAddonSessions(), hasFederationCatalogFailure: federation?.hasCatalogFailure,
+        sessions: federation ?? unavailableAddonSessions(), federationCatalogFailed: federation?.catalogFailed,
         audit: { async record(input) {
             const digest = digestArguments({ arguments: { operation: input.operation, pluginId: input.pluginId } });
             if (!digest.ok) return digest;
@@ -1145,39 +1146,6 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
 /** Lazy agent binding avoids a construction cycle between conversation persistence and supervision. */
 function agentCliInventory(required: { agent?: ReturnType<typeof createLocalAgent>; refresh?: boolean; providerEnv?: Record<string, string[]> }): Promise<import('@open-marketing/contracts').Outcome<import('@open-marketing/contracts').CliInventory>> {
  return required.agent?.inventory({ refresh: required.refresh, providerEnv: required.providerEnv }) ?? Promise.resolve(localFailure({ message: 'Local CLI inventory unavailable.' }));
-}
-
-type ExtraCatalog = { definitions: Parameters<typeof createOmTools>[0]['definitions'] };
-type ExtraCatalogInput = Parameters<ExtraCatalog['definitions']>[0];
-
-/** Add optional catalogs to the host tools; no optional source may claim the saved-results name. */
-async function appendExtraDefinitions(required: Parameters<typeof bootExtraDefinitions>[0] & { value: readonly OmToolDefinition[] }) {
-    const extra = await bootExtraDefinitions(required);
-    if (extra.some(tool => tool.name === savedResultsToolName))
-        return localFailure<readonly OmToolDefinition[]>({ code: 'conflict', message: 'Tool catalog contains the reserved saved-results name' });
-    return { ok: true as const, value: [...required.value, ...extra] };
-}
-
-/** Preserve source order and keep healthy optional catalogs available if another source fails. */
-async function bootExtraDefinitions(required: { sources: readonly { operation: string; source?: ExtraCatalog }[];
-    input: ExtraCatalogInput; observer: ObserverPort; trace: WorkTrace }): Promise<readonly OmToolDefinition[]> {
-    const value: OmToolDefinition[] = [];
-    for (const { operation, source } of required.sources) {
-        if (!source) continue;
-        const extra = await traceStep({ trace: required.trace, context: required.input.context, label: operation,
-            run: () => readExtraCatalog({ source, input: required.input }) });
-        if (extra.ok) value.push(...extra.value);
-        else {
-            const { correlationId, traceId } = required.input.context;
-            required.observer.observe({ operation, outcome: extra.error.code, correlationId, traceId });
-        }
-    }
-    return value;
-}
-
-async function readExtraCatalog({ source, input }: { source: ExtraCatalog; input: ExtraCatalogInput }) {
-    try { return await source.definitions(input); }
-    catch { return localFailure<readonly OmToolDefinition[]>({ message: 'Optional tool catalog unavailable' }); }
 }
 
 /** Activate through the existing lifecycle, which reloads all of this plugin's MCP bindings. */
@@ -1230,7 +1198,7 @@ function bootRoutines(required: { routines: BootResources['routines']; addons: B
     const { routines, addons, reader } = required;
     if (!routines || !addons) return undefined;
     const pluginId = schedulerPluginId;
-    if (!routines.tools.ok) addons.markCatalogFailed({ pluginId });
+    if (!routines.tools.ok) addons.checkCatalog({ pluginId, ready: () => false });
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId });
     const page = reader && createSchedulerPage({ reader: { ...reader, findVerdict } });
     return {
@@ -1247,14 +1215,19 @@ function bootRoutines(required: { routines: BootResources['routines']; addons: B
 function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: BootResources['addons']; native: Database.Database; unit: UnitOfWork; timeZone: string; observer: ObserverPort }) {
     const addons = required.addons;
     if (!required.calendar || !addons) return undefined;
-    const tools = bindCalendarTools({ plugin: required.calendar.plugin, db: required.native, unit: required.unit, timeZone: required.timeZone });
+    const bind = () => bindCalendarTools({ plugin: required.calendar!.plugin, db: required.native, unit: required.unit, timeZone: required.timeZone });
+    let tools = bind();
+    const readTools = () => {
+        if (!tools.ok) tools = bind();
+        return tools;
+    };
     const pluginId = calendarPluginId;
-    if (!tools.ok) addons.markCatalogFailed({ pluginId });
+    addons.checkCatalog({ pluginId, ready: () => readTools().ok });
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId });
     const reader = required.calendar.page;
     const page = reader ? createCalendarPage({ reader: { ...reader, findVerdict }, timeZone: required.timeZone }) : undefined;
     return {
-        definitions: async (input: { context: CallContext }) => await findVerdict(input) ? tools : { ok: true as const, value: [] },
+        definitions: async (input: { context: CallContext }) => await findVerdict(input) ? readTools() : { ok: true as const, value: [] },
         handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleCalendarPageRequest({ ...input, calendar: page, observer: required.observer }) : undefined,
     };
 }

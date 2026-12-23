@@ -124,7 +124,8 @@ async function campaignBoundary<T>(required: { context: CallContext; observer: O
  * rechecked on creation and immediately before the fixture handoff; launch is always denied. */
 function sandboxCampaignSafety(required: { safety: SafetyRepoPort }): CampaignSafetyPort {
     async function authorize(input: Parameters<CampaignSafetyPort['authorizeCreation']>[0]): Promise<Outcome<{ permitId: string }>> {
-        if (input.draft.accountId !== 'sandbox-account' || input.draft.connectionId !== 'sandbox-campaigns') return localFailure({ code: 'forbidden', message: 'Local drafts require sandbox-account and sandbox-campaigns' });
+        if (input.draft.accountId !== 'sandbox-account') return localFailure({ code: 'forbidden', message: 'accountId: choose one of sandbox-account' });
+        if (input.draft.connectionId !== 'sandbox-campaigns') return localFailure({ code: 'forbidden', message: 'connectionId: choose one of sandbox-campaigns' });
         const current = await required.safety.snapshot({ context: input.context, accountId: input.draft.accountId });
         if (!current.ok) return current;
         if (current.value.halted) return localFailure({ code: 'forbidden', message: 'Sandbox account halted' });

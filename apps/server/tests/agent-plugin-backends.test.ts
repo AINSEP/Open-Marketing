@@ -2275,6 +2275,28 @@ it('opens Meta discovery, status and paused deployment with mixed legacy admissi
     } finally { f.close(); }
 });
 
+it('accepts the direct deployment example and reports the supported objectives for a bad value', async () => {
+    const f = await fixture({ only: 'meta-ads' });
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
+    const extension = manifest.extensions['io.github.ainsep.openmarketing'];
+    f.states.get('meta-ads')!.capabilities = extension.capabilities;
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
+    try {
+        const tools = value({ result: await binding.definitions({ context }) });
+        const deploy = tools.find(tool => tool.name === 'vendor_meta_ads_campaign_deploy_paused')!;
+        const { plan } = extension.toolInputSchemas.campaign_deploy_paused.examples[0];
+        const input = { operationId: 'example-deploy', connectionId: 'connection', accountId: '123', arguments: { plan } };
+        expect(deploy.parse({ input })).toMatchObject({ ok: true });
+        const invalid = { ...input, arguments: { plan: { ...plan, campaign: { ...plan.campaign, objective: 'traffic' } } } };
+        expect(deploy.parse({ input: invalid })).toMatchObject({ ok: false, error: { code: 'invalid_input',
+            message: 'campaign.objective: choose one of OUTCOME_TRAFFIC, OUTCOME_LEADS, OUTCOME_SALES' } });
+        const noLocation = { ...input, arguments: { plan: { ...plan, adset: { ...plan.adset, targeting: { age_min: 18, age_max: 65 } } } } };
+        expect(deploy.parse({ input: noLocation })).toMatchObject({ ok: false, error: { code: 'invalid_input',
+            message: 'adset.targeting: provide exactly one of countries, zips, custom_locations' } });
+        expect(f.calls).toEqual([]);
+    } finally { f.close(); }
+});
+
 it('discovers a specific Meta ad account from the bound accountId', async () => {
     const f = await fixture({ only: 'meta-ads', fetch: async () => Response.json({
         account_id: '123', name: 'Sandbox', currency: 'USD', timezone_name: 'America/Los_Angeles',

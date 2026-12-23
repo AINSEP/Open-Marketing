@@ -28,6 +28,37 @@ type CaptureInput = Parameters<NonNullable<BrowserDriver["captureCredential"]>>[
 function ok<T>(required: { value: T }): Outcome<T> { return { ok: true, value: required.value }; }
 const noBackend: Outcome<never> = { ok: false, error: { code: "unavailable", message: "browser.no_backend: pick a browser in Settings → Browser", retryable: false } };
 const ownerOnly: Outcome<never> = { ok: false, error: { code: "forbidden", message: "browser.owner_only", retryable: false } };
+const lookDeadlineMs = 20_000;
+
+/** Include backend resolution and media saving in the deadline. An explicit wait keeps its own budget. */
+async function boundedLook<T>(input: { request: BrowserLookRequest; work(options: CallOptions): Promise<Outcome<T>> }, options?: CallOptions): Promise<Outcome<T>> {
+  if (options?.signal?.aborted) return browserRefusal({ reason: "stopped" });
+  const extra = input.request.op === "wait" ? input.request.timeoutMs : 0;
+  const deadline = new AbortController();
+  const signal = options?.signal ? AbortSignal.any([options.signal, deadline.signal]) : deadline.signal;
+  const expired = Promise.withResolvers<Outcome<T>>();
+  const stopped = () => expired.resolve(browserRefusal({ reason: "stopped" }));
+  options?.signal?.addEventListener("abort", stopped, { once: true });
+  const timer = setTimeout(() => {
+    expired.resolve({ ok: false, error: { code: "unavailable", message: "browser.look_timeout: The browser took too long. Try a fresh snapshot or list tabs.", retryable: true } });
+    deadline.abort();
+  }, lookDeadlineMs + extra);
+  try { return await Promise.race([expired.promise, input.work({ signal })]); }
+  finally {
+    clearTimeout(timer);
+    options?.signal?.removeEventListener("abort", stopped);
+  }
+}
+
+function explainLookConflict({ result }: { result: Extract<Outcome<never>, { ok: false }> }): Outcome<never> {
+  switch (result.error.message) {
+    case "browser.stale_ref": return browserRefusal({ reason: "stale_ref", detail: "This reference is out of date. Take a fresh snapshot." });
+    case "browser.tab_gone": return browserRefusal({ reason: "tab_gone", detail: "This tab is gone. List tabs to choose an open one." });
+    case "browser.dialog_open": return browserRefusal({ reason: "dialog_open", detail: "A dialog is holding this tab. Handle the dialog before looking again." });
+    default: return result;
+  }
+}
+
 const waitingForOwner = (): Outcome<never> => browserRefusal({ reason: "needs_user", detail: "the owner has this tab. Wait for Hand back in Browser" });
 const heldByOwner = ({ tab }: { tab: TabState }): boolean => tab.controller === "user";
 
@@ -150,18 +181,23 @@ export function createBrowserService(required: BrowserServiceDeps) {
 
   /** Reads (read policy). Screenshots always mask the secret fields seen in the last snapshot. */
   function look(input: { context: CallContext; request: BrowserLookRequest }, options?: CallOptions): Promise<Outcome<BrowserLookView>> {
-    return guarded({ work: async call => {
-      const opened = await openTarget({ context: input.context, tabId: input.request.tabId, write: false }, call);
-      if (!opened.ok) return opened;
-      if (heldByOwner(opened.value)) return waitingForOwner();
-      if (!supports({ capabilities: opened.value.driver.capabilities({}), kind: input.request.op })) return browserRefusal({ reason: "unsupported" });
-      const probe = await refuseSecretProbe({ target: opened.value, request: input.request }, call);
-      if (!probe.ok) return probe;
-      const request = input.request.op === "screenshot" ? { ...input.request, mask: [...new Set([...input.request.mask, ...opened.value.tab.sensitive])].slice(0, 64) } : input.request;
-      const result = await opened.value.driver.look(request, call);
-      if (heldByOwner(opened.value)) return waitingForOwner();
-      return result.ok ? lookView({ context: input.context, target: opened.value, result: result.value }, call) : result;
-    } }, options);
+    return guarded({ work: call => boundedLook({ request: input.request, work: bounded => readLook(input, bounded) }, call) }, options);
+  }
+
+  async function readLook(input: { context: CallContext; request: BrowserLookRequest }, call: CallOptions): Promise<Outcome<BrowserLookView>> {
+    const opened = await openTarget({ context: input.context, tabId: input.request.tabId, write: false }, call);
+    if (!opened.ok) return opened;
+    if (heldByOwner(opened.value)) return waitingForOwner();
+    if (!supports({ capabilities: opened.value.driver.capabilities({}), kind: input.request.op })) return browserRefusal({ reason: "unsupported" });
+    const probe = await refuseSecretProbe({ target: opened.value, request: input.request }, call);
+    if (!probe.ok) return probe;
+    if (call.signal?.aborted) return browserRefusal({ reason: "stopped" });
+    const request = input.request.op === "screenshot" ? { ...input.request, mask: [...new Set([...input.request.mask, ...opened.value.tab.sensitive])].slice(0, 64) } : input.request;
+    const result = await opened.value.driver.look(request, call);
+    if (call.signal?.aborted) return browserRefusal({ reason: "stopped" });
+    if (heldByOwner(opened.value)) return waitingForOwner();
+    if (result.ok) return lookView({ context: input.context, target: opened.value, result: result.value }, call);
+    return explainLookConflict({ result });
   }
 
   async function captureTarget(input: Pick<CaptureInput, "context" | "tabId" | "origin">, options: CallOptions): Promise<Outcome<Target>> {

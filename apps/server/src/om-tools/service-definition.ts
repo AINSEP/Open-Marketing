@@ -27,13 +27,25 @@ export function serviceDefinition<T>(required: { name: string; capability: strin
         } };
 }
 /** Report declared fields and fixed reasons only. Zod messages and keys in arbitrary records may contain submitted data. */
-function parseToolInput<T>({ schema, inputSchema, input }: { schema: z.ZodType<T>; inputSchema: unknown; input: unknown }): Outcome<T> {
+export function parseToolInput<T>({ schema, inputSchema, input }: { schema: z.ZodType<T>; inputSchema: unknown; input: unknown }, options?: { showAcceptedValues?: true }): Outcome<T> {
     const parsed = schema.safeParse(input);
     if (parsed.success) return { ok: true, value: parsed.data };
     const issue = parsed.error.issues[0];
     const path = declaredPath({ schema: inputSchema, parts: issue.path });
-    const detail = toolFailureDetailSchema.safeParse(path + ': ' + validationReason({ issue }));
+    const reason = options?.showAcceptedValues ? acceptedValues({ issue }) : undefined;
+    const detail = toolFailureDetailSchema.safeParse(path + ': ' + (reason ?? validationReason({ issue })));
     return { ok: false, error: { code: 'invalid_input', message: detail.data ?? 'Boundary validation failed', retryable: false } };
+}
+
+function acceptedValues({ issue }: { issue: z.core.$ZodIssue }): string | undefined {
+    if (issue.code === 'invalid_value') return choiceDetail({ prefix: 'choose one of ', values: issue.values });
+    if (issue.code === 'custom') return choiceDetail({ prefix: 'provide exactly one of ', values: issue.params?.requiredFields });
+}
+
+function choiceDetail({ prefix, values }: { prefix: string; values: unknown }): string | undefined {
+    if (!Array.isArray(values) || !values.length || values.length > 12) return;
+    if (!values.every(value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,48}$/.test(value))) return;
+    return prefix + values.join(', ');
 }
 
 function declaredPath({ schema, parts }: { schema: unknown; parts: readonly PropertyKey[] }): string {

@@ -9,6 +9,7 @@ import { executeOmTool } from './om-tools.js';
 import { errorEventDetail, errorEventFailure } from './cli-failure.js';
 import { replyGuidance } from './reply-language.js';
 import { savedToolRequest, savedToolResult } from './saved-tool-result.js';
+import { createReplyFilter } from './reply-filter.js';
 import { createReplyLimit } from './reply-limit.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
 
@@ -19,6 +20,7 @@ interface ModelRun {
     usedPlugins: Map<string, AgentPluginUsageItem>;
     reply: { started: boolean; breakBeforeText: boolean };
     redactor?: StreamingRedactor;
+    replyFilter?: ReturnType<typeof createReplyFilter>;
     replyLimit?: ReturnType<typeof createReplyLimit>;
     usage?: ReportedUsage;
     cliRun?: CliRunReport;
@@ -159,6 +161,10 @@ function redactReply({ state, text, exactSecrets = [] }: { state: ModelRun; text
 
 /** The redactor returns nothing while a piece could still be the start of a secret. */
 function appendText({ state, deps, text }: { state: ModelRun; deps: ModelDependencies; text: string }): void {
+    appendFilteredText({ state, deps, text: state.replyFilter?.push({ text }) ?? text });
+}
+
+function appendFilteredText({ state, deps, text }: { state: ModelRun; deps: ModelDependencies; text: string }): void {
     if (!text) return;
     const clipped = state.replyLimit?.push({ text }) ?? text;
     publishReplyText({ state, deps, text: clipped });
@@ -182,6 +188,7 @@ function flushRedactor(required: { state: ModelRun; deps: ModelDependencies }): 
     const text = state.redactor?.flush() ?? '';
     state.redactor = undefined;
     appendText({ ...required, text });
+    appendFilteredText({ ...required, text: state.replyFilter?.flush() ?? '' });
 }
 
 function flushReply(required: { state: ModelRun; deps: ModelDependencies }): void {
@@ -228,6 +235,7 @@ async function performTurn(required: { state: ModelRun; deps: ModelDependencies 
     if (!discovery.ok || !active(required)) throw new Error('Model discovery unavailable');
     const tools = toolDescriptorSchema.array().max(100).parse(discovery.value);
     state.tools = tools;
+    state.replyFilter = createReplyFilter({ tools: tools.map(tool => tool.name) });
     state.replyLimit = createReplyLimit({ locale: parsed.value.locale });
     const turn = { ...required, context: parsed.value, documents };
     const cliSession = parsed.value.settings.mode === 'cli' ? await performCliTurn(turn) : await performModelTurn(turn);

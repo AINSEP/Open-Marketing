@@ -16,10 +16,10 @@
         "instagram_media_insights": "instagram reach, reel statistics, engagement metrics, media interactions"
       },
       "toolInputSchemas": {
-        "campaign.validate.v1": {"examples": [{"operationId": "example-reference", "plan": {}}]},
         "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["201"]}]},
         "ad.choices.list.v1": {"examples": [{"kind": "campaign"}]},
-        "campaign_deploy_paused": {"examples": [{"plan": {"campaign": {"kind": "create-campaign", "name": "Example campaign", "objective": "OUTCOME_TRAFFIC", "specialAdCategories": []}, "adset": {"kind": "create-adset", "name": "Example group", "campaignId": {"from": "campaign"}, "targeting": {"age_min": 18, "age_max": 65}, "billingEvent": "IMPRESSIONS", "optimizationGoal": "LINK_CLICKS", "dailyBudgetMinor": 1000, "schedule": {"start": 1911945600000, "end": 1912032000000}}, "ad": {"kind": "create-ad", "name": "Example ad", "adsetId": {"from": "adset"}, "creativeId": "123", "destinationUrl": "https://example.test"}}}]},
+        "campaign.validate.v1": {"examples": [{"operationId": "example-reference", "plan": {"campaign": {"kind": "create-campaign", "name": "Example campaign", "objective": "OUTCOME_TRAFFIC", "specialAdCategories": []}, "adset": {"kind": "create-adset", "name": "Example group", "campaignId": {"from": "campaign"}, "targeting": {"countries": ["US"], "age_min": 18, "age_max": 65}, "billingEvent": "IMPRESSIONS", "optimizationGoal": "LINK_CLICKS", "dailyBudgetMinor": 1000, "schedule": {"start": 1911945600000, "end": 1912032000000}}, "ad": {"kind": "create-ad", "name": "Example ad", "adsetId": {"from": "adset"}, "creativeId": "123", "destinationUrl": "https://example.test"}}}]},
+        "campaign_deploy_paused": {"examples": [{"plan": {"campaign": {"kind": "create-campaign", "name": "Example campaign", "objective": "OUTCOME_TRAFFIC", "specialAdCategories": []}, "adset": {"kind": "create-adset", "name": "Example group", "campaignId": {"from": "campaign"}, "targeting": {"countries": ["US"], "age_min": 18, "age_max": 65}, "billingEvent": "IMPRESSIONS", "optimizationGoal": "LINK_CLICKS", "dailyBudgetMinor": 1000, "schedule": {"start": 1911945600000, "end": 1912032000000}}, "ad": {"kind": "create-ad", "name": "Example ad", "adsetId": {"from": "adset"}, "creativeId": "123", "destinationUrl": "https://example.test"}}}]},
         "instagram_media_insights": {"examples": [{"mediaId": "804"}]},
         "instagram_post_status": {"examples": [{"igUserId": "789", "containerId": "803"}]},
         "instagram_publish_post": {"examples": [{"kind": "image", "igUserId": "789", "imageUrl": "https://example.com/image.png", "caption": "Example post review"}]},
@@ -137,7 +137,7 @@
           "capabilityId": "campaign.create-paused.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "9fae717bf543ce1735ee887547c1509e9d362d9d9ff457bf57a9d1dfacbca01d",
+          "schemaFingerprint": "0d4373b0102d1165b43e0581e475519b4521f0ef818a6c72dd05affbf6459759",
           "admitted": true,
           "effects": [
             "write"

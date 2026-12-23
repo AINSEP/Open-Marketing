@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 /** External-MCP lifecycle binding; tool authority remains with the server federation host. */
 import { z } from 'zod';
 import { isLoopbackHostname } from '@jini-ai/core/net';
@@ -38,7 +39,7 @@ type Dependencies = { context: CallContext; effects: AddonFederationEffects; int
   hosted?(): { token(input: { connectionId: string }): Promise<string | undefined>;
     discovered(input: { connectionId: string; names: readonly string[] }): Promise<void> } | undefined };
 type VerifyOAuth = (required: Parameters<Integrations['access']>[0], optional?: CallOptions) => Promise<Outcome<OAuthVerification>>;
-type Sessions = ExternalMcpSessions & { hasCatalogFailure(input: { pluginId: string }): boolean; invalidateCatalog(input: { pluginId: string }): void; transport: McpTransportPort; verifyOAuth: VerifyOAuth;
+type Sessions = ExternalMcpSessions & { catalogFailed(input: { context: CallContext; pluginId: string }): Promise<boolean>; invalidateCatalog(input: { pluginId: string }): void; transport: McpTransportPort; verifyOAuth: VerifyOAuth;
   definitions(required: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>> };
 
 /** Own <=100 scoped bindings and dispose active sessions on disable, reload and uninstall.
@@ -62,8 +63,12 @@ export function bindAddonFederationSessions(required: Dependencies): Sessions {
   };
   const sessions: Sessions = {
     close,
-    hasCatalogFailure({ pluginId }) {
-      return [...bindings.values()].some(binding => binding.connection.pluginId === pluginId && binding.failures > 0);
+    async catalogFailed({ context, pluginId }) {
+      assertScope({ context, expected: required.context });
+      const failed = [...bindings.values()].filter(binding => binding.connection.pluginId === pluginId && binding.failures > 0);
+      // Refresh only failed discovery that has reached its existing cooldown.
+      await Promise.all(failed.map(binding => bindingDefinitions({ dependencies: required, context, bindings, binding })));
+      return failed.some(binding => binding.failures > 0);
     },
     invalidateCatalog({ pluginId }) {
       for (const binding of bindings.values()) {
@@ -176,7 +181,10 @@ function oauthBindings(required: { bindings: Map<string, Binding>; pluginId: str
 async function probeOAuthBinding(required: DiscoveryInput & { signal: AbortSignal }): Promise<Outcome<void>> {
   let authRefused = false;
   const ready = await discover({ ...required, onAuthRefused: () => { authRefused = true; } })
-    .then(tools => discoveredDefinitions({ ...required, tools })).catch(() => []);
+    .then(tools => discoveredDefinitions({ ...required, tools })).catch(error => {
+      observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'tool.catalog.oauth-probe', error }, { credentialRead: true });
+      return [];
+    });
   if (authRefused) return { ok: false, error: { code: 'unauthenticated', message: 'MCP authorization refused', retryable: false } };
   if (!ready.some(tool => tool.policy === 'read' && !tool.unavailableReason)) return { ok: false, error: { code: 'unavailable', message: 'MCP read tools could not be verified', retryable: true } };
   required.binding.catalog = Promise.resolve(ready);
@@ -194,7 +202,10 @@ async function currentBinding(required: { dependencies: Dependencies; binding: B
   try {
     const state = await required.dependencies.pluginState?.({ context: required.context, pluginId });
     return !!state?.enabled && state.revision === required.binding.connection.revision;
-  } catch { return false; }
+  } catch (error) {
+    observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'tool.catalog.binding', error });
+    return false;
+  }
 }
 
 /** One gate shared by discovery and execution, following any credential await. No denied source
@@ -269,9 +280,8 @@ async function discoverDefinitions(required: Parameters<typeof bindingDefinition
     const definitions = await discoveredDefinitions({ ...required, tools });
     required.binding.failures = 0;
     return definitions;
-  } catch {
-    const { correlationId, traceId } = required.context;
-    required.dependencies.observer.observe({ operation: 'tool.catalog.mcp-discovery', outcome: 'unavailable', correlationId, traceId });
+  } catch (error) {
+    observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'tool.catalog.mcp-discovery', error });
     const { binding } = required;
     binding.retryAfter = AbortSignal.timeout(1000 * 2 ** binding.failures);
     binding.failures = Math.min(binding.failures + 1, 5);
@@ -320,7 +330,10 @@ type ArgumentConstraint = z.infer<typeof toolArgumentConstraintsSchema>[string];
 /** An unresolvable reference or a schema that exceeds OM's projected limits stays uncallable. */
 function compilableDefinition(required: Parameters<typeof mcpDefinition>[0]): OmToolDefinition[] {
   try { return [mcpDefinition(required)]; }
-  catch { return []; }
+  catch (error) {
+    observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'tool.catalog.schema', error });
+    return [];
+  }
 }
 
 /** Use tool annotations for discoveries without explicit effect hints. Generation without

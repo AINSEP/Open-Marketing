@@ -19,4 +19,15 @@ describe('a chat whose older messages were left out', () => {
   const resume = { sessionRef: 'session', sessionKey: 'a'.repeat(64), systemDigest: fresh.systemDigest, screenDigest: fresh.screenDigest };
   expect(nativePrompt({ ...turn, messages, historyNote, resume }).prompt).toBe('user: next');
  });
+ it('reports CLI omissions and keeps both ends of an oversized newest message within the byte budget', () => {
+  const newest = { id: 'm2', role: 'assistant' as const, text: 'First ' + '😀'.repeat(200) + ' last' };
+  const prompt = nativePrompt({ ...turn, messages: [...messages, newest], maxBytes: 256 }).prompt;
+  expect(prompt).toContain('earlier messages');
+  expect(prompt).toContain('assistant: First');
+  expect(prompt).toContain(' last');
+  expect(prompt).not.toContain('earlier question');
+  expect(prompt).not.toContain('�');
+  expect(Buffer.byteLength(prompt)).toBeLessThanOrEqual(256);
+ });
+
 });

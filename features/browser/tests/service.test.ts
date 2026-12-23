@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BrowserLookRequest, CallContext } from "@open-marketing/contracts";
 import { agentContext, composeUrl, context, cronContext, message, setup, value } from "./fixtures.js";
 
@@ -42,6 +42,24 @@ describe("browser service: reads", () => {
     expect(shot).toMatchObject({ op: "screenshot", mediaId: "media-1" });
     expect(saved).toHaveLength(1);
     expect(seen[0]?.op === "screenshot" && seen[0].mask.some(ref => ref.endsWith(".password"))).toBe(true);
+  });
+  it("ends a stalled look and aborts the backend call", async () => {
+    const { service, driver, openTab } = setup();
+    const tabId = await openTab();
+    const signalSeen = Promise.withResolvers<AbortSignal>();
+    const read = Promise.withResolvers<Awaited<ReturnType<typeof driver.look>>>();
+    vi.spyOn(driver, "look").mockImplementation(async (_input, options) => {
+      signalSeen.resolve(options!.signal!);
+      return read.promise;
+    });
+    vi.useFakeTimers();
+    try {
+      const pending = service.look({ context: agentContext, request: { op: "snapshot", tabId, includeText: false } });
+      const signal = await signalSeen.promise;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(message(await pending)).toContain("Try a fresh snapshot");
+      expect(signal.aborted).toBe(true);
+    } finally { read.resolve({ ok: false, error: { code: "cancelled", message: "Stopped", retryable: false } }); vi.useRealTimers(); }
   });
   it("needs a selected backend and a known tab", async () => {
     const none = setup({ settings: { backendPluginId: null } });

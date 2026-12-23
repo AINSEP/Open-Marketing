@@ -48,6 +48,7 @@ export const toolFailureReasons = {
 } as const satisfies Record<z.infer<typeof appErrorSchema>['code'], string>;
 
 export const studioToolFailureText = {
+ localPreview: 'Save this file to Media with media_import_file, then use the returned display URL for the preview.',
  page: '" is not a Studio page. Read navigation.list for the page IDs.',
  query: '. Use navigation.open with a tab.',
  component: '].props. Put fields directly beside id and component.',
@@ -93,19 +94,22 @@ const browserFailureReasonSchema = z.union([
  z.templateLiteral(['Open the account menu on ', failureLine, ' so I can see which account is signed in, then tell me.']),
 ]);
 
+const failureField = z.string().regex(/^(?=.{1,160}$)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]{1,6}\])*$/);
+
 export const toolFailureDetailSchema = z.union([
- z.literal([...Object.values(toolFailureDetails), browserDownloadMessage, 'Image source blocked by outbound policy',
+ z.literal([...Object.values(toolFailureDetails), browserDownloadMessage, studioToolFailureText.localPreview, 'Save a supported image or document, such as PNG, PDF or Markdown, then try again.', 'Image source blocked by outbound policy',
   'The ad account is halted.', 'A halt is pending for the ad account.',
   'Campaign account halted before any write was sent',
   'Address belongs to another contact. Merge the contacts if they are the same person.',
   'This contact already has that address. Use om_contacts_remove_address to remove the old one.',
   'Saved address has already changed']),
  z.templateLiteral([
-  z.string().regex(/^(?=.{1,160}$)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]{1,6}\])*$/),
+  failureField,
   ': ',
   z.enum(['must not be empty', 'is below the minimum', 'exceeds the maximum', 'use a supported value',
    'has the wrong type or is missing', 'has an invalid format', phoneValidationReason]),
  ]),
+ z.templateLiteral([failureField, z.enum([': choose one of ', ': provide exactly one of ']), z.string().regex(/^[A-Za-z0-9_-]{1,48}(?:, [A-Za-z0-9_-]{1,48}){0,11}$/)]),
  studioToolFailureReasonSchema,
  browserFailureReasonSchema,
  z.templateLiteral([`${toolFailureDetails.platform_refused} `, failureLine]),

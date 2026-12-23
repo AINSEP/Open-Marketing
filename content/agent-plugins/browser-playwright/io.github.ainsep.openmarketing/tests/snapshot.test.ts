@@ -16,7 +16,7 @@ function accountTab(): { tab: TabState; rename: (input: { name: string }) => voi
 }
 
 async function accountRef({ tab }: { tab: TabState }): Promise<string> {
-  const found = await find({ tab, query: "@Alice", snapshotId: "s1" });
+  const found = await find({ tab, query: "@Alice" });
   if (!found.ok || !found.value[0]) throw new Error("missing account");
   return found.value[0].ref;
 }
@@ -33,4 +33,17 @@ it("a live read never returns the account name remembered from the last snapshot
   const ref = await accountRef({ tab });
   rename({ name: "@Bob" });
   expect(await readElement({ tab, ref, live: true })).toMatchObject({ ok: false, error: { message: "browser.stale_ref" } });
+});
+
+it("find reads only matching element facts, even when the page has unrelated fields", async () => {
+  const { tab } = accountTab();
+  const checked: string[] = [];
+  const locator = tab.page.locator;
+  tab.page.ariaSnapshot = async () => '- textbox "Other" [ref=e2]\n- button "@Alice" [ref=e1]';
+  tab.page.locator = (selector, options) => {
+    checked.push(selector);
+    return locator(selector, options);
+  };
+  expect(await find({ tab, query: "@Alice" })).toMatchObject({ ok: true, value: [{ name: "@Alice" }] });
+  expect(checked).toEqual(["aria-ref=e1"]);
 });

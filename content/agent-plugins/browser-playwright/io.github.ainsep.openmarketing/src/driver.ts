@@ -10,6 +10,9 @@ import { find, holds, locate, readElement, snapshot } from "./snapshot.js";
 import { captureCredential } from "./credential-capture.js";
 
 const navigationTimeoutMs = 30_000;
+const screenshotTimeoutMs = 5_000;
+const scrollTimeoutMs = 2_000;
+const waitPollMs = 100;
 
 /** Every mandatory item works (S0 spike checks 1–8); no optional extras in v1. Uploads take OM media as local files;
  * downloads land in OM's folder on this computer. */
@@ -126,19 +129,23 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
   }
 
   async function screenshot(input: { tab: TabState; request: Extract<BrowserLookRequest, { op: "screenshot" }> }): Promise<Outcome<BrowserLookResult>> {
+    const { tab, request } = input;
+    const generation = tab.generation;
+    const resolved = await Promise.all(request.mask.map(ref => locate({ tab, ref })));
     const masks = [];
-    for (const ref of input.request.mask) {
-      const found = await locate({ tab: input.tab, ref });
+    for (const found of resolved) {
       if (!found.ok) return found; // a mask that cannot be placed fails closed
       masks.push(found.value.locator);
     }
-    const options = { type: "png" as const, mask: masks, maskColor: "#000000", timeout: 15_000 };
+    const options = { type: "png" as const, mask: masks, maskColor: "#000000", timeout: screenshotTimeoutMs };
     let bytes: Buffer;
-    if (input.request.ref) {
-      const target = await locate({ tab: input.tab, ref: input.request.ref });
+    if (request.ref) {
+      const target = await locate({ tab, ref: request.ref });
       if (!target.ok) return target;
       bytes = await target.value.locator.screenshot(options);
-    } else bytes = await input.tab.page.screenshot({ ...options, fullPage: input.request.fullPage });
+    } else bytes = await tab.page.screenshot({ ...options, fullPage: request.fullPage });
+    // Mask refs belong to the page that was inspected, so a concurrent navigation invalidates the image.
+    if (tab.generation !== generation) return browserRefusal({ reason: "stale_ref", detail: "The page changed during capture. Take a fresh snapshot." });
     return ok({ value: { op: "screenshot", image: { mime: "image/png", bytes: new Uint8Array(bytes) }, screenshotId: "shot-" + input.tab.tabId + "-" + input.tab.generation } });
   }
 
@@ -148,7 +155,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
       const result = await holds({ tab: input.tab, condition: input.request.until });
       if (!result.ok) return result;
       if (result.value || Date.now() >= deadline) return ok({ value: { op: "wait", passed: result.value } });
-      await delay({ ms: 100 });
+      await delay({ ms: Math.min(waitPollMs, Math.max(0, deadline - Date.now())) });
     }
   }
 
@@ -159,17 +166,22 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
     if (!ref) { await input.tab.page.mouse.wheel(dx, dy); return ok({ value: { op: "scroll" } }); }
     const found = await locate({ tab: input.tab, ref });
     if (!found.ok) return found;
-    await found.value.locator.evaluate((element, delta) => element.scrollBy(delta.dx, delta.dy), { dx, dy });
+    await found.value.locator.evaluate((element, delta) => element.scrollBy(delta.dx, delta.dy), { dx, dy }, { timeout: scrollTimeoutMs });
     return ok({ value: { op: "scroll" } });
+  }
+
+  function lookRefusal({ tab }: { tab: TabState }): Outcome<never> | undefined {
+    if (tab.protected) return browserRefusal({ reason: "sensitive_field", detail: "use secure capture or handoff on this tab" });
+    if (tab.dialog) return browserRefusal({ reason: "dialog_open", detail: "A dialog is holding this tab. Handle the dialog before looking again." });
   }
 
   async function lookAt(input: { tab: TabState; request: BrowserLookRequest & { live?: true } }): Promise<Outcome<BrowserLookResult>> {
     const { tab, request } = input;
-    if (tab.protected) return browserRefusal({ reason: "sensitive_field", detail: "use secure capture or handoff on this tab" });
-    const snapshotId = "s" + ++snapshots;
+    const refusal = lookRefusal({ tab });
+    if (refusal) return refusal;
     switch (request.op) {
-      case "snapshot": { const taken = await snapshot({ tab, includeText: request.includeText, snapshotId }); return taken.ok ? ok({ value: { op: "snapshot", snapshot: taken.value } }) : taken; }
-      case "find": { const found = await find({ tab, query: request.query, role: request.role, snapshotId }); return found.ok ? ok({ value: { op: "find", matches: found.value } }) : found; }
+      case "snapshot": { const taken = await snapshot({ tab, includeText: request.includeText, snapshotId: "s" + ++snapshots }); return taken.ok ? ok({ value: { op: "snapshot", snapshot: taken.value } }) : taken; }
+      case "find": { const found = await find({ tab, query: request.query, role: request.role }); return found.ok ? ok({ value: { op: "find", matches: found.value } }) : found; }
       case "element": { const element = await readElement({ tab, ref: request.ref, live: request.live }); return element.ok ? ok({ value: { op: "element", element: element.value } }) : element; }
       case "screenshot": return screenshot({ tab, request });
       case "wait": return wait({ tab, request });

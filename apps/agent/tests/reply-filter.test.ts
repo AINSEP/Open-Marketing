@@ -1,0 +1,17 @@
+import { expect, it } from 'vitest';
+import { createReplyFilter } from '../src/runtime/reply-filter.js';
+
+it('drops split local paths and raw tool calls but preserves fenced examples and Media links', () => {
+ const filter = createReplyFilter({ tools: ['another_tool'] });
+ const code = '```text\nvisualize{"path":"~/example.png"}\n```';
+ const chunks = ['Preview: vis', 'ualize{"path":"file:///ex', 'ample.png","nested":{"test":"}"}}\n',
+  'om_browser_', 'look{"tabId":"sample"}', 'Wrote /Us', 'ers/example/result.png\n[Saved file](/api/media/item/content)\n', code.slice(0, 2), code.slice(2)];
+ const result = chunks.map(text => filter.push({ text })).join('') + filter.flush();
+ expect(result).toBe('Preview: \nWrote \n[Saved file](/api/media/item/content)\n' + code);
+});
+
+it('keeps website addresses that look like folders', () => {
+ const filter = createReplyFilter({ tools: [] });
+ const report = 'Top pages: /home/pricing had 40 visits, /users/list had 12 and /root/about had 3.';
+ expect(filter.push({ text: report }) + filter.flush()).toBe(report);
+});
