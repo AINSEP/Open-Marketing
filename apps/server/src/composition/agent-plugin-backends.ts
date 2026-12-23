@@ -3,7 +3,7 @@ import { campaignDeployments, campaignJobPayloadSchema, campaignStopTargets, dep
 export { countAddonJobs, latestDeploymentReceipt, savedDeploymentReferences } from './plugin-job-store.js';
 export type { CampaignDeploymentSummary, CampaignStopTarget } from './plugin-job-store.js';
 import type { WorkTrace } from './work-trace.js';
-import { capabilityDescriptions } from './capability-descriptions.js';
+import { capabilityDescriptions, providedDescription } from './capability-descriptions.js';
 import { cooldownRefusal, type createEgressLane, type EgressAttempt } from './egress-lane.js';
 /** Installed vendor namespaces contribute to the ONE catalog. Vendor codecs stay in their packages. */
 import { createHash } from 'node:crypto';
@@ -479,7 +479,7 @@ function capabilityContributions(required: { module: Namespace; state: AgentPlug
         if (!effects.ok || !catalog.input) throw new Error('Capability unavailable');
         const written = capabilityDescriptions[capability.capabilityId];
         const schema = z.toJSONSchema(catalog.input, { io: 'input' });
-        return { capability, ownerOnly: assistantWriteCapabilities.has(capability.capabilityId) ? true as const : undefined, name: capability.capabilityId, description: written?.description ?? 'Plugin capability ' + capability.capabilityId,
+        return { capability, ownerOnly: assistantWriteCapabilities.has(capability.capabilityId) ? true as const : undefined, name: capability.capabilityId, description: written ? providedDescription({ description: written.description, pluginId: required.pluginId, capabilityId: capability.capabilityId }) : 'Plugin capability ' + capability.capabilityId,
             effects: effects.value, inputSchema: written ? { ...schema, description: written.arguments } : schema,
             parse: input => parseBoundary<unknown>({ schema: catalog.input!, input: input.input }) };
     });

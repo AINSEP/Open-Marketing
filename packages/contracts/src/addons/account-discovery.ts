@@ -31,7 +31,7 @@ Arguments: ${argumentsText}
 Returns: accounts with accountId and label, and hasMore. Link the chosen one with om_account_bind.
 Side effects: None; read-only.
 Fails when: The connection is missing or rejected, or ${platform} cannot be reached.`,
-    inputSchema: accountDiscoveryInputSchema,
+    inputSchema: accountDiscoveryInputSchema.describe(argumentsText),
     effects: ["read" as const],
     capabilityId: "accounts.discover.v1",
     connectionOnly: true as const,

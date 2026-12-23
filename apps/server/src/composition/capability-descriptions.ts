@@ -14,4 +14,15 @@ Use when: You need the submissions of a known lead form.
 Returns: One page of submissions and a cursor when more remain.
 Side effects: None; read-only.
 Fails when: Reading answers is refused for lack of lead access (forbidden), or the submission page cannot be read (unavailable).` },
+    'ad.choices.list.v1': { arguments: 'Which list to read from the bound ad account: audience or campaign.',
+        description: `List the audiences or campaigns of a connected ad account by name.
+Use when: You need the ID of an audience or campaign the person named, or want to offer them the choices.
+Returns: Items with an ID and a name, and hasMore when the account has more than are listed.
+Side effects: None; read-only.
+Fails when: Reading the list is refused (forbidden), or the ad platform cannot be reached (unavailable).` },
 };
+
+/** Several plugins share one wording, so each description ends by naming its own plugin and capability. */
+export function providedDescription(required: { description: string; pluginId: string; capabilityId: CapabilityId }): string {
+    return `${required.description}\nProvided by the ${required.pluginId} plugin as ${required.capabilityId}.`;
+}
