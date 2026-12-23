@@ -98,7 +98,7 @@ async function pdfApi() {
     ]);
     const run = async <T>({ input, work }: { input: PdfBytes;
         work(viewer: Extract<Awaited<ReturnType<typeof openPdfViewer>>, { kind: 'ok' }>['value']): Promise<T> }): Promise<PdfResult<T>> => {
-        const opened = await openPdfViewer(input).catch(tooLarge);
+        const opened = await openPdfViewer(input).catch((error: unknown) => tooLarge({ error }));
         if (opened.kind !== 'ok') return { kind: 'error', message: opened.message };
         try {
             return { kind: 'ok', value: await work(opened.value) };
@@ -125,7 +125,7 @@ async function pdfApi() {
 }
 
 /** The viewer throws for a file over its size limit. The owner is told why in plain words. */
-function tooLarge(error: unknown) {
+function tooLarge({ error }: { error: unknown }) {
     if (!(error instanceof Error && 'code' in error && error.code === 'too_large')) throw error;
     return { kind: 'unsupported', message: 'This PDF is larger than 64 MB, which is too large to read or search.' } as const;
 }
