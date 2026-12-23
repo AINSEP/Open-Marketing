@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 import { realpath } from 'node:fs/promises';
 import { readPluginPackageFiles } from '@jini-ai/plugins/host/node';
 import { createPackageInspection, type PackageDirectory } from '../addon-package-files.js';
@@ -339,7 +340,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 const summary = isBuiltIn(row) ? { ...row, builtIn: true } : row;
                 if (row.kind !== 'agent-plugin') return summary;
                 const display = await catalogDisplays.read({ key: JSON.stringify([row.id, row.revision]),
-                    build: () => agentCatalogDisplay({ pluginId: row.id, catalog: row }) }).catch(() => undefined);
+                    build: () => agentCatalogDisplay({ pluginId: row.id, catalog: row }) }).catch(error =>
+                    observeFailureCause({ observer: required.observer, context: input.context, operation: 'addons.catalog.package', error }));
                 const catalogFailure = await readCatalogFailure({ context: input.context, row, display: Boolean(display) });
                 return { ...summary, hasCredentialCards: display?.hasCredentialCards ?? false,
                     ...(catalogFailure ? { catalogFailed: true as const, catalogFailure } : {}),
@@ -581,7 +583,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 const bytes = await credentialFile({ plugin: input.plugin, path: 'skills/' + name + '/SKILL.md', maxBytes: 65536 });
                 const metadata = validateSkillMarkdown({ markdown: Buffer.from(bytes).toString('utf8'), yamlReader: required.yamlReader });
                 return [[name, metadata.description.slice(0, 4096)] as const];
-            } catch { return []; }
+            } catch (error) {
+                observeFailureCause({ observer: required.observer, context: required.context, operation: 'addons.catalog.skill-description', error });
+                return [];
+            }
         }));
         return Object.fromEntries(rows.flat());
     }
@@ -925,7 +930,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const { addon, plugin } = input;
         const { context } = required;
         const activation = await lifecycle.resolveAgentPluginActivation({ workspaceRoot: world.root, pluginId: addon.id });
-        const connections = plugin && await installedRoster({ plugin }).catch(() => undefined);
+        const connections = plugin && await installedRoster({ plugin }).catch(error =>
+            observeFailureCause({ observer: required.observer, context, operation: 'addons.restore.tool-roster', error }));
         if (!connections || activation.verdict === 'undetermined') {
             await quarantineAgent({ addon });
             return;

@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 import { campaignDeployments, campaignJobPayloadSchema, campaignStopTargets, deploymentReferencesSchema, history, jobEvidence,
     latestDeploymentReceipt, pluginJobBoundary, savedCampaignEvidence, savedDeploymentReferences } from './plugin-job-store.js';
 export { countAddonJobs, latestDeploymentReceipt, savedDeploymentReferences } from './plugin-job-store.js';
@@ -286,7 +287,10 @@ async function messageExecution(required: { dependencies: Dependencies; context:
         const channel = z.string().regex(/^[a-z][a-z0-9_-]*$/).safeParse(execution.module.messageChannel);
         if (!channel.success || typeof execution.module.sendMessage !== 'function') return undefined;
         return { ...execution, messageChannel: channel.data };
-    } catch { return undefined; }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'message.publisher.load', error });
+        return undefined;
+    }
 }
 
 const messageTargetSchema = z.strictObject({ pluginId: idSchema.describe('Messaging plugin ID from the connections list.'), connectionId: idSchema.describe('Saved messaging connection identifier.'), accountId: idSchema.describe('Account ID bound to that messaging connection.') });
