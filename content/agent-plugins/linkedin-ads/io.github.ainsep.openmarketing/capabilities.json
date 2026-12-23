@@ -58,7 +58,7 @@
       "capabilityId": "campaign.stop-only.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "f71c6893c73f6845202b18560988acdcfc4306fce08dd8f70ae98345c380bf24",
+      "schemaFingerprint": "790c77940013472d7cdf56f48cc726db293dab6ca7131a59dabb4231a93d9c62",
       "admitted": true,
       "effects": [
         "halt_stop"

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createTools } from "../src/transport.js";
+import { createTools } from "../src/tools.js";
 
 const scope = { ownerId: "owner", workspaceId: "workspace" };
 const context = { scope, principal: { kind: "owner" as const, ownerId: "owner" }, traceId: "trace", correlationId: "correlation" };
