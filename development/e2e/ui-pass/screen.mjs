@@ -40,10 +40,21 @@ async function settle({ page, holding }) {
   await page.waitForTimeout(holding ? 1_500 : 600);
 }
 
-function arrived({ page, route }) {
-  if (!route) return true;
-  const hash = decodeURIComponent(new URL(page.url()).hash.slice(1)).split('?')[0];
-  return [route, aliases[route]].includes(hash);
+const bare = ({ route }) => route.replace(/^\//, '');
+
+/** Studio rewrites '#/audience' to the path '/audience', so the screen is the fragment if one is left, else the path.
+ * Query values are dropped, so a failure message can carry the result. */
+function shownRoute({ page }) {
+  const { pathname, hash } = new URL(page.url());
+  return bare({ route: decodeURIComponent(hash.length > 1 ? hash.slice(1) : pathname).split('?')[0] });
+}
+
+function checkArrived({ page, route }) {
+  if (!route) return;
+  const expected = [route, aliases[route]].filter(Boolean).map(name => bare({ route: name }));
+  const actual = shownRoute({ page });
+  if (!expected.includes(actual))
+    throw new Error('Address changed to another screen: expected /' + expected[0] + ', saw /' + actual);
 }
 
 const mainText = ({ page }) => page.locator('main').first().innerText();
@@ -87,7 +98,7 @@ async function loadUnit({ session, unit }) {
   await visit({ session, hash: unit.hash });
   if (transient({ state: unit.state })) await page.reload();
   await settle({ page, holding: unit.state === 'loading' });
-  if (!arrived({ page, route: unit.route })) throw new Error('Address changed to another screen');
+  checkArrived({ page, route: unit.route });
 }
 
 function screenFile({ session, unit, view }) {
