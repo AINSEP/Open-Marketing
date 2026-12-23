@@ -23,6 +23,10 @@ of an outbound call, never its host.
 An assistant run records its provider, model, retries, waiting times and the token counts the provider reported, and each
 tool call records the tool's name. A count nobody reported is left out. An export gets these too.
 
+A model's request for a tool that is refused before the tool starts (wrong input, not allowed, a failed check) is
+recorded as a failed tool call with its error code. An approval card that is waiting or declined shows as the approval
+step only.
+
 A call to a tool name that does not exist is recorded as a failed tool call under that name, masked and cut to 96
 characters. A name is recorded once a minute, and at most twenty names a minute.
 

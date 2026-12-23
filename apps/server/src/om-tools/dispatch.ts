@@ -17,7 +17,7 @@ import { createToolApproval } from './approval.js';
 import { traceStep, type WorkTrace } from '../composition/work-trace.js';
 import { createOperationLifecycle } from './operation-lifecycle.js';
 import { observeOperationFailure } from './operation-observation.js';
-import { createUnknownToolRecord } from './unknown-tool.js';
+import { createRefusedToolRecord, createUnknownToolRecord } from './tool-refusals.js';
 
 type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal };
 
@@ -44,7 +44,7 @@ export function createOmTools(required: Dependencies): OmTools {
         store: required.store, confirmations: required.confirmations, clock: required.clock, observer: required.observer,
         authorize: input => required.authorize(input), admitted,
     });
-    const { checkPreflight, invoke, prepareFinancial } = createToolInvocation({
+    const { checkPreflight, invoke, invoked, prepareFinancial } = createToolInvocation({
         admitted, beginDispatch, interrupt, operationSignal, persist, observer: required.observer, trace: required.trace, toolFaults: required.toolFaults,
     });
     const { useRetainedGrant, present, answer } = createToolApproval({ clock: required.clock,
@@ -56,6 +56,7 @@ export function createOmTools(required: Dependencies): OmTools {
         },
     });
     const unknownTool = createUnknownToolRecord({ clock: required.clock, trace: required.trace });
+    const refusedTool = createRefusedToolRecord({ trace: required.trace });
     let disposed = false;
     const active = new Set<Promise<unknown>>();
     const boundary = <T>(input: { context: CallContext; operation: string; run(): Promise<Outcome<T>> }) => {
@@ -88,6 +89,14 @@ export function createOmTools(required: Dependencies): OmTools {
         const operation = stored && sameRun({ ...input, operation: stored }) ? stored : undefined;
         const receipt = delegatedReceipt({ ...input, result, operation });
         if (receipt) input.onReceipt(receipt);
+        return result;
+    }
+    /** A request from a model that fails before its tool starts has no other row. */
+    async function modelDispatch(input: Parameters<OmTools['dispatch']>[0]): Promise<Outcome<ToolResult>> {
+        const result = await boundary({ ...input, operation: 'om.tools.dispatch', run: () => executeWithReceipt(input) });
+        if (result.ok) return result;
+        const operation = operations.get(operationKey({ ...input, operationId: input.call.operationId }));
+        if (!operation || !invoked({ operation })) refusedTool({ context: input.context, name: input.call.name, code: result.error.code });
         return result;
     }
     async function execute(input: Parameters<OmTools['dispatch']>[0]): Promise<Outcome<ToolResult>> {
@@ -223,8 +232,7 @@ export function createOmTools(required: Dependencies): OmTools {
             const definitions = result.value.filter(tool => !names || names.includes(tool.name));
             return listOmTools({ ...input, definitions, clock: required.clock });
         } }),
-        model: createOmCommandBinding({ catalog, unknownTool, dispatch: input =>
-            boundary({ ...input, operation: 'om.tools.dispatch', run: () => executeWithReceipt(input) }) }),
+        model: createOmCommandBinding({ catalog, unknownTool, refusedTool, dispatch: modelDispatch }),
         describe: input => boundary({ ...input, operation: 'om.tools.describe', run: async () => {
             const result = await catalog(input);
             if (!result.ok) return result;
