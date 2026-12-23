@@ -91,7 +91,7 @@ it.each([...themeIds, "accents"])("keeps %s scoped, token-only and within the CS
   }
 });
 it("imports every built-in theme and its shared tokens once, with accents last", () => {
-  expect(readCss({ name: "index" }).trim().split("\n")).toEqual(["modernist", ...themeIds, "palette-defaults", "graphite", "daybreak", "accents"].map(id => `@import "./${id}.css";`));
+  expect(readCss({ name: "index" }).trim().split("\n")).toEqual(["jini-tokens", "modernist", ...themeIds, "palette-defaults", "graphite", "daybreak", "accents"].map(id => `@import "./${id}.css";`));
 });
 it.each(states)("ships material roles and AA pairs for $id/$scheme", state => {
   const authored = palette(state);
