@@ -33,10 +33,10 @@ export function pausedAds({ creativeDigest }) {
       const entity = /^\/(\d+)$/.exec(path)?.[1];
       if (authorized && entity) return updateStatus({ body, entity, entities });
       const collection = collections.exec(path)?.[1];
-      if (!authorized || !collection) return { code: 405 };
-      // Like the real API, a validate-only campaign call checks the fields and creates nothing.
+      // Like the real API, a validate-only campaign call checks the fields and creates nothing, so it needs no card.
       if (collection === 'campaigns' && decode({ body }).execution_options?.includes('validate_only'))
         return { code: 200, value: { success: true }, checked: true };
+      if (!authorized || !collection) return { code: 405 };
       const id = names[collection];
       if (entities.has(id)) return { code: 409 };
       if (collection === 'adimages') {

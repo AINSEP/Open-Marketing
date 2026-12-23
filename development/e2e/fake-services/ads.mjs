@@ -1,6 +1,14 @@
 const account = { id: 'act_123', account_id: '123', name: 'Fixture Ads', currency: 'USD', timezone_name: 'UTC' };
 const shop = { ...account, id: 'act_456', account_id: '456', name: 'Fixture Shop' };
 const page = { id: '456', instagram_business_account: { id: '789' } };
+// One owned page with one lead form and one consented submission. The page token is synthetic.
+const leadFormReads = {
+  '/me/accounts': { data: [{ ...page, name: 'Fixture Page', access_token: 'EAAFixtureOnlyPageToken0123456789' }] },
+  '/456/leadgen_forms': { data: [{ id: '900', name: 'Fixture sign-up form', status: 'ACTIVE' }] },
+  '/900/leads': { data: [{ id: '906', created_time: '2026-01-05T10:00:00+0000',
+    field_data: [{ name: 'full_name', values: ['Fixture Lead'] }, { name: 'email', values: ['lead@example.invalid'] }],
+    custom_disclaimer_responses: [{ is_checked: '1' }] }] },
+};
 
 function insights({ selection, day }) {
   const isShop = selection === shop;
@@ -20,6 +28,7 @@ export function graph({ path, dates, url, dual, deployment, attribution }) {
     '/act_123/ads': { data: [] },
     '/act_123/insights': readInsights({ selection: account, days: deployment ? [dates.lastWeekDay] : [dates.day], url, deployment }),
   };
+  if (deployment) Object.assign(reads, leadFormReads);
   if (attribution) Object.assign(reads, {
     '/act_123/adsets': { data: [{ id: '204', account_id: '123', campaign_id: '201', promoted_object: { pixel_id: '205' } }] },
     '/act_123/adspixels': { data: [{ id: '205', code: '<!-- Fixture tracking tag, no third-party script -->' }] },
