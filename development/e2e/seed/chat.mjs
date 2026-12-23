@@ -21,11 +21,21 @@ async function send({ page, prompt }) {
   const fresh = page.getByRole('button', { name: /^New (chat|conversation)$/i }).first();
   if (await fresh.isVisible()) await fresh.click();
   await page.locator('[data-agent-label="Message draft"]').fill(prompt);
-  const posted = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/runs',
-    { timeout: 20_000 });
-  const [request] = await Promise.all([posted, page.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 20_000 })]);
-  // A first message carries no conversation yet; the server makes one and names it in the receipt.
-  const { value, error } = await (await request.response()).json();
+  // Chrome can drop a response body before it is read, so take the receipt on its way through.
+  let receipt;
+  const keep = async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const response = await route.fetch();
+    receipt = await response.json();
+    await route.fulfill({ response });
+  };
+  await page.route('**/api/runs', keep);
+  try {
+    const answered = page.waitForResponse(response => response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === '/api/runs', { timeout: 20_000 });
+    await Promise.all([answered, page.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 20_000 })]);
+  } finally { await page.unroute('**/api/runs', keep); }
+  const { value, error } = receipt;
   if (!value) throw new Error('Run did not start: ' + JSON.stringify(error).slice(0, 200));
   return value;
 }
@@ -51,7 +61,9 @@ function expire({ ctx, cardId }) {
 async function runTail({ api, runId }) {
   try {
     const { status, events } = await api({ path: '/api/runs/' + encodeURIComponent(runId) + '/events?after=0' });
-    return status + ' ' + JSON.stringify(events).slice(-180);
+    // Which steps ran, then the last thing said or returned before the run ended.
+    const last = events.findLast(({ kind }) => kind !== 'ended');
+    return status + ' [' + events.map(({ kind }) => kind).join(' ') + '] ' + JSON.stringify(last?.payload ?? '').slice(0, 160);
   } catch (error) { return error.message.slice(0, 180); }
 }
 
@@ -68,7 +80,7 @@ async function cardRun({ run, api, ctx, answer, tool }) {
   const known = new Set(cardIds({ ctx }));
   const { conversationId, runId } = await send({ page: ctx.page, prompt: run.prompt });
   const cardId = await newCard({ page: ctx.page, ctx, known });
-  if (!cardId) throw new Error('No approval card appeared: ' + await runTail({ api, runId }));
+  if (!cardId) throw new Error('No approval card for "' + run.prompt + '": ' + await runTail({ api, runId }));
   if (run.after === 'cancel') await answer({ cardId, choice: 'cancel' });
   if (run.after === 'expire') expire({ ctx, cardId });
   await ctx.page.waitForTimeout(2_000);

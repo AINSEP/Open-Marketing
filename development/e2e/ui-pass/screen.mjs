@@ -8,6 +8,9 @@ const draft = '[data-agent-label="Message draft"]';
 // Same key as Studio's dock-open hook.
 const dockKey = 'om.chat-dock.v1';
 const busy = /^(?:Loading|Checking)(?: (?:your |the )?.+)?(?:…|\.{3})?$/i;
+// Jini's spinners, and any region that says it is still working.
+const spinners = '.jini-loading-spinner, [data-jini-part$=".spinner"], [aria-busy="true"]';
+const loadingMs = 15_000;
 const aliases = { '/addons/integrations': '/addons/agent-plugins', plugins: '/addons/plugins' };
 
 const visit = ({ session, hash }) => session.page.goto(session.origin + '/#' + hash);
@@ -33,11 +36,30 @@ async function setDock({ page, open }) {
   return page.locator(draft).waitFor({ state: open ? 'visible' : 'hidden', timeout: 10_000 }).then(() => true, () => false);
 }
 
+/** A detached frame has nothing left to wait for. */
+async function stillLoading({ frame }) {
+  const count = locator => locator.filter({ visible: true }).count().catch(() => 0);
+  return await count(frame.locator(spinners)) + await count(frame.getByText(busy)) > 0;
+}
+
+/** The page and its embedded frames; a screen still loading at the limit is not photographed as a normal one. */
+async function waitLoaded({ page }) {
+  const until = Date.now() + loadingMs;
+  for (;;) {
+    const loading = await Promise.all(page.frames().map(frame => stillLoading({ frame })));
+    if (!loading.includes(true)) return;
+    if (Date.now() >= until) throw new Error('still loading after ' + loadingMs / 1_000 + ' seconds');
+    await page.waitForTimeout(250);
+  }
+}
+
 async function settle({ page, holding }) {
   await page.locator('main').first().waitFor({ timeout: 15_000 });
-  if (!holding) await page.getByText(busy).filter({ visible: true }).first().waitFor({ state: 'hidden', timeout: 15_000 });
+  if (!holding) await waitLoaded({ page });
   await page.evaluate(() => document.fonts.ready.then(() => true));
   await page.waitForTimeout(holding ? 1_500 : 600);
+  // A spinner can start after the first pause, once the screen's own code has loaded.
+  if (!holding) await waitLoaded({ page });
 }
 
 const bare = ({ route }) => route.replace(/^\//, '');
