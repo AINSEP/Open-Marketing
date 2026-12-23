@@ -12,6 +12,7 @@ export const inputSchema = z.strictObject({ kind: kindSchema, raw: z.string().mi
 export const subjectSchema = z.strictObject({ scope: scopeSchema, subjectId: idSchema, createdAt: epochSchema, creationOrder: epochSchema, mergedInto: idSchema.nullable(), timezone: timezoneSchema.optional(), lineage: z.array(z.strictObject({ sourceSubjectId: idSchema, targetSubjectId: idSchema, mergedAt: epochSchema })).max(1000) });
 export const identifierSchema = z.strictObject({ identifierId: idSchema, subjectId: idSchema, kind: kindSchema, normalizedValue: z.string().min(1).max(2048), normalizationVersion: z.literal("v1"), identifierDigest: digestSchema, keyVersion: idSchema });
 export const storedIdentifiersSchema = z.array(identifierSchema).max(1000);
+export const retainedDigestsSchema = z.array(identifierSchema.pick({ kind: true, identifierDigest: true, keyVersion: true })).max(1000);
 export const upsertSchema = z.strictObject({ context: callContextSchema, identifiers: z.array(inputSchema).min(1).max(20), timezone: timezoneSchema.optional() });
 export const repoUpsertSchema = z.strictObject({ context: callContextSchema, subject: subjectSchema, identifiers: z.array(identifierSchema).max(20), retire: z.strictObject({ kind: z.enum(["email", "phone"]), digests: z.array(digestSchema).min(1).max(20) }).optional() }).refine(input => input.retire ? distinctReplacement(input) : input.identifiers.length > 0);
 

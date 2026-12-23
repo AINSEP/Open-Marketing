@@ -2,8 +2,8 @@ import { z } from "zod";
 import { epochSchema, idSchema, parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, Outcome, ServiceContext, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { ContactRepoPort } from "./ports.js";
-import type { Identifier, Subject, SubjectPage } from "./types.js";
-import { boundary, canonicalPair, failure, findSchema, getSchema, identifierSchema, listSchema, mergeSchema, purgeSchema, stableKind, storedIdentifiersSchema, subjectSchema, timezoneSchema, validateWrite } from "./rules.js";
+import type { Identifier, RetainedDigest, Subject, SubjectPage } from "./types.js";
+import { boundary, canonicalPair, failure, findSchema, getSchema, identifierSchema, listSchema, mergeSchema, purgeSchema, retainedDigestsSchema, stableKind, storedIdentifiersSchema, subjectSchema, timezoneSchema, validateWrite } from "./rules.js";
 
 type Context = CallContext | ServiceContext;
 type Loaded = { subject: Subject; erased: boolean };
@@ -52,6 +52,11 @@ export function createSqlContactRepo(required: { uow: UnitOfWork }): ContactRepo
       if (!parsed.ok) return parsed;
       return sqlCall({ uow: required.uow, work: async ({ session }) => readIdentifiers({ session, input: parsed.value }) }, options);
     },
+    async retainedDigests(input, options) {
+      const parsed = parseBoundary({ schema: getSchema, input });
+      if (!parsed.ok) return parsed;
+      return sqlCall({ uow: required.uow, work: async ({ session }) => readDigests({ session, input: parsed.value }) }, options);
+    },
     async purgeIdentifiers(input, options) {
       const parsed = parseBoundary({ schema: purgeSchema, input });
       if (!parsed.ok) return parsed;
@@ -88,6 +93,17 @@ async function readIdentifiers(required: { session: SqlSession; input: Parameter
   const identifiers = storedIdentifiersSchema.safeParse(rows.rows);
   if (!identifiers.success) return failure({ code: "unavailable", message: "Invalid stored identifiers" });
   return { ok: true, value: identifiers.data };
+}
+
+async function readDigests(required: { session: SqlSession; input: Parameters<ContactRepoPort["retainedDigests"]>[0] }): Promise<Outcome<readonly RetainedDigest[]>> {
+  const { session, input } = required;
+  const loaded = await loadRoot({ session, ...input });
+  if (!loaded.ok) return loaded;
+  if (!loaded.value) return failure({ code: "unavailable", message: "Subject not found" });
+  const rows = await session.query({ text: "SELECT kind, identifier_digest AS identifierDigest, key_version AS keyVersion FROM contact_identifier WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3 LIMIT 1001", values: [...scopeValues(input), loaded.value.subject.subjectId] });
+  const digests = retainedDigestsSchema.safeParse(rows.rows);
+  if (!digests.success) return failure({ code: "unavailable", message: "Invalid stored identifiers" });
+  return { ok: true, value: digests.data };
 }
 
 /** Driver errors are redacted outside the transaction, so partial writes roll back first. */

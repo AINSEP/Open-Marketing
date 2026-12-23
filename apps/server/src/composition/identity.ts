@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { idSchema, epochSchema } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, CampaignKey, ClockPort, IdPort, ObserverPort, Outcome, ServiceContext, UnitOfWork } from '@open-marketing/contracts';
-import { createContactService, createSqlContactRepo, destinationIdentifierHash } from '@open-marketing/contacts';
+import { createContactService, createSqlContactRepo, destinationIdentifierHash, identifierDigest, normalizeEmail, normalizePhoneE164 } from '@open-marketing/contacts';
 import { createPolicyService, createSqlPolicyRepo, type PolicyService, type SubjectPolicy } from '@open-marketing/policy';
 import { createSqlWebEventRepo, createWebEventService, landingPropertiesSchema, type ObservedCampaignPort, type Visit, type VisitTokenPort, type WebEventService } from '@open-marketing/web-events';
 import type { ConversionIdentifiersPort, AttributionTouchPort, MetricsRepoPort } from '@open-marketing/measure';
@@ -104,7 +104,14 @@ export function bindIdentity(required: { unit: UnitOfWork; clock: ClockPort; ids
         const result = await webEvents.touchesFor(input, options);
         return result.ok ? { ok: true, value: result.value.map(({ touchId, occurredAt, linkId, campaignId }) => ({ touchId, occurredAt, linkId, campaignId })) } : result;
     } };
-    return { contactsRepo, contacts: { ...contacts, merge: (request: Parameters<typeof contacts.merge>[0], options?: Parameters<typeof contacts.merge>[1]) => {
+    /** The digest contacts would store for this address, or undefined when it is not a valid one. */
+    function addressDigest({ kind, value, keyVersion }: { kind: 'email' | 'phone'; value: string; keyVersion: string }): string | undefined {
+        const normalized = kind === 'email' ? normalizeEmail({ raw: value }) : normalizePhoneE164({ raw: value });
+        if (!normalized.ok) return undefined;
+        const digest = identifierDigest({ kind, normalizedValue: normalized.value, key: required.digestKey, keyVersion });
+        return digest.ok ? digest.value : undefined;
+    }
+    return { addressDigest, contactsRepo, contacts: { ...contacts, merge: (request: Parameters<typeof contacts.merge>[0], options?: Parameters<typeof contacts.merge>[1]) => {
         const input = structuredClone(request);
         return 'query' in required.unit ? contacts.merge(input, options) : required.subjectLane.run({ context: input.context, subjectIds: [input.sourceSubjectId, input.targetSubjectId], work: () => contacts.merge(input, options) }, options);
     } }, policy, webRepo, webEvents, identifiers, touches,

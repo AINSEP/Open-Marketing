@@ -1,5 +1,5 @@
 import type { CallContext, CallOptions, Outcome, ServiceContext } from "@open-marketing/contracts";
-import type { Identifier, IdentifierKind, Subject, SubjectPage } from "./types.js";
+import type { Identifier, IdentifierKind, RetainedDigest, Subject, SubjectPage } from "./types.js";
 
 /** Atomic subject/identifier writes. Merges retain the earliest canonical identity and append lineage.
  * @example repo.findByDigest({ context, kind: "email", identifierDigest }) */
@@ -9,6 +9,9 @@ export interface ContactRepoPort {
   upsert(required: { context: CallContext; subject: Subject; identifiers: readonly Identifier[]; retire?: { kind: "email" | "phone"; digests: readonly string[] } }, optional?: CallOptions): Promise<Outcome<Subject>>;
   merge(required: { context: CallContext; sourceSubjectId: string; targetSubjectId: string; mergedAt: number }, optional?: CallOptions): Promise<Outcome<Subject>>;
   identifiersFor(required: { context: CallContext | ServiceContext; subjectId: string }, optional?: CallOptions): Promise<Outcome<readonly Identifier[]>>;
+  /** Digests of every address the person has had, retired and erased ones included.
+   * @example repo.retainedDigests({ context, subjectId }) */
+  retainedDigests(required: { context: CallContext | ServiceContext; subjectId: string }, optional?: CallOptions): Promise<Outcome<readonly RetainedDigest[]>>;
   /** Live canonical roots (not merged, not erased) by creation order; cursor is the last creationOrder.
    * @example repo.list({ context, page: { limit: 50 } }) */
   list(required: { context: CallContext; page: { limit: number; cursor?: string } }, optional?: CallOptions): Promise<Outcome<SubjectPage>>;

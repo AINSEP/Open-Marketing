@@ -70,7 +70,8 @@ export function bindPrivacy(required: {
         return result.ok ? { ok: true, value: { complete: true, removedCount: 0 } } : result;
     } });
     const policy = phaseParticipant({ id: 'policy', phase: 'plan', async run(input) {
-        const identifiers = await required.identity.contactsRepo.identifiersFor({ context: input.context, subjectId: input.subjectId });
+        // Retired addresses too: an erased person must not come back through an old one.
+        const identifiers = await required.identity.contactsRepo.retainedDigests({ context: input.context, subjectId: input.subjectId });
         return identifiers.ok ? { ok: true, value: { complete: true, removedCount: 0,
             retainedSuppression: identifiers.value.map(item => ({ identifierDigest: item.identifierDigest, keyVersion: item.keyVersion, purpose: '*', topic: '*', reason: 'erasure' })) } } : identifiers;
     } });
@@ -82,7 +83,7 @@ export function bindPrivacy(required: {
         const subjects = await subjectIds({ identity: required.identity, input });
         if (!subjects.ok) return subjects;
         const check = await eraseScheduledMentions({ context: input.context, subjectId: input.subjectId, subjectIds: subjects.value,
-            contacts: required.identity.contactsRepo, leads: leadsRepo, subjects: required.subjects, unit: required.unit }, optional);
+            contacts: required.identity.contactsRepo, leads: leadsRepo, subjects: required.subjects, unit: required.unit, addressDigest: required.identity.addressDigest }, optional);
         if (check === 'unchecked') unchecked.add(input.requestId); else unchecked.delete(input.requestId);
         return { ok: true, value: { complete: check === 'clear', removedCount: 0 } };
     } });

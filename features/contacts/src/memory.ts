@@ -1,7 +1,7 @@
 import { parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, Outcome, Scope, ServiceContext } from "@open-marketing/contracts";
 import type { ContactRepoPort } from "./ports.js";
-import type { Identifier, Subject, SubjectPage } from "./types.js";
+import type { Identifier, RetainedDigest, Subject, SubjectPage } from "./types.js";
 import { boundary, canonicalPair, failure, findSchema, getSchema, listSchema, mergeSchema, purgeSchema, scopeKey, stableKind, storedIdentifiersSchema, validateWrite } from "./rules.js";
 
 type StoredIdentifier = { scope: string; identifier: Identifier; retired?: boolean };
@@ -42,6 +42,7 @@ export function createMemoryContactRepo(_required: Record<string, never>): Conta
       if (!identifiers.success) return failure({ code: "unavailable", message: "Invalid stored identifiers" });
       return { ok: true, value: identifiers.data };
     } }, options); },
+    async retainedDigests(input, options) { return boundary({ work: async () => retainedDigests({ store, input }), }, options); },
     async purgeIdentifiers(input, options) { return boundary({ work: async () => purge({ store, input }), }, options); },
     async list(input, options) { return boundary({ work: async () => list({ store, input }) }, options); },
   };
@@ -61,6 +62,16 @@ function root(required: { store: Store; context: CallContext | ServiceContext; s
   if (seen.size >= 100) return failure({ code: "conflict", message: "Merge chain too long" });
   return { ok: true, value: structuredClone(current) };
 }
+function retainedDigests({ store, input }: { store: Store; input: Parameters<ContactRepoPort["retainedDigests"]>[0] }): Outcome<readonly RetainedDigest[]> {
+  const parsed = parseBoundary({ schema: getSchema, input });
+  if (!parsed.ok) return parsed;
+  const subject = root({ store, ...input });
+  if (!subject.ok) return subject;
+  if (!subject.value) return failure({ code: "unavailable", message: "Subject not found" });
+  const owned = ownedIdentifiers({ store, scope: input.context.scope, subjectId: subject.value.subjectId });
+  return { ok: true, value: owned.map(({ identifier: { kind, identifierDigest, keyVersion } }) => ({ kind, identifierDigest, keyVersion })) };
+}
+
 function ownedIdentifiers(required: { store: Store; scope: Scope; subjectId: string }): StoredIdentifier[] {
   const scope = scopeKey({ scope: required.scope });
   return [...required.store.identifiers.values()].filter(item => item.scope === scope && item.identifier.subjectId === required.subjectId);

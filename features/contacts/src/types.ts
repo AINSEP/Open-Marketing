@@ -4,6 +4,8 @@ import type { CallContext, CallOptions, Outcome, Scope, ServiceContext } from "@
 export type IdentifierKind = "email" | "phone" | "external_customer_id" | "fbclid" | "fbc" | "fbp" | "gclid" | "gbraid" | "wbraid";
 /** Raw input exists only at the contacts boundary; ledgers/outboxes carry IDs and digests. */
 export interface IdentifierInput { readonly kind: IdentifierKind; readonly raw: string }
+/** What outlives an address: its keyed digest, after retirement or erasure too. */
+export type RetainedDigest = Pick<Identifier, "kind" | "identifierDigest" | "keyVersion">;
 /** Contacts alone persists normalized identifiers. Local HMAC is separate from destination SHA-256. */
 export interface Identifier {
   readonly identifierId: string;
