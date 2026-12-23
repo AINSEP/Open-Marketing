@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { CallContext, RunEvent } from '@open-marketing/contracts';
+import { toolFailureDetailSchema, type CallContext, type RunEvent } from '@open-marketing/contracts';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { openRoutines } from '../src/composition/routines.js';
 import { bundledScheduler } from '../src/composition/serve.js';
@@ -190,6 +190,17 @@ it.each(['agentId', 'model', 'skillId'])('refuses a schedule that sets %s, which
         job: { kind: 'agent-run', input: { prompt: 'Check', notifyWhen: 'always', [field]: 'other' } } };
     expect(await create.invoke({ context, input })).toMatchObject({ ok: false,
         error: { code: 'invalid_input', message: expect.stringContaining('job.input.' + field + ' is not supported') } });
+    await routines.stop({});
+});
+
+it('words a refused stop so the assistant and the owner are told why', async () => {
+    const routines = await open();
+    const { saved } = await call({ routines, name: 'om_scheduler_create', input: { remind: { text: 'Send the invoice', at: '2030-01-04T08:15:00Z' } } });
+    if (!routines.tools.ok) throw new Error(routines.tools.error.message);
+    const cancel = routines.tools.value.find(tool => tool.name === 'om_scheduler_cancel')!;
+    const result = await cancel.invoke({ context, input: { id: saved.id, runId: 'no-such-run' } });
+    expect(result).toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('ROUTINE_RUN_NOT_ACTIVE') } });
+    expect(toolFailureDetailSchema.safeParse(result.ok ? '' : result.error.message).success).toBe(true);
     await routines.stop({});
 });
 

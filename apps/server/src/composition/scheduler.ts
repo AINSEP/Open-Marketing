@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { listRoutineOccurrences, type createRoutineCommands, type Routine, type RoutineJobHandler, type RoutineService } from '@jini-ai/daemon';
-import { toolDescriptorSchema, type AppError, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { schedulerRefusalDetail, toolDescriptorSchema, type AppError, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { serviceDefinition } from '../om-tools/service-definition.js';
 import { fitsToolOutput } from '../om-tool-schema.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
@@ -80,14 +80,19 @@ function howOften({ saved, now }: { saved: unknown; now: number }): string {
     return ' Also say how often it runs and that this means ' + rate + ' on their AI account.';
 }
 
+/** The assistant and the owner only see failure text that carries a declared marker; without it the reason is replaced. */
+function schedulerRefusal({ message, code = 'invalid_input' }: { message: string; code?: AppError['code'] }): Outcome<never> {
+    return localFailure({ code, message: (schedulerRefusalDetail + ' ' + message).replace(/\s+/g, ' ').slice(0, 1000) });
+}
+
 /** Map a plugin result to an Outcome. The plugin's refusal messages say what to fix, so they pass through.
  * @complexity O(result bytes). */
 function toOutcome(required: { entry: ToolEntry; result: unknown; now: number }): Outcome<unknown> {
     const refused = z.object({ error: z.string().max(64), message: z.string() }).safeParse(required.result);
-    if (refused.success) return localFailure({ code: codes[refused.data.error] ?? 'invalid_input', message: refused.data.message.slice(0, 500) + ' (' + refused.data.error + ')' });
+    if (refused.success) return schedulerRefusal({ code: codes[refused.data.error], message: refused.data.message.slice(0, 500) + ' (' + refused.data.error + ')' });
     const value = confirmingTools.has(required.entry.name)
         ? { saved: required.result, tellOwner: confirmToOwner + howOften({ saved: required.result, now: required.now }) } : required.result;
-    if (!fitsToolOutput({ value })) return localFailure({ code: 'invalid_input', message: 'The schedule list or history is too long. Ask for one schedule by id, or use offset and limit.' });
+    if (!fitsToolOutput({ value })) return schedulerRefusal({ message: 'The schedule list or history is too long. Ask for one schedule by id, or use offset and limit.' });
     return { ok: true, value };
 }
 
@@ -104,9 +109,9 @@ export function bindSchedulerTools(required: { plugin: SchedulerPlugin; port(inp
         .withWorkspace({ scheduler: required.port(input), timeZone: required.timeZone, now: required.now });
     const call = async (input: CallInput) => {
         const unsupported = unsupportedRunField({ value: input.value });
-        if (unsupported) return localFailure({ code: 'invalid_input', message: unsupported });
+        if (unsupported) return schedulerRefusal({ message: unsupported });
         if (required.isScheduledRun?.({ runId: input.context.runId }) && startsMoreRuns(input))
-            return localFailure({ code: 'forbidden', message: refusedInScheduledRun });
+            return schedulerRefusal({ code: 'forbidden', message: refusedInScheduledRun });
         const bound = bind(input);
         return toOutcome({ entry: input.entry, now: required.now(), result: await bound.invoke({ input: input.value, signal: input.signal }) });
     };

@@ -78,6 +78,7 @@ export const toolFailureDetails = {
 } as const;
 
 export const unsentRequestDetail = 'Open Marketing did not send this request.';
+export const schedulerRefusalDetail = 'The scheduler refused this request.';
 export const browserDownloadMessage = 'This link starts a file download. Open the browser Downloads folder and attach the file to this chat. Download is starting.';
 /** One line of authored text, so a refusal can carry the site, account or next step. */
 const failureLine = z.string().regex(/^.{1,1000}$/);
@@ -110,6 +111,7 @@ export const toolFailureDetailSchema = z.union([
  z.templateLiteral(['Missing: ', campaignMissingItemSchema, missingCampaignFields]),
  z.templateLiteral(['"', z.string().regex(/^[A-Za-z0-9/_-]{1,120}$/), studioToolFailureText.page]),
  z.templateLiteral([`${unsentRequestDetail} `, failureLine]),
+ z.templateLiteral([`${schedulerRefusalDetail} `, failureLine]),
 ]);
 
 export const toolResultPayloadSchema = z.strictObject({
