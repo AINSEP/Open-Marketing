@@ -63,6 +63,24 @@
     },
     {
       "after": "om_ad_choices",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_reddit_ads_ad_choices_list_v1",
+            "input": {
+              "connectionId": "fixture-reddit-ads",
+              "accountId": "a2_fixture",
+              "arguments": {
+                "kind": "campaign"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_reddit_ads_ad_choices_list_v1",
       "text": [
         "That is the connected account and its campaigns."
       ]
@@ -87,6 +105,21 @@
       },
       {
         "name": "om_ad_choices",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "id": "456",
+                "label": "Fixture campaign"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      },
+      {
+        "name": "vendor_reddit_ads_ad_choices_list_v1",
         "result": {
           "status": "completed",
           "output": {

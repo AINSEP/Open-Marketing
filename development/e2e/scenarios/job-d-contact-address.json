@@ -92,13 +92,19 @@
       {
         "name": "om_contacts_correct_address",
         "result": {
-          "status": "completed"
+          "status": "completed",
+          "output": {
+            "subjectId": "{{contact.subjectId}}"
+          }
         }
       },
       {
         "name": "om_contacts_remove_address",
         "result": {
-          "status": "completed"
+          "status": "completed",
+          "output": {
+            "subjectId": "{{contact.subjectId}}"
+          }
         }
       }
     ],
