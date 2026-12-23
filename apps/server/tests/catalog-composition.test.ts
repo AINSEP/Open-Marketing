@@ -553,7 +553,7 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
         sealFile: { async read() { return undefined; }, async rotate() { throw new Error('Unexpected fixture seal rotation'); } } });
     const services = { ...f.services, tracking: { snippet: unavailable, readiness: unavailable }, reporting, mediaSharing, localAccess,
         formSettings: { forms: f.forms.forms, publications: f.forms.publications, clock: f.clock, ids: f.ids },
-        alerts: { list: unavailable, acknowledge: unavailable }, budgetAlerts: { get: unavailable, setSwitch: unavailable, setLink: unavailable }, usage: { settings: () => ({ enabled: true }), setSettings: async settings => settings }, browser, campaignDeployment, campaignPause: unavailable,
+        alerts: { list: unavailable, acknowledge: unavailable }, budgetAlerts: { get: unavailable, setSwitch: unavailable, setLink: unavailable }, usage: { settings: () => ({ enabled: true }), setSettings: async ({ enabled }: { enabled: boolean }) => ({ enabled }) }, browser, campaignDeployment, campaignPause: unavailable,
         savedReports: bindSavedReports({ unit: f.database.unit, clock: f.clock }), audience: bindAudience({ unit: f.database.unit, clock: f.clock, leads: f.services.leads! }) };
     const providerSettings = { unit: { transaction: unavailable }, addons: { list: unavailable }, agentPluginState: unavailable } as never;
     const addons = catalogAddonFixture();
