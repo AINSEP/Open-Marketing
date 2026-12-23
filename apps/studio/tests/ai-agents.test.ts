@@ -205,7 +205,7 @@ it.each(['Codex CLI', 'Fixture provider'])('shares the installed catalog and dis
   fireEvent.click(await screen.findByRole('menuitem', { name: /Fixture plugin/ }));
   fireEvent.click(await screen.findByRole('button', { name: 'Send selected skills' }));
   await waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({
-    message: expect.objectContaining({ text: expect.stringContaining('enabled skill with ID fixture-skill') }),
+    message: expect.objectContaining({ text: expect.stringContaining('Use the skill “Fixture skill”.') }),
   })));
   expect(start.mock.calls[0]?.[0].message.text).toContain('Fixture plugin (fixture-plugin)');
   expect(list).toHaveBeenCalledTimes(2);
