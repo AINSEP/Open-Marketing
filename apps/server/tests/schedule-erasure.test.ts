@@ -151,13 +151,13 @@ it('waits for a run under way that names the person, then finishes once it has e
     const routines = await open();
     await remind({ routines, text: 'Call Mark Hale', at: '2027-01-04T09:00:00Z' });
     await vi.advanceTimersByTimeAsync(3_600_000 + 60_000);
-    const setStatus = (status: string) => {
+    const setStatus = ({ status }: { status: string }) => {
         const db = new Database(join(stateRoot, 'routines.sqlite'));
         try { db.prepare("UPDATE jini_routine_runs SET status=?,summary='Call Mark Hale'").run(status); } finally { db.close(); }
     };
-    setStatus('running');
+    setStatus({ status: 'running' });
     expect(await erase({ routines })).toBe('waiting');
-    setStatus('succeeded');
+    setStatus({ status: 'succeeded' });
     expect(await erase({ routines })).toBe('clear');
     expect(storedWords()).not.toContain('Mark Hale');
     await routines.stop({});
