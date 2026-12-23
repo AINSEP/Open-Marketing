@@ -611,7 +611,7 @@ export async function bootServer(required: {
             custody: { ids: required.ids, integrations, addons: resources.addons.addons },
         });
         services.handleBrowserRequest = resources.browser.handleRequest;
-        const reporting = bindReporting({ database: measureDb, unit: database.unit, host: pluginBackends, clock: required.clock, ids: required.ids, observer: required.observer, schedule: required.io.schedule }, { leads: forms.leads, accounts: { bindings: catalogScope.accountBindings, host: pluginBackends } });
+        const reporting = bindReporting({ database: measureDb, unit: database.unit, host: pluginBackends, clock: required.clock, ids: required.ids, observer: required.observer, schedule: required.io.schedule }, { leads: forms.leads, accounts: { bindings: catalogScope.accountBindings, host: pluginBackends }, connections: campaignDb });
         services.reporting = reporting;
         services.savedReports = bindSavedReports({ unit: database.unit, clock: required.clock, results: reporting.results });
         services.audience = bindAudience({ unit: database.unit, clock: required.clock, leads: forms.leads, contacts: identity.contacts, subjectLane,

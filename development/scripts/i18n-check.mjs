@@ -101,7 +101,11 @@ const awaitingTranslation = ['Add connector', 'No connectors added yet', 'Turned
   'Could not load the mail provider.', 'This request expired before anyone answered. You can ask the assistant again.',
   'Form submission', 'Open lead', 'Suggested reply',
   'Local only · latest 100 events · cleared when the app restarts.', 'Screen opened', 'Approval shown', 'Approval answered',
-  'Approval expired', 'Approval could not be shown', 'Approval answer not saved', 'Screen stopped working', 'Unexpected error', 'Approval answer sent'];
+  'Approval expired', 'Approval could not be shown', 'Approval answer not saved', 'Screen stopped working', 'Unexpected error', 'Approval answer sent',
+  "Results can't be fetched for {connection}, account {account}.", "Results that can't be fetched", 'The platform refused access.',
+  'The sign-in expired.', 'The platform could not be reached.', 'Fetching keeps failing.', 'Since {since}.', 'Last results arrived {last}.',
+  'No results have arrived yet.', 'Reconnect with a sign-in that has access, or disconnect.', 'Check the connection, or disconnect it.',
+  'Open Marketing still tries, less often.', 'Nothing is fetched until you reconnect.', 'Reconnect or disconnect'];
 
 function translationProblem({ text, key, locale, allow }) {
   if (typeof text !== 'string' || text.trim() === '') return 'empty or invalid translation';

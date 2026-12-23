@@ -7,6 +7,7 @@ import { listCredentialConnections, type CredentialSqlPort } from '@open-marketi
 import type { AccountBinding, AccountBindingListPort } from '@open-marketing/workspaces';
 import { metricDaySchema, type MetricDay } from '@open-marketing/measure';
 import { readBoundedPages } from '../addon-tools.js';
+import { syncWaiting } from './sync-health.js';
 import { withDeadline, type bindReporting } from './reporting.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import type { HttpEffects } from '../inbound/http.js';
@@ -86,11 +87,14 @@ async function joinedAccounts(required: Pick<Dependencies, 'accountBindings' | '
 }
 
 /** One stable refresh per account/window/slot; enqueue only, never invoke reporting inline.
+ * A refused account is skipped until its next try is due.
  * A refresh failure is observed without suppressing a status read. O(1) outbox operation.
  */
-async function refreshAccount(required: Pick<Dependencies, 'reporting' | 'observer'> & { context: CallContext; account: Pick<JoinedAccount, 'pluginId' | 'connectionId' | 'externalAccountId'>; days: MetricDay['batch']['days']; now: number; grain?: 'account' }, options?: CallOptions): Promise<void> {
+async function refreshAccount(required: Pick<Dependencies, 'reporting' | 'observer' | 'unit' | 'db' | 'clock'> & { context: CallContext; account: Pick<JoinedAccount, 'pluginId' | 'connectionId' | 'externalAccountId'>; days: MetricDay['batch']['days']; now: number; grain?: 'account' }, options?: CallOptions): Promise<void> {
     const { pluginId, connectionId, externalAccountId: accountId } = required.account;
     const { days } = required;
+    if (await syncWaiting({ context: required.context, db: required.db, unit: required.unit, now: required.clock.now({}),
+        pluginId, connectionId, accountId })) return;
     const slot = Math.floor(required.now / ALERT_EVALUATION_INTERVAL_MS);
     const identity = [pluginId, connectionId, accountId, days.start, days.end, slot];
     if (required.grain) identity.push(required.grain);

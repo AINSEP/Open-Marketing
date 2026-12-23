@@ -233,12 +233,18 @@ export async function graphResponse(required: { response: Response; signal?: Abo
   if (response.ok) return body;
   return failure({ code: "unavailable", message: "Meta outcome unknown" });
 }
+/** A read says whether the sign-in or the access was refused, so the person can be told which. */
+function readRefusal(required: { status: number; code?: number }): 'unauthenticated' | 'forbidden' | 'invalid_input' {
+  const { status, code = 0 } = required;
+  if (status === 401 || code === 190) return 'unauthenticated';
+  return status === 403 || code === 10 || (code >= 200 && code <= 299) ? 'forbidden' : 'invalid_input';
+}
 /** Keep reads retryable on throttling, ask for reconnect on an expired token, and preserve sanitized write refusal diagnostics. */
 async function graphRejection(required: { status: number; token: string; requireReconnect?: GraphCredential["requireReconnect"]; throttled: boolean; clientError: boolean; error?: { code?: number; error_subcode?: number; message?: string; error_user_title?: string; error_user_msg?: string } }, optional?: { read: boolean }): Promise<Outcome<never>> {
   const { status, token, error } = required;
   if (required.throttled && optional?.read) return { ok: false, error: { code: 'limit_exceeded', message: 'Meta throttled this read. Wait before retrying.', retryable: true } };
   if (!required.clientError) return failure({ code: 'limit_exceeded', message: 'Meta asked OM to wait before another request' });
-  const code = required.throttled ? 'limit_exceeded' : 'invalid_input';
+  const code = required.throttled ? 'limit_exceeded' : optional?.read ? readRefusal({ status, code: error?.code }) : 'invalid_input';
   const expired = error?.code === 190 && error.error_subcode === 463;
   if (expired) await required.requireReconnect?.({}).catch(() => undefined);
   const message = error ? [error.message, error.error_user_title, error.error_user_msg].filter(Boolean).join(" - ") : "Meta request rejected";

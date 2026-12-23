@@ -864,6 +864,13 @@ select.jini-select.jini-input {
 .measure-panel .error-notice { border-color:var(--jini-danger); background:var(--jini-danger-bg); color:var(--jini-danger) }
 .measure-panel .measure-warning { border-color:var(--jini-warning); background:var(--jini-warning-bg); color:var(--jini-warning) }
 .measure-panel a { color:var(--jini-link); text-decoration:underline; text-underline-offset:var(--jini-space-1) }
+.measure-panel a.primary-button {
+  display:inline-block;
+  padding:var(--jini-space-2) var(--jini-space-4);
+  border:var(--jini-border-width) solid var(--jini-accent-strong);
+  color:var(--jini-accent-ink);
+  text-decoration:none
+}
 .measure-panel .measure-coverage {
   padding:var(--jini-space-3) var(--jini-space-4);
   background:var(--jini-surface);

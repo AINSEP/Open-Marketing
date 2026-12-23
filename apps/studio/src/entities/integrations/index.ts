@@ -6,7 +6,7 @@ export { OAuthHandoff, OAuthSetup } from './OAuthSetup.js';
 export { useAccountLink } from './account-link.hooks.js';
 export { useAccountCheck, useAdChoices } from './ad-choices.hooks.js';
 export { connectionFor, connectionOptions, keepSelected, pluginOptions, readAdConnections, useAdConnections } from './ad-connections.hooks.js';
-export type { AdConnection, AdConnections } from './ad-connections.hooks.js';
+export type { AdConnection, AdConnections, NamedOption } from './ad-connections.hooks.js';
 export { cardFields, connectionPlaintext, readCardForm, resetCredentialForm, submitOAuthClient } from './credential-form.js';
 export { readDefaultAccount } from './default-account.js';
 export type { MeasureAccount } from './default-account.js';

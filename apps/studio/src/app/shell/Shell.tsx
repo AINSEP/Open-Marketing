@@ -33,7 +33,7 @@ import { TrackingPage } from "../../pages/tracking/index.js";
 import { LeadsPage } from "../../pages/leads/index.js";
 import { BrowserPage, BrowserStopButton } from "../../pages/browser/index.js";
 import { OwnerApprovalCard } from '../../features/approve/index.js';
-import { MeasurePage } from "../../pages/measure/index.js";
+import { MeasurePage, SyncNotices } from "../../pages/measure/index.js";
 import { Playground } from "../../pages/playground/index.js";
 import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage } from "../../pages/sections/index.js";
 
@@ -91,7 +91,7 @@ function CanvasPage({ shell, host, chartPreference, onSaveFailed }: {
     {shell.target === "playground" && <Playground settings={shell.session.settings} onOpenAssistant={shell.focusAssistant} onPrompt={shell.openPrompt} />}
     {shell.target === "settings" && (shell.settingsReady ? <ShellSettings shell={shell} host={host} chartPreference={chartPreference} />
       : <p role="status">{t('Opening your workspace…')}</p>)}
-    {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={host.api} runtime={host.runtime} />} results={<><MeasurePage api={host.api} runtime={host.runtime} storage={host.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />}</>} />}
+    {shell.target === "measure" && <MeasureSections notice={<SyncNotices api={host.api} runtime={host.runtime} />} tracking={<TrackingPage api={host.api} runtime={host.runtime} />} results={<><MeasurePage api={host.api} runtime={host.runtime} storage={host.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />}</>} />}
     {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={host.api} runtime={host.runtime} />} alerts={shell.snapshot && <AlertsFeed api={host.api} runtime={host.runtime}
       openChat={alertChatOpener({ session: host.session, focus: shell.focusAssistant })} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />} />}
     {shell.marketplaceTarget && <MarketplacePage target={shell.marketplaceTarget} />}

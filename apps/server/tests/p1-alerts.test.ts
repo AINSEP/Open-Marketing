@@ -447,3 +447,24 @@ describe('W22 lifetime pacing sources', () => {
         } finally { f.close(); }
     });
 });
+
+it('skips the scheduled refresh of an account that keeps being refused, until its next try is due', async () => {
+    const f = evidenceFixture({ accounts: ['account-a', 'account-b'] });
+    try {
+        const tenant = JSON.stringify([context.scope.ownerId, context.scope.workspaceId]);
+        const payload = JSON.stringify({ payload: { pluginId: 'fixture-ads', connectionId: 'connection-account-a', accountId: 'account-a' } });
+        f.native.prepare(`INSERT INTO job (id,tenant_id,idempotency_key,request_digest,operation,payload,state,attempts,available_at,created_at)
+            VALUES ('refused',?,'refused','digest','measure.sync_metrics',?,'failed',1,?,?)`).run(tenant, payload, now, now);
+        const event = f.native.prepare(`INSERT INTO job_attempt (job_id,sequence,tenant_id,attempt,event_type,state,observed_at,evidence_id)
+            VALUES ('refused',?,?,1,?,?,?,?)`);
+        event.run(1, tenant, 'reporting.failed', 'dispatching', now - 1000, JSON.stringify({ code: 'forbidden' }));
+        event.run(2, tenant, 'complete', 'failed', now - 1000, null);
+        const refreshed = () => f.enqueue.mock.calls.map(([input]) => input.request.accountId);
+        await bindAlerts(f).sources({ context });
+        expect(refreshed()).toContain('account-b');
+        expect(refreshed()).not.toContain('account-a');
+        vi.spyOn(f.clock, 'now').mockReturnValue(now + ALERT_EVALUATION_INTERVAL_MS);
+        await bindAlerts(f).sources({ context });
+        expect(refreshed()).toContain('account-a');
+    } finally { f.close(); }
+});

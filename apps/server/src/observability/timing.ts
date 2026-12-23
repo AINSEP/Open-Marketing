@@ -114,13 +114,14 @@ export function createTiming(required: Sinks) {
         } catch { /* A failing sink must not fail startup. */ }
     }
 
-    /** One `job.run` span per handled job; `failed` reads the handler's own result. */
-    async function job<T>(input: { kind: string; run: () => Promise<T>; failed: (required: { result: T }) => boolean },
+    /** One `job.run` span per handled job; `failed` reads the handler's own result. `reason` gives the failed
+     * result when the handler's own does not carry it. */
+    async function job<T>(input: { kind: string; run: () => Promise<T>; failed: (required: { result: T }) => boolean; reason?: () => unknown },
         optional: { claim?: JobClaim } = {}): Promise<T> {
         const settled = await required.tracker.trace({ name: 'job.run', run: async (span): Promise<Settled<T>> => {
             const settled = await keepThrown({ port: required.port, operation: 'job.run', run: input.run }, { label: input.kind });
             const failed = settled.threw || input.failed({ result: settled.value });
-            if (!settled.threw && failed) keepFailure({ port: required.port, operation: 'job.run', errorName: 'JobError', result: settled.value },
+            if (!settled.threw && failed) keepFailure({ port: required.port, operation: 'job.run', errorName: 'JobError', result: input.reason?.() ?? settled.value },
                 { label: input.kind });
             span.setOutcome({ outcome: failed ? 'error' : 'ok', failed });
             return settled;

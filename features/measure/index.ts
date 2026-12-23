@@ -30,6 +30,8 @@ export { createMemoryMeasureRepo } from "./src/adapters/memory-repo.js";
 export { metricSyncRequestSchema, campaignResultsQuerySchema, metricDaySchema, verifiedLeadCountsSchema } from "./src/reporting/metrics.js";
 export type { MetricSyncRequest, MetricSyncReceipt, CampaignResultsQuery, MetricDay, MetricsRepoPort, VerifiedLeadCounts, VerifiedLeadCountsPort } from "./src/reporting/metrics.js";
 export { syncMetrics } from "./src/reporting/metrics-sync.js";
+export { assessSync } from "./src/reporting/sync-health.js";
+export type { SyncHistory, SyncAssessment } from "./src/reporting/sync-health.js";
 export { campaignResults, campaignResultsSchema } from "./src/reporting/campaign-results.js";
 export type { CampaignResults } from "./src/reporting/campaign-results.js";
 export { createMemoryMetricsRepo } from "./src/adapters/memory-metrics.js";
