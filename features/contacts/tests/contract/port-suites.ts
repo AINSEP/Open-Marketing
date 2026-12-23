@@ -34,7 +34,9 @@ export function contactRepoSuite(required: { name: string; create: () => { repo:
     it("keeps the digest of a retired address, also after erasure", async () => {
       const input = { context, subject: subject({ id: "one" }) };
       await repo.upsert({ ...input, identifiers: [identifier({ subjectId: "one", id: "email" })] });
-      await repo.upsert({ ...input, identifiers: [], retire: { kind: "email", digests: ["a".repeat(64)] } });
+      // Storage owns the creation order, so a later write must carry the saved contact, not the draft.
+      const saved = value({ outcome: await repo.get({ context, subjectId: "one" }) })!;
+      value({ outcome: await repo.upsert({ context, subject: saved, identifiers: [], retire: { kind: "email", digests: ["a".repeat(64)] } }) });
       expect(await repo.identifiersFor({ context, subjectId: "one" })).toEqual({ ok: true, value: [] });
       const kept = { ok: true, value: [expect.objectContaining({ kind: "email", identifierDigest: "a".repeat(64) })] };
       expect(await repo.retainedDigests({ context, subjectId: "one" })).toEqual(kept);
