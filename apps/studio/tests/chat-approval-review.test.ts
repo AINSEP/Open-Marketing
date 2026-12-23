@@ -53,7 +53,9 @@ it.each([
   expect(within(article).getByRole('heading', { name: title })).toBeTruthy();
   expect(article.querySelector('header')?.textContent).toContain('Count: 3');
   expect(article.querySelector('header')?.textContent).toContain(description);
-  expect(within(article).getAllByRole('listitem').map(item => item.textContent)).toEqual(names);
+  // The names the person reads sit on the card itself; Details keeps the full inputs, closed.
+  expect(within(article.querySelector<HTMLElement>(':scope > ul')!).getAllByRole('listitem').map(item => item.textContent)).toEqual(names);
+  expect(article.querySelector('details')?.open).toBe(false);
   expect(within(article).getAllByRole('button')).toHaveLength(2);
 });
 
