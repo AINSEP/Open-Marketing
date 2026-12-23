@@ -76,6 +76,7 @@ export const toolFailureDetails = {
  no_connection: 'This tool needs a connected account.',
 } as const;
 
+export const launchNotSentDetail = 'Open Marketing did not send this launch.';
 export const browserDownloadMessage = 'This link starts a file download. Open the browser Downloads folder and attach the file to this chat. Download is starting.';
 /** One line of authored text, so a refusal can carry the site, account or next step. */
 const failureLine = z.string().regex(/^.{1,1000}$/);
@@ -103,6 +104,7 @@ export const toolFailureDetailSchema = z.union([
  browserFailureReasonSchema,
  z.templateLiteral(['Missing: ', campaignMissingItemSchema, missingCampaignFields]),
  z.templateLiteral(['"', z.string().regex(/^[A-Za-z0-9/_-]{1,120}$/), studioToolFailureText.page]),
+ z.templateLiteral([`${launchNotSentDetail} `, failureLine]),
 ]);
 
 export const toolResultPayloadSchema = z.strictObject({

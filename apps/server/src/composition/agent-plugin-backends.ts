@@ -30,6 +30,7 @@ import type { Integrations } from '../integrations.js';
 import type { AlertMailPort } from '../alerts/email.js';
 import { readBoundedPages } from '../addon-tools.js';
 import { discoverAgentPlugins, mapEnabledAgentPlugins, type AgentPluginDiscovery, type DiscoverAgentPlugins } from '../agent-plugin-discovery.js';
+import { unsentRefusal } from '../om-tools/unsent-refusal.js';
 import { toolPolicy } from '../om-tool-types.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { formRetryPolicy } from './forms.js';
@@ -946,7 +947,7 @@ async function prepareDestination(required: { dependencies: Dependencies; contex
     if (!resolved.ok) return resolved;
     const definitions = await pluginDefinitions({ dependencies, context, pluginId: target.pluginId });
     const definition = definitions.find(tool => tool.name.endsWith('_' + deploymentName));
-    if (!definition || definition.unavailableReason) return localFailure({ message: 'Campaign deployment unavailable' });
+    if (!definition || definition.unavailableReason) return unsentRefusal({ result: localFailure({ message: 'Campaign deployment unavailable' }) });
     const module: Namespace = { ...await dependencies.loadModule({ moduleUrl: pluginModuleUrl({ state }) + '?revision=' + definition.revision }) };
     const configured = await pluginDependencies(execution);
     if (!configured.ok) return configured;
@@ -966,7 +967,7 @@ async function pausedCampaignExecution(required: { dependencies: Dependencies; c
     const { dependencies, context, target } = required;
     const execution = await pluginExecution({ dependencies, context, pluginId: target.pluginId,
         connection: { connectionId: target.connectionId, accountId: target.accountId }, effects: ['read'], capabilityId: 'campaign.create-paused.v1' }, optional);
-    if (!execution) return localFailure({ message: await destinationRefusal({ dependencies, context, target }, optional) });
+    if (!execution) return unsentRefusal({ result: localFailure({ message: await destinationRefusal({ dependencies, context, target }, optional) }) });
     if (!await campaignDestinationOpen({ dependencies, context, accountId: target.accountId }, optional)) return zeroHandoffCampaignHalt;
     return { ok: true, value: execution };
 }

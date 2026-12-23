@@ -1,8 +1,8 @@
 /** Local fixture backend and transactional campaign adapter over the ONE jobs outbox. */
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
-import { callContextSchema, digestSchema, idSchema, boundedJsonSchema, neutralCampaignLaunchSchema, parseBoundary, chatImageMaxBytes } from '@open-marketing/contracts';
-import type { CallContext, CallOptions, CampaignValidationEvidence, ClockPort, IdPort, NeutralCampaignLaunch, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
+import { callContextSchema, digestSchema, idSchema, boundedJsonSchema, neutralCampaignLaunchSchema, parseBoundary, chatImageMaxBytes, launchNotSentDetail, toolFailureDetailSchema } from '@open-marketing/contracts';
+import type { AppError, CallContext, CallOptions, CampaignValidationEvidence, ClockPort, IdPort, NeutralCampaignLaunch, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { campaignRevisionSchema, checkMissingItems, createCampaignService } from '@open-marketing/campaigns';
 import type { CampaignRepoPort, CampaignJobPort, CampaignJob, CampaignSafetyPort, CampaignCapabilityPort } from '@open-marketing/campaigns';
 import { appendJobEvidence, enqueueInlineJob, createSqlJobRepo, jobTenant, JobStoreError } from '@open-marketing/jobs';
@@ -13,6 +13,7 @@ import type { MediaLibrary } from '@open-marketing/media-library';
 import { catalogAuditPort } from './catalog.js';
 import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
+import { isUnsentRefusal, unsentRefusal } from '../om-tools/unsent-refusal.js';
 import { bindAgentPluginJobs, checkDestinationReview, zeroHandoffCampaignHalt } from './agent-plugin-backends.js';
 import { bindCampaignEditGuard, bindCampaignEditRepo } from './campaign-edit.js';
 import type { DestinationReview } from './agent-plugin-backends.js';
@@ -166,6 +167,22 @@ export function bindSandboxCampaigns(required: { unit: UnitOfWork; repo: Campaig
 }
 
 const deploymentName = 'om_campaign_deploy_paused';
+
+/** Failure codes a platform read can end with when nothing is known about the answer. */
+const unclearCodes: ReadonlySet<AppError['code']> = new Set(['unavailable', 'cancelled']);
+
+/** A launch stopped before any job exists for it is reported as failed with the reason, so the draft can be
+ * fixed and sent again. An unanswered platform read stays unmarked, and so reads as unknown.
+ * @example if (!launch.ok) return notSent({ result: launch });
+ */
+function notSent({ result }: { result: Extract<Outcome<unknown>, { ok: false }> }): Outcome<never> {
+    const { error } = result;
+    if (result === zeroHandoffCampaignHalt || (!isUnsentRefusal({ result }) && unclearCodes.has(error.code))) return result;
+    // A message already written for the person is kept as it is.
+    const message = toolFailureDetailSchema.safeParse(error.message).success ? error.message
+        : `${launchNotSentDetail} ${error.message}`.replace(/\s+/g, ' ').trim().slice(0, 1000);
+    return unsentRefusal({ result: localFailure({ code: error.code, message }) });
+}
 const deploymentInput = z.strictObject({ campaignId: idSchema.describe('ID of the saved campaign to deploy paused.') });
 const deploymentDraft = z.object({ input: deploymentInput, campaign: neutralCampaignLaunchSchema, revision: campaignRevisionSchema });
 const deploymentReview = deploymentDraft.extend({ pluginDigests: z.array(digestSchema).min(1).max(4) });
@@ -277,8 +294,8 @@ export function bindPausedCampaignDeployment(required: {
         if (!prepared.ok) return prepared.error.message === 'Campaign account halted or halt pending' ? zeroHandoffCampaignHalt : prepared;
         return matchesReviewedPlugins({ review: review.data, calls: prepared.value.pausedCampaignCalls ?? [] }) ? prepared : changedExecutable();
     }
-    /** Immutable intent and enqueue are one outbox row; claimed/unknown identities never replay. */
-    async function deploy(input: Parameters<OmToolDefinition['invoke']>[0]): Promise<Outcome<unknown>> {
+    /** Every check that runs before the job is dispatched. Nothing has been created while this runs. */
+    async function checkedLaunch(input: Parameters<OmToolDefinition['invoke']>[0]) {
         const prepared = await reviewedPlan(input);
         if (!prepared.ok) return prepared;
         const validated = parseBoundary({ schema: effectRequestSchema, input: prepared.value });
@@ -288,7 +305,20 @@ export function bindPausedCampaignDeployment(required: {
         if (!payload.success) return localFailure({ code: 'limit_exceeded', message: 'Frozen campaign payload exceeds operation bounds' });
         const draft = await reviewedDraft({ context: input.context, request });
         if (!draft.ok) return draft;
-        return jobs.dispatch({ context: input.context, pluginId: 'om-campaigns', input: { operationId: request.envelope.operationId, connectionId: name, accountId: null, arguments: { intent: 'deploy-paused', request: payload.data } },
+        return { ok: true as const, value: { request, payload: payload.data } };
+    }
+    /** An operation that already has a job may have reached the platform, whatever a repeat call finds. */
+    async function mayHaveDispatched({ context, operationId }: Parameters<OmToolDefinition['invoke']>[0]): Promise<boolean> {
+        if (!operationId) return false;
+        const job = await jobs.history({ context, operationId });
+        return job.ok || job.error.code !== 'forbidden';
+    }
+    /** Immutable intent and enqueue are one outbox row; claimed/unknown identities never replay. */
+    async function deploy(input: Parameters<OmToolDefinition['invoke']>[0]): Promise<Outcome<unknown>> {
+        const launch = await checkedLaunch(input);
+        if (!launch.ok) return await mayHaveDispatched(input) ? launch : notSent({ result: launch });
+        const { request, payload } = launch.value;
+        return jobs.dispatch({ context: input.context, pluginId: 'om-campaigns', input: { operationId: request.envelope.operationId, connectionId: name, accountId: null, arguments: { intent: 'deploy-paused', request: payload } },
             execute: async ({ jobId }) => {
                 const expected: string[] = [];
                 for (const [index, call] of request.pausedCampaignCalls!.entries()) {
