@@ -91,6 +91,15 @@ it('shows connected saved results without the legacy measurement setup prompt', 
   } finally { host.dispose(); }
 });
 
+it('offers Try again when the connections cannot be read, then loads them', async () => {
+  const f = fixture();
+  f.integrations.mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Fixture outage', retryable: true } });
+  render(createElement(MeasurePage, { api: f.api, runtime: f.runtime }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Connection' }).textContent).toBe('Fixture ads'));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 it('uses integrations readiness for reconnect guidance', async () => {
   const f = fixture({ reconnect: true });
   render(createElement(MeasurePage, { api: f.api, runtime: f.runtime }));

@@ -1,5 +1,6 @@
 import { useT } from '@jini-ai/ui';
 import { Select } from '@jini-ai/ui/admin-widgets';
+import { LoadFailure } from '../../../shared/ui/LoadFailure.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import { useMeasure } from '../model/measure.hooks.js';
@@ -31,7 +32,7 @@ export function MeasurePage(props: MeasureProps) {
     {measure.disconnected && <p className="measure-notice measure-warning"><InlineCopy template={t("Connection disconnected. {link}")} values={{ "{link}": <AgentPluginsLink /> }} /></p>}
     {measure.busy && <p className="measure-notice" role="status">{t("Loading…")}</p>}
     {measure.status && <p className="measure-notice" role="status">{measure.status}</p>}
-    {measure.error && <p className="error-notice" role="alert">{measure.error}</p>}
+    {measure.error && <LoadFailure message={measure.error} onRetry={measure.retryLoad} />}
     {measure.display && <Results display={measure.display} />}
   </section>;
 }

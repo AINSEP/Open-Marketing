@@ -84,6 +84,7 @@ export function useMeasure(required: MeasureProps) {
   const [busy, setBusy] = useState(true), [error, setError] = useState(''), [status, setStatus] = useState('');
   const [followUp, setFollowUp] = useState<RefreshFollowUp | null>(null);
   const [card, setCard] = useState<ConfirmationCard | null>(null);
+  const [attempt, setAttempt] = useState(0), [retryLoad, setRetryLoad] = useState<(() => void) | undefined>(undefined);
   const controller = useRef<AbortController | null>(null), pending = useRef(false);
   const selected = connections?.find(item => item.connectionId === form.connectionId);
   const query = querySchema.safeParse({ pluginId: selected?.pluginId, connectionId: form.connectionId, accountId: form.accountId,
@@ -100,15 +101,19 @@ export function useMeasure(required: MeasureProps) {
       setDefaultAccount(ads.account);
       setForm(initializeForm({ account: ads.account, saved, connections: ads.connections }));
       if (saved) setFollowUp({ kind: 'job', jobId: saved.receipt.jobId, operationId: saved.receipt.operationId });
-    } catch { if (!input.signal.aborted) setError('Connections unavailable. Open Agent Plugins to check your setup.'); }
+    } catch {
+      if (input.signal.aborted) return;
+      setError('Connections unavailable. Open Agent Plugins to check your setup.');
+      setRetryLoad(() => () => setAttempt(current => current + 1));
+    }
     finally { if (!input.signal.aborted) { pending.current = false; setBusy(false); } }
   }
   useEffect(() => {
     const active = runtime.abort(); controller.current = active; pending.current = true; setBusy(true);
-    setConnections(null); setDefaultAccount(null); setReport(null); setError(''); setStatus(''); setFollowUp(null); setCard(null);
+    setConnections(null); setDefaultAccount(null); setReport(null); setError(''); setStatus(''); setFollowUp(null); setCard(null); setRetryLoad(undefined);
     void initialize({ signal: active.signal });
     return () => controller.current?.abort();
-  }, [api, runtime, storage]);
+  }, [api, runtime, storage, attempt]);
 
   /** Share the action lock and the abort signal for the active query. */
   async function perform(input: { work(required: { signal: AbortSignal }): Promise<void>; error: string }) {
@@ -208,7 +213,7 @@ export function useMeasure(required: MeasureProps) {
         setStatus(jobStatuses[job.state]);
       } });
   };
-  return { form, accountName: matchingAccountLabel({ form, account: defaultAccount }), busy, error: error && t(error), status: status && t(status), emptyConnections: !busy && connections?.length === 0, reconnect: selected?.status === 'reconnect_required',
+  return { retryLoad, form, accountName: matchingAccountLabel({ form, account: defaultAccount }), busy, error: error && t(error), status: status && t(status), emptyConnections: !busy && connections?.length === 0, reconnect: selected?.status === 'reconnect_required',
     connectionOptions: [{ value: '', label: t('Choose a connection') }, ...connectionOptions({ connections: connections ?? [] })],
     disconnected: selected?.status === 'disconnected', display: report ? resultsDisplay({ report, t, locale }) : null,
     onConnection, onAccount, onStart, onEnd, load, refresh, card, checkingAvailable: followUp !== null, awaitingOperation: followUp?.kind === 'operation', checkStatus };
