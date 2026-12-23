@@ -38,10 +38,15 @@ export async function readKeysCatalog(required: { addons: KeysApi; signal: Abort
   options.onCatalog({ plugins: installed });
   for (let offset = 0; offset < installed.length && !signal.aborted; offset += 20) {
     await Promise.all(installed.slice(offset, offset + 20).map(async plugin => {
-      const result = await readKeysRow({ ...required, plugin }).catch((): KeysRowResult => ({ ok: false, code: 'unavailable' }));
+      const result = await settleKeysRow({ ...required, plugin });
       if (!signal.aborted) options.onRow({ plugin, result });
     }));
   }
+}
+
+/** One plugin's row, with a thrown read reported the same way as a refused one. */
+export function settleKeysRow(required: { addons: KeysApi; signal: AbortSignal; plugin: AddonSummary }): Promise<KeysRowResult> {
+  return readKeysRow(required).catch((): KeysRowResult => ({ ok: false, code: 'unavailable' }));
 }
 
 async function readKeysRow(required: { addons: KeysApi; signal: AbortSignal; plugin: AddonSummary }): Promise<KeysRowResult> {

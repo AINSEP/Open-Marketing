@@ -6,8 +6,9 @@ import { usePluginOAuth } from '../../shared/api/plugin-oauth.hooks.js';
 import { OAuthHandoff, OAuthSetup } from '../../shared/integrations/OAuthSetup.js';
 import { CredentialFields } from '../../shared/integrations/CredentialFields.js';
 import { PluginLogo } from '../../shared/ui/index.js';
+import { RetryButton } from '../../shared/ui/RetryButton.js';
 import { cardFields, submitOAuthClient } from '../../shared/integrations/credential-form.js';
-import { useApiKeysDialog, useKeyForm } from './ApiKeysDialog.hooks.js';
+import { loadFailure, useApiKeysDialog, useKeyForm } from './ApiKeysDialog.hooks.js';
 import type { KeysHost, UpdateKey } from './ApiKeysDialog.hooks.js';
 import { useFilledForm } from '../../shared/integrations/filled-form.hooks.js';
 import { pluginDisplayName } from './api-keys.rules.js';
@@ -25,9 +26,10 @@ export function ApiKeysDialog(props: KeysHost & { close(): void; leave(): void }
       chromeExtra={<button type="button" className="jini-tabbed-dialog-chrome-btn" onClick={props.close} aria-label={t('Close API keys')} data-jini-autofocus><RemixIcon name="close-line" size={18} /></button>}
       tabs={[{ id: 'api-keys', label: t('API keys'), panel: <div className="om-keys-content">
         {dialog.message && <p role="status">{t(dialog.message)}</p>}
+        {dialog.message === loadFailure && <RetryButton onRetry={dialog.reload} />}
         <ul>
           {dialog.rows.map(renderRow.bind(null, { ...props, update: dialog.update }))}
-          {dialog.failures.map(renderFailedRow)}
+          {dialog.failures.map(renderFailedRow.bind(null, dialog.retryRow))}
           {dialog.pending.map(renderPendingRow)}
         </ul>
       </div> }]} />
@@ -39,15 +41,17 @@ function renderPendingRow(plugin: AddonSummary) {
   return <li key={plugin.id} aria-busy="true"><h3>{pluginDisplayName({ plugin })}</h3><span className="om-keys-skeleton" aria-hidden="true" /></li>;
 }
 
-function renderFailedRow(failure: KeysRowFailure) {
-  return <FailedRow key={failure.plugin.id} {...failure} />;
+type Retry = (plugin: AddonSummary) => Promise<void>;
+function renderFailedRow(retry: Retry, failure: KeysRowFailure) {
+  return <FailedRow key={failure.plugin.id} {...failure} retry={retry} />;
 }
 
-function FailedRow({ plugin }: KeysRowFailure) {
+function FailedRow({ plugin, retry }: KeysRowFailure & { retry: Retry }) {
   const t = useT();
   return <li>
     <h3>{pluginDisplayName({ plugin })}</h3>
     <p role="status">{t('Credential status could not be loaded.')}</p>
+    <RetryButton onRetry={() => { void retry(plugin); }} />
   </li>;
 }
 
