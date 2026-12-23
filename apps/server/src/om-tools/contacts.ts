@@ -6,6 +6,7 @@ import { leadTagDefinitions } from './lead-tags.js';
 import { leadEvidenceDefinitions } from './lead-evidence.js';
 import { leadEditDefinitions, type LeadAddresses } from './lead-edit.js';
 import { serviceDefinition } from './service-definition.js';
+import type { OmToolDefinition } from '../om-tool-types.js';
 import { publicationSchema, type FormsService } from '@open-marketing/forms';
 import type { PrivacyService } from '@open-marketing/privacy';
 import { describeErasure } from './erasure-status.js';
@@ -109,7 +110,7 @@ Fails when: the old value is no longer saved, the contact already has the replac
             schema: savedAddress.extend({ newValue: z.string().min(1).max(2048).describe('The corrected email address or phone number.') }),
             invoke: ({ context, value, signal }) => editToolAddress({ service, context, language, value, signal }),
         }), search: { keywords: ['correct email', 'correct phone', 'contact address typo'], queries: ['Fix the typo in this contact’s email.', 'Correct this lead’s phone number.'] } },
-        { ...serviceDefinition({
+        bindReviewedAddress({ ...serviceDefinition({
             name: 'om_contacts_remove_address', policy: 'destructive',
             capability: `Remove a saved email address or phone number from a contact after approval.
 Use when: the user asks to delete one address from a contact.
@@ -121,8 +122,21 @@ Fails when: the address is not saved on that contact, approval is declined, or t
             schema: savedAddress,
             prepareReview: ({ context, value }) => addressReview({ context, language, value }),
             invoke: ({ context, value, signal }) => editToolAddress({ service, context, language, value, signal }),
-        }), search: { keywords: ['remove email', 'remove phone', 'delete address'], queries: ['Remove this contact’s old email address.', 'Delete this phone number from the contact.'] } },
+        }), search: { keywords: ['remove email', 'remove phone', 'delete address'], queries: ['Remove this contact’s old email address.', 'Delete this phone number from the contact.'] } }),
     ];
+}
+
+const reviewedAddress = z.object({ reviewFacts: z.array(z.object({ value: z.string() })).min(1) });
+
+/** Remove exactly the address shown on the approved card: a language changed since then could read
+ * the same national-format number as another country's. */
+function bindReviewedAddress(definition: OmToolDefinition): OmToolDefinition {
+    return { ...definition, invoke: request => {
+        const card = reviewedAddress.safeParse(request.reviewed?.arguments);
+        return definition.invoke(card.success
+            ? { ...request, input: { ...(request.input as Record<string, unknown>), oldValue: card.data.reviewFacts[0].value } }
+            : request);
+    } };
 }
 
 async function addressReview({ context, language, value }: ToolPhone & { value: z.infer<typeof savedAddress> }) {

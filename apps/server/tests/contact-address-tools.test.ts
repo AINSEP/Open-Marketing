@@ -30,3 +30,23 @@ it('prepares a localized exact review only for removal', async () => {
         reviewFacts: [{ label: 'Dato de contacto', value: 'old@example.test' }],
     } });
 });
+
+it('removes the number shown on the card after the workspace language changes', async () => {
+    const contacts = createContactService({
+        repo: createMemoryContactRepo({}), ids: { next: () => crypto.randomUUID() }, clock: { now: () => 1000 },
+        digest: { activeKeyVersion: 'v1', keys: { v1: new Uint8Array([1, 2, 3]) } },
+        suppression: { async assess() { return { ok: true, value: { allowed: false } }; } },
+    });
+    let language: 'es' | 'en' = 'es';
+    const remove = contactDefinitions({ contacts, language: { async read() { return { ok: true, value: language }; } } })
+        .find(tool => tool.name === 'om_contacts_remove_address')!;
+    const subject = await contacts.upsert({ context, identifiers: [{ kind: 'phone', raw: '+34612345678' }] });
+    if (!subject.ok) throw new Error(subject.error.message);
+    const input = { subjectId: subject.value.subjectId, kind: 'phone', oldValue: '612345678' };
+    const card = await remove.prepareReview!({ context, input });
+    if (!card.ok) throw new Error(card.error.message);
+
+    language = 'en';
+    const reviewed = { arguments: { ...card.value, ...input } } as unknown as Parameters<typeof remove.invoke>[0]['reviewed'];
+    expect(await remove.invoke({ context, input, reviewed })).toMatchObject({ ok: true });
+});
