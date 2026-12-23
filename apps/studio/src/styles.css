@@ -535,6 +535,9 @@ select.jini-select.jini-input {
 .canvas-empty .canvas-card-body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--jini-space-4); min-height:240px; text-align:center; padding:var(--jini-space-7) var(--jini-space-panel) }
 .canvas-empty .canvas-card-body p+p { margin:0 }
 .workspace-canvas .canvas-empty a { min-height:0 }
+.settings-card label:has(input[type=checkbox]) { display:flex; align-items:center; gap:var(--jini-space-3) }
+.budget-alerts > p { font-size:var(--jini-font-size-xs); color:var(--jini-panel-muted) }
+.brand-profile fieldset > p > a { color:var(--jini-accent-strong); text-decoration:underline }
 .brand-profile { margin-bottom:var(--jini-space-5) }
 .brand-profile .canvas-card-body>section { display:inline-block; vertical-align:top; width:50%; padding-bottom:var(--jini-space-5) }
 .brand-profile form { margin-block:var(--jini-space-5) }
@@ -582,7 +585,7 @@ select.jini-select.jini-input {
 .package-glyph, .package-logo { grid-area:glyph }
 .package-connect { grid-area:connect; justify-self:end }
 .package-expanded { grid-area:expanded }
-.package-name .integration-status { margin-left:var(--jini-space-2); vertical-align:middle }
+.package-name .integration-status { margin-inline-end:var(--jini-space-2); vertical-align:middle }
 .package-status { min-width:calc(var(--jini-space-8) * 2); text-align:right; font-size:var(--jini-font-size-2xs); font-weight:var(--jini-font-weight-semibold); color:var(--jini-text-muted) }
 .package-status[data-enabled=true] { color:var(--jini-text) }
 .row-status.package-failed { color:var(--jini-danger); background:var(--jini-danger-bg); border-color:var(--jini-danger) }

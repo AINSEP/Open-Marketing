@@ -10,7 +10,7 @@ export function BudgetAlertSettings(props: SettingsHost) {
   const form = useBudgetAlertSettings(props);
   if (form.loadFailed) return <LoadFailure message={t('Could not load budget alert settings.')} onRetry={form.retry} />;
   if (!form.settings) return <Spinner label={t('Loading budget alert settings…')} />;
-  return <section className="settings-card" aria-label={t('Pause campaigns on budget alerts')}>
+  return <section className="settings-card budget-alerts" aria-label={t('Pause campaigns on budget alerts')}>
     <Checkbox label={t('Pause campaigns on budget alerts')} checked={form.settings.pauseOnAlert} onCheckedChange={form.changeSwitch} />
     <p>{t('A campaign is paused only after it has spent past its budget: more than twice its daily budget today, or more than its total budget. If you turn it back on the same day, it stays on.')}</p>
     <div className="credential-field" data-agent-private="true">
