@@ -77,7 +77,7 @@ function MediaBatchButtons({ batch }: { batch: ReturnType<typeof useMediaLibrary
   const select = t('Select items');
   return <>
     {!batch.selecting && <div className="media-select-control">
-      <Button variant="secondary" onPress={batch.toggle} attrs={{ title: select }}>
+      <Button variant="secondary" onPress={batch.toggle}>
         <RemixIcon name="checkbox-multiple-line" size={16} /> <span className="media-select-label">{select}</span>
       </Button>
     </div>}
