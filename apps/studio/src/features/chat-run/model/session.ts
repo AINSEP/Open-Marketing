@@ -10,7 +10,8 @@ import { excludedAgentPluginLimit, cliFailureSchema, modelFailureSchema, a2uiSur
 import type { ChatAttachmentRef, AssistantSettings, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/api/index.js";
 import { parseStudioEvent, parseStudioSnapshot, isSafeUiValue } from "../../../shared/api/index.js";
-import type { StudioScreen } from "@open-marketing/contracts";
+import { replyLengthSchema } from "@open-marketing/contracts";
+import type { AssistantRunRequest, StudioScreen } from "@open-marketing/contracts";
 import type { StudioRuntime } from "../../../shared/api/index.js";
 import { usageEvents, sampleReplyUsage } from './usage.js';
 import { postWithFrontendRecovery, type ReattachFrontend } from './frontend-start.js';
@@ -122,6 +123,8 @@ function unconfirmedStart({ result }: { result?: StartResult }): StartResult {
   return { ok: false, acceptanceUnknown: true, error };
 }
 
+type ReplyLength = NonNullable<AssistantRunRequest['replyLength']>;
+
 function composerTurn(input: Parameters<ChatTransport['startRun']>[0]) {
   const attachments = chatAttachmentsSchema.safeParse(input.attachments ?? []);
   if (!attachments.success) throw new Error('Invalid attachment.');
@@ -130,7 +133,8 @@ function composerTurn(input: Parameters<ChatTransport['startRun']>[0]) {
   }
   const message = input.history.findLast(item => item.role === 'user');
   const text = composerPrompt({ text: message?.content ?? '', context: input.context, folders: message?.folders });
-  return { text, watchText: message?.content, displayId: message?.id, attachments: attachments.data, signal: input.signal };
+  const replyLength = replyLengthSchema.safeParse(input.context?.replyLength).data;
+  return { text, watchText: message?.content, displayId: message?.id, attachments: attachments.data, signal: input.signal, replyLength };
 }
 const startingNotice = 'Still starting… Checking saved chat for your message.';
 const SECRET_REFUSAL = 'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.';
@@ -601,7 +605,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     return disposed || input.signal?.aborted === true || isActive({ status: state.status });
   }
   /** Acceptance ends at the receipt or the saved turn; the existing consumer owns the subscription. */
-  async function start(input: { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal }): Promise<ActiveRun | null> {
+  async function start(input: { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal; replyLength?: ReplyLength }): Promise<ActiveRun | null> {
     if (disposed) return null;
     if (!isActive({ status: state.status })) supersedeNavigation();
     clearRefusal();
@@ -616,7 +620,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (settingsSave && !await settingsSettled()) return null;
     return startMessage(input);
   }
-  function startMessage(input: { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal }): Promise<ActiveRun | null> | null {
+  function startMessage(input: { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal; replyLength?: ReplyLength }): Promise<ActiveRun | null> | null {
     if (sendBlocked(input)) return null;
     const { text } = input;
     const message = prepareMessage({ text: redactChatText({ text }).text, id: required.runtime.ids.next({}) });
@@ -628,9 +632,9 @@ export function createChatSession(required: Dependencies): ChatSession {
     const unconfirmedMessage = input.displayId ? { ...sent, id: input.displayId, text: redactChatText({ text: input.watchText ?? text }).text } : undefined;
     update({ messages: mergeMessage({ messages: state.messages, message: sent }), unconfirmedMessage,
       transcriptNotice: undefined, mcpSurfaces: [], tools: [], status: "starting", notice: "Requesting a run…", turnOutcome: undefined });
-    return requestStart({ message: message.value, attachments: input.attachments }, { watchText: input.watchText ?? text });
+    return requestStart({ message: message.value, attachments: input.attachments, replyLength: input.replyLength }, { watchText: input.watchText ?? text });
   }
-  async function requestStart(input: { message: ChatMessage; attachments?: ChatAttachmentRef[] }, options: { watchText: string }): Promise<ActiveRun | null> {
+  async function requestStart(input: { message: ChatMessage; attachments?: ChatAttachmentRef[]; replyLength?: ReplyLength }, options: { watchText: string }): Promise<ActiveRun | null> {
     const controller = required.runtime.abort(); pendingController = controller;
     const deadline = required.runtime.abort();
     const signal = controller.signal;

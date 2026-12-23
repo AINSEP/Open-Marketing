@@ -398,7 +398,7 @@ export function createLocalAgent(required: {
     }
 
     /** Control acceptance happens only after Jini has committed the question and assistant stub. */
-    async function begin(input: { context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen }): ReturnType<OwnerRunPort['start']> {
+    async function begin(input: { context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen; replyLength?: StartRunRequest['replyLength'] }): ReturnType<OwnerRunPort['start']> {
         const control = client;
         if (!control || !available) return failure({ code: 'unavailable', message: 'OM agent unavailable' });
         const grant: RunGrantMetadata = { protocolVersion: 1, grantId: required.ids.next({}), agentInstanceId: instanceId,
@@ -416,7 +416,7 @@ export function createLocalAgent(required: {
         runs.set(input.runId, run); tokens.set('Bearer ' + bearer, run);
         const request: StartRunRequest = { protocolVersion: 1, context, agentInstanceId: instanceId,
             conversationId: input.conversationId, runId: input.runId, grant, prompt: input.prompt,
-            ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, screen: input.frontendSessionId ? input.screen : undefined };
+            ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, screen: input.frontendSessionId ? input.screen : undefined, replyLength: input.replyLength };
         void dispatchRun({ control, run, request }).catch(() =>
             observe({ ...required, context, operation: 'server.agent.dispatch', outcome: 'unavailable' }));
         return { ok: true, value: { runId: input.runId, status: 'pending', expiresAt: grant.expiresAt,
@@ -432,10 +432,10 @@ export function createLocalAgent(required: {
             const capacity = releaseFinishedRun({ runs, tokens });
             if (!capacity.ok) return capacity;
             if (required.persistence) {
-                const { frontendSessionId, frontendBindToken, watch, screen } = options;
+                const { frontendSessionId, frontendBindToken, watch, screen, replyLength } = options;
                 const excludedAgentPluginIds = options.excludedAgentPluginIds?.slice();
                 return required.persistence.start({ context, prompt, conversationId: options.conversationId, attachments: options.attachments,
-                    launch: input => begin({ ...input, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds, watch, screen }) });
+                    launch: input => begin({ ...input, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds, watch, screen, replyLength }) });
             }
             if (options.attachments?.length) return failure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send attachments.' });
             return begin({ context, prompt, ...options, mode: 'sandbox', runId: required.ids.next({}), conversationId: options.conversationId ?? required.ids.next({}), expiresAt: required.clock.now({}) + runDeadlineMs });

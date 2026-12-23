@@ -278,6 +278,8 @@ export const studioScreenSchema = z.strictObject({ page: studioNavigationTargetS
  activeTab: idSchema.optional(), assetId: idSchema.optional(), brandRevision: epochSchema.optional(),
  selection: z.strictObject({ kind: z.enum(['lightbox', 'addon', 'dialog', 'row']), id: idSchema.regex(/^[A-Za-z0-9][A-Za-z0-9_.:@-]*$/) }).optional() });
 export type StudioScreen = z.infer<typeof studioScreenSchema>;
+/** The person's chat setting for this turn; the agent turns it into model instructions. */
+export const replyLengthSchema = z.enum(['short', 'normal', 'detailed']);
 export const conversationNavigationSchema = z.strictObject({ kind: z.literal('open-conversation'), conversationId: idSchema.describe('Saved conversation ID from the chat list.') });
 export const chatDisplayActionHandle = 'chat-display-set';
 export const chatDisplaySchema = z.strictObject({ tools: z.enum(['show', 'collapsed', 'hidden']), done: z.boolean(), thinking: z.boolean() });
@@ -286,7 +288,7 @@ export const watchPreferenceSchema = z.enum(['auto', 'watch', 'background']);
 /** Read the current Jini attachment token at send time; it is never stored in chat history. */
 export const assistantRunRequestSchema = z.strictObject({ prompt: z.string({ error: promptError }).max(maxPromptBytes, promptError)
  .pipe(z.string().refine(value => value.trim().length > 0 && new TextEncoder().encode(value).length <= maxPromptBytes, promptError)),
- attachments: chatAttachmentsSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), watch: z.boolean().optional(), screen: studioScreenSchema.optional() });
+ attachments: chatAttachmentsSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), watch: z.boolean().optional(), screen: studioScreenSchema.optional(), replyLength: replyLengthSchema.optional() });
 export type AssistantRunRequest = z.infer<typeof assistantRunRequestSchema>;
 
 /** Owner-scoped history DTOs; scope is bound by the authenticated server, never supplied here. */

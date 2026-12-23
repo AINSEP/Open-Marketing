@@ -350,3 +350,15 @@ it('clears the stale history-load notice once the conversation list loads', asyn
   expect(f.session.getSnapshot().notice).toBe('');
   f.session.dispose();
 });
+
+it.each([
+  { context: { replyLength: "detailed" }, expected: "detailed" },
+  { context: { replyLength: "enormous" }, expected: undefined },
+])("sends the chosen reply length with the start request, not in the message ($context.replyLength)", async ({ context, expected }) => {
+  const sent: Parameters<StudioApiPort["start"]>[0][] = [];
+  const { session } = setup({ override: { async start(input) { sent.push(input); return { ok: true, value: { runId: "run-1", status: "pending", expiresAt: 11000 } }; } } });
+  await session.transport.startRun({ history: [{ id: "question", role: "user", content: "Show my results." }], context, signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone() {} });
+  expect(sent[0]?.replyLength).toBe(expected);
+  expect(sent[0]?.message.text).toBe("Show my results.");
+  session.dispose();
+});
