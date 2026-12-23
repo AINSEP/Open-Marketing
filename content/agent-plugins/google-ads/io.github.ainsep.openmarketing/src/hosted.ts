@@ -102,7 +102,7 @@ Don't use when: You only want to inspect candidate terms — use vendor_google_a
 Arguments: Use the campaign and optional ad-group IDs from verified account evidence. Provide one phrase of 1–80 characters and at most 10 words.
 Returns: created, already_present or unknown, with the exact target and resourceName when available. Reconcile unknown before another request.
 Side effects: Creates an exact-match exclusion only when no matching exclusion exists. It does not rewrite the ad or raise spend.
-Fails when: The phrase is malformed (invalid_input), account membership cannot be verified (forbidden), or negative keyword evidence is incomplete (unavailable).`, inputSchema: negativeKeywordInputSchema.describe("Exact negative keyword and its advertising target."), effects: ["write"], capabilityId: "add.negative.keyword.v1" },,
+Fails when: The phrase is malformed (invalid_input), account membership cannot be verified (forbidden), or negative keyword evidence is incomplete (unavailable).`, inputSchema: negativeKeywordInputSchema.describe("Exact negative keyword and its advertising target."), effects: ["write"], capabilityId: "add.negative.keyword.v1" },
   accountsDiscoverTool,
 ] });
 export const tools: PluginTool[] = defined.tools;

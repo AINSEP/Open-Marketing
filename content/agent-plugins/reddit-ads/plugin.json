@@ -26,7 +26,7 @@
       "enabled": true,
       "admitted": true,
       "capabilities": [
-        {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "reddit-ads", "schemaFingerprint": "ab42d90e126484debb2575bc084b6733b9f408f02863c73963220a1fd52ce1d6", "admitted": true, "effects": ["read"]},
+        {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "reddit-ads", "schemaFingerprint": "5d5408aabb6e1b7ccc301c7ce3827f2eaf31fcc4d50e7677bbd7616cee54abff", "admitted": true, "effects": ["read"]},
         {"capabilityId": "ad.choices.list.v1", "version": 1, "pluginId": "reddit-ads", "schemaFingerprint": "9dae0af46088f035e67f772c31e5d8e9c48c19b9f83cf9a56502fad507f24ce2", "admitted": true, "effects": ["read"]},
         {
           "capabilityId": "reddit_ads.list_businesses.v1",

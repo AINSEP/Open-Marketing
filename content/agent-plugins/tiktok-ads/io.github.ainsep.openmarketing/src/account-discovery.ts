@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { accountDiscoveryInputSchema, accountDiscoveryResult, discoveryConfiguration, parseBoundary } from "@open-marketing/contracts";
-import type { AccountDiscovery, CallOptions, Outcome, PluginCapabilityDependencies, PluginToolInvocation } from "@open-marketing/contracts";
+import type { AccountDiscovery, CallOptions, Outcome, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginToolInvocation } from "@open-marketing/contracts";
 import { decodeTikTokRead, encodeTikTokCommand, failure } from "./commands.js";
 import { requestTikTokRead } from "./transport.js";
+
+/** No account is bound yet, so the host's credential lookup takes a null account. */
+type DiscoveryDependencies = PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>;
 
 const command = { kind: "get-advertiser" as const };
 const advertiser = z.object({ data: z.object({ list: z.array(z.object({ advertiser_id: z.string(), name: z.string().optional(), advertiser_name: z.string().optional() })).length(1) }) });
@@ -11,7 +14,7 @@ const advertiser = z.object({ data: z.object({ list: z.array(z.object({ advertis
  * So the person names the advertiser, and one advertiser read proves this token can use it.
  * @example discoverAccounts({ dependencies, call })
  */
-export async function discoverAccounts(required: { dependencies: PluginCapabilityDependencies; call: PluginToolInvocation }, optional: CallOptions = {}): Promise<Outcome<AccountDiscovery>> {
+export async function discoverAccounts(required: { dependencies: DiscoveryDependencies; call: PluginToolInvocation }, optional: CallOptions = {}): Promise<Outcome<AccountDiscovery>> {
   const { dependencies, call } = required;
   const input = parseBoundary({ schema: accountDiscoveryInputSchema, input: call.input });
   if (!input.ok) return input;

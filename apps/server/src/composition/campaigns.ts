@@ -286,7 +286,7 @@ export function bindPausedCampaignDeployment(required: {
         if (!validated.ok) return validated;
         const request = validated.value;
         const payload = boundedJsonSchema.safeParse(request);
-        if (!payload.success) return localFailure({ code: 'limit_exceeded', message: 'Frozen campaign payload exceeds operation bounds' });
+        if (!payload.success) return localFailure<never>({ code: 'limit_exceeded', message: 'Frozen campaign payload exceeds operation bounds' });
         const draft = await reviewedDraft({ context: input.context, request });
         if (!draft.ok) return draft;
         return { ok: true as const, value: { request, payload: payload.data } };

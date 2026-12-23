@@ -156,7 +156,7 @@
         }
       },
       "capabilities": [
-        {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "fd721daf1a49f14f5103b20d5297c65fe3bc02a86d9ceaa5237b5eaf0c64e814", "admitted": true, "effects": ["read"]},
+        {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "26decdaa66a788d0613b937776cc80793cab56906ae8e987fc02606ba7a32ece", "admitted": true, "effects": ["read"]},
         {"capabilityId": "ad.choices.list.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "64263fce89292686e2526271c45076635bcd64e333370d145f2ad68121c02d7f", "admitted": true, "effects": ["read"]},
         {"capabilityId": "search.terms.report.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "68aff6eb2535e74f400baf742c383191a621c5e021d11e1277adde204a4a2fe0", "admitted": true, "effects": ["read"]},
         {"capabilityId": "add.negative.keyword.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "eb1079c08a99f97fa5282d91258ad4b639b656e65c08dc2fddd74ec7d6afbccf", "admitted": true, "effects": ["write"]},

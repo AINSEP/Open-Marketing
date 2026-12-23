@@ -33,7 +33,7 @@
       "enabled": true,
       "admitted": true,
       "capabilities": [
-        {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "82eb93aa8da36ea93d25a6c725fff02bcdafa8ecb411897c7e4a9a073a684e64", "admitted": true, "effects": ["read"]},
+        {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "24afdc32e9d9574dd3b5bb0e7625f8529de587ba37390d72c16698d366e22596", "admitted": true, "effects": ["read"]},
         {"capabilityId": "ad.choices.list.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "6dc28b381088fca69bb090be30750728838bb6ec07dd4f3d2c8c2947541c8a4a", "admitted": true, "effects": ["read"]},
         {
           "capabilityId": "campaign.read.v1",

@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { accountDiscoveryResult, accountDiscoveryTool, discoveryConfiguration, parseBoundary } from "@open-marketing/contracts";
-import type { AccountDiscovery, AccountDiscoveryInput, CallOptions, ListedRow, Outcome, PluginCapabilityDependencies, PluginToolInvocation } from "@open-marketing/contracts";
+import type { AccountDiscovery, AccountDiscoveryInput, CallOptions, ListedRow, Outcome, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginToolInvocation } from "@open-marketing/contracts";
 import { failure, success } from "./schema.ts";
 import { accessibleCustomersUrl, createHttpAdapter } from "./transport.ts";
+
+/** No account is bound yet, so the host's credential lookup takes a null account. */
+type DiscoveryDependencies = PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>;
 
 export const accountsDiscoverTool = accountDiscoveryTool({ platform: "Google Ads" });
 /** Google omits the list when the sign-in can reach no account. */
@@ -16,8 +19,8 @@ const clientsQuery = "SELECT customer_client.id, customer_client.descriptive_nam
   + "FROM customer_client WHERE customer_client.status = 'ENABLED' ORDER BY customer_client.level LIMIT 101";
 /** Directly reachable accounts whose names and clients are read; the rest are listed by ID. */
 const readLimit = 10;
-type Required = { dependencies: PluginCapabilityDependencies; call: PluginToolInvocation; input: AccountDiscoveryInput };
-type Session = { dependencies: PluginCapabilityDependencies; call: PluginToolInvocation; headers: Record<string, string>; signal: AbortSignal };
+type Required = { dependencies: DiscoveryDependencies; call: PluginToolInvocation; input: AccountDiscoveryInput };
+type Session = { dependencies: DiscoveryDependencies; call: PluginToolInvocation; headers: Record<string, string>; signal: AbortSignal };
 type Found = ListedRow & { direct: boolean; manager: boolean; through?: string };
 
 /** Accounts the signed-in person can open directly, then, under each manager, its client accounts.
