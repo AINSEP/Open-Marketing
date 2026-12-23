@@ -135,7 +135,7 @@ it('erases a finished run and a deleted schedule that name the person, and leave
     expect(storedWords()).toContain('the quote');
 
     const matcher = createPersonMatcher({ emails: [], phones: [], names: ['Mark Hale'] });
-    expect(await routines.erase({ matcher })).toEqual({ left: 0 });
+    expect(await routines.erase({ matcher })).toEqual({ left: 0, waiting: false });
     expect(storedWords()).not.toContain('Mark Hale');
     expect(storedWords()).not.toContain('the quote');
     expect(storedWords()).toContain('Call Ada King');
@@ -144,7 +144,23 @@ it('erases a finished run and a deleted schedule that name the person, and leave
 
 it('stays unfinished while the scheduler still has records naming the person', async () => {
     expect(await eraseScheduledMentions({ ...sources, context, subjectId: 'subject', subjectIds: ['subject'], unit: unit() },
-        { schedules: async () => ({ left: 1 }) })).toBe('remaining');
+        { schedules: async () => ({ left: 1, waiting: false }) })).toBe('remaining');
+});
+
+it('waits for a run under way that names the person, then finishes once it has ended', async () => {
+    const routines = await open();
+    await remind({ routines, text: 'Call Mark Hale', at: '2027-01-04T09:00:00Z' });
+    await vi.advanceTimersByTimeAsync(3_600_000 + 60_000);
+    const setStatus = (status: string) => {
+        const db = new Database(join(stateRoot, 'routines.sqlite'));
+        try { db.prepare("UPDATE jini_routine_runs SET status=?,summary='Call Mark Hale'").run(status); } finally { db.close(); }
+    };
+    setStatus('running');
+    expect(await erase({ routines })).toBe('waiting');
+    setStatus('succeeded');
+    expect(await erase({ routines })).toBe('clear');
+    expect(storedWords()).not.toContain('Mark Hale');
+    await routines.stop({});
 });
 
 // A failed participant would hold back the contact, form and lead purges that run after it.

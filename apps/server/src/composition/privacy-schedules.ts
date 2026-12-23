@@ -5,9 +5,10 @@ import type { FormSubjectPort } from '@open-marketing/forms';
 import type { LeadsRepoPort } from '@open-marketing/leads';
 import { alertCandidateSchema, listAlerts, redactAlert, type AlertCandidate, type AlertNotice } from '../alerts/index.js';
 import type { bindIdentity } from './identity.js';
+import type { ScheduleErasure } from './schedule-erasure.js';
 import { createPersonMatcher, erasedMark, type PersonDetails, type PersonMatcher } from './person-matcher.js';
 
-export type ScheduleErasurePort = (input: { matcher: PersonMatcher }) => Promise<{ left: number }>;
+export type ScheduleErasurePort = (input: { matcher: PersonMatcher }) => Promise<ScheduleErasure>;
 type Sources = { contacts: ReturnType<typeof bindIdentity>['contactsRepo']; leads: Pick<LeadsRepoPort, 'list'>;
     subjects: Pick<FormSubjectPort, 'answers'>; addressDigest: ReturnType<typeof bindIdentity>['addressDigest'] };
 type Subject = { context: CallContext; subjectId: string; subjectIds: readonly string[] };
@@ -94,9 +95,10 @@ async function scrubNotices(required: Feed): Promise<Outcome<void>> {
     return { ok: true, value: undefined };
 }
 
-/** 'remaining' means the scheduler's run history still names the person. 'unchecked' means the check or a
- * removal failed, so whatever it searches with must be kept for the retry. */
-export type MentionCheck = 'clear' | 'remaining' | 'unchecked';
+/** 'remaining' means the scheduler's run history still names the person. 'waiting' means the same, but only until
+ * a run under way ends. 'unchecked' means the check or a removal failed. After the last two, whatever the check
+ * searches with must be kept for the retry. */
+export type MentionCheck = 'clear' | 'remaining' | 'waiting' | 'unchecked';
 
 /** Never fails: a failed participant would hold back the purges after it.
  * @example eraseScheduledMentions({ context, subjectId, subjectIds, contacts, leads, subjects, unit }, { schedules }) */
@@ -114,5 +116,6 @@ async function checkMentions(required: Sources & Subject & { unit: UnitOfWork },
     const scheduled = await optional.schedules?.({ matcher });
     const notices = await scrubNotices({ ...person.value, context: required.context, unit: required.unit });
     if (!notices.ok) return 'unchecked';
-    return scheduled?.left ? 'remaining' : 'clear';
+    if (!scheduled?.left) return 'clear';
+    return scheduled.waiting ? 'waiting' : 'remaining';
 }

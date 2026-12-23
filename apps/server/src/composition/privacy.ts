@@ -58,11 +58,11 @@ export function bindPrivacy(required: {
     const participants = createErasureParticipantRegistry({});
     const plan = bindErasurePhasePlan({ clock: required.clock });
     const leadsRepo = createSqlLeadsRepo({ unitOfWork: required.unit });
-    /** Requests whose schedules check last failed. It runs first on every pass, and what it searches
-     * with (identifiers, and names from form answers and leads) is kept until it succeeds. */
-    const unchecked = new Set<string>();
+    /** Requests whose schedules check last failed or met a run still under way. It runs first on every pass, and
+     * what it searches with (identifiers, and names from form answers and leads) is kept until it can finish. */
+    const held = new Set<string>();
     const afterCheck = (participant: ErasureParticipantPort): ErasureParticipantPort => ({ id: participant.id, async run(input, options) {
-        if (input.phase === 'purgeLocal' && unchecked.has(input.requestId)) return { ok: true, value: { complete: false, removedCount: 0 } };
+        if (input.phase === 'purgeLocal' && held.has(input.requestId)) return { ok: true, value: { complete: false, removedCount: 0 } };
         return participant.run(input, options);
     } });
     const contacts = phaseParticipant({ id: 'contacts', phase: 'purgeLocal', async run(input) {
@@ -84,7 +84,7 @@ export function bindPrivacy(required: {
         if (!subjects.ok) return subjects;
         const check = await eraseScheduledMentions({ context: input.context, subjectId: input.subjectId, subjectIds: subjects.value,
             contacts: required.identity.contactsRepo, leads: leadsRepo, subjects: required.subjects, unit: required.unit, addressDigest: required.identity.addressDigest }, optional);
-        if (check === 'unchecked') unchecked.add(input.requestId); else unchecked.delete(input.requestId);
+        if (check === 'unchecked' || check === 'waiting') held.add(input.requestId); else held.delete(input.requestId);
         return { ok: true, value: { complete: check === 'clear', removedCount: 0 } };
     } });
     const inventory = [schedules, afterCheck(contacts), policy, jobs,

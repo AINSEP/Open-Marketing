@@ -9,6 +9,7 @@ type Scheduler = ReturnType<typeof createSqliteRoutineStore> & { service: Pick<R
     deleted(): readonly DeletedSchedule[] };
 type Schedule = { routineId: string; deleted: boolean; ownWords: boolean };
 type Naming = Schedule & { runs: readonly RoutineRun[]; naming: readonly RoutineRun[] };
+export type ScheduleErasure = { left: number; waiting: boolean };
 type DeletedRow = { id: string; name: string; prompt: string; job: string | null; delivery: string | null };
 type Scrub = { scheduler: Scheduler; matcher: PersonMatcher };
 
@@ -96,24 +97,32 @@ async function stillNaming(required: Scrub): Promise<Naming[]> {
     return found;
 }
 
-/** Jini refuses a run still under way or waiting to be delivered, so those wait for a later pass. */
+/** Jini refuses to erase a run still under way or waiting to be delivered. */
+function busyRuns(required: { scheduler: Scheduler }): (run: RoutineRun) => boolean {
+    const pending = new Set((required.scheduler.persistence.listPendingDeliveryRuns?.() ?? []).map(run => run.id));
+    return run => run.status === 'running' || run.status === 'queued' || pending.has(run.id);
+}
+
+/** Busy runs wait for a later pass. */
 async function eraseFinished(required: Scrub): Promise<void> {
     const { scheduler } = required;
     const records = await stillNaming(required);
-    const pending = new Set((scheduler.persistence.listPendingDeliveryRuns?.() ?? []).map(run => run.id));
-    const busy = (run: RoutineRun) => run.status === 'running' || run.status === 'queued' || pending.has(run.id);
+    const busy = busyRuns({ scheduler });
     const routineIds = records.filter(record => record.deleted && !record.runs.some(busy)).map(record => record.routineId);
     const runIds = records.filter(record => !record.deleted).flatMap(record => record.naming.filter(run => !busy(run)).map(run => run.id));
     if (routineIds.length || runIds.length) await scheduler.store.erase?.({ routineIds, runIds });
 }
 
-/** Scrubs live schedules, erases finished records and returns how many still name the person.
+/** Scrubs live schedules, erases finished records and returns how many still name the person. `waiting` means a
+ * busy run holds some of them back, so a later pass can still remove them.
  * @complexity O(schedules, deleted ones too + runs kept by Jini). */
-export async function eraseFromSchedules(required: Scrub): Promise<{ left: number }> {
+export async function eraseFromSchedules(required: Scrub): Promise<ScheduleErasure> {
     const { scheduler } = required;
     for (const routine of await scheduler.store.list()) await scrubRoutine({ ...required, routine });
     scrubPendingDeliveries(required);
     await eraseFinished(required);
     const remaining = await stillNaming(required);
-    return { left: remaining.reduce((total, record) => total + record.naming.length + Number(record.ownWords), 0) };
+    const busy = busyRuns({ scheduler });
+    return { waiting: remaining.some(record => record.runs.some(busy)),
+        left: remaining.reduce((total, record) => total + record.naming.length + Number(record.ownWords), 0) };
 }
