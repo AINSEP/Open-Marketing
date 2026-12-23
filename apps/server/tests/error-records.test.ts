@@ -9,6 +9,7 @@ import { createNoopTracker } from '@jini-ai/diagnostics/observability';
 import { keepDesktopCrashes } from '../src/composition/crash-channel.js';
 import { bindObservability } from '../src/composition/observability.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
+import { savedErrors } from '../src/observability/error-text.js';
 import { keepError, keepPageError } from '../src/observability/errors.js';
 import { createTiming } from '../src/observability/timing.js';
 import { createRecentEvents } from '../src/recent-events.js';
@@ -16,7 +17,7 @@ import type { HttpRequest } from '../src/ports.js';
 
 function reports() {
     const reportError = vi.fn();
-    const port = { ...createNoopObservabilityPort({}), reportError };
+    const port = savedErrors({ port: { ...createNoopObservabilityPort({}), reportError } });
     const kept = () => reportError.mock.calls.map(([report]) => ({ message: report.error.message, ...report.context }));
     return { port, kept, timing: createTiming({ tracker: createNoopTracker({}), port }) };
 }
@@ -26,16 +27,17 @@ const reply = ({ status, code }: { status: number; code: string }) => async () =
     ({ status, body: { ok: false, error: { code, message: 'person@example.test' } } });
 
 describe('error rows', () => {
-    it('keeps a request that ends in 500 or throws, with fixed words only', async () => {
+    it('keeps a request that ends in 500 or throws, with its code and masked message', async () => {
         const { timing, kept } = reports();
         await timing.request({ request, run: reply({ status: 500, code: 'unavailable' }) });
         await timing.request({ request, run: reply({ status: 503, code: 'cancelled' }) });
         await timing.request({ request, run: reply({ status: 404, code: 'invalid_input' }) });
         await expect(timing.request({ request, run: async () => { throw new TypeError('person@example.test'); } })).rejects.toThrow(TypeError);
         expect(kept()).toEqual([
-            { message: 'HttpError', operation: 'http.request', level: 'error', label: 'GET /api/status',
-                attributes: { 'http.status_code': 500, 'om.code': 'unavailable' } },
-            { message: 'TypeError', operation: 'http.request', level: 'error', label: 'GET /api/status' },
+            { message: '[REDACTED:email]', operation: 'http.request', level: 'error', label: 'GET /api/status',
+                attributes: { 'om.error': 'HttpError', 'om.code': 'unavailable', 'http.status_code': 500 } },
+            { message: '[REDACTED:email]', operation: 'http.request', level: 'error', label: 'GET /api/status',
+                attributes: { 'om.error': 'TypeError' } },
         ]);
     });
 
@@ -44,7 +46,7 @@ describe('error rows', () => {
         await timing.job({ kind: 'forms.ingress', run: async () => ({ ok: true }), failed: ({ result }) => !result.ok });
         await timing.job({ kind: 'forms.ingress', run: async () => ({ ok: false, error: { code: 'timeout' } }), failed: ({ result }) => !result.ok });
         expect(kept()).toEqual([{ message: 'JobError', operation: 'job.run', level: 'error', label: 'forms.ingress',
-            attributes: { 'om.code': 'timeout' } }]);
+            attributes: { 'om.error': 'JobError', 'om.code': 'timeout' } }]);
     });
 
     it('keeps a page error the browser sends and no other event', () => {
@@ -54,7 +56,7 @@ describe('error rows', () => {
         events.capture({ event: { kind: 'error', name: 'studio.uncaught_error', at: 2, screen: 'observability',
             errorCode: 'unhandled_rejection', errorName: 'TypeError', location: 'index.js:4:9' } });
         expect(kept()).toEqual([{ message: 'TypeError', operation: 'studio.uncaught_error', level: 'error', label: 'observability',
-            attributes: { 'om.code': 'unhandled_rejection', 'om.location': 'index.js:4:9' } }]);
+            attributes: { 'om.error': 'TypeError', 'om.code': 'unhandled_rejection', 'om.location': 'index.js:4:9' } }]);
     });
 
     it('keeps a window crash sent by the desktop app', () => {
@@ -64,7 +66,7 @@ describe('error rows', () => {
         deliver({ message: { om: 'signin', t: 'new' } });
         deliver({ message: { om: 'crash', t: 'renderer', reason: 'oom', exitCode: 9 } });
         expect(kept()).toEqual([{ message: 'ProcessGoneError', operation: 'desktop.crash', level: 'error', label: 'renderer',
-            attributes: { 'om.code': 'oom', 'om.exit_code': 9 } }]);
+            attributes: { 'om.error': 'ProcessGoneError', 'om.code': 'oom', 'om.exit_code': 9 } }]);
     });
 });
 
@@ -79,12 +81,14 @@ it('writes error rows and memory samples into the local trace log', async () => 
             clock: { now: () => Date.now() }, env: {}, ownerToken: 'o'.repeat(32), sessionTokens: [] });
         await vi.advanceTimersByTimeAsync(30_000);
         vi.useRealTimers();
-        keepError({ port: observability.port, operation: 'server.boot', errorName: 'TypeError' }, { label: 'add-ons' });
+        keepError({ port: observability.port, operation: 'server.boot', error: new TypeError('no route to person@example.test') }, { label: 'add-ons' });
         await observability.dispose();
         const db = new Database(path, { readonly: true });
         try {
-            expect(db.prepare('SELECT operation, label, message, stack FROM errors').all())
-                .toEqual([{ operation: 'server.boot', label: 'add-ons', message: 'TypeError', stack: null }]);
+            const rows = db.prepare('SELECT operation, label, message, stack FROM errors').all();
+            expect(rows).toEqual([{ operation: 'server.boot', label: 'add-ons', message: 'no route to [REDACTED:email]',
+                stack: expect.stringContaining('TypeError') }]);
+            expect(JSON.stringify(rows)).not.toContain('person@example.test');
             expect(db.prepare('SELECT role FROM resource_samples').all()).toEqual([{ role: 'daemon' }]);
         } finally { db.close(); }
     } finally {

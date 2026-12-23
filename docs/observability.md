@@ -11,7 +11,8 @@ leaving. Errors and timeouts count as failures.
 ## What is recorded
 
 Names, route templates (such as `GET /api/campaigns/:id`), statement kinds and table names, times and outcomes.
-Never request bodies, query values, record ids in labels, tokens, prompts, message text, email addresses or client data.
+Never request bodies, query values, record ids in labels, tokens, prompts, chat text, email addresses or client data.
+Error messages are the one kind of free text kept, on this computer only and masked (see Errors and memory).
 
 ## On this computer (on by default)
 
@@ -62,7 +63,9 @@ The desktop app keeps them on stderr, in its local server log.
 
 ## Errors and memory
 
-The local log's `errors` table gets one row for a request that ends in 500 or throws, a failed job, a start-up that fails, a page error from the browser and, in the desktop app, a window or helper process crash. A row holds fixed words, an error class name, a failure code and at most one code position, never a message or stack text.
+The local log's `errors` table gets one row for a request that ends in 500 or throws, a failed job, a start-up that fails, a page error from the browser and, in the desktop app, a window or helper process crash. A failed assistant run or tool call gets a row too. A row holds the error class, its failure code, the message and, where there is one, the stack. Keys, passwords, email addresses and phone numbers are hidden before it is saved, and your home folder is written as `~`. A page error carries only its class name, a code and one code position.
+
+An outside export is given the error's class or code only, never the message or stack, masked or not.
 
 `resource_samples` gets the server process's memory every 30 seconds and at assistant run and turn boundaries. The desktop app's own processes are not sampled.
 

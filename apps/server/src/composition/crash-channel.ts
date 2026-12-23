@@ -15,7 +15,8 @@ export function keepDesktopCrashes({ channel, port }: { channel: DesktopChannel;
         const crash = crashSchema.safeParse(message);
         if (!crash.success) return;
         const { t, reason, exitCode, process: helper } = crash.data;
-        keepError({ port, operation: 'desktop.crash', errorName: 'ProcessGoneError' }, { label: t,
+        const error = Object.assign(new Error('ProcessGoneError'), { name: 'ProcessGoneError', stack: undefined });
+        keepError({ port, operation: 'desktop.crash', error }, { label: t,
             attributes: { 'om.code': reason, 'om.exit_code': exitCode, ...(helper ? { 'om.process': helper } : {}) } });
     } });
 }

@@ -1,5 +1,5 @@
-/** Error rows in the local trace log. Only fixed words, class names and code positions are passed on, never
- * a message or stack text: the same report also goes to an outside export when one is on. */
+/** Error rows in the local trace log. The thrown error is passed on whole: the local store masks its text
+ * before saving it, and an outside export is given its type only (see error-text.ts). */
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { CaptureEvent } from '@open-marketing/contracts';
 import { z } from 'zod';
@@ -7,36 +7,43 @@ import { z } from 'zod';
 type Attributes = Record<string, string | number>;
 type Kept = { label?: string; attributes?: Attributes };
 const classPattern = /^[A-Za-z]{0,48}(?:Error|Exception)$/;
-const coded = z.object({ error: z.object({ code: z.string().regex(/^[a-z_]{1,40}$/) }) });
+const failure = z.object({ error: z.object({ code: z.string().regex(/^[a-z_]{1,40}$/), message: z.string().optional().catch(undefined) }) });
 
 export function errorClass({ error }: { error: unknown }): string {
     const name = error instanceof Error ? error.name : '';
     return classPattern.test(name) ? name : 'Error';
 }
 
-export function keepError(required: { port: ObservabilityPort; operation: string; errorName: string }, optional: Kept = {}): void {
-    const error = new Error(required.errorName);
-    error.name = required.errorName;
+/** An error made from known words, for a failure that was never thrown. It has no stack. */
+function namedError({ name }: { name: string }, { message = name }: { message?: string } = {}): Error {
+    const error = new Error(message);
+    error.name = name;
     delete error.stack;
+    return error;
+}
+
+export function keepError(required: { port: ObservabilityPort; operation: string; error: unknown }, optional: Kept = {}): void {
     try {
-        const kept = required.port.reportError({ error, context: { operation: required.operation, level: 'error', ...optional } });
+        const kept = required.port.reportError({ error: required.error,
+            context: { operation: required.operation, level: 'error', ...optional } });
         void Promise.resolve(kept).catch(() => undefined);
     } catch { /* Keeping an error must not raise another. */ }
 }
 
-/** A typed failure reply or job result, with its fixed code. A cancelled one is not an error. */
+/** A typed failure reply or job result, with its code and message. A cancelled one is not an error. */
 export function keepFailure(required: { port: ObservabilityPort; operation: string; errorName: string; result: unknown }, optional: Kept = {}): void {
-    const parsed = coded.safeParse(required.result);
-    const code = parsed.success ? parsed.data.error.code : undefined;
-    if (code === 'cancelled') return;
-    keepError(required, { ...optional, attributes: { ...optional.attributes, ...(code ? { 'om.code': code } : {}) } });
+    const parsed = failure.safeParse(required.result);
+    const found = parsed.success ? parsed.data.error : undefined;
+    if (found?.code === 'cancelled') return;
+    const error = namedError({ name: required.errorName }, found?.message ? { message: found.message } : {});
+    keepError({ ...required, error: found ? Object.assign(error, { code: found.code }) : error }, optional);
 }
 
 /** Records what a run throws, then lets it reach the caller unchanged. */
 export async function keepThrown<T>(required: { port: ObservabilityPort; operation: string; run: () => Promise<T> }, optional: Kept = {}): Promise<T> {
     try { return await required.run(); }
     catch (error) {
-        keepError({ port: required.port, operation: required.operation, errorName: errorClass({ error }) }, optional);
+        keepError({ port: required.port, operation: required.operation, error }, optional);
         throw error;
     }
 }
@@ -44,6 +51,6 @@ export async function keepThrown<T>(required: { port: ObservabilityPort; operati
 /** The two page errors the browser sends, already reduced there to a class name and one code position. */
 export function keepPageError({ port, event }: { port: ObservabilityPort; event: CaptureEvent }): void {
     if (event.name !== 'studio.render_crash' && event.name !== 'studio.uncaught_error') return;
-    keepError({ port, operation: event.name, errorName: event.errorName ?? 'Error' }, { label: event.screen,
+    keepError({ port, operation: event.name, error: namedError({ name: event.errorName ?? 'Error' }) }, { label: event.screen,
         attributes: { 'om.code': event.errorCode, ...(event.location ? { 'om.location': event.location } : {}) } });
 }

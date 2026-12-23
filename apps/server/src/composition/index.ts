@@ -30,7 +30,7 @@ import { createBootPhases, type TimeBootStep } from '../observability/timing.js'
 import { timeDatabase } from '../observability/database-timing.js';
 import type { OutboundTiming } from '../observability/outbound.js';
 import { createRecentEvents } from '../recent-events.js';
-import { errorClass, keepError, keepPageError } from '../observability/errors.js';
+import { keepError, keepPageError } from '../observability/errors.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
 import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
 import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports, type CatalogMediaHttpPorts } from './catalog.js';
@@ -824,7 +824,7 @@ async function startBootAddons(required: { resources: BootResources }): Promise<
 async function failedBoot(required: { resources: BootResources; context?: CallContext; observer: ObserverPort; phase: string; cause?: unknown }): Promise<Outcome<never>> {
     const { trace } = required.resources;
     // Before the stop below, which closes the store and writes what is queued.
-    if (trace) keepError({ port: trace.port, operation: 'server.boot', errorName: errorClass({ error: required.cause }) }, { label: required.phase });
+    if (trace) keepError({ port: trace.port, operation: 'server.boot', error: required.cause }, { label: required.phase });
     await stopResources(required);
     if (required.context) observeBoot({ observer: required.observer, context: required.context, operation: 'server.boot', outcome: 'failed' });
     const cause = required.cause === undefined ? '' : ` (${bootFailureCause({ cause: required.cause })})`;

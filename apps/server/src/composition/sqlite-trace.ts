@@ -16,6 +16,7 @@ import { createErrorReporter } from '@jini-ai/core/errors/reporter';
 import { createConsoleLogger } from '@jini-ai/core/primitives';
 import { combineObservabilityPorts } from '@jini-ai/diagnostics/observability';
 import { createTracker } from '@jini-ai/diagnostics/observability/node';
+import { savedErrors } from '../observability/error-text.js';
 import { createSpanOverrides, type SpanOverrides } from '../observability/span-overrides.js';
 import { createPluginContributionCapture, createPluginContributionRegistry, createPluginProviderHost } from '@jini-ai/plugins/host';
 import type { PluginProviderLease } from '@jini-ai/plugins/host';
@@ -32,7 +33,7 @@ const traceEnv = z.object({
     OM_TRACE_CAPTURE: z.enum(['full', 'metadata']).default('full'),
 });
 
-// The always-on local log: names, timing and codes only, pruned by age and size.
+// The always-on local log: names, timing, codes and masked error text, pruned by age and size.
 const metadataLimits = { capture: 'metadata', maxAgeMs: 60 * 24 * 60 * 60 * 1000, maxBytes: 250 * 1024 * 1024 } as const;
 
 /** This process's memory on a fixed beat, kept by the AI trace store beside its spans. */
@@ -192,15 +193,6 @@ export async function bindSqliteTrace(required: TraceBinding): Promise<SqliteTra
     });
 }
 
-/** Jini's store keeps error messages and stacks in every capture mode; the always-on log keeps the error's type only. */
-export function withoutErrorText({ port }: { port: ObservabilityPort }): ObservabilityPort {
-    return { ...port, reportError: ({ error, context }) => {
-        const bare = new Error(error instanceof Error ? error.name : 'Error');
-        delete bare.stack;
-        return port.reportError({ error: bare, context });
-    } };
-}
-
 /** A trace path may name a new or empty file, or an earlier trace. Any other file is refused, read-only, so it stays as it was. */
 function assertTraceDestination({ path }: { path: string }): void {
     if (!fileIdentity({ path })?.size) return;
@@ -236,8 +228,7 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
     ] }, { onError: onFailure });
     const open = traceOpener(required);
     const { path, scenario, commit = gitCommit(required), capture } = required.config;
-    const codesOnly = capture === 'metadata';
-    const input = { path, app: 'open-marketing', scenario, commit, ...(codesOnly ? metadataLimits : {}) };
+    const input = { path, app: 'open-marketing', scenario, commit, ...(capture === 'metadata' ? metadataLimits : {}) };
     const factoryOptions = { open, exactSecrets, onFailure };
     const overrides = createSpanOverrides({ now: () => required.clock.now({}) });
     let ai: PluginProviderLease | undefined;
@@ -254,7 +245,7 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
         if (!ai || !obs) throw new Error('SQLite trace provider leases unavailable');
         const sink = ai.port as AiTraceSink;
         const provider = obs.port as ObservabilityPort;
-        const local = codesOnly ? withoutErrorText({ port: provider }) : provider;
+        const local = savedErrors({ port: provider }, { exactSecrets });
         const observability = fanOut({ local, others: required.fanOut });
         const reporter = createErrorReporter({
             ids: { newId: () => mintToolErrorId({ randomHex: ({ bytes }) => randomBytes(bytes).toString('hex') }) },
@@ -262,7 +253,7 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
             versions: { app: commit, jini: version }, observability,
         }, { redaction: { exactSecrets } });
         const tracker = createTracker({ observability });
-        const assistant = createAssistantTrace({ ...required, codesOnly, exactSecrets, sink, observability, reporter, onFailure });
+        const assistant = createAssistantTrace({ ...required, exactSecrets, sink, observability, reporter, onFailure });
         return { tracker, assistant, dispose, local: { port: local, overrides, path: resolve(path), failedAt: () => failedAt } };
     } catch (error) {
         await dispose();

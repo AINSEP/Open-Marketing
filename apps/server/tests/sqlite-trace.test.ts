@@ -204,7 +204,7 @@ it('ignores the trace destination in production', async () => {
     }
 });
 
-it('keeps names and codes, never message text, in the always-on log', async () => {
+it('keeps names and codes, never chat text or keys, in the always-on log', async () => {
     const f = await fixture();
     const path = join(f.directory, 'trace.sqlite');
     const boot = await f.boot({ path, mode: 'production', capture: 'metadata' });

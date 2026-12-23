@@ -6,6 +6,7 @@ import { observabilityProviderContract } from '@jini-ai/diagnostics/observabilit
 import { createAsyncLocalSpanScope } from '@jini-ai/diagnostics/observability/node';
 import { createPluginProviderHost } from '@jini-ai/plugins/host';
 import { z } from 'zod';
+import { typeOnlyErrors } from '../observability/error-text.js';
 import { hasMethods, providerContributions } from './sqlite-trace.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -43,7 +44,7 @@ export async function bindOtelTrace(required: { env: Env; loadModule?: Parameter
         const lease = await host.initialize({ contract: 'observability', id: 'opentelemetry', input: settings }, { factoryOptions: {
             context: observabilityProviderContract.context, scope: createAsyncLocalSpanScope({}), exportEnabled: true } });
         if (!lease) { warn(); return undefined; }
-        return { port: lease.port as ObservabilityPort, async dispose() {
+        return { port: typeOnlyErrors({ port: lease.port as ObservabilityPort }), async dispose() {
             await lease.dispose({}).catch(warn);
             await host.dispose({});
         } };
