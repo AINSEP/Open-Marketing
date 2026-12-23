@@ -1,4 +1,5 @@
 import { displayName as resolveDisplayName } from '../../../shared/api/addon-display-name.js';
+import { timeoutReason } from '../../../shared/observability/index.js';
 import { projectAddonInstall } from './addon-install-events.js';
 import { readAgentPluginChatState } from "@jini-ai/chat/react";
 import { redactUserText } from "@jini-ai/chat";
@@ -533,7 +534,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   async function resolveDiscoveredRuntime({ selection, selectionRevision }: { selection: ProviderSelection; selectionRevision: number }): Promise<AssistantSettings | null> {
     const deadline = required.runtime.abort();
     const signal = AbortSignal.any([lifetime.signal, deadline.signal]);
-    const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort() });
+    const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort(timeoutReason()) });
     try {
       while (!signal.aborted && selectionRevision === providerSelectionRevision) {
         const status = await fetchRuntimeSettings({ signal });
@@ -551,7 +552,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   async function runtimeSettled(input: { signal?: AbortSignal }): Promise<boolean> {
     const deadline = required.runtime.abort();
     const signal = AbortSignal.any([input.signal ?? lifetime.signal, lifetime.signal, deadline.signal]);
-    const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort() });
+    const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort(timeoutReason()) });
     try { return await awaitRuntime({ signal }); }
     finally { required.runtime.timers.cancel({ handle: timer }); }
   }
@@ -645,7 +646,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const interrupted = Promise.withResolvers<undefined>();
     const interrupt = (): void => interrupted.resolve(undefined);
     postSignal.addEventListener('abort', interrupt, { once: true });
-    pendingTimer = required.runtime.timers.schedule({ delayMs: 15000, callback: () => deadline.abort() });
+    pendingTimer = required.runtime.timers.schedule({ delayMs: 15000, callback: () => deadline.abort(timeoutReason()) });
     const conversationId = state.conversationId ?? undefined;
     const turn = { ...input, conversationId, excludedAgentPluginIds: excludedPlugins({ conversationId }), signal: postSignal };
     const { attachment, result } = await postWithFrontendRecovery({
@@ -673,7 +674,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (result && !result.acceptanceUnknown && (!result.ok || validReceipt(result.value))) return result;
     const deadline = required.runtime.abort();
     const signal = AbortSignal.any([input.signal, deadline.signal]);
-    const timer = required.runtime.timers.schedule({ delayMs: 45000, callback: () => deadline.abort() });
+    const timer = required.runtime.timers.schedule({ delayMs: 45000, callback: () => deadline.abort(timeoutReason()) });
     update({ notice: startingNotice, secureNotice: startingNotice });
     try {
       while (!signal.aborted) {

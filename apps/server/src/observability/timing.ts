@@ -18,7 +18,14 @@ export function parseTraceparent({ value }: { value?: string }): { traceId: stri
     return match ? { traceId: match[1]!, spanId: match[2]! } : undefined;
 }
 
-export interface BootPhase { readonly name: string; readonly startedAt: number; readonly endedAt: number }
+export interface BootPhase {
+    readonly name: string; readonly startedAt: number; readonly endedAt: number;
+    /** Sizes of what the step worked through, to tell a slow step from a large one. */
+    readonly counts?: Readonly<Record<string, number>>;
+}
+/** Times one part of a boot phase. Names are fixed text and bundled add-on ids, never owner data. */
+export type TimeBootStep = <T>(required: { name: string; run: () => Promise<T> },
+    optional?: { counts?: (input: { result: T }) => Record<string, number> }) => Promise<T>;
 type Stats = { dbCount: number; dbMs: number; slow: number };
 type Sinks = {
     /** Every sink. */
@@ -74,21 +81,23 @@ export function createTiming(required: Sinks) {
             const label = span.name === 'api.call' ? routeLabel(splitRoute({ route: span.label })) : span.label;
             const attributes = { 'om.label': label, ...(span.parentSpanId ? { 'om.parent_span_id': span.parentSpanId } : {}),
                 ...(span.name === 'page.open' ? vitalAttributes(span.vitals) : {}) };
-            outside(() => record({ port: local.port, name: span.name, attributes, failed: span.outcome !== 'ok' },
+            outside(() => record({ port: local.port, name: span.name, attributes, failed: span.outcome === 'error' || span.outcome === 'timeout' },
                 { overrides: local.overrides, times: [span.startedAt, span.startedAt + Math.round(span.durationMs)], ...ids, outcome: span.outcome }));
         }
         return input.spans.length;
     }
 
-    /** Recorded once, after the store has opened: `server.boot` with one child per phase. Local only. */
-    function boot(input: { phases: readonly BootPhase[] }): void {
+    /** Recorded once, after the store has opened: `server.boot` with one child per phase and per step
+     * inside a phase. The phases alone set where the start begins and ends. Local only. */
+    function boot(input: { phases: readonly BootPhase[]; steps?: readonly BootPhase[] }): void {
         const local = required.local;
         const first = input.phases[0];
         const last = input.phases.at(-1);
         if (!local || !first || !last) return;
         try {
             const root = local.overrides.with({ work: () => local.port.trackOperation({ name: 'server.boot', attributes: {} }) }, { times: [first.startedAt] });
-            root.run(() => input.phases.forEach(phase => record({ port: local.port, name: 'server.boot.phase', attributes: { 'om.label': phase.name }, failed: false },
+            const children = [...input.phases, ...input.steps ?? []];
+            root.run(() => children.forEach(phase => record({ port: local.port, name: 'server.boot.phase', attributes: { ...phase.counts, 'om.label': phase.name }, failed: false },
                 { overrides: local.overrides, times: [phase.startedAt, phase.endedAt] })));
             local.overrides.with({ work: () => root.end({ outcome: 'ok', failed: false }) }, { times: [last.endedAt] });
         } catch { /* A failing sink must not fail startup. */ }
@@ -135,11 +144,23 @@ function record(required: { port: ObservabilityPort; name: string; attributes: R
     } catch { /* Timing must not fail the work it measures. */ }
 }
 
-/** Start times of each boot phase; `finish` closes the last one. */
+/** Start times of each boot phase; `finish` closes the last one. `step` times work inside a phase. */
 export function createBootPhases(optional: { now?: () => number } = {}) {
     const now = optional.now ?? Date.now;
     const marks: { name: string; startedAt: number }[] = [];
+    const steps: BootPhase[] = [];
+    const step: TimeBootStep = async (required, optional) => {
+        const startedAt = now();
+        let counts: Record<string, number> | undefined;
+        try {
+            const result = await required.run();
+            counts = optional?.counts?.({ result });
+            return result;
+        } finally { steps.push({ name: required.name, startedAt, endedAt: now(), ...(counts ? { counts } : {}) }); }
+    };
     return {
+        step,
+        steps: (): BootPhase[] => [...steps],
         enter({ name }: { name: string }): string {
             marks.push({ name, startedAt: now() });
             return name;

@@ -13,7 +13,7 @@ import { describeStatement, timeDatabase } from '../src/observability/database-t
 import { createTraceReader, percentile } from '../src/observability/reader.js';
 import { routeLabel } from '../src/observability/route-label.js';
 import { createObservabilityService } from '../src/observability/service.js';
-import { createTiming, parseTraceparent } from '../src/observability/timing.js';
+import { createBootPhases, createTiming, parseTraceparent } from '../src/observability/timing.js';
 
 const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
 const traceparent = '00-' + traceId + '-00f067aa0ba902b7-01';
@@ -54,6 +54,16 @@ describe('timing', () => {
         const timing = createTiming({ tracker: createNoopTracker({}), port: createNoopObservabilityPort({}) });
         expect(timing.browser({ spans: [{ name: 'page.open', label: '/', startedAt: 1, durationMs: 2, outcome: 'ok', traceparent }] })).toBe(0);
     });
+
+    it('stores a page the person left as not failed, unlike an error or a timeout', () => {
+        const ended = vi.fn();
+        const local = { port: { trackOperation: () => ({ end: ended }) } as never,
+            overrides: { with: ({ work }: { work: () => unknown }) => work() } as never };
+        const timing = createTiming({ tracker: createNoopTracker({}), port: createNoopObservabilityPort({}), local });
+        for (const outcome of ['aborted', 'error', 'timeout'] as const)
+            timing.browser({ spans: [{ name: 'page.open', label: 'docs', startedAt: 1, durationMs: 2, outcome, traceparent }] });
+        expect(ended.mock.calls.map(([end]) => [end.outcome, end.failed])).toEqual([['aborted', false], ['error', true], ['timeout', true]]);
+    });
 });
 
 function spans(): Database.Database {
@@ -83,6 +93,25 @@ describe('reader', () => {
         expect(db.prepare<[string], { detail: string }>('EXPLAIN QUERY PLAN SELECT span_id FROM spans WHERE trace_id = ?').all(traceId))
             .toEqual([expect.objectContaining({ detail: expect.stringContaining('om_spans_by_trace') })]);
         expect(reader.trace({ traceId }).spans).toHaveLength(100);
+        reader.close();
+    });
+
+    it('keeps a page the person left out of failures and timings', async () => {
+        const db = spans();
+        const add = db.prepare("INSERT INTO spans VALUES (?,?,NULL,'operation','page.open',1000,?,?,?,?)");
+        const docs = JSON.stringify({ 'om.label': 'docs' });
+        add.run(traceId, 'a'.repeat(16), 1900, 'ok', 0, docs);
+        // Stored as failed by an earlier version.
+        add.run(traceId, 'b'.repeat(16), 1100, 'aborted', 1, docs);
+        add.run(traceId, 'c'.repeat(16), 1050, 'aborted', 0, JSON.stringify({ 'om.label': 'slides' }));
+        const reader = createTraceReader({ open: () => db, now: () => 2000 });
+        const groups = (await reader.summary({ window: '1h' })).groups.filter(group => group.name === 'page.open');
+        expect(groups).toEqual([
+            expect.objectContaining({ label: 'docs', count: 2, failures: 0, p50Ms: 900, p99Ms: 900, slowest: [expect.objectContaining({ durationMs: 900 })] }),
+            // Nothing finished here, so the time until the person left is the floor, not zero.
+            expect.objectContaining({ label: 'slides', count: 1, failures: 0, p50Ms: 50 }),
+        ]);
+        expect(reader.trace({ traceId }).spans.find(span => span.spanId === 'b'.repeat(16))).toMatchObject({ outcome: 'aborted', failed: false });
         reader.close();
     });
 
@@ -145,6 +174,19 @@ describe('owner endpoints', () => {
     it('refuses unknown windows and malformed browser spans', async () => {
         expect((await call({ method: 'GET', path: '/api/observability/summary', query: { window: '1y' } })).status).toBe(400);
         expect((await call({ method: 'POST', path: '/api/observability/browser-spans', body: { spans: [{ name: 'other' }] } })).status).toBe(400);
+    });
+});
+
+describe('boot steps', () => {
+    it('keeps each step with its own times and counts, including one that failed', async () => {
+        let at = 0;
+        const phases = createBootPhases({ now: () => ++at });
+        await phases.step({ name: 'add-ons: charts', run: async () => [1, 2] }, { counts: ({ result }) => ({ 'om.addons.revisions': result.length }) });
+        await expect(phases.step({ name: 'add-on copy: fixture', run: async () => { throw new Error('no'); } })).rejects.toThrow('no');
+        expect(phases.steps()).toEqual([
+            { name: 'add-ons: charts', startedAt: 1, endedAt: 2, counts: { 'om.addons.revisions': 2 } },
+            { name: 'add-on copy: fixture', startedAt: 3, endedAt: 4 },
+        ]);
     });
 });
 

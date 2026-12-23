@@ -48,7 +48,8 @@ export function createPluginPage(required: { reader: PluginPageReader; entryPath
 export type PluginPage = ReturnType<typeof createPluginPage>;
 
 /** Check the caller, then run one owner-authenticated GET for a plugin page or a declared asset.
- * Nothing is cached, so disabling the plugin closes the page and its assets on the next request.
+ * No response is cached and the verdict lookup reads the plugin's switch on every request, so disabling the
+ * plugin closes the page and its assets on the next one.
  * @returns The response from `read`, or a bounded error: 403 non-owner, 404 inactive or undeclared.
  */
 export async function readPluginPage(required: { request: HttpRequest; context: CallContext; observer: ObserverPort;

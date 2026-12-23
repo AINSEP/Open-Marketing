@@ -291,7 +291,7 @@ function assertCorrelatedSpans({ path, runId, ownerToken }: { path: string; runI
     try {
         const rows = db.prepare('SELECT name, trace_id, span_id, parent_span_id, outcome, attributes FROM spans ORDER BY rowid').all() as SpanRow[];
         const run = db.prepare('SELECT trace_id FROM runs WHERE run_id=?').get(runId) as { trace_id: string };
-        const spans = rows.filter(row => row.trace_id === run.trace_id && !row.name.startsWith('http ') && !row.name.startsWith('server.boot') && row.name !== 'db.query');
+        const spans = rows.filter(row => row.trace_id === run.trace_id && !row.name.startsWith('http ') && !row.name.startsWith('server.boot') && row.name !== 'db.query' && row.name !== 'server.tool.step');
         expect(spans.map(row => [row.name, row.outcome])).toEqual([
             ['server.assistant.run', 'succeeded'], ['server.tool.approval', 'completed'], ['server.tool.call', 'completed'],
             ['server.tool.call', 'completed'], ['server.plugin.call', 'completed'],

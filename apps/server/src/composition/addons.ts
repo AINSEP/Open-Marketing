@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { buffer } from 'node:stream/consumers';
 import { basename, dirname, join, relative } from 'node:path';
+import type { TimeBootStep } from '../observability/timing.js';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { AgentPluginHostIncompatibleError, AgentPluginInstallError, AgentPluginUpdateError, createAgentPluginLayout, createAgentPluginLifecycle, describeAgentPluginCompatibility, isAgentPluginName, PackagePathViolation, parseAgentPluginManifest, planAgentPluginUpdate } from '@jini-ai/agent-plugins/lifecycle';
@@ -87,8 +88,9 @@ const bundledChartVersion = '0.1.0';
  */
 export function bindServerAddons(required: { context: CallContext; db: CredentialSqlPort; unit: UnitOfWork; stateRoot: string; projectRoot: string;
     clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; hasFederationCatalogFailure?(input: { pluginId: string }): boolean; sessions: ExternalMcpSessions; audit: PluginAuditPort;
-    runningJobs: AddonDependencies['runningJobs']; changed?(input: { context: CallContext; pluginId: string }): void; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider?: SyncAddonOAuth; readChoices?: ReadAddonChoices }) {
+    runningJobs: AddonDependencies['runningJobs']; changed?(input: { context: CallContext; pluginId: string }): void; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider?: SyncAddonOAuth; readChoices?: ReadAddonChoices; timeStep?: TimeBootStep }) {
     const scopeId = scopeKey({ context: required.context });
+    const timeStep: TimeBootStep = required.timeStep ?? (({ run }) => run());
     const root = join(required.stateRoot, 'addons', scopeId);
     const repo = createSqlAddonRepository({ db: required.db });
     const registry = createPluginContributionRegistry({});
@@ -180,8 +182,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return completed;
     }
     let pageCheck: Promise<Awaited<ReturnType<typeof lifecycle.findTrustedPluginPackages>>> | undefined;
-    /** Verdicts the tool catalog reuses between changes. Pages and their files never read these. */
-    const toolVerdicts = new Map<string, object>();
+    /** Trusted page verdicts kept between package changes, for page requests and the tool catalog alike. */
+    const pageVerdicts = new Map<string, object>();
     let packageGeneration = 0;
     return { addons, packageDirectory, externalMcp, registry, charts, discoverAgentPlugins, readCredentialCards,
         markCatalogFailed({ pluginId }: { pluginId: string }) { failedCatalogs.add(pluginId); },
@@ -213,16 +215,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             if (current.verdict !== 'active') return null;
             return readPluginState({ ...input, catalog, bundled: record.origin === 'bundled' });
         },
-        /** The verdict a host page reads its fragment and assets through: the bundled package must be
-         * switched on in the catalog, active in Jini's activation record, and still carry the digest this
-         * build shipped. Anything else (disabled, uploaded over, tampered) returns undefined.
-         * @complexity O(installed plugins), one activation read each. */
-        async findTrustedPage(input: { context: CallContext; pluginId: string }): Promise<object | undefined> {
-            assertScope(input);
-            if (!(await repo.readAgentPlugin(input))?.enabled) return undefined;
-            return trustedPage(input);
-        },
-        findTrustedToolPage,
+        findTrustedPage,
         // Coordinator selects this only after the existing owner cookie/origin authentication.
         async handleChartRequest(input: { request: HttpRequest; context: CallContext }) {
             try { assertScope(input); }
@@ -240,18 +233,17 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             let step = 'update reconcile';
             dropPackageReads();
             try {
-                await lifecycle.reconcileAgentPluginUpdates({ workspaceId: scopeId });
+                await timeStep({ name: 'add-ons: update check', run: () => lifecycle.reconcileAgentPluginUpdates({ workspaceId: scopeId }) });
                 step = 'chart seeding';
-                await seedCharts();
+                await timeStep({ name: 'add-ons: charts', run: seedCharts });
                 step = 'bundled Agent Plugin seeding';
-                bundledDefaults = await seedBundledAgentPlugins({ lifecycle, layout, workspaceId: scopeId, effects: required.effects,
-                    sourceRoot: join(required.projectRoot, 'content', 'agent-plugins') });
+                bundledDefaults = await timeStep({ name: 'add-ons: bundled copy', run: () => seedBundledAgentPlugins({ lifecycle, layout,
+                    workspaceId: scopeId, effects: required.effects, sourceRoot: join(required.projectRoot, 'content', 'agent-plugins'), timeStep }) });
                 step = 'Agent Plugin restore';
-                await restoreAgentPlugins({ bundled: bundledDefaults, deferSessions: options?.deferSessions === true });
+                await timeStep({ name: 'add-ons: plugin restore', run: () => restoreAgentPlugins({ bundled: bundledDefaults,
+                    deferSessions: options?.deferSessions === true }) });
                 step = 'add-on restore';
-                for (const addon of await repo.list({ context: required.context })) {
-                    if (addon.kind !== 'agent-plugin') await restore({ addon });
-                }
+                await timeStep({ name: 'add-ons: other restore', run: restoreOtherAddons });
             } catch (error) {
                 return addonFailure({ code: 'unavailable', message: addonStartFailure({ step, cause: error }) });
             }
@@ -510,9 +502,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return overlay ? JSON.stringify(projectHostManifest({ manifest: JSON.parse(raw), overlay })) : raw;
     }
 
-    /** Page files are asked for together and each check hashes the installed packages, so reads that arrive while
-     * one is running share it (pageCheck). Nothing is kept afterwards: the next read verifies the files again. */
-    async function trustedPage(input: { pluginId: string }) {
+    /** Page files are asked for together and each check walks every installed package, so reads that arrive while
+     * one is running share it (pageCheck). findTrustedPage decides what is kept afterwards. */
+    async function verifyPage(input: { pluginId: string }) {
         pageCheck ??= lifecycle.findTrustedPluginPackages({ workspaceId: scopeId, filename: 'plugin.json', contribution: 'Plugin pages', requireActive: true })
             .finally(() => { pageCheck = undefined; });
         const verdicts = await pageCheck;
@@ -521,27 +513,31 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
 
     function dropPackageReads(): void {
         catalogDisplays.clear();
-        toolVerdicts.clear();
+        pageVerdicts.clear();
         pageCheck = undefined;
         packageGeneration += 1;
     }
 
-    /** Whether a bundled page's tools are listed; asked on every tool call, so a trusted verdict is kept per
-     * catalog revision until a package changes. Refusals are not kept, and the catalog switch and Jini's
-     * activation record are still read each time. */
-    async function findTrustedToolPage(input: { context: CallContext; pluginId: string }): Promise<object | undefined> {
+    /** The verdict a host page reads its fragment and assets through, and that decides whether its tools are
+     * listed: the bundled package must be switched on in the catalog, active in Jini's activation record, and
+     * still carry the digest this build shipped. Anything else (disabled, uploaded over) returns undefined.
+     * The lookup walks every installed revision of every plugin and a page asks once per file and command, so a
+     * trusted verdict is kept per catalog revision until a package changes. The catalog switch and the
+     * activation record are still read each time, and refusals are not kept.
+     * @complexity Two reads when kept; otherwise one walk of the installed packages. */
+    async function findTrustedPage(input: { context: CallContext; pluginId: string }): Promise<object | undefined> {
         assertScope(input);
         const row = await repo.readAgentPlugin(input);
         if (!row?.enabled) return undefined;
         const key = JSON.stringify([row.id, row.revision]);
-        const kept = toolVerdicts.get(key);
+        const kept = pageVerdicts.get(key);
         if (kept) {
             const activation = await lifecycle.resolveAgentPluginActivation({ workspaceRoot: world.root, pluginId: input.pluginId });
             return activation.verdict === 'active' ? kept : undefined;
         }
         const generation = packageGeneration;
-        const found = await trustedPage(input);
-        if (found && generation === packageGeneration) toolVerdicts.set(key, found);
+        const found = await verifyPage(input);
+        if (found && generation === packageGeneration) pageVerdicts.set(key, found);
         return found;
     }
 
@@ -829,9 +825,16 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         };
     }
 
+    async function restoreOtherAddons(): Promise<void> {
+        for (const addon of await repo.list({ context: required.context })) {
+            if (addon.kind !== 'agent-plugin') await restore({ addon });
+        }
+    }
+
     async function restoreAgentPlugins(input: { bundled: ReadonlyMap<string, BundledDefault>; deferSessions: boolean }): Promise<void> {
         const { context, effects } = required;
-        const installed = await lifecycle.listInstalledPlugins({ workspaceRoot: world.root });
+        const installed = await timeStep({ name: 'add-ons: installed package read', run: () => lifecycle.listInstalledPlugins({ workspaceRoot: world.root }) },
+            { counts: ({ result }) => ({ 'om.addons.revisions': result.length }) });
         const activation = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
         const rows = (await repo.list({ context })).filter(row => row.kind === 'agent-plugin');
         const catalog = new Map(rows.map(row => [row.id, row]));
@@ -843,8 +846,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const legacyDisabled = await legacyDisabledAddons({ context, pluginIds: legacy, readChoices: required.readChoices }) ?? new Set<string>();
         for (const plugin of installed) await restoreBundledSummary({ plugin, bundled: input.bundled.get(plugin.pluginId),
             record: activation.plugins[plugin.pluginId], catalog, legacyDisabled });
-        for (const addon of catalog.values()) await restoreAgent({ addon, plugin: findCredentialPackage({ row: addon, installed }), installed,
-            activations: activation, deferSessions: input.deferSessions });
+        // Uploaded ids are the owner's own names, so only bundled ids label a step.
+        for (const addon of catalog.values()) await timeStep({ name: 'add-on restore: ' + (input.bundled.has(addon.id) ? addon.id : 'uploaded'),
+            run: () => restoreAgent({ addon, plugin: findCredentialPackage({ row: addon, installed }), installed,
+                activations: activation, deferSessions: input.deferSessions }) });
         const directories = await bundledSourceEntries({ effects, path: world.root });
         const unlisted = directories.filter(entry => entry.isDirectory() && isAgentPluginName({ value: entry.name }) && !catalog.has(entry.name));
         for (const { name: pluginId } of unlisted) {
@@ -1011,7 +1016,7 @@ const bundledLimits = { maxEntries: 8192, maxDepth: 15, maxFiles: 2048, maxFileB
  * @complexity O(selected source bytes + files log files), <=1000 packages, <=32 MiB/package.
  */
 async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecycle; layout: AgentPluginLayout;
-    workspaceId: string; sourceRoot: string; effects: AddonEffects }): Promise<ReadonlyMap<string, BundledDefault>> {
+    workspaceId: string; sourceRoot: string; effects: AddonEffects; timeStep: TimeBootStep }): Promise<ReadonlyMap<string, BundledDefault>> {
     const world = required.layout.forWorkspace({ workspaceId: required.workspaceId });
     const migration = await required.lifecycle.migratePluginLayout({ workspaceId: required.workspaceId });
     if (!migration.complete) throw new Error('Bundled plugin layout migration incomplete');
@@ -1021,25 +1026,35 @@ async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecyc
     const sources = entries.filter(entry => entry.isDirectory() && !isBundledArtifact({ name: entry.name })).map(entry => join(required.sourceRoot, entry.name));
     const seeded: ({ pluginId: string } & BundledDefault)[] = [];
     for (const sourceDir of sources) {
-        const source = await readBundledPackage({ effects: required.effects, lifecycle: required.lifecycle, sourceDir });
-        if (!source) continue;
-        const archive = Buffer.from(source.revision, 'hex');
-        const archiveDigest = createHash('sha256').update(archive).digest('hex');
-        const packagesDir = world.pluginPackagesDir({ pluginId: source.pluginId });
-        const bundled = await required.lifecycle.isAgentPluginRecordedAsBundled({ workspaceRoot: world.root, pluginId: source.pluginId });
-        if (!bundled && await hasAgentPackageDigest({ ...required, workspaceRoot: world.root, packagesDir })) continue;
-        await required.lifecycle.assertContainedOnDisk({ packageRoot: world.root,
-            entryPath: relative(world.root, join(packagesDir, archiveDigest)) });
-        if (!await required.lifecycle.isInstalledDigestPresent({ packagesDir, archiveDigest })) {
-            await required.lifecycle.installAgentPlugin({ archive, expectedSha256: archiveDigest,
-                archiveReader: addonAgentArchiveReader(source), layout: required.layout, workspaceId: required.workspaceId }, { pruneSupersededRevisions: false });
-        }
-        await required.lifecycle.recordBundledAgentPluginIfAbsent({ workspaceRoot: world.root, pluginId: source.pluginId }, { enabled: source.enabled });
-        seeded.push({ pluginId: source.pluginId, archiveDigest, enabled: source.enabled, registryStdio: source.registryStdio });
+        const plugin = await required.timeStep({ name: 'add-on copy: ' + basename(sourceDir),
+            run: () => seedBundledAgentPlugin({ ...required, sourceDir, packagesRoot: world }) });
+        if (plugin) seeded.push(plugin);
     }
     await required.lifecycle.recordBundledAgentPluginDigests({ workspaceRoot: world.root,
         seeded: seeded.map(({ pluginId, archiveDigest, enabled }) => ({ pluginId, archiveDigest, enabled })) });
     return new Map(seeded.map(plugin => [plugin.pluginId, plugin]));
+}
+
+/** Copies one bundled plugin into the workspace when its bytes are new. Nothing for a folder that is
+ * not a plugin, or for a name the owner installed themselves. */
+async function seedBundledAgentPlugin(required: { lifecycle: AgentPluginLifecycle; layout: AgentPluginLayout; workspaceId: string;
+    sourceDir: string; packagesRoot: ReturnType<AgentPluginLayout['forWorkspace']>; effects: AddonEffects }): Promise<({ pluginId: string } & BundledDefault) | undefined> {
+    const { sourceDir } = required;
+    const source = await readBundledPackage({ effects: required.effects, lifecycle: required.lifecycle, sourceDir });
+    if (!source) return undefined;
+    const archive = Buffer.from(source.revision, 'hex');
+    const archiveDigest = createHash('sha256').update(archive).digest('hex');
+    const packagesDir = required.packagesRoot.pluginPackagesDir({ pluginId: source.pluginId });
+    const bundled = await required.lifecycle.isAgentPluginRecordedAsBundled({ workspaceRoot: required.packagesRoot.root, pluginId: source.pluginId });
+    if (!bundled && await hasAgentPackageDigest({ ...required, workspaceRoot: required.packagesRoot.root, packagesDir })) return undefined;
+    await required.lifecycle.assertContainedOnDisk({ packageRoot: required.packagesRoot.root,
+        entryPath: relative(required.packagesRoot.root, join(packagesDir, archiveDigest)) });
+    if (!await required.lifecycle.isInstalledDigestPresent({ packagesDir, archiveDigest })) {
+        await required.lifecycle.installAgentPlugin({ archive, expectedSha256: archiveDigest,
+            archiveReader: addonAgentArchiveReader(source), layout: required.layout, workspaceId: required.workspaceId }, { pruneSupersededRevisions: false });
+    }
+    await required.lifecycle.recordBundledAgentPluginIfAbsent({ workspaceRoot: required.packagesRoot.root, pluginId: source.pluginId }, { enabled: source.enabled });
+    return { pluginId: source.pluginId, archiveDigest, enabled: source.enabled, registryStdio: source.registryStdio };
 }
 
 /** Find even an unindexable orphan. An unsafe package path is occupied and cannot be adopted. */

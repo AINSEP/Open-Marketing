@@ -4,6 +4,10 @@ Open Marketing records how long pages, requests, database queries, outbound call
 The Observability page, under System, shows P50, P90, P95 and P99 for each one, and the slowest examples step by step.
 The assistant can answer the same questions with the `om_observability_summary` tool.
 
+A page or request you leave before it finishes is not a failure, and its time stays out of the percentiles, because it
+says when you moved on and not how long loading takes. A row where nothing finished shows how long people waited before
+leaving. Errors and timeouts count as failures.
+
 ## What is recorded
 
 Names, route templates (such as `GET /api/campaigns/:id`), statement kinds and table names, times and outcomes.
@@ -21,6 +25,9 @@ If the file cannot be read, the screen and the tool say that nothing is being re
 the file is left as it is.
 
 A database query gets its own record when it takes 50 ms or longer (at most 20 per request); faster ones are counted on their request.
+
+Start-up is recorded step by step. Inside the add-ons step, each bundled add-on has one record for copying its files and one
+for restoring it; add-ons you uploaded are all labeled `uploaded`. A step's time includes the steps inside it, so do not add them up.
 
 ## Sending to a log or trace service
 

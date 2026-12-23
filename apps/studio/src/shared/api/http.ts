@@ -12,6 +12,7 @@ import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, uploadRequestMaxMs, 
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { BrowserCommand, RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
 import { withRefreshHint } from './write-error.js';
+import { timeoutReason } from '../observability/index.js';
 import { createStudioToolOperations } from './tool-operation.js';
 import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
 
@@ -148,9 +149,9 @@ function beginRequest({ runtime, timeoutMs, signal, trace }: { runtime: StudioRu
     const correlationId = trace?.correlationId ?? runtime.ids.next({});
     const traceId = trace?.traceId ?? runtime.ids.next({});
     const controller = runtime.abort();
-    const abort = (): void => controller.abort();
+    const abort = (): void => controller.abort(signal?.reason);
     signal?.addEventListener('abort', abort, { once: true });
-    const timer = runtime.timers.schedule({ delayMs: timeoutMs, callback: abort });
+    const timer = runtime.timers.schedule({ delayMs: timeoutMs, callback: () => controller.abort(timeoutReason()) });
     return { correlationId, traceId, signal: controller.signal, finish() {
         runtime.timers.cancel({ handle: timer });
         signal?.removeEventListener('abort', abort);
