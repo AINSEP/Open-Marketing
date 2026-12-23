@@ -49,8 +49,8 @@ test("lists a manager's clients, marks the manager and tells equal names apart",
   const result = await createTools(hierarchy({ "1111111111": manager, "4444444444": null }, seen)).invoke(call);
   assert.deepEqual(result.ok && (result.value as { accounts: unknown }).accounts, [
     { accountId: "4444444444", label: "4444444444" },
-    { accountId: "2222222222", label: "Sample Shop, 2222222222 (through manager 1111111111)" },
-    { accountId: "3333333333", label: "Sample Shop, 3333333333 (through manager 1111111111)" },
+    { accountId: "2222222222", label: "Sample Shop, 2222222222 (through manager 1111111111)", loginAccountId: "1111111111" },
+    { accountId: "3333333333", label: "Sample Shop, 3333333333 (through manager 1111111111)", loginAccountId: "1111111111" },
     { accountId: "1111111111", label: "Sample Agency (manager account, has no campaigns)" },
   ]);
   assert.deepEqual(seen, ["1111111111", "4444444444"]);
@@ -59,7 +59,7 @@ test("lists a manager's clients, marks the manager and tells equal names apart",
 test("finds one client reached through a manager", async () => {
   const result = await createTools(hierarchy({ "1111111111": manager })).invoke({ ...call, input: { accountId: "2222222222" } });
   assert.deepEqual(result.ok && (result.value as { accounts: unknown }).accounts,
-    [{ accountId: "2222222222", label: "Sample Shop, 2222222222 (through manager 1111111111)" }]);
+    [{ accountId: "2222222222", label: "Sample Shop, 2222222222 (through manager 1111111111)", loginAccountId: "1111111111" }]);
 });
 
 test("reads names for ten accounts at most and says the list is shortened", async () => {

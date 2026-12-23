@@ -10,9 +10,10 @@ export const accountDiscoveryInputSchema = z.strictObject({
   accountId: idSchema.optional().describe("Return only this account. Omit to list the accounts this sign-in can use."),
 });
 export type AccountDiscoveryInput = z.infer<typeof accountDiscoveryInputSchema>;
-export type AccountDiscovery = { accounts: { accountId: string; label: string }[]; hasMore: boolean; clarification?: string };
-/** One provider row before shaping; a provider that leaves the name out is shown by its ID. */
-export type ListedRow = { id: string; name?: string };
+export type AccountDiscovery = { accounts: { accountId: string; label: string; loginAccountId?: string }[]; hasMore: boolean; clarification?: string };
+/** One provider row before shaping; a provider that leaves the name out is shown by its ID.
+ * loginAccountId is the manager account to sign in through, for an account the sign-in cannot open directly. */
+export type ListedRow = { id: string; name?: string; loginAccountId?: string };
 
 /** The connection-only discovery tool every account-scoped plugin declares; only the platform name differs.
  * A provider that cannot list accounts from its sign-in says how to give one in `argumentsText`.
@@ -55,7 +56,8 @@ const clarification = "If more than one account matches the request, ask which o
 /** At most 100 accounts; a longer or unfinished provider list is only reported. O(rows). */
 export function accountDiscoveryResult(required: { rows: readonly ListedRow[]; hasMore: boolean }, optional: AccountDiscoveryInput = {}): AccountDiscovery {
   const rows = optional.accountId === undefined ? required.rows : required.rows.filter(row => row.id === optional.accountId);
-  const accounts = rows.slice(0, 100).map(row => ({ accountId: row.id, label: rowLabel(row) }));
+  const accounts = rows.slice(0, 100).map(row => ({ accountId: row.id, label: rowLabel(row),
+    ...(row.loginAccountId === undefined ? {} : { loginAccountId: row.loginAccountId }) }));
   return { accounts, hasMore: required.hasMore || rows.length > 100, ...(accounts.length > 1 ? { clarification } : {}) };
 }
 

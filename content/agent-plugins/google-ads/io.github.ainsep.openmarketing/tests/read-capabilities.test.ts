@@ -449,3 +449,14 @@ test("REST: failed oversized searches count against the report request budget", 
   const batch = value({ outcome: await setup.reads["report.metrics.v1"]({ context, connection, input: { grain: "campaign", days: { start: "2026-01-01", end: "2026-04-01" } } }) });
   assert.equal(batch.complete, false); assert.equal(batch.dataThrough, 0); assert.equal(setup.calls.length, 32);
 });
+
+test("the linked account's manager wins over the install-wide one", async () => {
+  const headers: Headers[] = [];
+  const reads = createCapabilities({ configuration: pluginConfigurationSchema.parse({ ...configuration, settings: { loginCustomerId: "1234567890", loginAccountId: "1111111111" } }),
+    clock: { now: () => now }, observer: { observe() {} }, wait: async () => ({ ok: true, value: undefined }),
+    credentials: { access: async () => ({ ok: true, value: { accessToken: "fixture", secrets: { developerToken: "a".repeat(22) } } }) },
+    fetch: async (_url, init) => { headers.push(new Headers(init?.headers)); return Response.json(JSON.parse(String(init?.body)).query.includes("FROM customer LIMIT 2") ? customerMetadata : { results: [] }); } });
+  value({ outcome: await reads["report.metrics.v1"]({ context, connection, input: { grain: "account", days } }) });
+  assert.equal(headers.length, 2);
+  for (const header of headers) assert.equal(header.get("login-customer-id"), "1111111111");
+});

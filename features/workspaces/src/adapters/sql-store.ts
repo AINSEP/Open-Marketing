@@ -8,8 +8,8 @@ import type { WorkspaceStore } from "../store.js";
 import { accountLookup, failure, sameBinding } from "../rules.js";
 import type { WorkspaceSqlDatabase, WorkspaceSqlSession } from "../sql.js";
 
-const bindingColumns = "id, owner_id, workspace_id, connection_id, external_account_id, plugin_id";
-const bindingRowSchema = z.strictObject({ id: idSchema, owner_id: idSchema, workspace_id: idSchema, connection_id: idSchema, external_account_id: idSchema, plugin_id: idSchema.nullable() });
+const bindingColumns = "id, owner_id, workspace_id, connection_id, external_account_id, plugin_id, login_account_id";
+const bindingRowSchema = z.strictObject({ id: idSchema, owner_id: idSchema, workspace_id: idSchema, connection_id: idSchema, external_account_id: idSchema, plugin_id: idSchema.nullable(), login_account_id: idSchema.nullable() });
 const existsRowSchema = z.strictObject({ found: z.literal(1) });
 
 /** Decode bounded SQL output; bad driver/row shapes throw into the typed repository boundary.
@@ -18,7 +18,7 @@ const existsRowSchema = z.strictObject({ found: z.literal(1) });
 function readBindings(required: { rows: readonly unknown[]; max: number }): AccountBinding[] {
   const rows = z.array(bindingRowSchema).max(required.max).parse(required.rows);
   return rows.map(row => ({ id: row.id, scope: { ownerId: row.owner_id, workspaceId: row.workspace_id }, connectionId: row.connection_id, externalAccountId: row.external_account_id,
-    ...(row.plugin_id === null ? {} : { pluginId: row.plugin_id }) }));
+    ...(row.plugin_id === null ? {} : { pluginId: row.plugin_id }), ...(row.login_account_id === null ? {} : { loginAccountId: row.login_account_id }) }));
 }
 
 /** Parameterized account lookup, always qualified by full scope. @complexity O(log n) with indexes. */
@@ -37,13 +37,16 @@ export async function rememberWorkspaceConnection(required: { db: Pick<Workspace
 }
 
 /** Ownership checks and insertion happen in one serialized write transaction. Constraints arbitrate
- * concurrent writers; ON CONFLICT does not overwrite an existing binding. @complexity O(log n), fixed query count.
+ * concurrent writers; ON CONFLICT does not overwrite an existing binding;
+ * a replay of the same binding only updates its manager account. @complexity O(log n), fixed query count.
  */
 async function bindTransaction(required: { db: WorkspaceSqlSession } & Parameters<WorkspaceStore["bind"]>[0]) {
   const { binding, db } = required;
   const ownership = await db.query({ text: "SELECT 1 AS found FROM workspace_connection_scope WHERE owner_id = $1 AND workspace_id = $2 AND connection_id = $3 LIMIT 1", values: [binding.scope.ownerId, binding.scope.workspaceId, binding.connectionId] });
   if (z.array(existsRowSchema).max(1).parse(ownership.rows).length === 0) return failure<AccountBinding>({ code: "forbidden", message: "Connection is not owned by this workspace" });
-  await db.query({ text: `INSERT INTO workspace_account_binding (${bindingColumns}) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`, values: [binding.id, binding.scope.ownerId, binding.scope.workspaceId, binding.connectionId, binding.externalAccountId, binding.pluginId] });
+  await db.query({ text: `INSERT INTO workspace_account_binding (${bindingColumns}) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`, values: [binding.id, binding.scope.ownerId, binding.scope.workspaceId, binding.connectionId, binding.externalAccountId, binding.pluginId, binding.loginAccountId ?? null] });
+  // Only the exact same binding takes a new manager; a competing one is left alone and reported below.
+  await db.query({ text: "UPDATE workspace_account_binding SET login_account_id = $1 WHERE owner_id = $2 AND workspace_id = $3 AND id = $4 AND connection_id = $5 AND external_account_id = $6 AND plugin_id = $7", values: [binding.loginAccountId ?? null, binding.scope.ownerId, binding.scope.workspaceId, binding.id, binding.connectionId, binding.externalAccountId, binding.pluginId] });
   const found = await findBinding({ db, ...binding });
   if (!found.ok) return found;
   if (!found.value || !sameBinding({ left: found.value, right: binding })) return failure<AccountBinding>({ code: "conflict", message: "Account binding conflicts with an existing binding" });

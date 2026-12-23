@@ -112,6 +112,7 @@ it('two plugins share external ID 123 across migration and scoped owner lookup',
         f.native.prepare("INSERT INTO om_credential_connection (owner_id,workspace_id,connection_id,plugin_id,status,version,aad_digest) VALUES (?,?,?,?,'revoked',1,?)")
             .run(ownerId, workspaceId, 'first', 'first-plugin', 'a'.repeat(64));
         f.native.exec(await fs.readFile(new URL('../migrations/0007_workspace_account_identity.sql', import.meta.url), 'utf8'));
+        f.native.exec(await fs.readFile(new URL('../../../features/workspaces/migrations/0002_binding_login_account.sql', import.meta.url), 'utf8'));
         const repo = createSqlWorkspaceRepo({ db: f.db.workspace });
         const services = { campaigns: f.campaigns, safety: f.safety, confirmations: f.confirmations, accountBindings: repo };
         const definitions = value({ result: await buildOmToolDefinitions({ context: f.context, services }) });

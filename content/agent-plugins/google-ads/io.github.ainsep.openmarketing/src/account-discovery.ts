@@ -103,7 +103,8 @@ function addClient({ found, client, root }: { found: Map<string, Found>; client:
 function labelled({ found }: { found: Found[] }): ListedRow[] {
   const names = found.map(row => row.name);
   const ordered = [...found].sort((first, second) => Number(first.manager) - Number(second.manager));
-  return ordered.map(row => ({ id: row.id, name: label({ row, shared: names.filter(name => name === row.name).length > 1 }) }));
+  return ordered.map(row => ({ id: row.id, name: label({ row, shared: names.filter(name => name === row.name).length > 1 }),
+    ...(row.direct ? {} : { loginAccountId: row.through }) }));
 }
 
 function label({ row, shared }: { row: Found; shared: boolean }): string {

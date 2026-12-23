@@ -26,7 +26,8 @@ export function createCallTransport(required: { dependencies: PluginCapabilityDe
   const { dependencies } = required;
   const configuration = parseBoundary({ schema: pluginConfigurationSchema, input: dependencies.configuration });
   if (!configuration.ok) return configuration;
-  const manager = managerSchema.safeParse(configuration.value.settings.loginCustomerId);
+  // The linked account's own manager wins over the install-wide one.
+  const manager = managerSchema.safeParse(configuration.value.settings.loginAccountId ?? configuration.value.settings.loginCustomerId);
   if (!manager.success) return failure<never>({ code: "invalid_input", message: "Invalid Google manager setting" });
   const limit = parseBoundary({ schema: dailyOperationsLimitSchema, input: configuration.value.settings.dailyOperationsLimit });
   if (!limit.ok) return limit;
