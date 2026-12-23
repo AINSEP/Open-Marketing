@@ -31,6 +31,7 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
  const data = z.object({ type: z.string() }).passthrough().safeParse(envelope.data.payload);
  if (!data.success) return failed({ ...cliFailed, detail: 'The CLI sent an agent event without a type.' });
  if (data.data.type === 'usage') return evidence.observeUsage({ payload: data.data });
+ if (data.data.type === 'status') reportModel({ input, status: data.data });
  if (isNativeStepBoundary(data.data)) return input.onTextBoundary();
  if (['tool_use', 'tool_result', 'a2ui', 'mcp-ui'].includes(data.data.type)) {
   input.onTextBoundary();
@@ -41,6 +42,11 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
  if (!text.success) return failed({ ...cliFailed, detail: 'The CLI sent an event that Open Marketing could not read.' });
  evidence.observeText({ text: text.data.delta });
  input.onText({ text: text.data.delta, exactSecrets: replySecrets(required) });
+}
+
+/** A CLI left on its default model only says which one it used in its status events. */
+function reportModel({ input, status }: { input: Input; status: { model?: unknown } }): void {
+ if (typeof status.model === 'string' && status.model) input.onReport?.({ model: status.model.slice(0, 200) });
 }
 
 /** Short provider values are ordinary words or flags, which must stay readable in a reply. */
@@ -151,11 +157,10 @@ function settleNativeAttempt(required: Pick<Attempt, 'input' | 'resume'> & Retur
  const quiet = !activity && !snapshot;
  if (!succeeded && resume && state !== 'cancelled' && sessionRef !== resume.sessionRef && quiet)
   return { retry: true, category: required.failure?.category, detail: required.detail({ message: required.failure?.detail }) };
- const { usage, cumulativeCostUsdMicros } = nativeUsage({ snapshot, sessionRef, resume });
+ const usage = nativeUsage({ snapshot });
  if (usage) required.input.onUsage(usage);
  if (!succeeded) throw { ...cliFailed, ...required.failure, detail: required.failure?.detail ?? unansweredDetail({ state, output }) };
- const session = sessionRef ? { sessionRef, sessionKey, systemDigest, screenDigest,
-  ...(cumulativeCostUsdMicros === undefined ? {} : { cumulativeCostUsdMicros }) } : undefined;
+ const session = sessionRef ? { sessionRef, sessionKey, systemDigest, screenDigest } : undefined;
  return { retry: false, session };
 }
 

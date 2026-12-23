@@ -166,9 +166,16 @@ export const surfaceAcknowledgementSchema = z.discriminatedUnion("status", [
 ]);
 export type SurfaceAcknowledgement = z.infer<typeof surfaceAcknowledgementSchema>;
 
-/** Bounded terminal usage reported by the native runtime for display. */
-export const reportedUsageSchema = z.strictObject({ inputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
- outputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(), costUsdMicros: z.string().regex(/^(0|[1-9][0-9]{0,29})$/).optional() });
+/** Bounded terminal usage reported by the native runtime for display.
+ * Not strict on purpose: terminal events saved by older versions carry more fields, which are dropped here. */
+const reportedCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional();
+export const reportedUsageSchema = z.object({ inputTokens: reportedCount, outputTokens: reportedCount,
+ cacheReadTokens: reportedCount, cacheWriteTokens: reportedCount, reasoningTokens: reportedCount });
+export type ReportedUsage = z.infer<typeof reportedUsageSchema>;
+
+/** What only the CLI runner knows about a turn: the model the CLI said it used, and how often it was started again. */
+export const cliRunSchema = z.object({ model: z.string().max(200).optional(), retries: z.number().int().min(1).max(100).optional() });
+export type CliRunReport = z.infer<typeof cliRunSchema>;
 
 /** Producers redact diagnostics before attaching them to a terminal event. */
 export const assistantFailureDetailMaxChars = 500;
@@ -184,7 +191,7 @@ export const modelFailureSchema = z.strictObject({
  /** Closed categories with optional redacted diagnostics for the owner. */
 export const cliFailureSchema = z.strictObject({ code: z.literal('unavailable'), category: z.enum([
  'missing_executable', 'login_required', 'unsupported_policy', 'unsupported_model', 'bridge_failed', 'timeout', 'cancelled', 'cli_failed', ...serviceFailureSchema.options,
-]), detail: assistantFailureDetailSchema.optional(), usage: reportedUsageSchema.optional() });
+]), detail: assistantFailureDetailSchema.optional(), usage: reportedUsageSchema.optional(), cliRun: cliRunSchema.optional() });
 export type CliFailure = z.infer<typeof cliFailureSchema>;
 
 /** An absolute host path: POSIX `/…`, or on Windows a drive (`C:\…`, `C:/…`) or UNC (`\\server\share`) path.

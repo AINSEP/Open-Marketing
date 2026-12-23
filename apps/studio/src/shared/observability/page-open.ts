@@ -56,10 +56,10 @@ export function watchPageOpens(required: { host: Window; observability: StudioOb
     settle({ open, state: contentState({ doc, selector }) });
     if (opening === open) open.frame = host.requestAnimationFrame(check);
   }
-  function begin(input: { page: string; startedAt: number }): void {
+  function begin(input: { page: string; startedAt: number }, options: { documentLoad?: boolean } = {}): void {
     stop();
     if (doc.hidden) return; // A hidden tab draws no frames, so its timing would be wrong.
-    opening = { span: observability.openPage({ page: pageLabel(input), startedAt: input.startedAt }), startedAt: input.startedAt };
+    opening = { span: observability.openPage({ page: pageLabel(input), startedAt: input.startedAt }, options), startedAt: input.startedAt };
     opening.frame = host.requestAnimationFrame(check);
   }
   function clicked(event: Event): void { clickedAt = Math.round(host.performance.timeOrigin + event.timeStamp); }
@@ -73,7 +73,7 @@ export function watchPageOpens(required: { host: Window; observability: StudioOb
   } });
   doc.addEventListener('click', clicked, true);
   doc.addEventListener('visibilitychange', hidden);
-  begin({ page: current, startedAt: Math.round(host.performance.timeOrigin) });
+  begin({ page: current, startedAt: Math.round(host.performance.timeOrigin) }, { documentLoad: true });
   return () => {
     unsubscribe();
     doc.removeEventListener('click', clicked, true);

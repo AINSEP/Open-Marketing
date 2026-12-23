@@ -80,6 +80,8 @@ export type { CliDeclaration } from './addons/index.js';
 export { assistantFailureDetailMaxChars, assistantFailureDetailSchema, cliFailureSchema, modelFailureSchema, reportedUsageSchema, serviceFailureSchema } from './agent/index.js';
 export type { ServiceFailure } from './agent/index.js';
 export type { CliFailure } from './agent/index.js';
+export { cliRunSchema } from './agent/index.js';
+export type { CliRunReport, ReportedUsage } from './agent/index.js';
 
 export { cliHostEnvironmentSchema } from './agent/index.js';
 export type { CliHostEnvironment } from './agent/index.js';

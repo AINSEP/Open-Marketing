@@ -253,5 +253,5 @@ function OmittedCharts() {
 
 function SampleUsageEvidence() {
  const t = useT();
- return createElement('small', { className: 'om-usage-evidence' }, t('Sample timing and cost · no vendor call'));
+ return createElement('small', { className: 'om-usage-evidence' }, t('Sample timing · no vendor call'));
 }

@@ -20,8 +20,8 @@ const openaiCounts = z.object({ prompt_tokens: count, completion_tokens: count, 
 const googleCounts = z.object({ promptTokenCount: count, candidatesTokenCount: count.optional(), thoughtsTokenCount: count.optional(), cachedContentTokenCount: count.optional(), toolUsePromptTokenCount: count.optional() });
 
 /** Normalized totals include cached input and reasoning output. finished is the native end-marker prerequisite. */
-export interface RequestUsage { input?: number; output?: number; cachedRead: number; cacheWrite: { '5m': number; '1h': number }; unpriced: boolean; stopped: boolean; finished: boolean }
-export function emptyUsage(): RequestUsage { return { cachedRead: 0, cacheWrite: { '5m': 0, '1h': 0 }, unpriced: false, stopped: false, finished: false }; }
+export interface RequestUsage { input?: number; output?: number; cachedRead?: number; cacheWrite?: { '5m': number; '1h': number }; reasoning?: number; stopped: boolean; finished: boolean }
+export function emptyUsage(): RequestUsage { return { stopped: false, finished: false }; }
 
 /** Protocol paths/authentication are independent of installed provider IDs and endpoints. Azure is unsupported. */
 export const modelProtocols = {
@@ -83,7 +83,7 @@ export function providerRequest(required: { settings: AssistantSettings; declara
   headers: protocol.authHeaders({ apiKey: required.apiKey }), body: JSON.stringify(mergeEffort({ fragment, body: required.body })) } };
 }
 
-/** Replace cumulative snapshots; normalize cache inclusivity and reasoning before pricing.
+/** Replace cumulative snapshots; normalize cache inclusivity and reasoning.
  * Invalid usage interrupts the stream; absent usage remains unknown. O(frame), <=64 KiB.
  */
 export function captureUsage(required: { protocol: ModelProtocol; data: string; usage: RequestUsage }): void {
@@ -102,7 +102,8 @@ function captureOpenAi(required: { frame: { choices?: { finish_reason?: string |
  if (!frame.usage) return;
  const counts = openaiCounts.parse(frame.usage);
  usage.input = counts.prompt_tokens; usage.output = counts.completion_tokens;
- usage.cachedRead = counts.prompt_tokens_details?.cached_tokens ?? 0;
+ usage.cachedRead = counts.prompt_tokens_details?.cached_tokens;
+ usage.reasoning = counts.completion_tokens_details?.reasoning_tokens;
 }
 function captureGoogle(required: { frame: { candidates?: { finishReason?: string }[]; usageMetadata?: z.infer<typeof googleCounts> }; usage: RequestUsage }): void {
  const { frame, usage } = required;
@@ -111,8 +112,8 @@ function captureGoogle(required: { frame: { candidates?: { finishReason?: string
  const counts = frame.usageMetadata;
  usage.input = counts.promptTokenCount;
  usage.output = counts.candidatesTokenCount === undefined ? undefined : counts.candidatesTokenCount + (counts.thoughtsTokenCount ?? 0);
- usage.cachedRead = counts.cachedContentTokenCount ?? 0;
- usage.unpriced ||= !!counts.toolUsePromptTokenCount;
+ usage.cachedRead = counts.cachedContentTokenCount;
+ usage.reasoning = counts.thoughtsTokenCount;
 }
 /** Start input and final output are complementary; cache snapshots replace, rather than accumulate. */
 function captureAnthropic(required: { frame: { type?: string; message?: { usage?: z.infer<typeof anthropicCounts> }; usage?: unknown }; usage: RequestUsage }): void {
@@ -121,17 +122,19 @@ function captureAnthropic(required: { frame: { type?: string; message?: { usage?
  const raw = frame.type === 'message_start' ? frame.message?.usage : frame.usage;
  if (!raw) return;
  const counts = anthropicCounts.parse(raw);
- const previousInput = usage.input === undefined ? undefined : usage.input - usage.cachedRead - usage.cacheWrite['5m'] - usage.cacheWrite['1h'];
+ const previousInput = usage.input === undefined ? undefined : usage.input - cachedInput({ usage });
  usage.cachedRead = counts.cache_read_input_tokens ?? usage.cachedRead;
  captureCacheWrite({ counts, usage });
  const input = counts.input_tokens ?? previousInput;
- if (input !== undefined) usage.input = input + usage.cachedRead + usage.cacheWrite['5m'] + usage.cacheWrite['1h'];
+ if (input !== undefined) usage.input = input + cachedInput({ usage });
  if (frame.type === 'message_delta') usage.output = counts.output_tokens ?? usage.output;
+}
+/** Input already served from, or written to, the cache; Anthropic counts it apart from input_tokens. */
+function cachedInput({ usage }: { usage: RequestUsage }): number {
+ return (usage.cachedRead ?? 0) + (usage.cacheWrite?.['5m'] ?? 0) + (usage.cacheWrite?.['1h'] ?? 0);
 }
 function captureCacheWrite(required: { counts: z.infer<typeof anthropicCounts>; usage: RequestUsage }): void {
  const { counts, usage } = required;
  if (counts.cache_creation_input_tokens === undefined) return;
- usage.cacheWrite['5m'] = counts.cache_creation?.ephemeral_5m_input_tokens ?? 0;
- usage.cacheWrite['1h'] = counts.cache_creation?.ephemeral_1h_input_tokens ?? 0;
- usage.unpriced ||= counts.cache_creation_input_tokens !== usage.cacheWrite['5m'] + usage.cacheWrite['1h'];
+ usage.cacheWrite = { '5m': counts.cache_creation?.ephemeral_5m_input_tokens ?? 0, '1h': counts.cache_creation?.ephemeral_1h_input_tokens ?? 0 };
 }

@@ -85,8 +85,9 @@ cases. Set the `OM_E2E_MODEL_KEY` secret and configure the
 `OM_E2E_MODEL_PROVIDER` and `OM_E2E_MODEL` variables in the `e2e-live`
 environment. The lane skips if the key is absent. The optional `scenario`
 input selects one case. Cases require four passes in five attempts.
-`max_usd` defaults to 15, and the runner stops issuing requests when
-recorded usage reaches that estimate. This lane invokes `run.mjs --live`
+`max_usd` defaults to 15. The app records token counts, not money, so the
+runner prices them with the model's declared rates and stops issuing requests
+when that estimate reaches the limit. This lane invokes `run.mjs --live`
 and records sanitized HTTP responses for `--replay`.
 
 ### OpenCode in the real Studio chat

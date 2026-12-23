@@ -2,23 +2,26 @@ import { z } from 'zod';
 import { createAiTraceRecorder, type AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { endOnce, startOperation, type ErrorReporter } from '@jini-ai/core/errors/reporter';
-import { assistantFailureDetailMaxChars, cliFailureSchema, modelFailureSchema, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
-import type { CallContext, ClockPort, RunEvent } from '@open-marketing/contracts';
+import { assistantFailureDetailMaxChars, cliFailureSchema, cliRunSchema, modelFailureSchema, reportedUsageSchema, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
+import type { CallContext, CliRunReport, ClockPort, ReportedUsage, RunEvent } from '@open-marketing/contracts';
 import type { ModelTrace } from '../inbound/model.js';
 import { redactFailureText } from '../failure-detail.js';
+import type { RunAi } from '../runs.js';
+import { createRunWaits } from './run-waits.js';
 import { runSpanAttributes } from './work-trace.js';
 
 const operation = 'server.assistant.run';
 const deltaPayload = z.object({ text: z.string() });
+const terminalReport = z.object({ usage: reportedUsageSchema.optional(), cliRun: cliRunSchema.optional() });
 
 export interface TraceRun {
     runId: string; context: CallContext; conversationId: string; prompt: string; bearer: string;
+    /** Which AI the run was admitted with. */
+    ai?: RunAi;
 }
 interface Dependencies {
     sink: AiTraceSink; observability: ObservabilityPort; reporter: ErrorReporter; clock: ClockPort;
     exactSecrets: string[]; onFailure(required: { error: unknown }): void;
-    /** Record error codes without their message text, which can repeat what the person typed. */
-    codesOnly?: boolean;
 }
 
 function traceToolRequest({ payload }: { payload: RunEvent['payload'] }) {
@@ -36,10 +39,10 @@ function traceToolResult({ payload }: { payload: RunEvent['payload'] }) {
 }
 
 /** The reason a tool call failed, for the errors store. Refusals and interruptions are not faults. */
-function failedToolCall({ kind, payload }: RunEvent, { codesOnly = false }: { codesOnly?: boolean }): Error | undefined {
+function failedToolCall({ kind, payload }: RunEvent): Error | undefined {
     if (kind !== 'tool_result') return;
     const result = toolResultPayloadSchema.safeParse(payload).data?.result;
-    if (result?.status === 'failed') return new Error(codesOnly ? result.error.code : result.error.code + ': ' + result.error.message);
+    if (result?.status === 'failed') return new Error(result.error.code + ': ' + result.error.message);
 }
 
 /** Use the server's validated run events so the sandbox never needs filesystem access. */
@@ -98,6 +101,51 @@ function terminalFailure({ payload }: { payload: RunEvent['payload'] }) {
     return cliFailureSchema.safeParse(payload).data ?? modelFailureSchema.safeParse(payload).data;
 }
 
+type Recorder = ReturnType<typeof createAiTraceRecorder>;
+
+const tokenFacts = { inputTokens: 'om.ai.input_tokens', outputTokens: 'om.ai.output_tokens', cacheReadTokens: 'om.ai.cache_read_tokens',
+    cacheWriteTokens: 'om.ai.cache_write_tokens', reasoningTokens: 'om.ai.reasoning_tokens' } as const satisfies Record<keyof ReportedUsage, string>;
+
+/** One run's reported token counts, added up over its model requests. A count nobody reported stays absent. */
+function createRunTokens() {
+    const totals: Record<string, number> = {};
+    return {
+        add({ usage }: { usage: ReportedUsage }): void {
+            for (const field of Object.keys(tokenFacts) as (keyof ReportedUsage)[]) {
+                const count = usage[field];
+                if (count !== undefined) totals[tokenFacts[field]] = (totals[tokenFacts[field]] ?? 0) + count;
+            }
+        },
+        read: (): Readonly<Record<string, number>> => totals,
+    };
+}
+type RunTokens = ReturnType<typeof createRunTokens>;
+
+/** A CLI reports its model and token counts once, with the end of its turn; model runs report each request. */
+function observeTerminal({ recorder, tokens, event }: { recorder: Recorder; tokens: RunTokens; event: RunEvent }): CliRunReport | undefined {
+    const { usage, cliRun } = terminalReport.safeParse(event.payload).data ?? {};
+    if (cliRun?.model) recorder.observe({ type: 'status', model: cliRun.model });
+    if (event.kind === 'error') recorder.observe({ type: 'error',
+        message: terminalFailure(event)?.detail ?? 'Assistant run interrupted', code: 'unavailable' });
+    if (usage && Object.values(usage).some(count => count !== undefined)) {
+        // Usage closes a CLI turn, so the stop reason has to be set first.
+        if (event.kind === 'ended') recorder.observe({ type: 'turn_end', stopReason: 'stop' });
+        recorder.observe({ type: 'usage', usage });
+        tokens.add({ usage });
+    }
+    return cliRun;
+}
+
+/** What the run record has no field for goes on the run's span, under the same trace ID. */
+function runFacts({ ai, cliRun, tokens, waits }: { ai?: RunAi; cliRun?: CliRunReport; tokens: RunTokens; waits: ReturnType<ReturnType<typeof createRunWaits>['read']> }): Record<string, string | number> {
+    const facts = {
+        'om.ai.provider': ai?.provider, 'om.ai.model': cliRun?.model ?? ai?.model, 'om.ai.cli': ai?.cli,
+        'om.ai.retries': cliRun?.retries, 'om.queue_wait_ms': waits.queueMs, 'om.approval_wait_ms': waits.approvalMs,
+        ...tokens.read(),
+    };
+    return Object.fromEntries(Object.entries(facts).filter((fact): fact is [string, string | number] => fact[1] !== undefined));
+}
+
 /** Own one Jini recorder and one incident receipt per admitted run. */
 function startAssistantTrace(required: Dependencies & TraceRun) {
     const exactSecrets = [...required.exactSecrets, required.bearer];
@@ -105,15 +153,22 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
     const attributes = () => required.reporter.operationAttributes?.({ attributes: identity }, { exactSecrets });
     const tracker = startOperation({ observability: required.observability, name: operation, attributes: attributes() }, { exactSecrets });
     const traceId = tracker.traceIds?.()?.traceId;
-    let recorder: ReturnType<typeof createAiTraceRecorder> | undefined;
+    const waits = createRunWaits({ clock: required.clock });
+    const tokens = createRunTokens();
+    const admittedAt = required.clock.now({});
+    let recorder: Recorder | undefined;
     let incidentId: string | undefined;
-    function open({ model, provider }: { model?: string; provider?: string } = {}) {
+    function open({ model = required.ai?.model, provider = required.ai?.provider }: { model?: string; provider?: string } = {}) {
         if (recorder) return recorder;
+        // The record waits for the first event, when every key to mask is known, but is dated from admission.
+        let startedAt: number | undefined = admittedAt;
         recorder = createAiTraceRecorder({ sink: required.sink, runId: required.runId, agentId: 'om' }, {
             traceId, model, provider, sessionId: required.conversationId, exactSecrets,
-            now: () => required.clock.now({}), onSinkError: error => required.onFailure({ error }),
+            ...(required.ai?.cli ? { tags: ['cli:' + required.ai.cli] } : {}),
+            now: () => startedAt ?? required.clock.now({}), onSinkError: error => required.onFailure({ error }),
         });
         recorder.start({ input: required.prompt });
+        startedAt = undefined;
         return recorder;
     }
     const modelTrace: Pick<ModelTrace, 'requesting' | 'usage'> = {
@@ -121,8 +176,16 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
             if (!exactSecrets.includes(apiKey)) exactSecrets.push(apiKey);
             open({ model, provider }).observe({ type: 'status', label: 'requesting', model });
         },
-        usage({ usage }) { recorder?.observe({ type: 'usage', usage }); },
+        usage({ usage }) {
+            recorder?.observe({ type: 'usage', usage });
+            tokens.add({ usage });
+        },
     };
+    function close({ outcome, cliRun }: { outcome: NonNullable<ReturnType<typeof runOutcome>>; cliRun?: CliRunReport }): void {
+        open().finish({ outcome });
+        const attributes = required.reporter.operationAttributes?.({ attributes: runFacts({ ai: required.ai, cliRun, tokens, waits: waits.read() }) }, { exactSecrets });
+        endOnce({ tracker, verdict: { outcome, failed: outcome === 'failed', ...(attributes ? { attributes } : {}) } });
+    }
     return {
         modelTrace,
         attributes,
@@ -133,21 +196,18 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
         incident({ kind, payload }: RunEvent) {
             if (kind !== 'error') return;
             return incidentId ??= required.reporter.record({
-                error: new Error(required.codesOnly ? 'Assistant run failed' : terminalFailure({ payload })?.detail ?? 'Assistant run interrupted'), step: 'Run assistant', operation, tracker,
+                error: new Error(terminalFailure({ payload })?.detail ?? 'Assistant run interrupted'), step: 'Run assistant', operation, tracker,
             }, { exactSecrets }).errorId;
         },
         observe(event: RunEvent) {
+            waits.observe(event);
+            const outcome = runOutcome(event);
+            const cliRun = outcome ? observeTerminal({ recorder: open(), tokens, event }) : undefined;
             const signal = assistantSignal(event);
             if (signal) open().observe(signal);
-            const failed = failedToolCall(event, required);
+            const failed = failedToolCall(event);
             if (failed) required.reporter.record({ error: failed, step: 'Call tool', operation: 'om.tools.invoke', tracker }, { exactSecrets });
-            const outcome = runOutcome(event);
-            if (!outcome) return;
-            const ai = open();
-            if (outcome === 'failed') ai.observe({ type: 'error',
-                message: terminalFailure(event)?.detail ?? 'Assistant run interrupted', code: 'unavailable' });
-            ai.finish({ outcome });
-            endOnce({ tracker, verdict: { outcome, failed: outcome === 'failed' } });
+            if (outcome) close({ outcome, cliRun });
         },
     };
 }

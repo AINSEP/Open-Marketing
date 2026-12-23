@@ -1,0 +1,64 @@
+/** Error rows in the local trace log. The thrown error is passed on whole: the local store masks its text
+ * before saving it, and an outside export is given its type only (see error-text.ts). */
+import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import type { CaptureEvent } from '@open-marketing/contracts';
+import { z } from 'zod';
+
+type Attributes = Record<string, string | number>;
+type Kept = { label?: string; attributes?: Attributes };
+const classPattern = /^[A-Za-z]{0,48}(?:Error|Exception)$/;
+const failure = z.object({ error: z.object({ code: z.string().regex(/^[a-z_]{1,40}$/), message: z.string().optional().catch(undefined) }) });
+
+export function errorClass({ error }: { error: unknown }): string {
+    const name = error instanceof Error ? error.name : '';
+    return classPattern.test(name) ? name : 'Error';
+}
+
+/** An error made from known words, for a failure that was never thrown. It has no stack. */
+function namedError({ name }: { name: string }, { message = name }: { message?: string } = {}): Error {
+    const error = new Error(message);
+    error.name = name;
+    delete error.stack;
+    return error;
+}
+
+export function keepError(required: { port: ObservabilityPort; operation: string; error: unknown }, optional: Kept = {}): void {
+    try {
+        const kept = required.port.reportError({ error: required.error,
+            context: { operation: required.operation, level: 'error', ...optional } });
+        void Promise.resolve(kept).catch(() => undefined);
+    } catch { /* Keeping an error must not raise another. */ }
+}
+
+/** A typed failure reply or job result, with its code and message. A cancelled one is not an error. */
+export function keepFailure(required: { port: ObservabilityPort; operation: string; errorName: string; result: unknown }, optional: Kept = {}): void {
+    const parsed = failure.safeParse(required.result);
+    const found = parsed.success ? parsed.data.error : undefined;
+    if (found?.code === 'cancelled') return;
+    const error = namedError({ name: required.errorName }, found?.message ? { message: found.message } : {});
+    keepError({ ...required, error: found ? Object.assign(error, { code: found.code }) : error }, optional);
+}
+
+export type Settled<T> = { threw: false; value: T } | { threw: true; error: unknown };
+
+/** Records what a run throws and hands it back instead of raising it. The tracked span around the call
+ * would otherwise keep a second row; the caller raises it again, unchanged, outside that span. */
+export async function keepThrown<T>(required: { port: ObservabilityPort; operation: string; run: () => Promise<T> }, optional: Kept = {}): Promise<Settled<T>> {
+    try { return { threw: false, value: await required.run() }; }
+    catch (error) {
+        keepError({ port: required.port, operation: required.operation, error }, optional);
+        return { threw: true, error };
+    }
+}
+
+export function raiseThrown<T>({ settled }: { settled: Settled<T> }): T {
+    if (settled.threw) throw settled.error;
+    return settled.value;
+}
+
+/** The two page errors the browser sends, already reduced there to a class name and one code position. */
+export function keepPageError({ port, event }: { port: ObservabilityPort; event: CaptureEvent }): void {
+    if (event.name !== 'studio.render_crash' && event.name !== 'studio.uncaught_error') return;
+    keepError({ port, operation: event.name, error: namedError({ name: event.errorName ?? 'Error' }) }, { label: event.screen,
+        attributes: { 'om.code': event.errorCode, ...(event.location ? { 'om.location': event.location } : {}) } });
+}
