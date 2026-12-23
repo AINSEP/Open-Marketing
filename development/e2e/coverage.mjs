@@ -67,7 +67,10 @@ const tabChecks = {
     await scope.getByRole('button', { name: 'Refresh alerts', exact: true }).click();
     await exact({ scope, text: 'No alerts' }).waitFor();
   },
-  activity: ({ scope }) => exact({ scope, text: 'Your jobs, approvals, and outcomes will appear here.' }).waitFor(),
+  // A list of jobs replaces the empty message, and earlier scenarios may have left one.
+  activity: ({ scope }) => scope.locator('.job-list').or(exact({ scope, text: 'Your jobs, approvals, and outcomes will appear here.' })).first().waitFor(),
+  // Each Diagnostics view settles on its table or its empty note.
+  timings: ({ scope }) => scope.getByRole('table').or(exact({ scope, text: 'Nothing has been timed in this range yet.' })).first().waitFor(),
   localAccess: ({ scope }) => scope.getByRole('radio', { name: /^Open:/, checked: true }).waitFor(),
   chartRenderer: ({ scope }) => scope.getByRole('combobox', { name: 'Chart renderer', exact: true }).waitFor(),
   budgetAlerts: ({ scope }) => scope.getByRole('region', { name: 'Pause campaigns on budget alerts', exact: true }).waitFor(),
@@ -156,14 +159,8 @@ routeChecks['/reports'] = async ({ scope }) => {
   await scope.getByRole('region', { name: 'Saved reports' }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Reports fell back to a planned sketch');
 };
-// Diagnostics is recording, and each view it switches to settles on its table or its empty note.
+// The tab checks have waited for the timings, so a missing recorder would be on screen by now.
 routeChecks.observability = async ({ scope }) => {
-  const settled = () => scope.getByRole('table').or(scope.getByText('Nothing has been timed in this range yet.', { exact: true })).first().waitFor();
-  await settled();
-  const requests = scope.getByRole('button', { name: 'Requests', exact: true });
-  await requests.click();
-  await requests.and(scope.locator('[aria-pressed="true"]')).waitFor();
-  await settled();
   assert.equal(await scope.getByText('Timings are not being recorded right now.').count(), 0, 'Diagnostics is not recording');
 };
 // Calendar is the Calendar agent plugin's own page: its mounted fragment, or a note that sends the owner to Agent Plugins.

@@ -22,7 +22,7 @@ export const coverage = {
   '/settings/forms': [['25'], {}],
   '/settings/messaging': [['25'], {}],
   appearance: [['21', '22-ads', '22-shop', '25'], {}],
-  observability: [['25'], {}],
+  observability: [['25'], { pages: 'timings', requests: 'timings', database: 'timings', jobs: 'timings', 'assistant-runs': 'timings' }],
   browser: [['02', '03', '15', '20', '25'], {}],
   '/addons/plugins': [['01', '14', '25'], packages],
   '/addons/agent-plugins': [['01', '04', '14', '25'], agentPackages],

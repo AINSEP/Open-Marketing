@@ -1,6 +1,5 @@
 import { useI18n, useT } from '@jini-ai/ui';
-import type { AppError } from '@open-marketing/contracts';
-import { RetryButton } from '../../../shared/ui/RetryButton.js';
+import { PluginProblem } from '../../../shared/ui/PluginProblem.js';
 import { useOfficePage } from '../model/office.hooks.js';
 import type { OfficePageProps } from '../model/office.hooks.js';
 import { officeProblemTitle } from '../model/office.js';
@@ -13,18 +12,9 @@ export function OfficePage(props: Omit<OfficePageProps, 'locale'>) {
   const page = useOfficePage({ ...props, locale });
   return <div className="om-office" aria-busy={page.view.kind === 'loading'}>
     {page.view.kind === 'loading' && <p role="status">{t(props.piece ? 'Opening Office…' : 'Opening your slides…')}</p>}
-    {page.view.kind === 'failed' && <OfficeProblem error={page.view.error} off={page.view.off} piece={props.piece} retry={page.retry} />}
+    {page.view.kind === 'failed' && <PluginProblem className="om-office__problem"
+      title={officeProblemTitle({ code: page.view.error.code, off: page.view.off, piece: props.piece, t })}
+      error={page.view.error} off={page.view.off} onRetry={page.retry} />}
     <div ref={page.container} className="om-office__plugin" hidden={page.view.kind === 'failed'} />
   </div>;
-}
-
-/** The typed error keeps its own text and code, so an owner can report exactly what failed. */
-function OfficeProblem({ error, off, piece, retry }: { error: AppError; off: boolean; piece?: OfficePageProps['piece']; retry(): void }) {
-  const t = useT();
-  return <section className="settings-card om-office__problem" role="note">
-    <p>{officeProblemTitle({ code: error.code, off, piece, t })}</p>
-    <p className="om-office__detail"><code>{error.code}</code> {error.message}</p>
-    {off && <a href="#/addons/agent-plugins">{t('Open Agent Plugins')}</a>}
-    <RetryButton onRetry={retry} />
-  </section>;
 }

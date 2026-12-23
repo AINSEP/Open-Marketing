@@ -8,6 +8,7 @@
 @import "./shared/ui/icon-button.css";
 @import "./shared/ui/data-table.css";
 @import "./shared/ui/spinner.css";
+@import "./shared/ui/load-failure.css";
 @import "@jini-ai/ui/interactive-ui.css" layer(jini-plugin.vendor);
 @import "./widgets/om-chat/A2uiSurface.css" layer(host-match);
 @import "./pages/playground/playground.css" layer(host-match);
@@ -109,22 +110,22 @@
   display:flex; flex-direction:column
 }
 .brand { display:flex; align-items:center; gap:10px; font-family:var(--jini-font-heading); font-weight:700; min-height:34px; white-space:nowrap }
-.brand-mark { display:grid; place-items:center; width:28px; height:28px; flex-shrink:0; border:0; border-radius:8px; background:var(--jini-accent); color:var(--jini-theme-light-bg, var(--jini-theme-dark-text)); font-size:14px }
+.brand-mark { display:grid; place-items:center; width:28px; height:28px; flex-shrink:0; border:0; border-radius:8px; background:var(--jini-accent); color:var(--jini-accent-ink); font-size:14px }
 .history-nav { display:flex; flex:none; gap:var(--jini-space-1) }
 .history-button:disabled { opacity:.4; cursor:default }
 .history-button:disabled:hover { background:transparent }
-.topbar { position:sticky; top:0; z-index:4; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--jini-space-3); padding:var(--jini-space-3) 40px; background:var(--jini-shell-bg) }
+.topbar { position:sticky; top:0; z-index:4; display:grid; grid-template-columns:auto minmax(0, 1fr) auto; align-items:start; gap:var(--jini-space-3); padding:var(--jini-space-3) 40px; background:var(--jini-shell-bg) }
 .topbar-actions { display:flex; align-items:center; gap:var(--jini-space-2); margin-inline-start:auto }
 .topbar-chat-slot { display:contents }
 .topbar-button, .topbar .chat-fab { position:static; display:grid; place-items:center; width:32px; height:32px; min-height:0; padding:0; border-radius:var(--jini-radius-md); background:transparent; border:0; color:var(--jini-text); box-shadow:none; cursor:pointer }
 .topbar-button:hover, .topbar .chat-fab:hover:enabled { background:var(--jini-surface-hover, var(--jini-surface)) }
-.topbar-button[data-active=true], .topbar-button[aria-expanded=true], .topbar .chat-fab[aria-expanded=true] { color:var(--jini-accent) }
+.topbar-button[data-active=true], .topbar-button[aria-expanded=true], .topbar .chat-fab[aria-expanded=true] { color:var(--jini-accent-strong) }
 .topbar .chat-fab svg { width:18px; height:18px }
 .nav-groups { flex:1; min-height:0; overflow-y:auto; padding-bottom:24px; scrollbar-width:none }
 .nav-groups::-webkit-scrollbar { display:none }
 .group-toggle {
   display:flex; align-items:center; justify-content:space-between; gap:8px;
-  width:100%; min-height:0; border:0; border-radius:0; box-shadow:var(--jini-shadow-xs);
+  width:100%; min-height:0; border:0; border-radius:0; box-shadow:none;
   background:transparent; color:var(--jini-text-faint);
   font-size:10px; font-weight:700; letter-spacing:.08em;
   padding:14px 10px 6px; text-align:left
@@ -185,7 +186,7 @@
 .workspace-main[data-agent-page="/chat"] { display:flex; flex-direction:column; overflow:hidden }
 .workspace-main[data-agent-page="/chat"] > .canvas-content { max-width:none; margin:0; padding:0 }
 /* The sticky header keeps the toast in view below its controls. */
-.connection-toast-row { display:flex; justify-content:center; flex-basis:100%; min-inline-size:0 }
+.connection-toast-row { display:flex; justify-content:center; grid-column:1 / -1; min-inline-size:0 }
 .connection-toast { position:static; margin:0; display:flex; align-items:center; gap:var(--jini-space-3); max-width:min(32rem, 100%); padding:var(--jini-space-2) var(--jini-space-2) var(--jini-space-2) var(--jini-space-4); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-md); background:var(--jini-surface); box-shadow:var(--jini-control-shadow-hover); color:var(--jini-text); font-size:var(--jini-font-size-sm); transform:none }
 .connection-toast .jini-toast-body { display:flex; flex:1; align-items:center; gap:var(--jini-space-2); min-width:0 }
 .connection-toast.tone-loading .jini-toast-icon { color:var(--jini-warning) }
@@ -194,11 +195,12 @@
 .connection-toast .jini-toast-close { display:grid; place-items:center; flex:none; inline-size:var(--jini-space-6); block-size:var(--jini-space-6); min-height:0; padding:0; border:0; border-radius:var(--jini-radius-sm); background:transparent; box-shadow:var(--jini-panel-shadow-flat); color:var(--jini-muted); cursor:pointer }
 .connection-toast .jini-toast-close:hover { background:var(--jini-surface-hover, var(--jini-surface)); color:var(--jini-text) }
 .canvas-content { --jini-space-gutter:40px; --jini-radius-sm:7px; max-width:1400px; margin:auto; padding:var(--jini-space-6) var(--jini-space-gutter) calc(var(--jini-space-8) * 3) }
-/* The page title lives in the top bar row, between history and the actions; the description is its subtitle. */
-.page-heading { display:grid; gap:2px; flex:1 1 auto; min-width:0; margin:0; margin-inline-start:var(--jini-space-2) }
+/* Arrows, title and icons always share the first row: the title takes what is left and the subtitle wraps under it.
+ * The title line is as tall as the buttons, so all three line up. */
+.page-heading { display:grid; gap:2px; min-width:0; margin:0; margin-inline-start:var(--jini-space-2) }
 .eyebrow { font-size:11px; letter-spacing:var(--jini-tracking-eyebrow); color:var(--jini-muted); font-weight:600; text-transform:uppercase }
-.page-heading h1 { overflow:hidden; margin:0; font-size:var(--jini-font-size-lg); font-weight:var(--jini-font-weight-heading); line-height:1.25; letter-spacing:var(--jini-tracking-heading); white-space:nowrap; text-overflow:ellipsis }
-.page-heading p { display:-webkit-box; overflow:hidden; max-width:72ch; margin:0; font-size:var(--jini-font-size-sm); color:var(--jini-muted); line-height:1.35; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
+.page-heading h1 { overflow:hidden; margin:0; font-size:var(--jini-font-size-lg); font-weight:var(--jini-font-weight-heading); line-height:32px; letter-spacing:var(--jini-tracking-heading); white-space:nowrap; text-overflow:ellipsis }
+.page-heading p { display:-webkit-box; overflow:hidden; max-width:60ch; margin:0; font-size:var(--jini-font-size-sm); color:var(--jini-muted); line-height:1.35; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
 .settings-card.appearance-card h2 { margin-top:var(--jini-space-2); font-size:var(--jini-font-size-lg); font-weight:var(--jini-font-weight-heading) }
 .appearance-control { display:flex; align-items:center; flex-wrap:wrap; gap:var(--jini-space-4); margin-top:var(--jini-space-5); font-size:var(--jini-font-size-sm) }
 .appearance-control > .jini-field { display:flex; align-items:center; flex-wrap:wrap; gap:inherit }
@@ -524,6 +526,10 @@ select.jini-select.jini-input {
 .canvas-card-body,.settings-card { padding:var(--jini-space-5) var(--jini-space-panel) }
 /* Page layouts reuse existing canvas cards, native fields and Jini material tokens. */
 .canvas-empty { margin-top:var(--jini-space-5) }
+/* A list of jobs already answers "your jobs will appear here". */
+.job-controls:has(> .job-list) ~ .canvas-empty { display:none }
+.job-list { display:grid; gap:var(--jini-space-3); margin:0; padding:0; list-style:none }
+.job-list > li { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3) }
 .canvas-empty .canvas-card-body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--jini-space-4); min-height:240px; text-align:center; padding:var(--jini-space-7) var(--jini-space-panel) }
 .canvas-empty .canvas-card-body p+p { margin:0 }
 .workspace-canvas .canvas-empty a { min-height:0 }
@@ -533,13 +539,15 @@ select.jini-select.jini-input {
 .brand-profile fieldset { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--jini-space-4); border:0; margin:0; padding:0; min-width:0 }
 .brand-profile legend { font-weight:var(--jini-font-weight-semibold); padding:0 0 var(--jini-space-4) }
 .brand-profile fieldset>p,.brand-profile fieldset>fieldset,.brand-profile fieldset>label:first-of-type { grid-column:1 / -1 }
-.brand-profile fieldset>fieldset { border-top:1px solid var(--jini-panel-border); padding-top:var(--jini-space-4) }
+.brand-profile fieldset>fieldset { padding-top:var(--jini-space-4) }
 .brand-profile label { display:grid; gap:var(--jini-space-2); font-size:var(--jini-font-size-sm); color:var(--jini-panel-muted) }
 .brand-profile input,.brand-profile textarea { width:100%; min-width:0; padding:var(--jini-space-3); border:1px solid var(--jini-control-border); border-radius:var(--jini-radius-sm); background:var(--jini-control-bg); color:var(--jini-panel-text) }
-.brand-profile textarea { resize:vertical }
+.brand-profile textarea { resize:vertical; field-sizing:content; min-block-size:6em }
+.brand-profile .jini-field-label { margin:0; font:inherit; color:inherit }
+.brand-profile .canvas-card-body>p+button { margin-top:var(--jini-space-3) }
 .brand-swatches { display:flex; flex-wrap:wrap; align-content:start; gap:var(--jini-space-2) }
 .brand-swatch { inline-size:var(--jini-space-7); block-size:var(--jini-space-7); border:var(--jini-border-width) solid var(--jini-border); border-radius:var(--jini-radius-sm) }
-.brand-profile form button { justify-self:start }
+.brand-profile form button { justify-self:start; align-self:end }
 .settings-card input[type=radio],.settings-card input[type=checkbox] { width:16px; height:16px; min-height:0; flex-shrink:0; margin:0; padding:0; box-shadow:none }
 .appearance-card fieldset { margin:var(--jini-space-5) 0 0 }
 .appearance-theme-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:var(--jini-space-3); border:0; padding:0; min-width:0 }
@@ -557,9 +565,9 @@ select.jini-select.jini-input {
 /* Tovu rows: compact identity, fixed state/switch zone, then inspect/remove icons.
    Measurements map to density-aware Jini spacing and semantic theme colours. */
 .settings-card[data-page=addons-packages] { background:transparent; border:0; padding:0; box-shadow:none }
-.settings-card .package-list { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--jini-space-2); width:100%; min-width:0; border:0; margin:var(--jini-space-4) 0; padding:0 }
+.settings-card .package-list { container-type:inline-size; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--jini-space-2); width:100%; min-width:0; border:0; margin:var(--jini-space-4) 0; padding:0 }
 .settings-card .package-row {
-  display:grid; grid-template-columns:auto minmax(0,1fr) auto; grid-template-areas:"glyph detail connect" "glyph detail actions" "expanded expanded expanded"; align-items:center; gap:var(--jini-space-3);
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; grid-template-areas:"glyph detail connect actions" "expanded expanded expanded expanded"; align-items:center; gap:var(--jini-space-3);
   width:100%; min-width:0; max-width:100%;
   padding:calc(var(--jini-space-3) + var(--jini-space-1) / 4) var(--jini-space-4);
   border:var(--jini-border-width) solid var(--jini-panel-border);
@@ -570,13 +578,18 @@ select.jini-select.jini-input {
 .package-row[data-enabled=true] .package-glyph { color:var(--jini-accent-strong); border-color:var(--jini-accent-strong) }
 .package-detail { grid-area:detail; min-width:0 }
 .package-glyph, .package-logo { grid-area:glyph }
-.package-connect { grid-area:connect; justify-self:end; align-self:start }
+.package-connect { grid-area:connect; justify-self:end }
 .package-expanded { grid-area:expanded }
 .package-name .integration-status { margin-left:var(--jini-space-2); vertical-align:middle }
 .package-status { min-width:calc(var(--jini-space-8) * 2); text-align:right; font-size:var(--jini-font-size-2xs); font-weight:var(--jini-font-weight-semibold); color:var(--jini-text-muted) }
 .package-status[data-enabled=true] { color:var(--jini-text) }
 .package-actions { display:flex; flex-wrap:wrap; max-width:100%; align-items:center; gap:var(--jini-space-3); grid-area:actions; justify-self:end }
 .settings-card .package-actions button { margin:0; box-shadow:none }
+/* A narrow list (phone, or with the chat open) stacks the controls under the name instead of squeezing it. */
+@container (max-width:34rem) {
+  .settings-card .package-row { grid-template-columns:auto minmax(0,1fr); grid-template-areas:"glyph detail" ". connect" ". actions" "expanded expanded" }
+  .package-connect, .package-actions { justify-self:start }
+}
 .settings-card .package-icon { display:grid; place-items:center; min-height:var(--jini-space-7); width:var(--jini-space-7); padding:0; border:0; background:transparent; color:var(--jini-text-muted) }
 .settings-card .package-switch { position:relative; flex-shrink:0; width:calc(var(--jini-space-8) - var(--jini-space-1) / 2); height:calc(var(--jini-space-5) + var(--jini-space-1) / 2); min-height:0; padding:0; border:var(--jini-border-width) solid var(--jini-border-strong); border-radius:var(--jini-radius-pill); background:var(--jini-border-strong) }
 .package-switch span { position:absolute; top:calc(var(--jini-space-1) / 2); left:calc(var(--jini-space-1) / 2); width:var(--jini-space-4); height:var(--jini-space-4); border-radius:var(--jini-radius-pill); background:var(--jini-control-thumb-bg); box-shadow:var(--jini-control-thumb-shadow-strong) }
@@ -654,8 +667,12 @@ select.jini-select.jini-input {
   .integration-item > .package-row .package-actions { flex-shrink:1; flex-wrap:wrap }
 }
 .integration-status { display:inline-flex; align-self:flex-start; border:1px solid var(--jini-panel-border); border-radius:var(--jini-radius-pill); padding:3px 8px; font-size:var(--jini-font-size-xs); color:var(--jini-panel-muted) }
+.email-drafts > button { margin-block:var(--jini-space-2) }
+.email-drafts li > button { width:100%; justify-content:flex-start; text-align:start }
+.email-drafts > a { display:inline-block; margin-block:var(--jini-space-2); color:var(--jini-link); text-decoration:underline }
 .mail-provider-fields { display:grid; justify-items:start; gap:var(--jini-space-3) }
 .mail-provider-fields > :not(p, button) { justify-self:stretch }
+.messaging-card > a { display:inline-block; margin-block:var(--jini-space-2); color:var(--jini-link); text-decoration:underline }
 .integration-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px }
 .integration-actions a { color:var(--jini-link); text-decoration:underline; min-height:34px; display:inline-flex; align-items:center }
 .settings-card details { margin-top:12px }

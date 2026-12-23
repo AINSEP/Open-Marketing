@@ -1,8 +1,10 @@
 /* Jini's DataTable ships no stylesheet. Remove when it does. */
 .table-scroll { max-width:100%; overflow-x:auto }
 .list-table { width:100%; border-collapse:collapse; text-align:left; font-size:var(--jini-font-size-sm) }
-.list-table th,.list-table td { padding:var(--jini-space-3) var(--jini-space-4); border-bottom:var(--jini-border-width, 1px) solid var(--jini-border); vertical-align:middle; overflow-wrap:anywhere }
+.list-table th,.list-table td { padding:var(--jini-space-3) var(--jini-space-4); border-bottom:var(--jini-border-width, 1px) solid var(--jini-border); vertical-align:middle; overflow-wrap:break-word }
 .list-table thead th { font-weight:var(--jini-font-weight-medium); color:var(--jini-muted); font-size:var(--jini-font-size-xs); white-space:nowrap; overflow-wrap:normal }
 .list-table tbody tr:last-child > td { border-bottom:0 }
-.list-table td:last-child { text-align:end }
+.list-table td:last-child { text-align:end; white-space:nowrap }
 .list-table .sortable-column-header { min-height:0; padding:0; border:0; background:none; color:inherit; font:inherit; cursor:pointer }
+/* Narrow screens give the width to the words; anything wider scrolls inside .table-scroll. */
+@media (max-width: 640px) { .list-table th,.list-table td { padding-inline:var(--jini-space-2) } }

@@ -54,7 +54,7 @@
   --jini-chat-border:var(--jini-panel-border);
   --jini-chat-border-soft:var(--jini-border);
   --jini-chat-border-strong:var(--jini-control-border);
-  --jini-chat-accent:var(--jini-accent);
+  --jini-chat-accent:var(--jini-accent-strong);
   --jini-chat-accent-soft:var(--jini-accent-soft);
   --jini-chat-danger:var(--jini-danger);
   --jini-chat-font-body:var(--jini-font-body);
@@ -211,7 +211,7 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
   margin-inline-start: 0.25rem;
 }
 .om-chat-status .om-chat-setup { display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--jini-space-1) var(--jini-space-2); color:var(--jini-text); font-size:var(--jini-font-size-sm); line-height:var(--jini-line-normal); overflow-wrap:anywhere }
-.om-chat-setup-link { padding:0; border:0; background:none; color:var(--jini-accent); font:inherit; font-weight:var(--jini-font-weight-semibold, 600); text-decoration:underline; cursor:pointer }
+.om-chat-setup-link { padding:0; border:0; background:none; color:var(--jini-accent-strong); font:inherit; font-weight:var(--jini-font-weight-semibold, 600); text-decoration:underline; cursor:pointer }
 
 /* Jini's Markdown keeps single newlines inside one paragraph; show them so drafted emails keep Subject, greeting and sign-off lines. */
 .om-jini-chat .jini-chat-pane .jini-message-content p { white-space:pre-line; }

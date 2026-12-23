@@ -79,7 +79,7 @@ export function useShell(required: ShellProps) {
   const [snapshotRevision, setSnapshotRevision] = useState(0);
   const refreshSnapshot = (): void => setSnapshotRevision(value => value + 1);
   const overviewRevision = useOverviewCampaignRevision({ api: required.api, target });
-  const { snapshot, error } = useWorkspaceSnapshot({ ...required, workspaceOperationId, snapshotRevision: snapshotRevision + overviewRevision });
+  const { snapshot, error, retry } = useWorkspaceSnapshot({ ...required, workspaceOperationId, snapshotRevision: snapshotRevision + overviewRevision });
   const chatRoute = useChatRoute({ target, navigation: required.navigation });
   const { chatOpen, setChatOpen } = chatRoute;
   const assistant = useWorkspaceAssistant({ ...required, snapshot });
@@ -103,7 +103,7 @@ export function useShell(required: ShellProps) {
   useTabTitle({ doc: required.doc, page: t(page.label) });
   const connection = connectionLabels({ snapshot, error, online: required.online });
   return { history, target, addonTarget, marketplaceTarget, plannedTarget, connectorTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, ...pageFocus, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, ...assistant, chatRoute,
-    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, allowanceTab, settingsReady };
+    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, retry, allowanceTab, settingsReady };
 
 }
 
@@ -197,6 +197,8 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
   const { api, runtime, session, reconnectVersion, workspaceOperationId, snapshotRevision } = required;
   const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback((): void => { setError(""); setAttempt(value => value + 1); }, []);
   const storage = required.appearance?.storage;
   const hydrated = useRef<{ session: ChatSession; pending?: Promise<void> } | null>(null);
   const workspace = snapshot?.mode === 'connected' ? snapshot.workspace : undefined;
@@ -219,8 +221,8 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
       if (!controller.signal.aborted) { setError(""); setSnapshot(parsed.value); }
     };
     void load(); return () => { controller.abort(); runtime.timers.cancel({ handle: deadline }); };
-  }, [api, runtime, session, reconnectVersion, storage, workspaceOperationId, snapshotRevision]);
-  return { snapshot, error };
+  }, [api, runtime, session, reconnectVersion, storage, workspaceOperationId, snapshotRevision, attempt]);
+  return { snapshot, error, retry };
 }
 
 /** Rail preference is device-local, best effort; a malformed value means expanded. */

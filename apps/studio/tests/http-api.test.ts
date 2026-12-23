@@ -263,7 +263,7 @@ it.each([
 it.each([
     { body: JSON.stringify({ ok: false, error: { code: 'unavailable', message: 'Fixture unavailable.', retryable: false, incidentId: 'server-trace' } }),
         code: 'unavailable', message: 'Fixture unavailable.' },
-    { body: 'Fixture proxy unavailable', code: 'protocol_mismatch', message: 'Malformed or interrupted server response' },
+    { body: 'Fixture proxy unavailable', code: 'protocol_mismatch', message: 'The server sent a reply the app could not read.' },
 ])('keeps HTTP incidents on uncertain writes ($code)', async ({ body, code, message }) => {
     const { runtime } = testRuntime();
     const api = createHttpStudioApi({ baseUrl: 'http://fixture.test', runtime, observer: { observe() {} },

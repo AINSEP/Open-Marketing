@@ -15,7 +15,7 @@ import { readInstalledAddons } from '../../../shared/api/installed-addons.hooks.
 import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { goToRoute } from '../../../shared/ui/route-location.js';
 
-export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; hasOtherSkills?: boolean; onOpenChat?: () => void; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
+export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; hasOtherSkills?: boolean; otherError?: string; onOpenChat?: () => void; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
 export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionLogo?: ReactNode; connectionBadge?: ReactNode; connectionButton?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; setEnabled?(required: { addon: AddonSummary }): Promise<void>; uninstall?(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
 
 /** Read native files only after count/aggregate bounds; the server owns format/root validation.

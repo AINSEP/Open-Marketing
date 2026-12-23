@@ -33,6 +33,11 @@ const campaignPage = z.strictObject({ items: campaignSummarySchema.array().max(1
 function failure(required: { code: AppError['code']; message: string }): Extract<Outcome<never>, { ok: false }> {
     return { ok: false, error: { ...required, retryable: false } };
 }
+/** A reply the app cannot read says so in plain words; what was wrong with it goes to the log. */
+function unreadable({ detail }: { detail: string }) {
+    console.warn('The server reply could not be read.', detail);
+    return failure({ code: 'protocol_mismatch', message: 'The server sent a reply the app could not read.' });
+}
 function unavailable(): Outcome<never> {
     return failure({ code: 'unavailable', message: 'Agent operations are unavailable in this local sandbox' });
 }
@@ -63,13 +68,13 @@ function uploadLimits({ bytes }: { bytes: number }): RequestLimits {
  * @complexity O(b) time/space, b <= maxBytes. Deadline stays active during consumption.
  */
 async function readJson(required: { response: Response; maxBytes: number }): Promise<Outcome<unknown>> {
-    if (!required.response.body) return failure({ code: 'protocol_mismatch', message: 'Missing server response' });
+    if (!required.response.body) return unreadable({ detail: 'Missing server response' });
     try {
         const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: required.maxBytes, strictUtf8: true, result: 'details' });
         return { ok: true, value: JSON.parse(text) as unknown };
     } catch (error) {
         if (error instanceof ResponseLimitExceededError) return failure({ code: 'limit_exceeded', message: 'Server response exceeds ' + String(required.maxBytes / 1024) + ' KiB' });
-        return failure({ code: 'protocol_mismatch', message: 'Malformed or interrupted server response' });
+        return unreadable({ detail: 'Malformed or interrupted server response' });
     }
 }
 
@@ -80,15 +85,15 @@ type ReadBody<T> = (required: { response: Response }) => Promise<Outcome<T>>;
 async function receive<T>(required: { response: Response; maxBytes: number; parse: (required: { input: unknown }) => Outcome<T>; read?: ReadBody<T> }): Promise<Outcome<T>> {
     if (required.response.status >= 300 && required.response.status < 400) {
         await required.response.body?.cancel();
-        return failure({ code: 'protocol_mismatch', message: 'Server redirects are not permitted' });
+        return unreadable({ detail: 'Server redirects are not permitted' });
     }
     if (required.read && required.response.ok) return required.read({ response: required.response });
     const body = await readJson(required);
     if (!body.ok) return body;
     const parsed = parseBoundary({ schema: envelope, input: body.value });
-    if (!parsed.ok) return failure({ code: 'protocol_mismatch', message: 'Malformed server response envelope' });
+    if (!parsed.ok) return unreadable({ detail: 'Malformed server response envelope' });
     if (!parsed.value.ok) return parsed.value;
-    if (!required.response.ok) return failure({ code: 'protocol_mismatch', message: 'HTTP status contradicts successful response' });
+    if (!required.response.ok) return unreadable({ detail: 'HTTP status contradicts successful response' });
     return required.parse({ input: parsed.value.value });
 }
 

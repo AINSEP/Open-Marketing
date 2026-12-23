@@ -253,23 +253,28 @@ it('mounts only Slides at the deck in the address, refreshes it on a chat write,
   expect(office.removeStylesheet).toHaveBeenCalledTimes(page.assets.filter(path => path.endsWith('.css')).length);
 });
 
-it('keeps the server error text and code when the plugin is on but its page fails', async () => {
+it('logs the server error code instead of showing it when the plugin is on but its page fails', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const office = fakeOffice();
   const reply: Outcome<OfficePageData> = { ok: false, error: { code: 'protocol_mismatch', message: 'Deck store unreadable', retryable: false } };
   render(createElement(OfficePage, { ...officeApi({ reply }), session: fakeChat().chat, host: office.host }));
   const note = await screen.findByRole('note');
   expect(note.textContent).toContain('Your slides could not open.');
-  expect(note.textContent).toContain('protocol_mismatch Deck store unreadable');
+  expect(note.textContent).toBe('Your slides could not open.Try again');
+  expect(warn).toHaveBeenCalledWith('A plugin page did not open.', 'protocol_mismatch', 'Deck store unreadable');
   expect(within(note).queryByRole('link')).toBeNull();
   expect(office.host.importModule).not.toHaveBeenCalled();
+  warn.mockRestore();
 });
 
 it('names a plugin module that lacks its mount function instead of asking the owner to switch the plugin on', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const host: StudioOfficeHost = { ...fakeOffice().host, importModule: async () => ({}) };
   render(createElement(OfficePage, { ...officeApi(), session: fakeChat().chat, host }));
   const note = await screen.findByRole('note');
   expect(note.textContent).toContain('Your slides could not open.');
-  expect(note.textContent).toContain('The Office plugin module does not export mountOffice');
+  expect(warn).toHaveBeenCalledWith('A plugin page did not open.', 'protocol_mismatch', 'The Office plugin module does not export mountOffice');
+  warn.mockRestore();
 });
 
 it('loads the Office modules by absolute URL so the dev server cannot add a query the asset route refuses', async () => {

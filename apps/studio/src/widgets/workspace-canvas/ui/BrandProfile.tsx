@@ -27,7 +27,7 @@ function BrandProfileEditor(props: BrandProfileViewProps): ReactElement {
       <form onSubmit={brand.save}>
         <fieldset disabled={brand.disabled}>
           <legend>{t("Business facts and copy guidance")}</legend>
-          <p className="muted">{t("Enter one fact or rule per line. The assistant uses the confirmed revision.")}</p>
+          <p className="muted">{t("Enter one fact or rule per line. The assistant uses the version you confirmed.")}</p>
           <label>{t("Business name")}<input required {...brand.businessName} {...agentHandle({ handle: 'brand-business-name' }, { role: 'field', label: t('Business name') })} /></label>
           {brand.fields.map(renderField)}
           <BrandVisualFields logos={brand.logos} colours={brand.colours} fonts={brand.fonts} swatches={brand.swatches} />
@@ -35,7 +35,7 @@ function BrandProfileEditor(props: BrandProfileViewProps): ReactElement {
             {brand.offers.map(renderOffer)}
             <button type="button" data-agent-element="brand-add-offer" data-agent-role="button" onClick={brand.addOffer} disabled={brand.offers.length >= 20}>{t("Add offer")}</button>
           </fieldset>
-          {!brand.watchedCard && <button type="submit" data-watch-submit="brand">{t("Save draft")}</button>}
+          {!brand.watchedCard && <button type="submit" className="jini-btn jini-btn-primary" data-watch-submit="brand">{t("Save draft")}</button>}
           {brand.latest?.status === 'draft' && <button type="button" onClick={brand.confirm}>{t('Confirm revision {revision}', { revision: numbers.format(brand.latest.revision) })}</button>}
         </fieldset>
         {brand.watchedCard && <ApprovalCard key={brand.watchedCard.cardId} card={brand.watchedCard} api={props.api} runtime={props.runtime}
@@ -55,7 +55,7 @@ function BrandProfileEditor(props: BrandProfileViewProps): ReactElement {
 
 function BrandProfileHeader({ creative, refresh, disabled }: { creative?: boolean; refresh: () => void; disabled: boolean }) {
   const t = useT();
-  if (!creative) return <div className="section-heading"><Button onPress={refresh} disabled={disabled}>{t('Refresh')}</Button></div>;
+  if (!creative) return <div className="section-heading"><Button variant="secondary" onPress={refresh} disabled={disabled}>{t('Refresh')}</Button></div>;
   return <header className="section-heading">
     <h2>{t('Brand profile')}</h2>
     <IconButton variant="ghost" className="om-icon-button" label={t('Refresh')} onPress={refresh} disabled={disabled}><RemixIcon name="refresh-line" size={18} /></IconButton>
@@ -90,12 +90,12 @@ function BrandVisualFields({ logos, colours, fonts, swatches }: Pick<ReturnType<
   const t = useT();
   return <fieldset>
     <legend>{t('Logo and colours')}</legend>
-    <TextArea label={t('Logo asset IDs')} rows={2} {...logos} />
+    <TextArea label={t('Logo IDs from Media')} rows={2} {...logos} />
     <p>{t('Open Media to find the ID of a logo you uploaded. Enter one ID per line.')} <a href="#media-library">{t('Open Media')}</a></p>
     <TextArea label={t('Brand colours')} rows={3} placeholder="#123456 Primary" {...colours} />
     <div className="brand-swatches">{swatches.map(renderSwatch)}</div>
-    <p>{t('Enter one colour per line. Start with its hex code, then say where to use it.')}</p>
+    <p>{t('Enter one colour per line: the colour code, then where to use it. For example: #123456 Primary')}</p>
     <TextArea label={t('Brand fonts')} rows={3} {...fonts} />
-    <p>{t('Enter one font per line, with its family and use separated by |.')}</p>
+    <p>{t('Enter one font per line: the font name, then |, then where to use it. For example: Inter | body')}</p>
   </fieldset>;
 }

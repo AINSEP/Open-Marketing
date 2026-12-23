@@ -58,7 +58,7 @@ it('shows a specific action and error code when installation fails', async () =>
   expect(screen.getByText('Could not connect this connector.')).toBeDefined();
 });
 
-it('loads the catalog through the Studio tool API and displays a coded server error', async () => {
+it('loads the catalog through the Studio tool API and shows a server error without its code', async () => {
   const { runtime } = testRuntime();
   const tool = vi.fn<NonNullable<import('../src/shared/api/index.js').StudioApiPort['tool']>>(async ({ call }) => call.name === 'om_connectors_list'
     ? { ok: true, value: { status: 'completed', output: [] } } : ({
@@ -67,17 +67,18 @@ it('loads the catalog through the Studio tool API and displays a coded server er
   }));
   const api = { ...createSampleStudioApi({ runtime }), tool };
   render(createElement(WorkspaceConnectorsPage, { host: { api, runtime } }));
-  expect(await screen.findByText('CONNECTOR_REGISTRY_TIMEOUT: Registry did not respond.')).toBeDefined();
+  expect(await screen.findByText('Registry did not respond.')).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined();
   expect(tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_connector_catalog' }) }));
 });
 
 
-it('adds a connector code to a catalog failure that arrives without one', async () => {
+it('shows a catalog failure that arrives without a connector code in plain words', async () => {
   const { runtime } = testRuntime();
   const tool: NonNullable<import('../src/shared/api/index.js').StudioApiPort['tool']> = async ({ call }) => call.name === 'om_connectors_list'
     ? { ok: true, value: { status: 'completed', output: [] } }
     : { ok: false, error: { code: 'unavailable', retryable: false, message: 'The registry rejected the request.' } };
   const api = { ...createSampleStudioApi({ runtime }), tool };
   render(createElement(WorkspaceConnectorsPage, { host: { api, runtime } }));
-  expect(await screen.findByText('CONNECTOR_REGISTRY_UNAVAILABLE: The registry rejected the request.')).toBeDefined();
+  expect(await screen.findByText('The registry rejected the request.')).toBeDefined();
 });

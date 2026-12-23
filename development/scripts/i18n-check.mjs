@@ -86,7 +86,11 @@ const identicalCopy = Object.entries(commonSpellings).flatMap(([key, locales]) =
   locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' })));
 
 /** New text that shows in English everywhere until the next translation batch. Empty this list when that batch lands. */
-const awaitingTranslation = ['This request expired before anyone answered. You can ask the assistant again.'];
+const awaitingTranslation = ['Leave empty to use the sender address that comes with the provider.', 'The server sent a reply the app could not read.', 'Enter one fact or rule per line. The assistant uses the version you confirmed.', 'Logo IDs from Media', 'Enter one colour per line: the colour code, then where to use it. For example: #123456 Primary', 'Enter one font per line: the font name, then |, then where to use it. For example: Inter | body',
+  'Could not load the mail provider.', 'This request expired before anyone answered. You can ask the assistant again.',
+  'Form submission', 'Open lead', 'Suggested reply',
+  'Local only · latest 100 events · cleared when the app restarts.', 'Screen opened', 'Approval shown', 'Approval answered',
+  'Approval expired', 'Approval could not be shown', 'Approval answer not saved', 'Screen stopped working', 'Unexpected error', 'Approval answer sent'];
 
 function translationProblem({ text, key, locale, allow }) {
   if (typeof text !== 'string' || text.trim() === '') return 'empty or invalid translation';

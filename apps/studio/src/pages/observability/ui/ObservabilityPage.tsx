@@ -1,17 +1,16 @@
 import { createContext, use } from 'react';
 import type { CSSProperties } from 'react';
-import { IconButton, Notice, Spinner } from '@jini-ai/ui-kit/react';
+import { IconButton, Notice, Select, Spinner } from '@jini-ai/ui-kit/react';
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import type { ObservabilityGroup, ObservabilitySummary, TraceDetail } from '@open-marketing/contracts';
+import { LoadFailure } from '../../../shared/ui/LoadFailure.js';
+import { PageTabs } from '../../../shared/ui/PageTabs.js';
 import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { useObservability, type ObservabilityHost, type ObservabilityModel } from '../model/observability.hooks.js';
-import { duration, groupKey, kindName, megabytes, rowCells, spanTitle, visibleGroups, waterfall, type SortKey, type View, type WaterfallRow } from '../model/observability.rules.js';
+import { duration, groupKey, kindName, megabytes, spanTitle, tableRows, visibleGroups, waterfall, type SortKey, type TableRow, type View, type WaterfallRow } from '../model/observability.rules.js';
 import './observability.css';
 
 const ModelContext = createContext<ObservabilityModel | null>(null);
-const windows = [{ value: '1h', label: 'Last hour' }, { value: '24h', label: 'Last 24 hours' }, { value: '7d', label: 'Last 7 days' }] as const;
-const views: readonly { value: View; label: string }[] = [{ value: 'pages', label: 'Pages' }, { value: 'requests', label: 'Requests' },
-  { value: 'database', label: 'Database' }, { value: 'jobs', label: 'Jobs' }, { value: 'assistant-runs', label: 'Assistant runs' }];
 type Column = { readonly key: SortKey; readonly name: string; readonly label?: string };
 /** Percentile names are the same in every language; only the other two columns are translated. */
 const columns: readonly Column[] = [
@@ -26,29 +25,17 @@ export function ObservabilityPage(props: ObservabilityHost) {
   return <ModelContext value={model}>
     <section className="observability-page" aria-label={t('Diagnostics')} aria-busy={summary.loading}>
       {summary.value && <Alerts summary={summary.value} />}
-      <Toolbar />
-      <p className="observability-help">{t('P95: 95 of 100 loads were this fast or faster. P50, P90 and P99 work the same way.')}</p>
-      {summary.failed && <><p role="alert">{t('Could not load the timings.')}</p><RetryButton onRetry={summary.retry} /></>}
-      {summary.loading && !summary.value && <Spinner label={t('Loading timings…')} />}
-      <ViewTable />
+      <PageTabs page="observability" toolbar={<Controls />} tabs={[
+        { id: 'pages', label: t('Pages'), content: <ViewTable view="pages" /> },
+        { id: 'requests', label: t('Requests'), content: <ViewTable view="requests" /> },
+        { id: 'database', label: t('Database'), content: <ViewTable view="database" /> },
+        { id: 'jobs', label: t('Jobs'), content: <ViewTable view="jobs" /> },
+        { id: 'assistant-runs', label: t('Assistant runs'), content: <ViewTable view="assistant-runs" /> },
+      ]} />
       {summary.value && <StatusLine summary={summary.value} />}
     </section>
   </ModelContext>;
 }
-
-function ViewChoice({ value, label }: (typeof views)[number]) {
-  const t = useT();
-  const model = use(ModelContext)!;
-  return <button type="button" data-value={value} aria-pressed={model.view === value} onClick={model.chooseView}>{t(label)}</button>;
-}
-const viewChoice = (choice: (typeof views)[number]) => <ViewChoice key={choice.value} {...choice} />;
-
-function WindowChoice({ value, label }: (typeof windows)[number]) {
-  const t = useT();
-  const model = use(ModelContext)!;
-  return <button type="button" data-value={value} aria-pressed={model.window === value} onClick={model.chooseWindow}>{t(label)}</button>;
-}
-const windowChoice = (choice: (typeof windows)[number]) => <WindowChoice key={choice.value} {...choice} />;
 
 function ColumnHeader({ column }: { column: Column }) {
   const t = useT();
@@ -57,19 +44,26 @@ function ColumnHeader({ column }: { column: Column }) {
     <button type="button" data-value={column.key} onClick={model.chooseSort}>{column.label ? t(column.label) : column.name}</button></th>;
 }
 const columnHeader = (column: Column) => <ColumnHeader key={column.key} column={column} />;
-const groupRows = (group: ObservabilityGroup) => <GroupRows key={groupKey({ group })} group={group} />;
-const valueCell = (cell: { key: SortKey; text: string }) => <td key={cell.key}>{cell.text}</td>;
+const groupRows = (row: TableRow) => <GroupRows key={groupKey(row)} {...row} />;
+const valueCell = (cell: TableRow['cells'][number]) => <td key={cell.key}>{cell.text}</td>;
 const slowestEntry = (entry: ObservabilityGroup['slowest'][number]) => <SlowestEntry key={entry.traceId + entry.startedAt} entry={entry} />;
 const waterfallStep = (row: WaterfallRow) => <Step key={row.span.spanId} row={row} />;
 
-function Toolbar() {
+/** Shared by every view: the time range and Refresh at the right end, then what is true of all the tables. */
+function Controls() {
   const t = useT();
   const model = use(ModelContext)!;
-  return <div className="observability-toolbar">
-    <div className="observability-choices" role="group" aria-label={t('Show')}>{views.map(viewChoice)}</div>
-    <div className="observability-choices" role="group" aria-label={t('Time range')}>{windows.map(windowChoice)}</div>
-    <IconButton variant="ghost" className="om-icon-button" label={t('Refresh')} onPress={model.summary.retry} agentHandle="observability-refresh"><RemixIcon name="refresh-line" size={18} /></IconButton>
-  </div>;
+  const { summary } = model;
+  return <>
+    <div className="observability-controls">
+      <Select label={t('Time range')} value={model.window} onValueChange={model.chooseWindow} options={[
+        { value: '1h', label: t('Last hour') }, { value: '24h', label: t('Last 24 hours') }, { value: '7d', label: t('Last 7 days') }]} />
+      <IconButton variant="ghost" className="om-icon-button" label={t('Refresh')} onPress={summary.retry} agentHandle="observability-refresh"><RemixIcon name="refresh-line" size={18} /></IconButton>
+    </div>
+    {summary.value && <p className="observability-help">{t('P95: 95 of 100 loads were this fast or faster. P50, P90 and P99 work the same way.')}</p>}
+    {summary.failed && <LoadFailure message={t('Could not load the timings.')} onRetry={summary.retry} />}
+    {summary.loading && !summary.value && <Spinner label={t('Loading timings…')} />}
+  </>;
 }
 
 /** Trouble is said loudly, above everything, so an empty table never reads as all fine. */
@@ -96,32 +90,32 @@ function StatusLine({ summary }: { summary: ObservabilitySummary }) {
   </p>;
 }
 
-function ViewTable() {
+function ViewTable({ view }: { view: View }) {
   const t = useT();
   const model = use(ModelContext)!;
   const summary = model.summary.value;
   if (!summary) return null;
-  const groups = visibleGroups({ groups: summary.groups, view: model.view, sort: model.sort });
+  const groups = visibleGroups({ groups: summary.groups, view, sort: model.sort });
   return <>
-    {model.view === 'database' && <p className="observability-help">{t('Only database queries that take 50 ms or longer are recorded.')}</p>}
+    {view === 'database' && <p className="observability-help">{t('Only database queries that take 50 ms or longer are recorded.')}</p>}
     {groups.length > 0 && <GroupTable groups={groups} />}
     {groups.length === 0 && summary.recording && <p>{t('Nothing has been timed in this range yet.')}</p>}
   </>;
 }
 
 function GroupTable({ groups }: { groups: readonly ObservabilityGroup[] }) {
-  const t = useT();
+  const { t, locale } = useI18n();
   return <div className="observability-scroll"><table className="observability-table">
     <thead><tr>
       <th scope="col">{t('Name')}</th>
       {columns.map(columnHeader)}
     </tr></thead>
-    <tbody>{groups.map(groupRows)}</tbody>
+    <tbody>{tableRows({ groups, columns, locale }).map(groupRows)}</tbody>
   </table></div>;
 }
 
-function GroupRows({ group }: { group: ObservabilityGroup }) {
-  const { t, locale } = useI18n();
+function GroupRows({ group, cells }: TableRow) {
+  const t = useT();
   const model = use(ModelContext)!;
   const key = groupKey({ group });
   const open = model.group === key;
@@ -130,7 +124,7 @@ function GroupRows({ group }: { group: ObservabilityGroup }) {
       <th scope="row"><button type="button" data-value={key} aria-expanded={open} onClick={model.chooseGroup}>
         <RemixIcon name={open ? 'arrow-down-s-line' : 'arrow-right-s-line'} size={16} />{spanTitle({ name: group.name, label: group.label, t })}
       </button>{group.name !== 'page.open' && <span className="observability-kind">{t(kindName(group))}</span>}</th>
-      {rowCells({ group, columns, locale }).map(valueCell)}
+      {cells.map(valueCell)}
     </tr>
     {open && <tr><td colSpan={columns.length + 1}><Slowest group={group} /></td></tr>}
   </>;

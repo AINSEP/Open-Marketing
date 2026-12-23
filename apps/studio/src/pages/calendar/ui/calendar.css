@@ -1,15 +1,16 @@
 .om-calendar { display: grid; gap: var(--jini-space-4, 16px) }
-.om-calendar__problem { display: grid; gap: var(--jini-space-2, 8px); max-width: 640px }
-.om-calendar__detail { color: var(--jini-panel-muted, var(--jini-muted)); font-size: var(--jini-font-size-xs); overflow-wrap: anywhere }
 /* Owner 12-20: no gray calendar. The plugin paints its base from --jini-surface; use the page colour here. */
 .om-calendar__plugin { --jini-surface: var(--jini-bg) }
+/* Names wrap to three lines: one line left only a few letters when the chat is open. */
 .om-calendar__plugin [data-view="month"] button.jini-calendar__event {
-  min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+  min-inline-size: 0; overflow: hidden; white-space: normal; overflow-wrap: anywhere;
 }
 .om-calendar__plugin [data-view="month"] .jini-calendar__resize { flex: none; padding-inline: var(--jini-space-1) }
 .om-calendar__plugin .jini-calendar__day[data-outside="true"] > button { background: transparent }
 /* The plugin section pads itself; drop that so the toolbar and grid line up with the page title. */
-.om-calendar__plugin .jini-calendar { padding: 0 }
+/* No fill of its own, so a theme's page background shows behind the toolbar. */
+.om-calendar__plugin .jini-calendar { padding: 0; background: transparent }
 /* Owner 12-21: events get a thin outline instead of the plugin's left accent bar. */
 .om-calendar__plugin .jini-calendar button.jini-calendar__event {
   border: var(--jini-border-width, 1px) solid color-mix(in srgb, var(--jini-calendar-accent) 45%, transparent);
@@ -17,6 +18,8 @@
   padding: 2px var(--jini-space-2);
 }
 .om-calendar__plugin .jini-calendar button.jini-calendar__event[aria-pressed="true"] { border-color: var(--jini-calendar-accent) }
+/* The accent is a fill that carries white text; on a dark page it is too dim to be text itself. */
+.om-calendar__plugin .jini-calendar button.jini-calendar__event:not([aria-pressed="true"]) { color: var(--jini-accent-text) }
 /* Event detail panel: a card with compact actions, matching OM's other side panels. */
 .om-calendar__plugin aside.jini-calendar__panel {
   flex: 0 1 20rem; gap: var(--jini-space-2); align-self: start;

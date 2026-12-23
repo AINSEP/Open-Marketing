@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { epochSchema, idSchema, metricValuesSchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { formatDateTime } from '../../../shared/ui/format-date.js';
+import { leadSourceLabels } from '../../../shared/ui/lead-source.js';
 
 /** OM-verified lead count, or the server's reason it is unavailable. */
 const leadCountSchema = z.discriminatedUnion('status', [z.object({ status: z.literal('available'), count: epochSchema }),
@@ -23,7 +24,7 @@ const noticeSchema = z.object({ noticeId: idSchema, createdAt: epochSchema,
     z.object({ kind: z.literal('weekly_report'), report: weeklySchema }),
     z.object({ kind: z.literal('budget_pause'), outcome: z.enum(['paused', 'not_paused']), reason: z.string().max(40).optional(),
       campaignName: z.string().max(200).optional(), campaign: z.object({ vendorCampaignId: idSchema }) }),
-    z.object({ kind: z.literal('new_lead'), source: z.object({ kind: idSchema }), replyDraft: z.string().min(1).max(1000) }),
+    z.object({ kind: z.literal('new_lead'), leadId: idSchema.optional(), source: z.object({ kind: idSchema }), replyDraft: z.string().min(1).max(1000) }),
     z.object({ kind: z.literal('reminder'), title: z.string().min(1).max(200), body: z.string().min(1).max(4000), conversationId: idSchema.optional() })]),
   acknowledgement: z.object({ at: epochSchema }).nullable() });
 const pageSchema = z.object({ items: z.array(noticeSchema).max(100), cursor: z.string().min(1).max(4096).nullable() });
@@ -47,6 +48,13 @@ type BudgetPause = Extract<z.infer<typeof noticeSchema>['candidate'], { kind: 'b
 function pauseDisplay({ candidate, t }: Pick<ReturnType<typeof useI18n>, 't'> & { candidate: BudgetPause }) {
   return { campaign: candidate.campaignName ?? candidate.campaign.vendorCampaignId,
     text: t(candidate.outcome === 'paused' ? 'Paused because it passed its budget.' : notPaused[candidate.reason ?? ''] ?? unchecked) };
+}
+
+type NewLead = Extract<Notice['candidate'], { kind: 'new_lead' }>;
+/** The notice carries no contact details, so it says where the enquiry came from and links to the lead. */
+function leadDisplay({ candidate, t }: Pick<ReturnType<typeof useI18n>, 't'> & { candidate: NewLead }) {
+  return { source: t(leadSourceLabels[candidate.source.kind] ?? 'New lead'), replyDraft: candidate.replyDraft,
+    href: candidate.leadId && '#activity?' + new URLSearchParams({ tab: 'leads', lead: candidate.leadId }).toString() };
 }
 
 type Copy = Pick<ReturnType<typeof useI18n>, 'locale' | 't'>;
@@ -115,7 +123,7 @@ function weeklyDisplay({ report, ...copy }: Copy & { report: z.infer<typeof week
  */
 export function useAlertsFeed(required: AlertsFeedProps) {
   const { t, locale } = useI18n();
-  const date = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
   const [items, setItems] = useState<Notice[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -170,7 +178,7 @@ export function useAlertsFeed(required: AlertsFeedProps) {
     createdAt: date.format(item.createdAt), acknowledged: item.acknowledgement !== null, busy,
     onAcknowledge: item.acknowledgement === null && required.api.acknowledgeAlert
       ? (): void => { void acknowledge({ noticeId: item.noticeId }); } : undefined,
-    lead: item.candidate.kind === 'new_lead' ? item.candidate : null,
+    lead: item.candidate.kind === 'new_lead' ? leadDisplay({ candidate: item.candidate, t }) : null,
     pause: item.candidate.kind === 'budget_pause' ? pauseDisplay({ candidate: item.candidate, t }) : null,
     reminder: item.candidate.kind === 'reminder' ? item.candidate : null,
     onOpenChat: chatOpener({ candidate: item.candidate, openChat: required.openChat }),

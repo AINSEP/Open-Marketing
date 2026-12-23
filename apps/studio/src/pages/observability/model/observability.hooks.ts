@@ -1,7 +1,7 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import type { ObservabilitySummary, ObservabilityWindow, Outcome, TraceDetail } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
-import type { SortKey, View } from './observability.rules.js';
+import type { SortKey } from './observability.rules.js';
 
 export type ObservabilityHost = { api: StudioApiPort; runtime: StudioRuntime };
 export interface Loaded<T> { readonly value?: T; readonly failed: boolean; readonly loading: boolean; retry(): void }
@@ -33,7 +33,6 @@ function chosen(event: MouseEvent<HTMLElement>): string { return event.currentTa
 
 export function useObservability(host: ObservabilityHost) {
   const [window, setWindow] = useState<ObservabilityWindow>('24h');
-  const [view, setView] = useState<View>('pages');
   const [sort, setSort] = useState<SortKey>('p95Ms');
   const [group, setGroup] = useState('');
   const [traceId, setTraceId] = useState('');
@@ -43,9 +42,8 @@ export function useObservability(host: ObservabilityHost) {
     read: api && (({ signal }) => api.summary({ window, signal })) });
   const trace = useRead<TraceDetail>({ runtime: host.runtime, key: traceId,
     read: api && (({ signal }) => api.trace({ traceId, signal })) });
-  return { window, view, sort, group, traceId, copied, summary, trace,
-    chooseWindow: (event: MouseEvent<HTMLElement>) => setWindow(chosen(event) as ObservabilityWindow),
-    chooseView: (event: MouseEvent<HTMLElement>) => { setView(chosen(event) as View); setGroup(''); setTraceId(''); },
+  return { window, sort, group, traceId, copied, summary, trace,
+    chooseWindow: ({ value }: { value: string }) => setWindow(value as ObservabilityWindow),
     chooseSort: (event: MouseEvent<HTMLElement>) => setSort(chosen(event) as SortKey),
     chooseGroup: (event: MouseEvent<HTMLElement>) => { const next = chosen(event); setGroup(current => current === next ? '' : next); setTraceId(''); },
     chooseTrace: (event: MouseEvent<HTMLElement>) => { setTraceId(chosen(event)); setCopied(false); },

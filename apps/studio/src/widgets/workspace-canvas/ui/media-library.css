@@ -4,7 +4,9 @@
 .media-search .jini-findbar { display:flex; align-items:center; min-height:var(--jini-space-8); padding-inline:var(--jini-space-8) var(--jini-space-2); background:var(--jini-control-bg); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-pill) }
 .media-search .jini-findbar:focus-within { outline:var(--jini-border-width) solid var(--jini-accent-strong); outline-offset:var(--jini-space-1) }
 .media-search-icon { position:absolute; inset-inline-start:var(--jini-space-3); inset-block-start:50%; transform:translateY(-50%); display:grid; color:var(--jini-text-muted); pointer-events:none }
-.media-search .jini-findbar__input { flex:1; min-width:0; padding:var(--jini-space-2) 0; border:0; outline:0; background:none; color:var(--jini-text) }
+/* The extra input selector beats the themed input painting, which drew a second box inside the pill. */
+.media-search .jini-findbar input.jini-findbar__input:not([type=radio]):not([type=checkbox]) { flex:1; min-width:0; min-height:0; padding:var(--jini-space-2) 0; border:0; border-radius:0; outline:0; background:none; box-shadow:none; color:var(--jini-text) }
+.media-toolbar button[data-agent-element="media-refresh"] { min-width:var(--jini-control-height,35px); min-height:var(--jini-control-height,35px) }
 .media-search .jini-findbar__count,.media-search .jini-findbar__act:not(.jini-findbar__close),.media-search[data-has-query="false"] .jini-findbar__close { display:none }
 .media-search .jini-findbar__close { display:grid; place-items:center; width:var(--jini-space-7); min-height:var(--jini-space-7); padding:0; border:0; border-radius:var(--jini-radius-pill); background:none; color:var(--jini-text-muted) }
 .media-search .jini-findbar__close:hover { color:var(--jini-text) }
@@ -98,6 +100,7 @@
 /* Phones: search on the first row; sort, refresh and select as icons beside Upload; two cards across. */
 @media (max-width:650px) {
   .media-toolbar { gap:var(--jini-space-2) }
+  .media-toolbar button[data-agent-element="media-refresh"] { min-width:44px; min-height:44px }
   .media-search { flex-basis:100% }
   .media-sort { position:relative; display:grid; place-items:center; box-sizing:border-box; width:44px; height:44px; border:var(--jini-border-width) solid var(--jini-control-border); border-radius:var(--jini-radius-sm); background:var(--jini-control-bg) }
   .media-sort:not(:has(select)) { display:none }

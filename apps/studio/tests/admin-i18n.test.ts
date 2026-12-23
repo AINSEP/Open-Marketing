@@ -179,7 +179,12 @@ it('keeps local access in its own Settings tab', { timeout: 15_000 }, async () =
   const studio = testStudio();
   const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: studio.timer.runtime.timers, timeoutMs: 5000 });
   navigation.select({ target: 'settings' });
-  render(localized({ locale: 'en', children: createElement(Shell, { ...studio.props, navigation }) }));
+  const localAccess: NonNullable<typeof studio.props.api.localAccess> = {
+    read: async () => ({ ok: true, value: { localAccess: 'open' } }),
+    lock: async () => ({ ok: true, value: { localAccess: 'locked', mcpToken: 'fixture' } }),
+    requestOpen: async () => ({ ok: true, value: { localAccess: 'open' } }),
+  };
+  render(localized({ locale: 'en', children: createElement(Shell, { ...studio.props, api: { ...studio.props.api, localAccess }, navigation }) }));
   expect(await screen.findByRole('tab', { name: 'Local access', selected: true })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Local access' })).toBeTruthy();
   expect(screen.getByText('Open: apps on this computer can use Open Marketing')).toBeTruthy();

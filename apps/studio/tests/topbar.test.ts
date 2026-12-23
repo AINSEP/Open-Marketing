@@ -22,7 +22,10 @@ it('holds history, assistant and one settings menu in the top bar and drops the 
     const chat = within(bar).getByRole('button', { name: 'Open assistant' });
     expect(chat.getAttribute('aria-expanded')).toBe('false');
     await user.click(chat);
-    expect(within(bar).getByRole('button', { name: 'Close assistant' }).getAttribute('aria-expanded')).toBe('true');
+    const close = within(bar).getByRole('button', { name: 'Close assistant' });
+    expect(close.getAttribute('aria-expanded')).toBe('true');
+    // An open assistant's toggle is a bare X, so it keeps the tooltip saying what it closes.
+    await waitFor(() => expect(close.getAttribute('title')).toBe('Close assistant'));
     expect(within(bar).queryByRole('button', { name: 'Workspace menu' })).toBeNull();
     const gear = within(bar).getByRole('button', { name: 'Settings' });
     expect(gear.getAttribute('aria-expanded')).toBe('false');

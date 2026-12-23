@@ -111,3 +111,15 @@ it('shows the workspace-wide unattributed count, and Unavailable for older weekl
   expect(await screen.findByText('Unattributed enquiries (workspace-wide): 2')).toBeDefined();
   expect(screen.getByText('Unattributed enquiries (workspace-wide): Unavailable')).toBeDefined();
 });
+
+it('says where a new lead came from in plain words and links to that lead', async () => {
+  const f = fixture();
+  f.tool.mockResolvedValue({ ok: true, value: { status: 'completed', output: { items: [{ noticeId: 'notice-lead', createdAt: 1000,
+    candidate: { kind: 'new_lead', leadId: 'lead-7', source: { kind: 'call', ref: 'opaque' }, replyDraft: 'Thanks for calling.' }, acknowledgement: null }],
+    cursor: null } } });
+  render(createElement(AlertsFeed, { api: f.api, runtime: f.runtime }));
+  await screen.findByRole('article', { name: 'New lead' });
+  expect(screen.getByText('Phone enquiry', { exact: false })).toBeDefined();
+  expect(screen.queryByText('call', { exact: true })).toBeNull();
+  expect(screen.getByRole('link', { name: 'Open lead' }).getAttribute('href')).toBe('#activity?tab=leads&lead=lead-7');
+});

@@ -28,6 +28,7 @@ export function useMailProvider(required: IntegrationsPageProps) {
   const [alertFrom, setAlertFrom] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const lock = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const failure = 'Mail provider could not be confirmed. Refresh before resubmitting.';
@@ -37,7 +38,8 @@ export function useMailProvider(required: IntegrationsPageProps) {
     const signal = controller.current?.signal;
     const result = await required.api.addons?.mailProviderSettings({ signal }).catch(() => undefined);
     if (signal?.aborted) return false;
-    if (!result?.ok) { setSettings(null); setStatus(failure); return false; }
+    setLoadFailed(!result?.ok);
+    if (!result?.ok) { setSettings(null); return false; }
     setSettings(result.value); setSelected(result.value.selected ?? ''); setAlertFrom(result.value.alertFrom ?? '');
     return true;
   };
@@ -68,7 +70,7 @@ export function useMailProvider(required: IntegrationsPageProps) {
   const resetFrom = (): void => { setAlertFrom(''); };
   const save = (): void => { void perform({ work: saveSelection }); };
   const refresh = (): void => { void perform({ work: load }); };
-  return { operation, settings, selected, alertFrom, status: t(status), busy, canSave, change, changeFrom, resetFrom, save, refresh,
+  return { operation, settings, loadFailed, selected, alertFrom, status: t(status), busy, canSave, change, changeFrom, resetFrom, save, refresh,
     hasSavedSettings: !!(settings?.selected || settings?.alertFrom),
     options: mailOptions({ settings, t }) };
 }

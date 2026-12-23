@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ObservabilityGroup, TraceSpan } from '@open-marketing/contracts';
-import { duration, spanTitle, visibleGroups, waterfall } from '../src/pages/observability/model/observability.rules.js';
+import { duration, spanTitle, tableRows, visibleGroups, waterfall } from '../src/pages/observability/model/observability.rules.js';
 
 const group = ({ name, label, p95Ms }: { name: string; label: string; p95Ms: number }): ObservabilityGroup =>
   ({ name, label, count: 1, failures: 0, p50Ms: 1, p90Ms: 1, p95Ms, p99Ms: p95Ms, slowest: [] });
@@ -15,6 +15,12 @@ describe('observability screen rules', () => {
   it('writes long durations in minutes and hours', () => {
     expect(duration({ ms: 90_000, locale: 'en' })).toBe('1.5 min');
     expect(duration({ ms: 7_200_000, locale: 'en' })).toBe('2 hr');
+  });
+  it('writes a whole column in one unit, picked from its largest time', () => {
+    const cells = ({ times }: { times: readonly number[] }) => tableRows({ locale: 'en', columns: [{ key: 'p95Ms' }],
+      groups: times.map(p95Ms => group({ name: 'page.open', label: 'a', p95Ms })) }).map(row => row.cells[0]!.text);
+    expect(cells({ times: [345, 1240] })).toEqual(['345 ms', '1,240 ms']);
+    expect(cells({ times: [346, 12_000] })).toEqual(['0.35 s', '12 s']);
   });
   it('shows each kind of work in its own table, slowest first', () => {
     const groups = [group({ name: 'page.open', label: 'a', p95Ms: 10 }), group({ name: 'db.query', label: 'b', p95Ms: 90 }),
