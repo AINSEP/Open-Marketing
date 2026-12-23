@@ -1,5 +1,5 @@
 import { displayName as resolveDisplayName } from '../../../shared/api/addon-display-name.js';
-import { timeoutReason } from '../../../shared/observability/index.js';
+import { timeoutReason } from '../../../shared/api/index.js';
 import { projectAddonInstall } from './addon-install-events.js';
 import { readAgentPluginChatState } from "@jini-ai/chat/react";
 import { redactUserText } from "@jini-ai/chat";

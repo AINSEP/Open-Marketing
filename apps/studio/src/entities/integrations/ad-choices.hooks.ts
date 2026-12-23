@@ -4,7 +4,7 @@ import { adChoicesOutputSchema } from '@open-marketing/contracts';
 import type { z } from 'zod';
 import type { useT } from '@jini-ai/ui';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
-import { timeoutReason } from '../../shared/observability/index.js';
+import { timeoutReason } from '../../shared/api/index.js';
 import { keepSelected, type NamedOption } from './ad-connections.hooks.js';
 
 export type AdChoiceQuery = { pluginId: string; connectionId: string; accountId: string | null; kind: 'account' | 'audience' | 'campaign' };

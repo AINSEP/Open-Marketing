@@ -3,7 +3,7 @@ import { pickerSelection, runtimeInventory, useStudioRuntimeInventory } from '..
 import { useInstalledAddons } from '../../shared/api/installed-addons.hooks.js';
 import type { WorkspaceLanguageProps } from '../../pages/sections/index.js';
 import { useHistoryNav } from "./history-nav.hooks.js";
-import { timeoutReason } from "../../shared/observability/index.js";
+import { timeoutReason } from "../../shared/api/index.js";
 import { useAppearance, usePortSnapshot } from "../../shared/ui/index.js";
 import type { AppearanceHost } from "../../shared/ui/index.js";
 import { useT } from "@jini-ai/ui";

@@ -4,7 +4,7 @@ import { studioNavigationTargetSchema } from "@open-marketing/contracts";
 import type { BrowserRoutePort } from "../../features/navigate/index.js";
 import type { StudioRuntime, TimerPort } from "../../shared/api/index.js";
 import { browserVoiceInput } from "./browser-speech.js";
-import { timeoutReason } from "../../shared/observability/index.js";
+import { timeoutReason } from "../../shared/api/index.js";
 import { currentRoute, goToRoute, recordPath } from "../../shared/ui/route-location.js";
 
 /** Access may itself throw in restricted browser contexts; appearance then uses System. */
