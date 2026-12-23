@@ -23,10 +23,8 @@ it.each([
 
   for (const [name, specifier] of Object.entries(declared)) {
    expect(locked[name].specifier, name).toBe(specifier);
-   if (Object.hasOwn(sharedPins, name)) {
-    expect(specifier, `${name} workspace pin`).toBe(sharedPins[name]);
-    expect(locked[name].version.split('(', 1)[0], `${name} locked version`).toBe(specifier);
-   }
+   if (Object.hasOwn(sharedPins, name)) expect(specifier, `${name} workspace pin`).toBe(sharedPins[name]);
+   if (/^\d+\.\d+\.\d+/.test(specifier)) expect(locked[name].version.split('(', 1)[0], `${name} locked version`).toBe(specifier);
   }
  }
 });

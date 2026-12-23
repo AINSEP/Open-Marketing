@@ -47,9 +47,11 @@ Environment: Codex Cloud "Open-Marketing AINSEP". Model: GPT-6.2 Sol High. The p
   - verify that `onForkFromMessage`, cms/admin media folders, the `@jini-ai/agent-plugins/resend` plugin, `@jini-ai/user-management` mail tools and `@jini-ai/integrations` custom-credentials exist in the installed dist, and list them in the report.
   - For current chart plugins, update both plugin manifests when a shared pin changes. From the repository root, refresh the standalone lockfiles with the pinned pnpm version and review and commit both lockfile diffs.
 
+    `--ignore-workspace` drops the release-age rule in `pnpm-workspace.yaml`, so pass it on each command and keep it in step with that file.
+
     ```sh
-    corepack pnpm --dir content/plugins/charts-chartjs install --ignore-workspace --lockfile-only
-    corepack pnpm --dir content/plugins/charts-echarts install --ignore-workspace --lockfile-only
+    corepack pnpm --dir content/plugins/charts-chartjs install --ignore-workspace --lockfile-only --config.minimum-release-age=20160 --config.minimum-release-age-exclude='@jini-ai/*'
+    corepack pnpm --dir content/plugins/charts-echarts install --ignore-workspace --lockfile-only --config.minimum-release-age=20160 --config.minimum-release-age-exclude='@jini-ai/*'
     ```
 
 - **Contracts:** only schema changes plus their schema tests. All fields are optional or additive, so current callers keep working. Consumers are built by the later jobs.
