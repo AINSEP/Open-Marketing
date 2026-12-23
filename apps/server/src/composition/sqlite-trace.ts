@@ -238,7 +238,8 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
     ] }, { onError: onFailure });
     const open = traceOpener(required);
     const { path, scenario, commit = gitCommit(required), capture } = required.config;
-    const input = { path, app: 'open-marketing', scenario, commit, ...(capture === 'metadata' ? metadataLimits : {}) };
+    // `savedErrors` below has already masked the text, so the store is asked to keep it.
+    const input = { path, app: 'open-marketing', scenario, commit, errorText: 'redacted', ...(capture === 'metadata' ? metadataLimits : {}) };
     const factoryOptions = { open, exactSecrets, onFailure };
     const overrides = createSpanOverrides({ now: () => required.clock.now({}) });
     let ai: PluginProviderLease | undefined;
