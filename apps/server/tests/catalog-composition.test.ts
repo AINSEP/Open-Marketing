@@ -46,7 +46,8 @@ import { bindSandboxCreative } from '../src/composition/creative.js';
 import * as creativeComposition from '../src/composition/creative.js';
 import type { SandboxImageRenderer } from '../src/composition/creative-sandbox.js';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
-import { createNodeBootIo } from '../src/composition/serve.js';
+import { bundledScheduler, createNodeBootIo } from '../src/composition/serve.js';
+import { bindSchedulerTools } from '../src/composition/scheduler.js';
 import { createFormWorkers } from '../src/composition/workers.js';
 import { buildOmToolDefinitions, createOmTools } from '../src/om-tools.js';
 import type { OmFeatureServices } from '../src/om-tools.js';
@@ -573,8 +574,11 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
     const connectorTools = connectorCatalogDefinitions({ hosted, catalog: {
         list: async () => ({ listings: [], dropped: 0, stale: false, nextCursor: null }), find: async () => undefined,
     } });
+    // The Automations page calls these; only their definitions are needed, so no scheduler runs.
+    const scheduler = await bundledScheduler({ projectRoot: fileURLToPath(new URL('../../..', import.meta.url)) });
+    const schedulerTools = value({ result: bindSchedulerTools({ plugin: scheduler!.plugin, port: () => ({}), timeZone: 'UTC', now: () => f.clock.now({}) }) });
     const definitions = [...base, ...value({ result: await backends.definitions({ context: f.owner }) }), ...office.definitions,
-        ...documentTools, ...sheetTools, ...pdfTools, ...connectorTools, ...bootOnlyDefinitions({ fixture: f })];
+        ...documentTools, ...sheetTools, ...pdfTools, ...connectorTools, ...schedulerTools, ...bootOnlyDefinitions({ fixture: f })];
     return { services, definitions };
 }
 
