@@ -18,6 +18,8 @@
   padding: 2px var(--jini-space-2);
 }
 .om-calendar__plugin .jini-calendar button.jini-calendar__event[aria-pressed="true"] { border-color: var(--jini-calendar-accent) }
+/* The accent is a fill that carries white text; on a dark page it is too dim to be text itself. */
+.om-calendar__plugin .jini-calendar button.jini-calendar__event:not([aria-pressed="true"]) { color: var(--jini-accent-text) }
 /* Event detail panel: a card with compact actions, matching OM's other side panels. */
 .om-calendar__plugin aside.jini-calendar__panel {
   flex: 0 1 20rem; gap: var(--jini-space-2); align-self: start;
