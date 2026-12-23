@@ -8,6 +8,7 @@ import { useSendTarget } from '../model/send-target.hooks.js';
 import { connectionOptions, keepSelected } from '../../../shared/integrations/ad-connections.hooks.js';
 import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
+import { AccountLink } from '../../../shared/integrations/AccountLink.js';
 import { AccountCheck, AdChoiceField } from '../../../shared/integrations/AdChoiceField.js';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import './audience.css';
@@ -159,6 +160,7 @@ function SendFields({ send }: { send: ReturnType<typeof useSendTarget> }) {
         failed: t('The list could not be loaded. Type the number instead.'), empty: t('The list is empty. Type the number instead.'),
         shortened: t('The list is shortened. If yours is missing, type its number.') }} />
     <AccountCheck check={send.accountCheck} accountId={send.accountId} translate={t} />
+    <AccountLink link={send.accountLink} translate={t} agentHandle="audience-send-link-account" />
     <AdChoiceField choices={send.audiences} value={send.audienceId} change={send.changeAudience} name="audienceId" required className="jini-input"
       agentHandle="audience-send-audience" hintId="audience-id-help" translate={t}
       hint={t('Find it in your ad platform’s audience list, next to the audience or in its details.')}

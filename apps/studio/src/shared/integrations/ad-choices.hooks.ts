@@ -1,5 +1,5 @@
 /** Ad account, audience and campaign names, read only when a form needs that list. */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { adChoicesOutputSchema } from '@open-marketing/contracts';
 import type { z } from 'zod';
 import type { StudioApiPort, StudioRuntime } from '../api/index.js';
@@ -55,6 +55,28 @@ export function readAdChoices(required: Read): Promise<Answer> {
   return list;
 }
 
+type Links = { revision: number; listeners: Set<() => void> };
+const links = new WeakMap<StudioApiPort, Links>();
+
+function linksFor({ api }: { api: StudioApiPort }): Links {
+  const kept = links.get(api) ?? { revision: 0, listeners: new Set<() => void>() };
+  links.set(api, kept);
+  return kept;
+}
+
+/** Linking changes which lists can be read, so kept lists are dropped and open pickers read again. */
+export function announceAccountLinked({ api }: { api: StudioApiPort }): void {
+  caches.delete(api);
+  const state = linksFor({ api });
+  state.revision++;
+  state.listeners.forEach(notify => notify());
+}
+
+export function useLinkRevision({ api }: { api: StudioApiPort }): number {
+  const state = linksFor({ api });
+  return useSyncExternalStore(notify => { state.listeners.add(notify); return () => state.listeners.delete(notify); }, () => state.revision);
+}
+
 function choiceState({ key, loaded }: { key: string; loaded: Loaded | null }): AdChoices {
   const none = { items: [], hasMore: false };
   if (!key) return { status: 'idle', ...none };
@@ -66,18 +88,21 @@ function choiceState({ key, loaded }: { key: string; loaded: Loaded | null }): A
 
 /** A null query loads nothing. @example const audiences = useAdChoices({ api, runtime, query }) */
 export function useAdChoices({ api, runtime, query }: Scope & { query: AdChoiceQuery | null }): AdChoices {
-  const key = query ? JSON.stringify(query) : '';
+  const request = query ? JSON.stringify(query) : '';
+  const revision = useLinkRevision({ api });
+  // Account lists do not depend on linking; audiences and campaigns are read again after it.
+  const key = query && query.kind !== 'account' ? `${revision}:${request}` : request;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   useEffect(() => {
     if (!key) return;
     let live = true;
     const load = async () => {
-      const answer = await readAdChoices({ api, runtime, query: JSON.parse(key) as AdChoiceQuery });
+      const answer = await readAdChoices({ api, runtime, query: JSON.parse(request) as AdChoiceQuery });
       if (live) setLoaded({ key, answer });
     };
     const handle = runtime.timers.schedule({ delayMs: settleMs, callback: () => void load() });
     return () => { live = false; runtime.timers.cancel({ handle }); };
-  }, [api, runtime, key]);
+  }, [api, runtime, key, request]);
   return choiceState({ key, loaded });
 }
 

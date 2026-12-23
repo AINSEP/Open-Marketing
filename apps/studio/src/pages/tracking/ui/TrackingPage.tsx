@@ -3,6 +3,7 @@ import { Select } from '@jini-ai/ui/admin-widgets';
 import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import { keepSelected, pluginOptions } from '../../../shared/integrations/ad-connections.hooks.js';
+import { AccountLink } from '../../../shared/integrations/AccountLink.js';
 import { AccountCheck, AdChoiceField } from '../../../shared/integrations/AdChoiceField.js';
 import { useCampaignChoices, useTracking } from '../model/tracking.hooks.js';
 import type { TrackingCampaignKey, TrackingProps, TrackingTemplate } from '../model/tracking.hooks.js';
@@ -110,6 +111,7 @@ function CampaignKeyFields({ index, tracking }: { index: number; tracking: Track
           failed: t("The list could not be loaded. Type the number instead."), empty: t("The list is empty. Type the number instead."),
           shortened: t("The list is shortened. If yours is missing, type its number.") }} />
       <AccountCheck check={choices.accountCheck} accountId={value.accountId} translate={t} />
+      <AccountLink link={choices.accountLink} translate={t} agentHandle={"tracking-link-account-" + index} />
       <AdChoiceField choices={choices.campaigns} value={value.vendorCampaignId} change={tracking.keyChanges[index]!.vendorCampaignId}
         agentHandle={"tracking-vendorCampaignId-" + index} hintId={help} translate={t}
         hint={t("Find it in your ad platform’s campaign list, next to the campaign or in its details.")}
