@@ -14,6 +14,11 @@ Names, route templates (such as `GET /api/campaigns/:id`), statement kinds and t
 Never request bodies, query values, record ids in labels, tokens, prompts, chat text, email addresses or client data.
 Error messages are the one kind of free text kept, on this computer only and masked (see Errors and memory).
 
+An outbound call records the other side's host and port and the reply status, never the path or query. This includes
+sign-ins and the sites the assistant searches and reads, so their host names are in the log, and in an export if you set one up.
+
+A job a worker claims also records how long it had been due, which attempt it was and how many retries came before it.
+
 ## On this computer (on by default)
 
 Records go to `observability.sqlite`, beside the app database in the state folder.

@@ -1,6 +1,7 @@
 import { ToolInputError } from '@jini-ai/core';
 import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jini-ai/platform/http/guarded';
 import { fetchWebPage, htmlToMarkdown, readWebFetchInput } from '@jini-ai/platform/web';
+import type { HttpClientPort } from '@jini-ai/core/primitives';
 import type { Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { localFailure } from './local-auth.js';
@@ -21,12 +22,14 @@ export interface WebReader {
  * @example const web = createWebReader({ loadSearch: () => load({ moduleUrl }) });
  * @complexity O(1) construction with no network; one bounded request chain per call.
  */
-export function createWebReader(required: { loadSearch(): Promise<Record<string, unknown>> }): WebReader {
+export function createWebReader(required: { loadSearch(): Promise<Record<string, unknown>> },
+    optional: { timed?: (required: { client: HttpClientPort }) => HttpClientPort } = {}): WebReader {
     const ports = createNodeGuardedHttpPorts({});
-    const client = createHttpClient({ ...ports, userAgent: 'Open-Marketing', policy: {
+    const guarded = createHttpClient({ ...ports, userAgent: 'Open-Marketing', policy: {
         allowedSchemes: ['http', 'https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 5,
         connectTimeoutMs: 10000, maxResponseBytes: 4 * 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024,
     } });
+    const client = optional.timed?.({ client: guarded }) ?? guarded;
     const http = { fetch: ({ url }: { url: string }, init: RequestInit) => guardedFetch({ client, url, timeoutMs: 8000 },
         { headers: init.headers, signal: init.signal ?? undefined, redirect: 'error' }) };
     return {

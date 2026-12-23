@@ -82,8 +82,8 @@ export function createNodeBootIo(required: { projectRoot: string; studioRoot: st
     return { ...required, outbound, connectorFederationExchange: connectorExchange, fs, memoryFiles: fs, importFiles: createNodeGuardedReaderFilesystem({}), ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
-        addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}),
-        web: createWebReader({ loadSearch: () => loadPluginModule({ moduleUrl: pathToFileURL(require.resolve('@jini-ai/agent-plugins/web-search/search.mjs')).href }) }),
+        addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}, { timed: outbound.wrapClient }),
+        web: createWebReader({ loadSearch: () => loadPluginModule({ moduleUrl: pathToFileURL(require.resolve('@jini-ai/agent-plugins/web-search/search.mjs')).href }) }, { timed: outbound.wrapClient }),
         connectorRegistryFetch: ({ url, signal }) => timedFetch(url, { signal, redirect: 'error' }),
         mediaSharePlugins: ({ env }) => loadMediaSharePlugins({ ...required, env, fetch: optional.mediaShareFetch ?? timedFetch,
             entries: ({ path }) => fs.readdir(path), read: async ({ path }) => Buffer.from(await readLocalFile({ fs, path, maxBytes: 4096 })).toString('utf8'),
@@ -105,10 +105,11 @@ export function createNodeBootIo(required: { projectRoot: string; studioRoot: st
  * Standard OAuth accepts POST forms/discovery; plugin exchanges use a separate guarded GET.
  * @complexity One bounded HTTP request; construction opens no socket and retains no credentials.
  */
-export function createOAuthHttp(_required: Record<string, never>): OAuthHttpPorts & { pluginExchangeGet: OAuthHttpPorts['fetchFn'] } {
-    const client = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
+export function createOAuthHttp(_required: Record<string, never>, optional: { timed?: OutboundTiming['wrapClient'] } = {}): OAuthHttpPorts & { pluginExchangeGet: OAuthHttpPorts['fetchFn'] } {
+    const guarded = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
         allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 0,
         connectTimeoutMs: 15000, maxResponseBytes: 65536, maxDecompressedBytes: 65536 } });
+    const client = optional.timed?.({ client: guarded }) ?? guarded;
     const guard = createOAuthUrlGuard({ assertAllowed({ url, label }) {
         if (url.username || url.password || url.hash) throw new Error('Invalid OAuth endpoint');
         if (label === 'redirect URI') {

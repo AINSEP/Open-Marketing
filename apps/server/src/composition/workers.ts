@@ -1,5 +1,5 @@
 /** One bounded host loop over the existing jobs outbox, with acceptance registered before start. */
-import { timedJob } from '../observability/jobs.js';
+import { noteClaims, timedJob } from '../observability/jobs.js';
 import type { Timing } from '../observability/timing.js';
 import { createSerialPump } from '@jini-ai/infra/events/outbox';
 import type { SchedulerPort } from '@jini-ai/daemon/scheduler';
@@ -163,7 +163,8 @@ function reportingCompletion(required: { result: Outcome<unknown> | null; egress
 /** Register at most twelve inert handlers in order; throw before polling if registration fails.
  * Unbound email fails permanently without quota reservation; each handler retains its retry policy.
  * @complexity O(1) time and space: at most twelve entries, no I/O until dispatch. */
-function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { registry: JobHandlerRegistry; outbox: JobRepoPort['outbox'] }): void {
+function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { registry: JobHandlerRegistry; outbox: JobRepoPort['outbox'];
+    claimOf: ReturnType<typeof noteClaims>['claimOf'] }): void {
     const { alerts, halt, creative, reporting, organicSchedules } = required;
     const { privacy } = required;
     const entries: (Pick<JobHandler, 'handle' | 'handleClaim'> & { name: string })[] = [
@@ -237,7 +238,7 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
         } }] : []),
     ];
     for (const entry of entries) {
-        const registered = required.registry.register({ name: entry.name, handler: { ...timedJob({ name: entry.name, handler: { handle: entry.handle, handleClaim: entry.handleClaim } }, { job: required.jobSpan }), async dispose() {} } });
+        const registered = required.registry.register({ name: entry.name, handler: { ...timedJob({ name: entry.name, handler: { handle: entry.handle, handleClaim: entry.handleClaim } }, { job: required.jobSpan, claimOf: required.claimOf }), async dispose() {} } });
         if (!registered.ok) throw new Error('Worker registration failed: ' + entry.name);
     }
     registerConversion(required);
@@ -245,7 +246,7 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
 /** Register a lease-owning conversion handler only when its committed evidence loader is bound.
  * A3 owns dispatch-start, consent and completion; no ordinary transport may send this job.
  * @complexity O(1) time/space registration; one bounded load and dispatch per claim. */
-function registerConversion(required: Pick<Parameters<typeof createFormWorkers>[0], 'conversions' | 'observer' | 'jobSpan'> & { registry: JobHandlerRegistry }): void {
+function registerConversion(required: Pick<Parameters<typeof registerWorkers>[0], 'conversions' | 'observer' | 'jobSpan' | 'registry' | 'claimOf'>): void {
     const { conversions } = required;
     if (!conversions) return;
     const handler: Pick<JobHandler, 'handle' | 'handleClaim'> = {
@@ -266,7 +267,7 @@ function registerConversion(required: Pick<Parameters<typeof createFormWorkers>[
         },
     };
     const registered = required.registry.register({ name: 'measure.conversion', handler: {
-        ...timedJob({ name: 'measure.conversion', handler }, { job: required.jobSpan }), async dispose() {} } });
+        ...timedJob({ name: 'measure.conversion', handler }, { job: required.jobSpan, claimOf: required.claimOf }), async dispose() {} } });
     if (!registered.ok) throw new Error('Worker registration failed: measure.conversion');
 }
 /** Timer-free creation and registration; admission stays scoped to enabled handlers, stop cancels scheduling,
@@ -293,8 +294,9 @@ export function createFormWorkers(required: {
 }) {
     const registry = createJobHandlerRegistry({ maxHandlers: 12, maxActive: 1 });
     const repo = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
-    registerWorkers({ ...required, registry, outbox: repo.outbox });
-    const service = createJobService({ repo, dispatcher: registry, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy,
+    const claims = noteClaims({ dispatcher: registry, clock: required.clock });
+    registerWorkers({ ...required, registry, outbox: repo.outbox, claimOf: claims.claimOf });
+    const service = createJobService({ repo, dispatcher: claims.dispatcher, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy,
         authorization: { async authorize(input) {
             try { const job = decode({ ...input, expectedContext: required.context });
                 return { ok: true, value: { allowed: workerEnabled({ handler: job.handler, privacy: !!required.privacy, creative: !!required.creative, halt: !!required.halt, alerts: !!required.alerts, reporting: !!required.reporting, conversions: !!required.conversions, organic: !!required.organicSchedules, budgetPause: !!required.budgetPause }) } };

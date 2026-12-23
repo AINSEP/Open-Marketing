@@ -28,6 +28,8 @@ export interface BootPhase {
 export type TimeBootStep = <T>(required: { name: string; run: () => Promise<T> },
     optional?: { counts?: (input: { result: T }) => Record<string, number> }) => Promise<T>;
 type Stats = { dbCount: number; dbMs: number; slow: number };
+/** How long a claimed job had been due, and which try this is, counting from one. */
+export type JobClaim = { waitMs: number; attempt: number };
 type Sinks = {
     /** Every sink. */
     tracker: Tracker; port: ObservabilityPort;
@@ -113,7 +115,8 @@ export function createTiming(required: Sinks) {
     }
 
     /** One `job.run` span per handled job; `failed` reads the handler's own result. */
-    async function job<T>(input: { kind: string; run: () => Promise<T>; failed: (required: { result: T }) => boolean }): Promise<T> {
+    async function job<T>(input: { kind: string; run: () => Promise<T>; failed: (required: { result: T }) => boolean },
+        optional: { claim?: JobClaim } = {}): Promise<T> {
         const settled = await required.tracker.trace({ name: 'job.run', run: async (span): Promise<Settled<T>> => {
             const settled = await keepThrown({ port: required.port, operation: 'job.run', run: input.run }, { label: input.kind });
             const failed = settled.threw || input.failed({ result: settled.value });
@@ -121,13 +124,18 @@ export function createTiming(required: Sinks) {
                 { label: input.kind });
             span.setOutcome({ outcome: failed ? 'error' : 'ok', failed });
             return settled;
-        } }, { attributes: { 'om.label': input.kind } });
+        } }, { attributes: { 'om.label': input.kind, ...claimAttributes(optional) } });
         return raiseThrown({ settled });
     }
 
     return { request, query, browser, boot, job };
 }
 export type Timing = ReturnType<typeof createTiming>;
+
+function claimAttributes({ claim }: { claim?: JobClaim }): Record<string, number> {
+    if (!claim) return {};
+    return { 'om.job.wait_ms': claim.waitMs, 'om.job.attempt': claim.attempt, 'om.job.retries': claim.attempt - 1 };
+}
 
 function endingNow({ durationMs }: { durationMs: number }): [number, number] {
     const end = Date.now();
