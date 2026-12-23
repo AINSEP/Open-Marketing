@@ -93,7 +93,9 @@ it('reads the page again on Try again after a failed state read', async () => {
     .mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Fixture', retryable: true } })
     .mockResolvedValue({ ok: true, value: { settings: { backendPluginId: null, sites: {}, stopped: false }, tabs: [] } });
   render(createElement(BrowserPage, { runtime, api: { ...createSampleStudioApi({ runtime }), browserState } }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  expect(screen.queryByRole('button', { name: 'Stop all browser actions' })).toBeNull();
+  fireEvent.click(retry);
   expect(await screen.findByText('No tabs open.')).toBeDefined();
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   expect(browserState).toHaveBeenCalledTimes(2);
