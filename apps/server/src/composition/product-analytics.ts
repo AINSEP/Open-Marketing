@@ -6,11 +6,11 @@ import { createConsoleLogger } from '@jini-ai/core/primitives';
 import { describeTelemetryFailure } from '@jini-ai/diagnostics/observability';
 import { createPluginProviderHost } from '@jini-ai/plugins/host';
 import { z } from 'zod';
-import type { CallContext, IdPort, ProductUsageSettings, SqlSession } from '@open-marketing/contracts';
+import type { CallContext, IdPort, SqlSession } from '@open-marketing/contracts';
 import { discoverAgentPlugins, mapEnabledAgentPlugins, type AgentPluginDiscovery, type AgentPluginReaders } from '../agent-plugin-discovery.js';
 import type { Integrations } from '../integrations.js';
 import { createDestinations, type AnalyticsConnection, type AnalyticsDestination } from '../product-usage/destinations.js';
-import { readStoredUsage, writeStoredUsage } from '../product-usage/settings.js';
+import { readStoredUsage, writeStoredUsage, type UsageSwitch } from '../product-usage/settings.js';
 import { createProductUsage, type TrackUsage } from '../product-usage/usage.js';
 import { hasMethods, providerContributions } from './sqlite-trace.js';
 
@@ -81,10 +81,8 @@ export function appVersionFrom({ env }: { env: Readonly<Record<string, string | 
     return /^[0-9A-Za-z.+-]{1,32}$/.test(env.OM_APP_VERSION ?? '') ? env.OM_APP_VERSION! : 'dev';
 }
 
-export type ProductUsageHost = {
+export type ProductUsageHost = UsageSwitch & {
     track: TrackUsage;
-    settings(required: Record<string, never>): ProductUsageSettings;
-    setSettings(required: ProductUsageSettings): Promise<ProductUsageSettings>;
     refresh(required: Record<string, never>): Promise<void>;
     dispose(required: Record<string, never>): Promise<void>;
 };

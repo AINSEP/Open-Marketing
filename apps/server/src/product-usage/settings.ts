@@ -1,10 +1,15 @@
 /** The usage switch and the random install ID, kept together in one owner setting. */
 import { z } from 'zod';
-import type { IdPort, Scope, SqlSession } from '@open-marketing/contracts';
+import type { IdPort, ProductUsageSettings, Scope, SqlSession } from '@open-marketing/contracts';
 
 const key = 'usage.sharing';
 const storedSchema = z.strictObject({ enabled: z.boolean(), installationId: z.string().min(1).max(64) });
 export type StoredUsage = z.infer<typeof storedSchema>;
+/** What Settings and the assistant may do with the switch. */
+export type UsageSwitch = {
+    settings(required: Record<string, never>): ProductUsageSettings;
+    setSettings(required: ProductUsageSettings): Promise<ProductUsageSettings>;
+};
 type Target = { db: Pick<SqlSession, 'query'>; scope: Scope };
 
 export async function writeStoredUsage({ db, scope, value }: Target & { value: StoredUsage }): Promise<void> {
