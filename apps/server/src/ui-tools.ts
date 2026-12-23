@@ -217,6 +217,7 @@ Arguments: Read the chart first for surfaceId and revision. Use the note's compo
 Returns: A chart snapshot or edit acknowledgement. Check surfaceId, placement, charts and revision to confirm the result.
 Side effects: Edits the live card when requested, keeping its placement. It does not change a saved report.
 Fails when: The live chart is unavailable (unavailable), a revision changed (conflict), or the note or replacement is invalid (invalid_input).`, schema: chartSurfaceInputSchema, policy: 'write', frontend: true,
+            search: { keywords: ['edit chart card', 'undo chart edit'], queries: ['Undo my last change to that chart.', 'Remove the note from the chart card.'] },
             invoke: async input => required.frontend?.chartSurface?.({ ...input, input: chartSurfaceInputSchema.parse(input.input) })
                 ?? localFailure({ code: 'unavailable', message: 'No live chart transport is bound to this run' }) }),
         appearanceThemePackTool(required),
@@ -245,7 +246,8 @@ Fails when: The input is invalid (invalid_input) or no authenticated Studio fron
             return frontend?.page({ context, signal, name: themePackCapability, input: value })
                 ?? localFailure({ code: 'unavailable', message: 'Open Studio to manage theme packs.' });
         },
-    }), requiresExactApproval: ({ input }) => themePackActionSchema.safeParse(input).data?.action === 'remove',
+    }), search: { keywords: ['theme pack', 'install a theme'], queries: ['Install this theme pack file.', 'Remove a theme pack I added to Studio.'] },
+        requiresExactApproval: ({ input }) => themePackActionSchema.safeParse(input).data?.action === 'remove',
         unavailableReason: frontend ? undefined : 'No authenticated Studio frontend is available' };
 }
 function checkedRenderInput({ input }: { input: unknown }): Outcome<z.infer<typeof renderSchema>> {

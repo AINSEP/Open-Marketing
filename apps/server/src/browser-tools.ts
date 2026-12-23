@@ -62,11 +62,39 @@ const postingAccountName = 'om_browser_posting_account_set';
 const postingAccountInput = z.strictObject({ origin: postGuardSchema.shape.origin, account: postingAccountSchema.nullable().describe('Posting account to save, or null to remove it.') });
 const stopReplayCheck = Symbol('stop replay check');
 
+/** Example requests that lead assistant command search to each browser tool. */
+const searches: Record<string, { keywords: string[]; queries: string[] }> = {
+    om_browser_tabs: { keywords: ['browser tabs', 'open a web page'],
+        queries: ['Which tabs are open in the browser?', 'Open a new browser tab on this website.'] },
+    om_browser_look: { keywords: ['read web page', 'screenshot'],
+        queries: ['What does the web page in the browser say?', 'Take a screenshot of the browser page.'] },
+    om_browser_act: { keywords: ['click', 'type into a web field'],
+        queries: ['Click that link on the web page.', 'Type this into the field on the web page.'] },
+    om_browser_commit: { keywords: ['final submit button', 'approve browser action'],
+        queries: ['Press the final submit button on the website.', 'Ask me to approve, then publish this post in the browser.'] },
+    om_browser_handoff: { keywords: ['take over the browser', 'captcha'],
+        queries: ['Hand the browser tab over to me so I can sign in.', 'Let me solve the captcha in the browser myself.'] },
+    om_browser_stop: { keywords: ['halt browsing'],
+        queries: ['Stop the browser right now.', 'Halt all browsing work immediately.'] },
+    om_browser_settings: { keywords: ['switch browser', 'block website', 'resume browsing'],
+        queries: ['Block this website in the browser.', 'Switch to a different browser backend.'] },
+    om_browser_state: { keywords: ['browser status', 'site rules'],
+        queries: ['Which browser is selected and is it stopped?', 'Show the current browser site rules.'] },
+    om_browser_backends_list: { keywords: ['installed browsers'],
+        queries: ['Which browser backends are available?', 'List the installed browser plugins.'] },
+    om_browser_backend_get: { keywords: ['browser setup form'],
+        queries: ['Which setup fields does this browser backend declare?', 'Show the settings form for one browser plugin.'] },
+    om_browser_file_import: { keywords: ['save download', 'browser PDF'],
+        queries: ['Save the PDF the browser downloaded into Media.', 'Import that browser download into a media folder.'] },
+    om_browser_posting_account_set: { keywords: ['posting account'],
+        queries: ['Remember which account to post from on this site.', 'Remove the saved posting account for this website.'] },
+};
+
 function definition(required: { spec: ToolSpec; revision: string; unavailableReason?: string }): OmToolDefinition {
     const { spec } = required;
     const parse = (input: { input: unknown }) => parseBoundary({ schema: spec.schema, input: input.input });
     const result = { name: spec.name, capability: spec.description, description: spec.description, revision: required.revision,
-        effects: spec.effects ?? [spec.policy], policy: spec.policy, sideEffects: spec.sideEffects, inputSchema: toolInputSchema({ schema: spec.schema }),
+        search: searches[spec.name], effects: spec.effects ?? [spec.policy], policy: spec.policy, sideEffects: spec.sideEffects, inputSchema: toolInputSchema({ schema: spec.schema }),
         ...(spec.ownerOnly ? { ownerOnly: true as const } : {}), ...(required.unavailableReason ? { unavailableReason: required.unavailableReason } : {}),
         ...(spec.prepareReview ? { prepareReview: spec.prepareReview } : {}), parse,
         async invoke({ input, ...invocation }: Invocation) {
