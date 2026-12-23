@@ -13,7 +13,7 @@ import { describeStatement, timeDatabase } from '../src/observability/database-t
 import { createTraceReader, percentile } from '../src/observability/reader.js';
 import { routeLabel } from '../src/observability/route-label.js';
 import { createObservabilityService } from '../src/observability/service.js';
-import { createTiming, parseTraceparent } from '../src/observability/timing.js';
+import { createBootPhases, createTiming, parseTraceparent } from '../src/observability/timing.js';
 
 const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
 const traceparent = '00-' + traceId + '-00f067aa0ba902b7-01';
@@ -174,6 +174,19 @@ describe('owner endpoints', () => {
     it('refuses unknown windows and malformed browser spans', async () => {
         expect((await call({ method: 'GET', path: '/api/observability/summary', query: { window: '1y' } })).status).toBe(400);
         expect((await call({ method: 'POST', path: '/api/observability/browser-spans', body: { spans: [{ name: 'other' }] } })).status).toBe(400);
+    });
+});
+
+describe('boot steps', () => {
+    it('keeps each step with its own times and counts, including one that failed', async () => {
+        let at = 0;
+        const phases = createBootPhases({ now: () => ++at });
+        await phases.step({ name: 'add-ons: charts', run: async () => [1, 2] }, { counts: ({ result }) => ({ 'om.addons.revisions': result.length }) });
+        await expect(phases.step({ name: 'add-on copy: fixture', run: async () => { throw new Error('no'); } })).rejects.toThrow('no');
+        expect(phases.steps()).toEqual([
+            { name: 'add-ons: charts', startedAt: 1, endedAt: 2, counts: { 'om.addons.revisions': 2 } },
+            { name: 'add-on copy: fixture', startedAt: 3, endedAt: 4 },
+        ]);
     });
 });
 

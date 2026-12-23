@@ -26,6 +26,9 @@ the file is left as it is.
 
 A database query gets its own record when it takes 50 ms or longer (at most 20 per request); faster ones are counted on their request.
 
+Start-up is recorded step by step. Inside the add-ons step, each bundled add-on has one record for copying its files and one
+for restoring it; add-ons you uploaded are all labeled `uploaded`. A step's time includes the steps inside it, so do not add them up.
+
 ## Sending to a log or trace service
 
 Nothing leaves the computer until you set an endpoint. The standard OpenTelemetry settings are used:
