@@ -278,12 +278,13 @@ export function usePluginOMChatPane(required: OMChatPaneProps & { charts: NonNul
 /** The toggle in the top bar stays in normal flow, so it has no saved position and no drag. */
 export const fixedFabPosition = () => ({ style: { right: 0, bottom: 0 }, onPointerDown() {}, consumeDragFlag: () => false, isDragging: false });
 
-/** Jini's toggle always sets a hover title that repeats its aria-label; drop it so the top bar stays quiet. */
+/** Jini's toggle always sets a hover title that repeats its aria-label. Closed, the icon says enough; open, it is
+ * a bare X beside page controls, so the title stays to say it closes the assistant. */
 export function useQuietTitle(input: { slot: HTMLElement | null | undefined }): void {
   useEffect(() => {
     const { slot } = input;
     if (!slot) return;
-    const strip = (): void => { slot.querySelector('button[title]')?.removeAttribute('title'); };
+    const strip = (): void => { slot.querySelector('button[title][aria-expanded="false"]')?.removeAttribute('title'); };
     strip();
     const observer = new MutationObserver(strip);
     observer.observe(slot, { attributes: true, attributeFilter: ['title'], childList: true, subtree: true });
