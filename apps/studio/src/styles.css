@@ -12,6 +12,7 @@
 @import "@jini-ai/ui/interactive-ui.css" layer(jini-plugin.vendor);
 @import "./widgets/om-chat/A2uiSurface.css" layer(host-match);
 @import "./pages/playground/playground.css" layer(host-match);
+@import "@jini-ai/connectors/react/styles.css" layer(jini-plugin.vendor);
 @import "./pages/addons/connectors.css" layer(host-match);
 @import "./host-match.css" layer(host-match);
 

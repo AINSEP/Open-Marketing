@@ -1,12 +1,18 @@
-import { createRegistryClient, curatedConnectors, filterListings, mergeCurated, type RegistryClientDeps } from '@jini-ai/connectors/catalog';
+import { createRequire } from 'node:module';
+import { createRegistryClient, curatedFromConfig, filterListings, mergeCurated, type RegistryClientDeps } from '@jini-ai/connectors/catalog';
 import type { Clock, ConnectorCatalogPort, ListingCache } from '@jini-ai/connectors/ports';
 
 type RegistryPorts = RegistryClientDeps & { cache: ListingCache; clock: Clock };
 
-/** Put Jini's built-in connectors ahead of the pages from Jini's MCP registry client. */
+const require = createRequire(import.meta.url);
+/** The connectors offered without a search, from the server definitions Jini ships as samples. */
+const offered = ['notion', 'linear', 'composio'];
+
+/** Put the offered connectors ahead of the pages from Jini's MCP registry client. */
 export function bindConnectorCatalog(required: RegistryPorts): ConnectorCatalogPort {
     const registry = createRegistryClient(required);
-    const curated = mergeCurated({ registry: [], curated: curatedConnectors });
+    const entries = offered.map(name => require(`@jini-ai/connectors/samples/connectors/${name}.json`) as unknown);
+    const curated = mergeCurated({ registry: [], curated: curatedFromConfig({ entries }) });
     const curatedIds = new Set(curated.map(listing => listing.id));
     return {
         async list(input = {}) {

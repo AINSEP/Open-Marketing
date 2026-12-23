@@ -24,12 +24,18 @@ function renderConnectors({ listings, connect }: { listings: ConnectorListing[];
   }));
 }
 
+async function openAddConnector() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Add connector' }));
+}
+
 afterEach(cleanup);
 
 it('shows the empty catalog', async () => {
   renderConnectors({ listings: [], connect: vi.fn() });
-  expect(await screen.findByText('No connectors found.')).toBeDefined();
+  expect(await screen.findByText('No connectors added yet')).toBeDefined();
   expect(screen.getByRole('heading', { name: 'Connector catalog' })).toBeDefined();
+  await openAddConnector();
+  expect(await screen.findByText('No connectors found.')).toBeDefined();
   expect(screen.getByLabelText('Add a connector by web address')).toBeDefined();
 });
 
@@ -40,6 +46,7 @@ it.each([
   const pending = Promise.withResolvers<ConnectResult>();
   const connect = vi.fn(() => pending.promise);
   renderConnectors({ listings: [listing], connect });
+  await openAddConnector();
   const card = await screen.findByRole('article');
   fireEvent.click(within(card).getByRole('button', { name: 'Connect' }));
   const installing = await screen.findByRole<HTMLButtonElement>('button', { name: 'Connecting…' });
@@ -52,6 +59,7 @@ it.each([
 
 it('shows a specific action and error code when installation fails', async () => {
   renderConnectors({ listings: [listing], connect: async () => { throw new Error('Connection refused'); } });
+  await openAddConnector();
   const card = await screen.findByRole('article');
   fireEvent.click(within(card).getByRole('button', { name: 'Connect' }));
   expect(await screen.findByText('CONNECTOR_CONNECT_FAILED')).toBeDefined();
@@ -67,8 +75,9 @@ it('loads the catalog through the Studio tool API and shows a server error witho
   }));
   const api = { ...createSampleStudioApi({ runtime }), tool };
   render(createElement(WorkspaceConnectorsPage, { host: { api, runtime } }));
+  await openAddConnector();
   expect(await screen.findByText('Registry did not respond.')).toBeDefined();
-  expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined();
   expect(tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_connector_catalog' }) }));
 });
 
@@ -80,5 +89,21 @@ it('shows a catalog failure that arrives without a connector code in plain words
     : { ok: false, error: { code: 'unavailable', retryable: false, message: 'The registry rejected the request.' } };
   const api = { ...createSampleStudioApi({ runtime }), tool };
   render(createElement(WorkspaceConnectorsPage, { host: { api, runtime } }));
+  await openAddConnector();
   expect(await screen.findByText('The registry rejected the request.')).toBeDefined();
+});
+
+it('lists a saved connector that waits for sign-in, with a way to sign in again and to remove it', async () => {
+  const connect = vi.fn(async (): Promise<ConnectResult> => ({ status: 'connected', serverId: 'mail' }));
+  render(createElement(WorkspaceConnectorsPage, {
+    ports: {
+      catalog: { list: async () => ({ listings: [listing], nextCursor: null, dropped: 0, stale: false }), find: async () => undefined },
+      installer: { list: async () => [{ id: 'mail', label: 'Fixture mail', listingId: listing.id, url: listing.remoteUrl!, status: 'needs_auth' }],
+        disconnect: async () => undefined, connect },
+    },
+  }));
+  const row = await screen.findByRole('article');
+  expect(within(row).getByRole('button', { name: 'Disconnect' })).toBeDefined();
+  fireEvent.click(await within(row).findByRole('button', { name: 'Sign in' }));
+  expect(connect).toHaveBeenCalledTimes(1);
 });

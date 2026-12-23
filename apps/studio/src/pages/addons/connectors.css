@@ -29,39 +29,6 @@
   border-radius: var(--jini-radius-md);
 }
 
-/* The same underlined tabs as the other pages (shared/ui/page-tabs.css). */
-.jini-connectors-page [role="tablist"] {
-  flex-wrap: nowrap;
-  gap: var(--jini-space-5);
-  overflow-x: auto;
-  padding: 0;
-  border-bottom: var(--jini-border-width) solid var(--jini-panel-border);
-  border-radius: 0;
-  background: none;
-}
-
-.jini-connectors-page [role="tablist"] [role="tab"] {
-  min-height: 0;
-  padding: var(--jini-space-2) var(--jini-space-1) var(--jini-space-3);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  color: var(--jini-muted);
-  white-space: nowrap;
-}
-
-.jini-connectors-page [role="tablist"] [role="tab"][aria-selected="true"] {
-  border-bottom-color: var(--jini-accent-strong);
-  color: var(--jini-accent-strong);
-}
-
-.jini-connectors-page [role="tabpanel"] {
-  display: grid;
-  gap: var(--jini-space-4);
-}
-
 /* The shell already titles the page. */
 .jini-connectors-page__title {
   display: none;
@@ -127,15 +94,7 @@
   gap: var(--jini-space-3);
 }
 
-.jini-connectors-card__header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jini-space-2);
-}
-
 .jini-connectors-card__title {
-  flex-basis: 100%;
   margin: 0;
   overflow-wrap: anywhere;
 }
