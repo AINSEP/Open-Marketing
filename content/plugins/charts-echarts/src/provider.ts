@@ -34,8 +34,9 @@ function validate({ spec }: { spec: ChartSpec }): ChartSpec {
   const next = parsed.data;
   if (!kinds.includes(next.kind) || !next.categoryKey) throw new ChartProviderError({ code: 'invalid_spec' });
   if (!validSeriesCount({ spec: next }) || next.data.length * next.series.length > 5000) throw new ChartProviderError({ code: 'invalid_spec' });
-  if (next.kind === 'heatmap' && next.data.length === 0) throw missingHeatmapValue();
-  for (const row of next.data) validateRow({ row, spec: next });
+  if (next.kind === 'heatmap' && next.data.length === 0) throw missingHeatmapValue({ key: next.series[0]!.key });
+  requireColumns({ spec: next });
+  for (const [index, row] of next.data.entries()) validateRow({ row, spec: next, rowNumber: index + 1 });
   return next;
 }
 
@@ -45,31 +46,38 @@ function validSeriesCount({ spec }: { spec: ChartSpec }): boolean {
   return spec.series.length > 0;
 }
 
-function validateRow({ row, spec }: { row: ChartSpec['data'][number]; spec: ChartSpec }): void {
+/** One row may lack a value; a column that no row has is a wrong key. */
+function requireColumns({ spec }: { spec: ChartSpec }): void {
+  const missing = spec.series.find(({ key }) => spec.data.length > 0 && spec.data.every(row => row[key] === undefined));
+  if (missing) throw invalidCell({ rowNumber: 1, key: missing.key, expected: 'a number' });
+}
+
+function validateRow({ row, spec, rowNumber }: { row: ChartSpec['data'][number]; spec: ChartSpec; rowNumber: number }): void {
   const categoryKey = spec.categoryKey!;
   const category = row[categoryKey];
   if (typeof category !== 'string' && typeof category !== 'number')
-    throw invalidCell({ message: 'Some rows of this chart have no name, so it cannot be drawn.' });
+    throw invalidCell({ rowNumber, key: categoryKey, expected: 'a category name or number' });
   const nonnegative = isSingleSeries({ kind: spec.kind });
   for (const { key } of spec.series)
-    row[key] = numericCell({ value: row[key], nonnegative });
+    row[key] = numericCell({ value: row[key], rowNumber, key, nonnegative });
 }
 
 /** A missing, null or blank value is a gap in the chart, never a reason to drop it. */
-function numericCell({ value, nonnegative }: { value: ChartSpec['data'][number][string] | undefined; nonnegative: boolean }): number | null {
+function numericCell({ value, rowNumber, key, nonnegative }: {
+  value: ChartSpec['data'][number][string] | undefined; rowNumber: number; key: string; nonnegative: boolean;
+}): number | null {
   if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) return null;
-  if (typeof value !== 'number' || !Number.isFinite(value))
-    throw invalidCell({ message: 'Some values in this chart are not numbers, so it cannot be drawn.' });
-  if (nonnegative && value < 0) throw invalidCell({ message: 'This kind of chart cannot show negative numbers.' });
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidCell({ rowNumber, key, expected: 'a number' });
+  if (nonnegative && value < 0) throw invalidCell({ rowNumber, key, expected: 'a nonnegative number' });
   return value;
 }
 
-function invalidCell({ message }: { message: string }): ChartProviderError {
-  return new ChartProviderError({ code: 'invalid_spec', message });
+function invalidCell({ rowNumber, key, expected }: { rowNumber: number; key: string; expected: string }): ChartProviderError {
+  return new ChartProviderError({ code: 'invalid_spec', message: `Row ${rowNumber}, column "${key}" must contain ${expected}.` });
 }
 
-function missingHeatmapValue(): ChartProviderError {
-  return new ChartProviderError({ code: 'invalid_spec', message: 'This heatmap has no numbers to draw.' });
+function missingHeatmapValue({ key }: { key: string }): ChartProviderError {
+  return new ChartProviderError({ code: 'invalid_spec', message: `Heatmap column "${key}" must contain numeric values.` });
 }
 
 function isSingleSeries({ kind }: { kind: ChartSpec['kind'] }): boolean {

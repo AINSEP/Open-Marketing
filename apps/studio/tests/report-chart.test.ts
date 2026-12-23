@@ -116,7 +116,7 @@ it('keeps the finished assistant row when a new reply streams', () => {
     expect(next[0]).toBe(first[0]);
 });
 
-it('says in plain words that the chart failed when it falls back to its table', async () => {
+it('says in plain words that the chart failed, and keeps the detail for the assistant', async () => {
     const message = 'Row 1, column "spend" must contain a number.';
     const mount = () => { throw new Error(message); };
     const loaded = await loadStudioChartProviders({ descriptors: [descriptor], importModule: async () => ({ mount }),
@@ -125,6 +125,7 @@ it('says in plain words that the chart failed when it falls back to its table', 
     const entry = reportRegistry({ providers: loaded.value, siteProvider: 'echarts' }).list().find(item => item.id === CHART_SPEC_COMPONENT_ID)!;
     const view = render(createElement(entry.Component, { spec: demoSpec }));
     await waitFor(() => expect(view.container.querySelector('[data-chart-failure]')?.textContent).toBe('This chart could not be drawn.'));
+    expect(view.container.querySelector('[data-chart-failure]')?.getAttribute('data-chart-failure')).toBe(message);
 });
 
 it('shows an empty-period message without mounting axes, then draws when rows arrive', async () => {

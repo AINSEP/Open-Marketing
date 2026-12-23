@@ -108,13 +108,13 @@ it('plots long heatmap rows at unique day and channel coordinates', () => {
 
 it('names a heatmap metric without numeric values before mounting', () => {
   const input = spec({ overrides: { ...revenueHeatmap, data: [{ day: '2026-12-19', channel: 'Search' }] } });
-  expect(() => mount({ element: element(), theme, spec: input })).toThrow(/no numbers/);
+  expect(() => mount({ element: element(), theme, spec: input })).toThrow(/revenue/);
   expect(vendor.init).not.toHaveBeenCalled();
 });
 it.each<Partial<ChartSpec>>([
   { kind: 'pie' }, { kind: 'pie', series: [{ key: 'b' }] }, { series: [] }, { categoryKey: undefined }, { series: Array.from({ length: 17 }, () => ({ key: 'a' })) },
   { kind: 'line', data: [{ date: 'x', a: 1, b: false }] }, { data: [{ date: 'x', a: 1, b: '2' }] },
-  { data: [{ date: 'x', a: 1, b: Infinity }] },
+  { data: [{ date: 'x', a: 1, b: Infinity }] }, { data: [{ date: 'x', a: 1 }] },
   { data: [{ date: true, a: 1, b: 2 }] },
   { data: Array.from({ length: 5001 }, () => ({ date: 'x', a: 1 })), series: [{ key: 'a' }] },
   { data: Array.from({ length: 2501 }, () => ({ date: 'x', a: 1, b: 2 })) },
@@ -301,10 +301,10 @@ it.each(['line', 'pie'])('draws a row with no value as a gap in a %s chart', kin
   instance.destroy({});
 });
 
-it.each(['$1,234', '12%'])('says in plain words that formatted text %s cannot be drawn', text => {
+it.each(['$1,234', '12%'])('names the row and column that contain formatted text %s', text => {
   const data = [weeklySpend.data![0], { week: '2026-12-08', spend: text }];
   expect(() => mount({ element: element(), theme, spec: spec({ overrides: { ...weeklySpend, data } }) }))
-    .toThrow('Some values in this chart are not numbers, so it cannot be drawn.');
+    .toThrow(/Row 2, column "spend"/);
 });
 
 it.each([

@@ -86,20 +86,23 @@ function MountedReportFrame({ spec, providers, siteProvider, loading }: Inventor
         createElement(Skeleton, { className: 'om-chart-loading', height: 'var(--jini-chart-height, 17.5rem)', width: '100%' }));
 }
 
-/** The provider's own error text is for the log; the screen gets a plain sentence. */
-function presentRendererOutcome({ element, spec, providers, preference, failures, drawFailed }: {
-    element: HTMLElement; spec: ChartSpec; providers: ChartProviderRegistry; preference: string; failures: ReadonlyMap<string, string>; drawFailed: string;
-}) {
+type FailureScope = { spec: ChartSpec; providers: ChartProviderRegistry; preference: string; failures: ReadonlyMap<string, string>; drawFailed: string };
+
+function failureReason({ spec, providers, preference, failures, drawFailed }: FailureScope): string | undefined {
+    if (providers.resolveById({ id: preference })?.supports?.({ spec }) === false) return unsupportedChartMessage({ id: preference, spec });
+    return failures.has(preference) ? drawFailed : undefined;
+}
+
+/** The screen gets a plain sentence. The provider's own text goes in the attribute, where the assistant reads what to correct. */
+function presentRendererOutcome({ element, ...scope }: FailureScope & { element: HTMLElement }) {
+    const { spec, preference, failures, drawFailed } = scope;
     const fallback = element.querySelector<HTMLElement>('[data-chart-fallback]');
     if (!fallback) return;
     element.querySelector('[data-chart-provider-notice]')?.remove();
     if (spec.kind === 'table') return;
     const actual = element.querySelector<HTMLElement>('[data-om-chart-provider]')?.dataset.omChartProvider;
     if (fallback.hidden && actual === preference) return;
-    const requested = providers.resolveById({ id: preference });
-    const unsupported = requested?.supports?.({ spec }) === false;
-    if (failures.size) console.warn('A chart provider failed.', ...failures.values());
-    const reason = unsupported ? unsupportedChartMessage({ id: preference, spec }) : failures.has(preference) ? drawFailed : undefined;
+    const reason = failureReason(scope);
     if (fallback.hidden) {
         if (actual && reason) {
             const notice = element.ownerDocument.createElement('p');
@@ -114,7 +117,7 @@ function presentRendererOutcome({ element, spec, providers, preference, failures
     if (!message) return;
     const notice = fallback.querySelector('[data-chart-failure]') ?? element.ownerDocument.createElement('p');
     notice.setAttribute('role', 'status');
-    notice.setAttribute('data-chart-failure', '');
+    notice.setAttribute('data-chart-failure', failures.get(preference) ?? failures.values().next().value ?? message);
     notice.textContent = message;
     fallback.prepend(notice);
 }
