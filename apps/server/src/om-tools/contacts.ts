@@ -77,13 +77,13 @@ function addressDefinitions({ service, language }: { service: ContactService; la
             capability: 'Correct a saved email address or phone number. Supply the contact ID, kind, old value and replacement. If the replacement belongs to another contact, suggest merging if both records are the same person. Existing consent and opt-outs stay with the contact.',
             schema: savedAddress.extend({ newValue: z.string().min(1).max(2048).describe('The corrected email address or phone number.') }),
             invoke: ({ context, value, signal }) => editToolAddress({ service, context, language, value, signal }),
-        }), search: { queries: ['Fix the typo in this contact’s email.', 'Correct this lead’s phone number.'] } },
+        }), search: { keywords: ['correct email', 'correct phone', 'contact address typo'], queries: ['Fix the typo in this contact’s email.', 'Correct this lead’s phone number.'] } },
         { ...serviceDefinition({
             name: 'om_contacts_remove_address', policy: 'destructive',
             capability: 'Remove a saved email address or phone number from a contact after approval. Supply the contact ID, kind and exact saved value. The contact and its opt-outs remain.',
             schema: savedAddress,
             invoke: ({ context, value, signal }) => editToolAddress({ service, context, language, value, signal }),
-        }), search: { queries: ['Remove this contact’s old email address.', 'Delete this phone number from the contact.'] } },
+        }), search: { keywords: ['remove email', 'remove phone', 'delete address'], queries: ['Remove this contact’s old email address.', 'Delete this phone number from the contact.'] } },
     ];
 }
 

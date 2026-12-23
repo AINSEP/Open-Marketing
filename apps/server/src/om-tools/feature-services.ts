@@ -22,7 +22,7 @@ import type { WebEventService } from '@open-marketing/web-events';
 import type { PrivacyService } from '@open-marketing/privacy';
 import type { MeasureService } from '@open-marketing/measure';
 import type { CampaignService } from '@open-marketing/campaigns';
-import type { AccountBindingLookupPort, WorkspaceListing } from '@open-marketing/workspaces';
+import type { AccountBindingListPort, AccountBindingLookupPort, WorkspaceListing } from '@open-marketing/workspaces';
 import type { ScopedJobs } from '@open-marketing/jobs';
 import type { AuditService } from '@open-marketing/audit';
 import type { BrandRepoPort } from '@open-marketing/brand';
@@ -63,7 +63,7 @@ export interface OmFeatureServices {
     campaignDeployment?: OmToolDefinition;
     /** Pause a sent campaign at its ad platform (hand control and `om_campaign_pause`). */
     campaignPause?(input: { context: CallContext; campaignId: string; operationId: string }, optional?: CallOptions): ReturnType<typeof pauseSentCampaign>;
-    accountBindings?: AccountBindingLookupPort;
+    accountBindings?: AccountBindingLookupPort & Partial<AccountBindingListPort>;
     audit?: AuditService;
     workspaces?: WorkspaceListing;
     jobs?: ScopedJobs;

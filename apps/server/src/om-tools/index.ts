@@ -37,6 +37,7 @@ import { savedReportDefinitions } from './reports.js';
 import { audienceDefinitions, contactListDefinitions } from './audience.js';
 import { webDefinitions } from './web.js';
 import { collectionsDefinitions } from './collections.js';
+import { needsYouDefinition } from './needs-you.js';
 
 /** Current enabled instruction sources are reloaded on discovery and again at dispatch.
  * Source callbacks only disclose instructions; executable tools keep their verified effects.
@@ -56,6 +57,10 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...ownerReadDefinitions(required),
         ...campaignReadDefinitions(required),
         ...safetyReadDefinitions(required),
+        needsYouDefinition({
+            confirmations: services.confirmations, integrations: required.addons?.integrations,
+            addons: required.addons?.addons, accountBindings: services.accountBindings, language: services.ownerLanguage,
+        }),
         ...assistantReadDefinitions(required),
         ...chartProviderDefinitions(required),
         ...(required.siteGuide ? [required.siteGuide] : []),

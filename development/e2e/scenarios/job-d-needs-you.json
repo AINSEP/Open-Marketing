@@ -1,0 +1,17 @@
+{
+  "id": "job-d-needs-you",
+  "why": "The owner can check approvals, reconnects and account setup together.",
+  "guards": "Uses the local workspace and reads state without invoking a provider.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [{"do": "prompt", "text": "What needs me?", "reply": "Nothing is waiting for you."}],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_needs_you_list", "input": {}}}]},
+    {"after": "om_needs_you_list", "resultIncludes": ["Nothing is waiting for you."], "text": ["Nothing is waiting for you."]}
+  ],
+  "expect": {
+    "noPost": true,
+    "calls": [{"name": "om_needs_you_list", "result": {"status": "completed", "output": {"items": [], "unknownSources": [], "truncatedSources": []}}}]
+  }
+}
