@@ -25,8 +25,7 @@
 .observability-notes { display:inline-flex; align-items:center; gap:var(--jini-space-1, 4px); margin-inline-start:var(--jini-space-2, 8px); vertical-align:middle }
 .observability-notes .jini-ui-info-tip { margin:0 }
 /* The colour sits inside the trigger, so hover and focus don't recolour the warning. */
-/* The theme's warning colour is a brown made for text; the icon keeps its place in the theme but reads as yellow. */
-.observability-warning { display:inline-flex; color:oklch(from var(--jini-warning) .74 .16 85) }
+.observability-warning { display:inline-flex; color:var(--jini-warning-icon) }
 .observability-failed { color:var(--jini-danger); margin-inline-start:var(--jini-space-2, 8px) }
 .observability-status { display:flex; flex-wrap:wrap; gap:var(--jini-space-1, 4px) var(--jini-space-2, 8px); margin:0; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 /* The dot trails its item, so a wrapped line never starts with one. */
