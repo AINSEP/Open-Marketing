@@ -16,7 +16,7 @@ const listInput = z.strictObject({ context: callContextSchema,
 /** Feed tools share the store's bounded query/cursor validation. */
 export const alertQuerySchema = listInput.shape.query;
 const ackInput = z.strictObject({ context: callContextSchema, noticeId: idSchema, approver: approverRefSchema, now: epochSchema });
-const appendInput = z.strictObject({ context: callContextSchema, candidates: z.array(alertCandidateSchema).max(300), now: epochSchema,
+const appendInput = z.strictObject({ context: callContextSchema, candidates: z.array(alertCandidateSchema).max(301), now: epochSchema,
     email: z.strictObject({ senderConnectionId: idSchema }).optional() });
 const rowSchema = z.object({ notice_id: idSchema, created_at: epochSchema, candidate: z.string().max(32768),
     acknowledged_at: epochSchema.nullable(), approver: z.string().max(2048).nullable() });
@@ -105,7 +105,7 @@ async function appendOne(required: { clock: ClockPort; ids: IdPort; context: Cal
  * Returns inserted count, invalid_input or unavailable; any failed batch rolls back.
  * Bound emails enqueue in the SAME transaction; any failed enqueue rolls the entire batch back.
  * @example appendAlerts({ context, candidates, unit, clock, ids }, { email: { senderConnectionId } })
- * @complexity <=300 inserts plus one notice read/outbox enqueue per new bound notice, in one transaction.
+ * @complexity <=301 inserts plus one notice read/outbox enqueue per new bound notice, in one transaction.
  */
 export async function appendAlerts(required: { context: CallContext; candidates: readonly AlertCandidate[]; unit: UnitOfWork; clock: ClockPort; ids: IdPort },
     optional?: { email?: { senderConnectionId: string } }): Promise<Outcome<number>> {

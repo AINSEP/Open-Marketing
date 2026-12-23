@@ -100,6 +100,7 @@ function emailText(required: { candidate: Exclude<AlertCandidate, { kind: 'weekl
     switch (required.candidate.kind) {
         case 'approval_waiting': return 'An approval is waiting. Open Open Marketing to review.';
         case 'ad_disapproved': return 'An ad was disapproved. Open Open Marketing to review.';
+        case 'weekly_pacing':
         case 'pacing': return 'Campaign spending needs review. Open Open Marketing to review.';
         case 'budget_pause': return 'A campaign passed its budget. Open Open Marketing to review.';
         default: { const exhaustive: never = required.candidate; return exhaustive; }

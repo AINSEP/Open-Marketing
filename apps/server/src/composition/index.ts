@@ -624,7 +624,7 @@ export async function bootServer(required: {
         const ownerSettings = bootOwnerSettings({ addons: resources.addons, unit: database.unit, timezone: config.value.timezone, ownerEmail: config.value.ownerEmail, pluginBackends });
         const alertDependencies = { unit: database.unit, clock: required.clock, ids: required.ids, confirmations: resources.confirmations, approver: services.approver!,
             accountBindings: catalogScope.accountBindings, db: campaignDb, reporting, host: pluginBackends, schedule: required.io.schedule, observer: required.observer,
-            intervalMs: required.io.alertEvaluationIntervalMs };
+            weeklyCap: { repo: services.safety, timezone: config.value.timezone }, intervalMs: required.io.alertEvaluationIntervalMs };
         const alerts = bindAlerts(alertDependencies);
         services.alerts = alerts;
         const budgetPause = bindBudgetPause({ ...alertDependencies, integrations, campaigns: services.campaigns, deployedCampaign: halt.stopTargets,
