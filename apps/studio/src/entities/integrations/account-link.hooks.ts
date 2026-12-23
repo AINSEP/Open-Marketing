@@ -1,7 +1,7 @@
 /** Link a found ad account to this workspace through the same om_account_bind service the chat uses. */
 import { useEffect, useState } from 'react';
 import { announceAccountLinked, useLinkRevision, type AdChoices, type Translate } from './ad-choices.hooks.js';
-import type { StudioApiPort, StudioRuntime } from '../api/index.js';
+import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 
 type Scope = { api: StudioApiPort; runtime: StudioRuntime };
 type Account = { pluginId: string; connectionId: string; accountId: string };

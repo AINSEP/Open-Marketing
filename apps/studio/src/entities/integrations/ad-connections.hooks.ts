@@ -1,8 +1,8 @@
 /** Saved ad-platform connections under their plugin names, so people choose by name instead of typing IDs. */
 import { useEffect, useState } from 'react';
 import type { AddonSummary, IntegrationSummary } from '@open-marketing/contracts';
-import { readInstalledAddons } from '../api/installed-addons.hooks.js';
-import type { StudioApiPort, StudioRuntime } from '../api/index.js';
+import { readInstalledAddons } from '../../shared/api/installed-addons.hooks.js';
+import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { readDefaultAccount, type MeasureAccount } from './default-account.js';
 import { pluginDisplayName } from './plugin-name.js';
 

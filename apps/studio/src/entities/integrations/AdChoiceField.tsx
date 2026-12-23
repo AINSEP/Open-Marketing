@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { Select } from '@jini-ai/ui/admin-widgets';
 import type { SelectProps } from '@jini-ai/ui/admin-widgets';
-import { inputChange, selectChange } from '../ui/select-change.js';
+import { inputChange, selectChange } from '../../shared/ui/select-change.js';
 import { accountCheckSentence, choiceOptions, type AdChoices, type Translate } from './ad-choices.hooks.js';
 
 export type AdChoiceText = { label: string; numberLabel: string; choose: string; loading: string; failed: string; empty: string; shortened: string };
