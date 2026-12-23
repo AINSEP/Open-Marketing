@@ -1,0 +1,8 @@
+{
+  "comment": "Bytes in the built Studio, before compression. firstLoadBytes is what index.html names. The server refuses files over 8388608 bytes.",
+  "limits": {
+    "firstLoadBytes": 7600000,
+    "largestScriptBytes": 7300000,
+    "allScriptBytes": 22400000
+  }
+}

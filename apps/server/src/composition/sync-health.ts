@@ -88,12 +88,12 @@ function accountAssessments(required: { connections: readonly ConnectionSummary[
 
 /** Every bound account of a saved connection whose results cannot be fetched, at most 100.
  * Disconnected accounts are left out.
- * Reads as its own service, because the assistant asks too and agents may not list connections;
- * only plain reasons and account ids leave here.
+ * Reads in the workspace owner's name, because the assistant asks too and only an owner may list
+ * account bindings; only plain reasons and account ids leave here.
  * @example await readSyncProblems({ context, db, unit, bindings })
  * @complexity <=20 page reads and one grouped job read; O(accounts) output. */
 export async function readSyncProblems(required: Source & { bindings: AccountBindingListPort }, options?: CallOptions): Promise<Outcome<SyncProblem[]>> {
-    const context: CallContext = { ...required.context, principal: { kind: 'service', serviceId: 'om-sync-health-reader' } };
+    const context: CallContext = { ...required.context, principal: { kind: 'owner', ownerId: required.context.scope.ownerId } };
     try {
         const connections = await readBoundedPages({ readPage: (input, callOptions) => listCredentialConnections({ ...input,
             context, db: required.db }, callOptions) }, options);

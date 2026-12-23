@@ -1,0 +1,67 @@
+{
+  "id": "97-usage",
+  "why": "Read the PostHog guidance, then check and turn off anonymous usage sharing from chat.",
+  "guards": "Scripted model. No analytics account is connected, so no usage event leaves the app.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the installed PostHog guidance. Do not connect any account.",
+      "reply": "I read the installed PostHog guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Is my use of this app being shared? If it is, turn that off.",
+      "reply": "Usage sharing is now off."
+    },
+    {"do": "api", "path": "/api/workspace/usage-sharing", "expect": {"enabled": false}}
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {"toolId": "addon_agent_plugin_posthog_67e5a302", "input": {"skill": "posthog"}}
+        }
+      ]
+    },
+    {
+      "after": "addon_agent_plugin_posthog_67e5a302",
+      "resultIncludes": ["name: posthog"],
+      "text": ["I read the installed PostHog guidance."]
+    },
+    {
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_usage_sharing_get", "input": {}}}]
+    },
+    {
+      "after": "om_usage_sharing_get",
+      "calls": [
+        {"name": "execute_delegated_tool", "input": {"toolId": "om_usage_sharing_set", "input": {"enabled": false}}}
+      ]
+    },
+    {"after": "om_usage_sharing_set", "text": ["Usage sharing is now off."]}
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "addon_agent_plugin_posthog_67e5a302",
+        "input": {"skill": "posthog"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "posthog"}, "skills": [{"name": "posthog"}]}
+        }
+      },
+      {"name": "om_usage_sharing_get", "result": {"status": "completed", "output": {"enabled": true}}},
+      {
+        "name": "om_usage_sharing_set",
+        "input": {"enabled": false},
+        "result": {"status": "completed", "output": {"enabled": false}},
+        "receipt": {"status": "completed"}
+      }
+    ],
+    "cards": 0,
+    "guidance": ["posthog"]
+  }
+}
