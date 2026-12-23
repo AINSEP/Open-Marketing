@@ -1,4 +1,6 @@
 /** Transcripts, drawn cards and approval cards, made by typing into the real chat with the scripted model. */
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { cardRuns, chatTurns } from './chat-turns.mjs';
 
@@ -81,14 +83,44 @@ async function newCard({ page, ctx, known }) {
   return undefined;
 }
 
-async function cardRun({ run, api, ctx, answer, tool }) {
+/** Runs `work` while the fixture server's clock is ahead (server.mjs, fixtureClock). The browser keeps real time.
+ * @param {{ ctx: { state: string }, ms: number, work: () => Promise<any> }} required */
+async function withServerAhead({ ctx, ms, work }) {
+  const offset = join(ctx.state, 'e2e-clock-offset');
+  await writeFile(offset, String(ms), { mode: 0o600 });
+  try { return await work(); }
+  finally { await rm(offset, { force: true }); }
+}
+
+/** Ends the wait as well as the card: six minutes ahead, the server itself gives up on the 5-minute card and
+ * the run finishes, so the photo shows the saved card as expired. */
+async function expireRun({ api, ctx, cardId, runId }) {
+  expire({ ctx, cardId });
+  await withServerAhead({ ctx, ms: 360_000, work: async () => {
+    for (let step = 0; step < 20; step += 1) {
+      const { status } = await api({ path: '/api/runs/' + encodeURIComponent(runId) + '/events?after=0' });
+      if (status !== 'running') return;
+      await ctx.page.waitForTimeout(500);
+    }
+  } });
+}
+
+async function askForCard({ prompt, api, ctx }) {
   const known = new Set(cardIds({ ctx }));
-  await openChat(ctx);
-  const { conversationId, runId } = await send({ page: ctx.page, prompt: run.prompt });
+  const { conversationId, runId } = await send({ page: ctx.page, prompt });
   const cardId = await newCard({ page: ctx.page, ctx, known });
-  if (!cardId) throw new Error('No approval card for "' + run.prompt + '": ' + await runTail({ api, runId }));
+  if (!cardId) throw new Error('No approval card for "' + prompt + '": ' + await runTail({ api, runId }));
+  return { conversationId, runId, cardId };
+}
+
+async function cardRun({ run, api, ctx, answer, tool }) {
+  await openChat(ctx);
+  // A "keep" card must still be waiting when the photos are taken. The waiting operation also holds its expiry in
+  // memory, so editing the database is not enough: it is asked for while the server is an hour ahead.
+  const { conversationId, runId, cardId } = await withServerAhead({ ctx, ms: run.after === 'keep' ? 3_600_000 : 0,
+    work: () => askForCard({ prompt: run.prompt, api, ctx }) });
   if (run.after === 'cancel') await answer({ cardId, choice: 'cancel' });
-  if (run.after === 'expire') expire({ ctx, cardId });
+  if (run.after === 'expire') await expireRun({ api, ctx, cardId, runId });
   await ctx.page.waitForTimeout(2_000);
   await name({ tool, conversationId, prompt: run.prompt });
 }
