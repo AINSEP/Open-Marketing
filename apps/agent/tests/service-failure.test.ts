@@ -23,3 +23,16 @@ it('keeps a normal reply that quotes a limit sentence as a normal reply', async 
     expect(f.publications.filter(({ kind }) => kind === 'error')).toEqual([]);
   } finally { await f.dispose(); }
 });
+
+it.each([
+  { message: 'Claude AI usage limit reached|1760000000', category: 'RATE_LIMITED' },
+  { message: 'The tool server closed the connection.', category: 'cli_failed' },
+])('reads "$message" from a CLI error event as $category', async ({ message, category }) => {
+  const f = await cliFixture({ adapter: 'structural' });
+  try {
+    await f.runtime.startRun(f.request); await f.entered;
+    await f.emitNative({ event: 'error', data: { message } });
+    await f.ended;
+    expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category, detail: message } });
+  } finally { await f.dispose(); }
+});
