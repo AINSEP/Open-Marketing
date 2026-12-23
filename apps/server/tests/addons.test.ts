@@ -1392,6 +1392,66 @@ it('keeps a trusted page verdict across requests until the package is switched o
     } finally { await binding.dispose(); await f.dispose(); }
 });
 
+/** A switched-on bundled fixture; a new version is a new installed revision. */
+function shippedFixture(required: { name: string; version: string }): Record<string, string> {
+    const files = agentFiles({ version: required.version });
+    const manifest = JSON.parse(files['plugin.json']!);
+    manifest.name = required.name;
+    manifest.extensions['io.github.ainsep.openmarketing'].enabled = true;
+    return { ...files, 'plugin.json': JSON.stringify(manifest) };
+}
+
+it('boots and checks a page from shipped revisions without reading superseded or other packages', async () => {
+    const f = await fixture({});
+    const filesystem = { ...f.dependencies.effects.filesystem };
+    const readFile = vi.spyOn(filesystem, 'readFile');
+    const phases = createBootPhases({});
+    const dependencies = { ...f.dependencies, effects: { ...f.dependencies.effects, filesystem } };
+    const restarted = bindServerAddons({ ...dependencies, timeStep: phases.step });
+    const pluginId = 'fixture-agent';
+    const otherId = 'fixture-other';
+    try {
+        await writeBundledFixture({ root: f.root, files: shippedFixture({ name: pluginId, version: '1.0.0' }) });
+        await writeBundledFixture({ root: f.root, pluginId: otherId, files: shippedFixture({ name: otherId, version: '1.0.0' }) });
+        value({ result: await f.binding.start() });
+        const repo = createSqlAddonRepository({ db: f.db });
+        const revision = async () => (await repo.list({ context })).find(row => row.id === pluginId)!.revision;
+        const superseded = await revision();
+        await writeBundledFixture({ root: f.root, files: shippedFixture({ name: pluginId, version: '1.1.0' }) });
+        value({ result: await restarted.start() });
+        const shipped = await revision();
+        expect(shipped).not.toBe(superseded);
+        expect(phases.steps().find(step => step.name === 'add-ons: installed package read')?.counts).toEqual({ 'om.addons.revisions': 2 });
+        readFile.mockClear();
+        expect(await restarted.findTrustedPage({ context, pluginId })).toMatchObject({ pluginId });
+        const read = readFile.mock.calls.map(([path]) => String(path));
+        expect(read.some(path => path.endsWith(join(shipped, 'plugin.json')))).toBe(true);
+        expect(read.some(path => path.includes(superseded) || path.includes(join(otherId, 'package')))).toBe(false);
+        // Checks of two plugins that run together each get their own package.
+        value({ result: await restarted.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: otherId, enabled: true } }) });
+        const pages = await Promise.all([pluginId, otherId].map(id => restarted.findTrustedPage({ context, pluginId: id })));
+        expect(pages).toMatchObject([{ pluginId }, { pluginId: otherId }]);
+    } finally { readFile.mockRestore(); await restarted.dispose(); await f.dispose(); }
+});
+
+it('restores a catalog revision that is not the recorded shipped copy instead of switching it off', async () => {
+    const f = await fixture({});
+    const restarted = bindServerAddons(f.dependencies);
+    try {
+        const source = await writeBundledFixture({ root: f.root, files: shippedFixture({ name: 'fixture-agent', version: '1.0.0' }) });
+        value({ result: await f.binding.start() });
+        const repo = createSqlAddonRepository({ db: f.db });
+        const [older] = await repo.list({ context });
+        await writeBundledFixture({ root: f.root, files: shippedFixture({ name: 'fixture-agent', version: '1.1.0' }) });
+        value({ result: await bindServerAddons(f.dependencies).start() });
+        // No longer shipped: the digest record still names 1.1.0, while the catalog row records 1.0.0.
+        await fs.rm(source, { recursive: true });
+        await repo.save({ context, addon: older! });
+        value({ result: await restarted.start() });
+        expect((await repo.list({ context }))[0]).toMatchObject({ enabled: true, revision: older!.revision });
+    } finally { await restarted.dispose(); await f.dispose(); }
+});
+
 it('copies a declared package page folder and trusts it only while the bundled plugin is switched on', async () => {
     const f = await fixture({});
     const dependencies = { ...f.dependencies, yamlReader: { read: ({ yaml }: { yaml: string }) => readAddonYaml({ yaml }) } };
