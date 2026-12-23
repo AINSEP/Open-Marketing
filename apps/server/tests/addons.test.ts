@@ -686,6 +686,34 @@ it('skips extraction on unchanged restart and snapshots only changed package con
     } finally { mkdtemp.mockRestore(); await f.dispose(); }
 });
 
+it('installs a new bundled revision without reading superseded ones', async () => {
+    const f = await fixture({});
+    const filesystem = { ...f.dependencies.effects.filesystem };
+    const readFile = vi.spyOn(filesystem, 'readFile');
+    const read: string[] = [];
+    const timeStep = async <T>(required: { name: string; run(): Promise<T> }) => {
+        if (!required.name.startsWith('add-on copy: ')) return required.run();
+        readFile.mockClear();
+        const result = await required.run();
+        read.push(...readFile.mock.calls.map(([path]) => String(path)));
+        return result;
+    };
+    const dependencies = { ...f.dependencies, effects: { ...f.dependencies.effects, filesystem }, timeStep };
+    try {
+        const source = await writeBundledFixture({ root: f.root, files: agentFiles({}) });
+        const revisions: string[] = [];
+        for (const text of ['', '\nSecond.', '\nThird.']) {
+            await fs.writeFile(join(source, 'skills/fixture-skill/SKILL.md'), markdown + text);
+            read.length = 0;
+            value({ result: await bindServerAddons(dependencies).start() });
+            revisions.push(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0].revision);
+        }
+        const [first, second] = revisions;
+        expect(read.some(path => path.endsWith(join(second!, 'plugin.json')))).toBe(true);
+        expect(read.some(path => path.endsWith(join(first!, 'plugin.json')))).toBe(false);
+    } finally { readFile.mockRestore(); await f.dispose(); }
+});
+
 it('recreates a missing digest snapshot while keeping the same catalog revision', async () => {
     const f = await fixture({});
     try {
