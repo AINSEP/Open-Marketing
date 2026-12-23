@@ -228,9 +228,6 @@ function readRail(required: { storage: AppearanceHost["storage"] }): boolean {
   catch { return false; }
 }
 
-/** Small OM-owned navigation model. React callbacks live here, never inside TSX bodies.
- * Snapshot contributions choose visible add-on links; all destinations remain host-owned.
- */
 /** A long menu on a short window leaves the current page's entry below the fold; bring it into view. */
 function useActiveNavInView({ doc, target, rail }: { doc: Document | undefined; target: StudioNavigationTarget; rail: boolean }): void {
   useEffect(() => {
@@ -238,6 +235,9 @@ function useActiveNavInView({ doc, target, rail }: { doc: Document | undefined; 
   }, [doc, target, rail]);
 }
 
+/** Small OM-owned navigation model. React callbacks live here, never inside TSX bodies.
+ * Snapshot contributions choose visible add-on links; all destinations remain host-owned.
+ */
 function useSidebar(required: ShellProps & { target: StudioNavigationTarget; chatOpen: boolean; contributions: readonly StudioContribution[]; settingsReady: boolean; focusChat(): void }) {
   const t = useT();
   const storage = required.appearance?.storage ?? null;

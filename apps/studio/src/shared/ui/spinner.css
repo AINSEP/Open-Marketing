@@ -5,3 +5,10 @@
 .jini-spinner::after { content:attr(aria-label); font-size:var(--jini-font-size-sm, .875rem) }
 @keyframes om-spin { to { transform:rotate(360deg) } }
 @media (prefers-reduced-motion:reduce) { .jini-spinner::before { animation:none } }
+/* A spinner inside a button only spins: no added words, and no larger than the button's own text. */
+button .jini-spinner::before { inline-size:1em; block-size:1em }
+button .jini-spinner::after { content:none }
+/* Jini's other spinner prints its own words, but its icon stands still. */
+.jini-loading-spinner { display:inline-flex; align-items:center; gap:var(--jini-space-2, 8px) }
+.jini-loading-spinner > :first-child { animation:om-spin .8s linear infinite }
+@media (prefers-reduced-motion:reduce) { .jini-loading-spinner > :first-child { animation:none } }
