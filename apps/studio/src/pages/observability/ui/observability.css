@@ -25,13 +25,15 @@
 .observability-notes { display:inline-flex; align-items:center; gap:var(--jini-space-1, 4px); margin-inline-start:var(--jini-space-2, 8px); vertical-align:middle }
 .observability-notes .jini-ui-info-tip { margin:0 }
 /* The colour sits inside the trigger, so hover and focus don't recolour the warning. */
-.observability-warning { display:inline-flex; color:var(--jini-warning) }
+/* The theme's warning colour is a brown made for text; the icon keeps its place in the theme but reads as yellow. */
+.observability-warning { display:inline-flex; color:oklch(from var(--jini-warning) .74 .16 85) }
 .observability-failed { color:var(--jini-danger); margin-inline-start:var(--jini-space-2, 8px) }
 .observability-status { display:flex; flex-wrap:wrap; gap:var(--jini-space-1, 4px) var(--jini-space-2, 8px); margin:0; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 /* The dot trails its item, so a wrapped line never starts with one. */
 .observability-status span:not(:last-child)::after { content:"\00b7"; margin-inline-start:var(--jini-space-2, 8px) }
 .observability-scroll { overflow-x:auto; container-type:inline-size }
-.observability-table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
+/* The sidebar links' size and weight, so numbers and names read as the same type. */
+.observability-table { width:100%; border-collapse:collapse; font-size:var(--jini-font-size-sm); font-variant-numeric:tabular-nums }
 .observability-table th, .observability-table td { padding:var(--jini-space-2, 8px); text-align:end; font-weight:var(--jini-font-weight-medium, 500); border-bottom:var(--jini-border-width, 1px) solid var(--jini-border); white-space:nowrap }
 .observability-table thead th { color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 .observability-table tbody tr:last-child > * { border-bottom:0 }
