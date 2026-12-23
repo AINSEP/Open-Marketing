@@ -728,7 +728,7 @@ export function egressKey(required: Pick<Execution, 'context' | 'pluginId' | 'in
  * @returns Typed configuration failure before any credentials or egress.
  * @complexity O(k) metadata keys; construction performs no I/O and retains no tokens.
  */
-async function pluginDependencies<C extends PluginConfiguration | PluginConnectionConfiguration = PluginConfiguration>(required: Execution): Promise<Outcome<PluginCapabilityDependencies<C>>>;
+function pluginDependencies<C extends PluginConfiguration | PluginConnectionConfiguration = PluginConfiguration>(required: Execution): Promise<Outcome<PluginCapabilityDependencies<C>>>;
 async function pluginDependencies(required: Execution): Promise<Outcome<PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>>> {
     const login = await linkedLoginAccount(required);
     if (!login.ok) return login;
