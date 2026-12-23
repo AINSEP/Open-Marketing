@@ -15,7 +15,8 @@ async function openChat({ page, origin }) {
   await page.locator('[data-agent-label="Message draft"]').waitFor({ timeout: 20_000 });
 }
 
-/** A new conversation where the header offers one; otherwise the transcripts share a conversation. */
+/** A new conversation where the header offers one; otherwise the transcripts share a conversation.
+ * @param {{ page: import('playwright-core').Page, prompt: string }} required */
 async function send({ page, prompt }) {
   const fresh = page.getByRole('button', { name: /^New (chat|conversation)$/i }).first();
   if (await fresh.isVisible()) await fresh.click();
@@ -27,18 +28,19 @@ async function send({ page, prompt }) {
 }
 
 /** A fixed title, so the photo run can open this transcript again. */
-const name = ({ tool, conversationId, prompt }) => tool('om_conversation_rename', { conversationId, title: prompt });
+const name = ({ tool, conversationId, prompt }) => tool({ name: 'om_conversation_rename', input: { conversationId, title: prompt } });
 
 function database({ ctx, work }) {
   const db = new DatabaseSync(ctx.files.db);
-  try { db.exec('PRAGMA busy_timeout = 5000'); return work(db); }
+  try { db.exec('PRAGMA busy_timeout = 5000'); return work({ db }); }
   finally { db.close(); }
 }
 
-const cardIds = ({ ctx }) => database({ ctx, work: db => db.prepare('SELECT card_id FROM safety_confirmations').all().map(row => row.card_id) });
+const cardIds = ({ ctx }) => Array.from(database({ ctx, work: ({ db }) => db.prepare('SELECT card_id FROM safety_confirmations').all() }))
+  .map(({ card_id }) => card_id);
 
 function expire({ ctx, cardId }) {
-  database({ ctx, work: db => db.prepare("UPDATE safety_confirmations SET expires_at = ?, payload = json_set(payload, '$.card.expiresAt', ?) WHERE card_id = ?")
+  database({ ctx, work: ({ db }) => db.prepare("UPDATE safety_confirmations SET expires_at = ?, payload = json_set(payload, '$.card.expiresAt', ?) WHERE card_id = ?")
     .run(1, 1, cardId) });
 }
 
@@ -55,7 +57,7 @@ async function cardRun({ run, ctx, answer, tool }) {
   const known = new Set(cardIds({ ctx }));
   const conversationId = await send({ page: ctx.page, prompt: run.prompt });
   const cardId = await newCard({ page: ctx.page, ctx, known });
-  if (run.after === 'cancel') await answer(cardId, 'cancel');
+  if (run.after === 'cancel') await answer({ cardId, choice: 'cancel' });
   if (run.after === 'expire') expire({ ctx, cardId });
   await ctx.page.waitForTimeout(2_000);
   await name({ tool, conversationId, prompt: run.prompt });
@@ -64,12 +66,12 @@ async function cardRun({ run, ctx, answer, tool }) {
 export async function chat({ api, ctx, answer, tool, many }) {
   await connectModel({ api, ctx });
   await openChat(ctx);
-  const plain = Object.keys(chatTurns).filter(prompt => !cardRuns.some(run => run.prompt === prompt));
-  await many('chat transcripts', plain.length, async i => {
+  const plain = Object.keys(chatTurns).filter(prompt => !cardRuns.some(({ prompt: card }) => card === prompt));
+  await many({ label: 'chat transcripts', count: plain.length, work: async ({ i }) => {
     const conversationId = await send({ page: ctx.page, prompt: plain[i] });
     // The run is over when the draft can be sent again; a failed run shows its error the same way.
     await ctx.page.waitForTimeout(6_000);
     await name({ tool, conversationId, prompt: plain[i] });
-  });
-  await many('approval cards', cardRuns.length, i => cardRun({ run: cardRuns[i], ctx, answer, tool }));
+  } });
+  await many({ label: 'approval cards', count: cardRuns.length, work: ({ i }) => cardRun({ run: cardRuns[i], ctx, answer, tool }) });
 }

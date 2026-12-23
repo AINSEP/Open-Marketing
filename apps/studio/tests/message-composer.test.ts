@@ -108,7 +108,7 @@ it('shows each messaging connection callback URL and copies it', async () => {
   render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   fireEvent.click(await screen.findByRole('button', { name: 'Connect Fixture messaging' }));
   await screen.findByText(connection.inboundWebhookUrl);
-  expect(screen.getByText('Webhook URL unavailable: set OM_PUBLIC_ORIGIN / bind the account')).toBeTruthy();
+  expect(screen.getByText('Replies can’t arrive here yet, because Open Marketing has no public web address. You can still send messages.')).toBeTruthy();
   expect(tool.mock.calls.filter(([input]) => input.call.name === 'om_message_connections')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: 'Copy webhook URL' }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(connection.inboundWebhookUrl));

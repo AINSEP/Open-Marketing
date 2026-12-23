@@ -6,7 +6,7 @@ import { createCallTransport } from "./transport.ts";
 
 const customerId = z.string().regex(/^[1-9][0-9]{9}$/);
 const actionIds = z.record(idSchema, z.string().regex(/^[1-9][0-9]{0,18}$/)).refine(value => Object.keys(value).length >= 1 && Object.keys(value).length <= 100);
-const configurationSchema = pluginConfigurationSchema.extend({ accountId: customerId, settings: z.object({ conversionConfiguration: z.strictObject({ actionIds }), loginCustomerId: customerId.optional() }) });
+const configurationSchema = pluginConfigurationSchema.extend({ accountId: customerId, settings: z.object({ conversionConfiguration: z.strictObject({ actionIds }), loginCustomerId: customerId.optional(), loginAccountId: customerId.optional() }) });
 const identifierMap = z.record(idSchema, z.string().max(2048)).refine(value => Object.keys(value).length <= 16);
 const identifiersSchema = z.object({ email: digestSchema.optional(), phone: digestSchema.optional(), gclid: z.string().min(1).max(256).regex(/^[A-Za-z0-9_-]+$/).optional() });
 const digestMap = z.record(idSchema, digestSchema).refine(value => Object.keys(value).length <= 16);
@@ -179,7 +179,8 @@ export function mapConversion(required: { configuration: ConversionConfiguration
   if (event.identifiers.email) userIdentifiers.push({ emailAddress: event.identifiers.email });
   if (event.identifiers.phone) userIdentifiers.push({ phoneNumber: event.identifiers.phone });
   const destination: Record<string, unknown> = { operatingAccount: { accountType: "GOOGLE_ADS", accountId: configuration.accountId }, productDestinationId: configuration.settings.conversionConfiguration.actionIds[event.definitionId] };
-  if (configuration.settings.loginCustomerId) destination.loginAccount = { accountType: "GOOGLE_ADS", accountId: configuration.settings.loginCustomerId };
+  const manager = configuration.settings.loginAccountId ?? configuration.settings.loginCustomerId;
+  if (manager) destination.loginAccount = { accountType: "GOOGLE_ADS", accountId: manager };
   const conversion: Record<string, unknown> = { transactionId: event.eventId, eventTimestamp: new Date(event.occurredAt).toISOString(), eventSource: "WEB", consent: { adUserData: "CONSENT_GRANTED" } };
   if (event.value) {
     const exponent = new Intl.NumberFormat("en", { style: "currency", currency: event.value.currency }).resolvedOptions().maximumFractionDigits!;

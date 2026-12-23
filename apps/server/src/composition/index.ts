@@ -292,11 +292,9 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
     const connectorCallback = required.connectorRoutes.callback({ request: required.request, context: () => ownerContext(required) });
     if (connectorCallback) return connectorCallback;
     if (matchesRoute({ request: required.request, route: 'GET ' + oauthCallbackPath })) return handleOAuthBrowserCallback(required);
-    if (matchesRoute({ request: required.request, route: 'GET /health' })) {
-        return { status: 200, body: { ok: true, value: { ready: true, mode: 'local' } } };
-    }
-    if (matchesRoute({ request: required.request, route: 'GET /build-identity' })) return serveBuildIdentity(required);
-    if (required.request.path.startsWith('/f/') || required.request.path === '/c' || required.request.path === '/web-events.js' || required.request.path.startsWith('/consent') || required.request.path.startsWith('/hooks/agent-plugins/')) {
+    const probe = localProbe(required);
+    if (probe) return probe;
+    if (isPublicPath(required.request)) {
         const trace = ownerContext({ request: required.request, context: required.context, ids: required.ids });
         return handlePublicRequest({ ...required.publicServices, request: required.request,
             context: { ...trace, principal: { kind: 'service', serviceId: 'public-ingress' } } });
@@ -306,6 +304,19 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
     if (required.request.path.startsWith('/api/agent/v1/model/')) return handleModelRequest({ request: required.request, grants: required.agent.grants, clock: required.clock, observer: required.observer, trace: required.agent.modelTrace, ...required.model });
     if (required.request.path.startsWith('/api/agent/')) return handleOmRequest({ request: required.request, grants: required.agent.grants, callbacks: required.agent.callbacks, clock: required.clock, tools: required.services.tools, ids: required.ids });
     return handleAuthenticatedBootRequest({ ...required, origin });
+}
+
+/** Answers that need no sign-in: whether the server is up and which build it is. */
+function localProbe(required: BootRequestInput): HttpResponse | Promise<HttpResponse> | undefined {
+    if (matchesRoute({ request: required.request, route: 'GET /health' })) {
+        return { status: 200, body: { ok: true, value: { ready: true, mode: 'local' } } };
+    }
+    if (matchesRoute({ request: required.request, route: 'GET /build-identity' })) return serveBuildIdentity(required);
+    return undefined;
+}
+
+function isPublicPath({ path }: Pick<BootRequestInput['request'], 'path'>): boolean {
+    return path.startsWith('/f/') || path === '/c' || path === '/web-events.js' || path.startsWith('/consent') || path.startsWith('/hooks/agent-plugins/');
 }
 
 /** Owner APIs and assets require the same origin-bound authentication before dispatch. */

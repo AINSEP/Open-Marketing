@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { campaignKeySchema, epochSchema, parseBoundary } from '@open-marketing/contracts';
 import type { Outcome, ToolCall } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
-import { useAdChoices } from '../../../shared/integrations/ad-choices.hooks.js';
+import { useAccountLink } from '../../../shared/integrations/account-link.hooks.js';
+import { useAccountCheck, useAdChoices } from '../../../shared/integrations/ad-choices.hooks.js';
 import { connectionFor, useAdConnections, type AdConnections } from '../../../shared/integrations/ad-connections.hooks.js';
 import type { MeasureAccount } from '../../../shared/integrations/default-account.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
@@ -45,9 +46,13 @@ async function trackingCall(required: TrackingProps & { name: 'om_web_events_sni
 
 /** A plugin choice prefills its only account. A typed account is kept; an earlier prefill follows the plugin. */
 export function withPlugin({ key, pluginId, account }: { key: TrackingCampaignKey; pluginId: string; account: MeasureAccount | null }): TrackingCampaignKey {
-  const prefill = (id: string) => account?.pluginId === id ? account.accountId : '';
-  const typed = key.accountId && key.accountId !== prefill(key.pluginId) ? key.accountId : '';
-  return { ...key, pluginId, accountId: typed || prefill(pluginId) };
+  const prefill = ({ id }: { id: string }) => account?.pluginId === id ? account.accountId : '';
+  const typed = key.accountId && key.accountId !== prefill({ id: key.pluginId }) ? key.accountId : '';
+  return { ...key, pluginId, accountId: typed || prefill({ id: pluginId }) };
+}
+
+export function hasLinkedPlugin({ keys }: { keys: readonly TrackingCampaignKey[] }): boolean {
+  return keys.some(key => key.pluginId);
 }
 
 /** Form state and visitor-install text; editing inputs discards previous evidence.
@@ -68,7 +73,9 @@ export function useCampaignChoices({ api, runtime, ads, campaignKey }: { api: Tr
   const connection = connectionId ? { pluginId, connectionId } : null;
   const accounts = useAdChoices({ api, runtime, query: connection && { ...connection, accountId: null, kind: 'account' } });
   const campaigns = useAdChoices({ api, runtime, query: connection && accountId ? { ...connection, accountId, kind: 'campaign' } : null });
-  return { accounts, campaigns };
+  const accountCheck = useAccountCheck({ api, runtime, connection, accounts, accountId });
+  const accountLink = useAccountLink({ api, runtime, connection, accounts, accountCheck, accountId });
+  return { accounts, accountCheck, accountLink, campaigns };
 }
 
 export function useTracking(required: TrackingProps) {

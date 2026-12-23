@@ -47,8 +47,8 @@ describe("closed LinkedIn R1 codecs", () => {
   it("searches targeting without accepting an HTTP destination", () => {
     expect(encode({ input: { kind: "search_targeting", facet: "locations", query: "San & Francisco" } })).toEqual({ ok: true, value: { effect: "read", request: { method: "GET", restliMethod: "FINDER", url: "https://api.linkedin.com/rest/adTargetingEntities?q=typeahead&facet=urn%3Ali%3AadTargetingFacet%3Alocations&query=San%20%26%20Francisco&queryVersion=QUERY_USES_URNS" } } });
   });
-  it("offers the approved sixteen tools, excluding backend delivery, destructive operations and standalone reads", () => {
-    expect(tools.map(tool => tool.name)).toEqual(["list_accounts", "list_campaign_groups", "list_campaigns", "list_creatives", "search_targeting", "create_campaign_group_draft", "create_campaign_paused", "create_creative_paused", "activate", "set_budget", "pause", "report", "list_conversion_rules", "create_conversion_rule", "associate_conversion_rule", "list_lead_forms"]);
+  it("offers the approved sixteen tools and account discovery, excluding backend delivery, destructive operations and standalone reads", () => {
+    expect(tools.map(tool => tool.name)).toEqual(["list_accounts", "list_campaign_groups", "list_campaigns", "list_creatives", "search_targeting", "create_campaign_group_draft", "create_campaign_paused", "create_creative_paused", "activate", "set_budget", "pause", "report", "list_conversion_rules", "create_conversion_rule", "associate_conversion_rule", "list_lead_forms", "accounts_discover"]);
   });
 });
 

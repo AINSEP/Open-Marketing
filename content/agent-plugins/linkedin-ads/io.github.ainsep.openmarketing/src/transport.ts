@@ -2,6 +2,7 @@ import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/plat
 import { z } from "zod";
 import { callContextSchema, digestSchema, effectEnvelopeSchema, epochSchema, idSchema, parseBoundary, parseExactIntegerJson, pluginConfigurationSchema, scopeSchema } from "@open-marketing/contracts";
 import type { AppError, CallOptions, EffectEnvelope, Outcome, PluginCapabilityDependencies, PluginToolsFactory } from "@open-marketing/contracts";
+import { discoverAccounts } from "./account-discovery.js";
 import { encodeLinkedInCommand, invocationSchema, linkedInDigest, parseTool, vendorIdSchema } from "./commands.js";
 import type { LinkedInCommand } from "./commands.js";
 import type { LinkedInAdsAdapter, LinkedInConfiguration, LinkedInDependencies, LinkedInInvocation, LinkedInResult, LinkedInWireRequest } from "./ports.js";
@@ -364,6 +365,7 @@ export async function readAccountCurrency(required: Pick<LinkedInDependencies, "
 export function createTools(required: PluginCapabilityDependencies): ReturnType<PluginToolsFactory> {
   return { async invoke(call, optional) {
     try {
+      if (call.name === "accounts_discover") return await discoverAccounts({ dependencies: required, call }, optional);
       const command = parseTool({ name: call.name, input: call.input });
       if (!command.ok) return command;
       const configuration = pluginConfigurationSchema.extend({ accountId: vendorIdSchema }).safeParse(required.configuration);

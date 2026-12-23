@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { pdfUiSlots } from '../src/pages/office/ui/PdfUiSlots.js';
 
-const scope = { root: { ownerDocument: { documentElement: { lang: 'en' } } }, t: (key: string) => key };
+const scope = { root: { ownerDocument: { documentElement: { lang: 'en' } } }, t: String };
 
 it('draws the PDF page title without repeating what the drop area says', () => {
     const { PageHeading } = pdfUiSlots(scope as unknown as Parameters<typeof pdfUiSlots>[0]);

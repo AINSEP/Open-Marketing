@@ -1,6 +1,7 @@
 /** Where a segment is sent: connection, account and audience, chosen by name. The only bound account is prefilled. */
 import { useState } from 'react';
-import { useAdChoices } from '../../../shared/integrations/ad-choices.hooks.js';
+import { useAccountLink } from '../../../shared/integrations/account-link.hooks.js';
+import { useAccountCheck, useAdChoices } from '../../../shared/integrations/ad-choices.hooks.js';
 import { useAdConnections, type AdConnection } from '../../../shared/integrations/ad-connections.hooks.js';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 
@@ -14,6 +15,8 @@ export function useSendTarget(required: { api: StudioApiPort; runtime: StudioRun
   const [audienceId, setAudience] = useState('');
   const connection = target && { pluginId: target.pluginId, connectionId: target.connectionId };
   const accounts = useAdChoices({ ...required, query: connection && { ...connection, accountId: null, kind: 'account' } });
+  const accountCheck = useAccountCheck({ ...required, connection, accounts, accountId });
+  const accountLink = useAccountLink({ ...required, connection, accounts, accountCheck, accountId });
   const audiences = useAdChoices({ ...required, query: connection && accountId ? { ...connection, accountId, kind: 'audience' } : null });
   function chooseConnection({ value }: { value: string }) {
     const next = ads.connections.find(row => row.connectionId === value);
@@ -26,6 +29,6 @@ export function useSendTarget(required: { api: StudioApiPort; runtime: StudioRun
     if (accountId && value !== accountId) setAudience('');
   }
   const changeAudience = ({ value }: { value: string }) => setAudience(value);
-  return { ...ads, target, accountId, accountName: known && known.accountId === accountId ? known.label : '', accounts, audienceId, audiences,
+  return { ...ads, target, accountId, accountName: known && known.accountId === accountId ? known.label : '', accounts, accountCheck, accountLink, audienceId, audiences,
     chooseConnection, changeAccount, changeAudience };
 }

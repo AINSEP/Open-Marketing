@@ -7,7 +7,7 @@ import { dialogs, notAutomated, shardOf, units } from './plan.mjs';
 import { photographDialog, photographScreen } from './screen.mjs';
 import { openSession } from './session.mjs';
 
-const reason = error => String(error?.message ?? error).split('\n')[0].slice(0, 300);
+const reason = ({ error }) => String(error?.message ?? error).split('\n')[0].slice(0, 300);
 
 function notSeen({ unit, view = {}, why }) {
   return { screen: unit.screen, state: unit.state, ...view, status: 'not seen', reason: why };
@@ -15,23 +15,25 @@ function notSeen({ unit, view = {}, why }) {
 
 async function photograph({ session, unit, view, out }) {
   if (unit.id && !session.ids[unit.id]) return notSeen({ unit, view, why: 'No seeded ' + unit.id + ' record' });
-  const target = unit.id ? { ...unit, hash: unit.hash(session.ids[unit.id]) } : unit;
+  const target = unit.id ? { ...unit, hash: unit.hash({ value: session.ids[unit.id] }) } : unit;
   const take = unit.dialog ? photographDialog : photographScreen;
   try {
     const result = await take({ session, unit: target, view, out });
     return { screen: unit.screen, state: unit.state, ...view, status: 'photographed', ...result };
   } catch (error) {
     session.look = undefined;
-    return notSeen({ unit, view, why: reason(error) });
+    return notSeen({ unit, view, why: reason({ error }) });
   }
 }
 
-/** One app per data state; "empty" never seeds. */
+/** One app per data state; "empty" never seeds.
+ * @param {{ state: string, list: Array<{ screen: string, state: string, views: object[] }>, out: string,
+ *   rows: object[], cannot: string[] }} required */
 async function runState({ state, list, out, rows, cannot }) {
   let session;
   try { session = await openSession({ seeded: state !== 'empty' }); }
   catch (error) {
-    rows.push(...list.flatMap(unit => unit.views.map(view => notSeen({ unit, view, why: 'App did not start: ' + reason(error) }))));
+    rows.push(...list.flatMap(unit => unit.views.map(view => notSeen({ unit, view, why: 'App did not start: ' + reason({ error }) }))));
     return;
   }
   cannot.push(...session.cannot);

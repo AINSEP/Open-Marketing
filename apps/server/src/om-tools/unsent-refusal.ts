@@ -1,4 +1,5 @@
-import type { Outcome } from '@open-marketing/contracts';
+import { toolFailureDetailSchema, unsentRequestDetail } from '@open-marketing/contracts';
+import type { CallContext, Outcome } from '@open-marketing/contracts';
 
 const unsentRefusals = new WeakSet<object>();
 
@@ -16,4 +17,27 @@ export function unsentRefusal<T>({ result }: { result: Outcome<T> }): Outcome<T>
 
 export function isUnsentRefusal({ result }: { result: Outcome<unknown> }): boolean {
     return unsentRefusals.has(result);
+}
+
+type Failure = Extract<Outcome<unknown>, { ok: false }>;
+
+/** A write stopped before any job exists for its operation: reported as failed with the reason, so it can be
+ * fixed and sent again. A timeout or cancelled call stays unmarked, as does an operation that already has a
+ * job (it may have reached the platform, whatever a repeat call finds).
+ * @example return refusedBeforeJob({ result, history: jobs.history }, { context, operationId });
+ * @complexity One scoped job lookup.
+ */
+export async function refusedBeforeJob({ result, history }: { result: Failure; history(input: { context: CallContext; operationId: string }): Promise<Outcome<unknown>> },
+    { context, operationId }: { context: CallContext; operationId?: string }): Promise<Outcome<never>> {
+    const { error } = result;
+    if (!isUnsentRefusal({ result }) && (error.code === 'unavailable' || error.code === 'cancelled')) return result;
+    if (operationId) {
+        const job = await history({ context, operationId });
+        // Only "no such job in this scope" proves there was no earlier dispatch.
+        if (job.ok || job.error.code !== 'forbidden') return result;
+    }
+    // A message already written for the person is kept as it is.
+    const message = toolFailureDetailSchema.safeParse(error.message).success ? error.message
+        : `${unsentRequestDetail} ${error.message}`.replace(/\s+/g, ' ').trim().slice(0, 1000);
+    return unsentRefusal({ result: { ok: false, error: { ...error, message } } });
 }

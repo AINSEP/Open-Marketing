@@ -10,7 +10,7 @@ type Input = Parameters<CliTurnRunner['run']>[0];
 type Evidence = ReturnType<typeof nativeAttemptEvidence>;
 type Identity = Pick<CliSession, 'sessionKey' | 'systemDigest' | 'screenDigest'>;
 export type CliProgress = 'bridge_ready' | 'bridge_failed' | 'bridge_closed' | 'tool_started' | 'tool_completed'
- | 'child_spawned' | 'child_error' | 'child_exited' | 'lifecycle_terminal' | 'lifecycle_interrupted';
+ | 'child_spawned' | 'child_error' | 'child_exited' | 'lifecycle_terminal' | 'lifecycle_interrupted' | 'cancel_failed' | 'finish_failed';
 type Attempt = { input: Input; runId: string; resume?: CliSession; lifecycle: RunLifecycle;
  trace(required: { outcome: CliProgress }): void;
  exactSecrets: readonly (string | undefined)[];
@@ -58,7 +58,7 @@ function attemptControl(required: Attempt) {
  const signal = AbortSignal.any([input.signal, lifetime.signal]);
  let cancellation: Promise<unknown> | undefined;
  const cancel = ({ reason }: { reason: string }) => cancellation ??= Promise.resolve()
-  .then(() => lifecycle.cancel({ runId, reason })).catch(() => {});
+  .then(() => lifecycle.cancel({ runId, reason })).catch(() => { required.trace({ outcome: 'cancel_failed' }); });
  const interrupt = () => { void cancel({ reason: 'OM run interrupted' }); };
  let failure: Failure | undefined;
  const remember: Failed = ({ category, detail }) => {
@@ -128,7 +128,8 @@ export async function executeNativeAttempt(required: Attempt): Promise<Result> {
  } catch (error) {
   required.trace({ outcome: 'lifecycle_interrupted' });
   await control.cancel({ reason: 'OM run failed' });
-  await lifecycle.finish({ runId, status: input.signal.aborted ? 'cancelled' : 'failed', code: null, signal: null, resumable: false }).catch(() => {});
+  await lifecycle.finish({ runId, status: input.signal.aborted ? 'cancelled' : 'failed', code: null, signal: null, resumable: false })
+   .catch(() => { required.trace({ outcome: 'finish_failed' }); });
   throw attemptFailure({ attempt: required, failure: control.failure(), error });
  } finally {
   control.close(); input.signal.removeEventListener('abort', control.interrupt); subscription?.unsubscribe();

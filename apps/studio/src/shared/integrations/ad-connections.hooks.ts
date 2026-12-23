@@ -50,8 +50,9 @@ async function readAdConnections({ api, runtime, signal }: Scope & { signal: Abo
 const pending: AdConnections = { loading: true, failed: false, connections: [], account: null };
 
 /** @example const ads = useAdConnections({ api, runtime }) */
-export function useAdConnections({ api, runtime }: Scope): AdConnections {
+export function useAdConnections({ api, runtime }: Scope): AdConnections & { retry(): void } {
   const [state, setState] = useState<AdConnections>(pending);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = runtime.abort();
     setState(pending);
@@ -59,8 +60,8 @@ export function useAdConnections({ api, runtime }: Scope): AdConnections {
       .catch(() => ({ loading: false, failed: true, connections: [], account: null }))
       .then(next => { if (!controller.signal.aborted) setState(next); });
     return () => controller.abort();
-  }, [api, runtime]);
-  return state;
+  }, [api, runtime, attempt]);
+  return { ...state, retry: () => setAttempt(current => current + 1) };
 }
 
 /** The saved connection to read one plugin's lists with; none when the choice would be a guess. */

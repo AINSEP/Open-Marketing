@@ -434,7 +434,7 @@ export function createLocalAgent(required: {
             if (required.persistence) {
                 const { frontendSessionId, frontendBindToken, watch, screen, replyLength } = options;
                 const excludedAgentPluginIds = options.excludedAgentPluginIds?.slice();
-                return required.persistence.start({ context, prompt, conversationId: options.conversationId, attachments: options.attachments,
+                return required.persistence.start({ context, prompt, typed: options.typed, conversationId: options.conversationId, attachments: options.attachments,
                     launch: input => begin({ ...input, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds, watch, screen, replyLength }) });
             }
             if (options.attachments?.length) return failure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send attachments.' });

@@ -5,7 +5,7 @@ import { idSchema } from '@open-marketing/contracts';
 const frame = z.object({
     service: z.literal('om-agent'), operation: z.literal('agent.cli.progress'), runId: idSchema,
     outcome: z.enum(['bridge_ready', 'bridge_failed', 'bridge_closed', 'tool_started', 'tool_completed',
-        'child_spawned', 'child_error', 'child_exited', 'lifecycle_terminal', 'lifecycle_interrupted']),
+        'child_spawned', 'child_error', 'child_exited', 'lifecycle_terminal', 'lifecycle_interrupted', 'cancel_failed', 'finish_failed']),
 });
 export type CliDiagnostic = Pick<z.infer<typeof frame>, 'runId' | 'outcome'>;
 const maxLine = 2048;

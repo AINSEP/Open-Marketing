@@ -33,7 +33,7 @@ type Receipt = Awaited<ReturnType<OwnerRunPort['start']>>;
 type LaunchInput = { runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number };
 /** Extends the existing process controller; scope, grants and revocation stay with OM. */
 export interface AssistantRuns {
- start(required: { context: CallContext; prompt: string; attachments?: ChatAttachmentRef[]; conversationId?: string; launch(required: LaunchInput): Promise<Receipt> }): Promise<Receipt>;
+ start(required: { context: CallContext; prompt: string; typed?: string; attachments?: ChatAttachmentRef[]; conversationId?: string; launch(required: LaunchInput): Promise<Receipt> }): Promise<Receipt>;
  record(required: { context: CallContext; event: RunEvent }): Promise<Outcome<void>>;
  events(required: { context: CallContext; runId: string; after: number }): ReturnType<OwnerRunPort['events']>;
  context(required: { grant: RunGrantMetadata }): Promise<Outcome<AssistantContext | { mode: 'local-sandbox' }>>;
@@ -131,7 +131,7 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { l
  };
 }
 
-const localImportTurn = z.object({ userMessage: z.object({ role: z.literal('user'), content: z.string().max(65536) }) });
+const localImportTurn = z.object({ userMessage: z.object({ role: z.literal('user'), content: z.string().max(65536) }), prompt: z.string().max(65536).optional() });
 
 /** A path outside the runtime workspace must come from the accepted user turn. */
 async function localImportScope(input: { context: CallContext; deps: Dependencies }) {
@@ -142,7 +142,7 @@ async function localImportScope(input: { context: CallContext; deps: Dependencie
  const accepted = await input.deps.durable.find({ runId: principal.runId, principalId: scope.ownerId }, {});
  if (!accepted || accepted.conversationId !== row.conversation_id || accepted.workspaceId !== scope.workspaceId) return;
  const turn = localImportTurn.parse(JSON.parse(accepted.request.contextRef));
- return { conversationId: row.conversation_id, prompt: turn.userMessage.content };
+ return { conversationId: row.conversation_id, prompt: turn.prompt ?? turn.userMessage.content };
 }
 
 /** File receipts frozen into the authenticated current turn. Owners use scoped storage and have none here. */
@@ -216,10 +216,16 @@ async function prepareRun(required: { deps: Dependencies; context: CallContext; 
    const workspaceTime = deps.workspaceClock && readWorkspaceTime(deps.workspaceClock);
    return { ok: true, value: { conversationId, modelContext: { ...contextResult.value, ...(workspaceTime ? { workspaceTime } : {}) } } };
 }
+/** The chat saves only the person's words; the composed prompt stays with the request for this turn's checks. */
+function acceptedContext(required: { deps: Dependencies; prompt: string; typed?: string; messageId: string; modelContext: AssistantContext }): string {
+ const { prompt, typed } = required;
+ const userMessage = { id: required.messageId, role: 'user', content: typed ?? prompt, attachments: required.modelContext.attachments, createdAt: required.deps.clock.now({}) };
+ return JSON.stringify({ userMessage, ...(typed ? { prompt } : {}) });
+}
 /** Acceptance and OM cursor metadata share one kernel transaction. The Jini launch callback only
  * records dispatch identity here; effects run after this function commits.
  */
-async function acceptRun(required: { deps: Dependencies; context: CallContext; prompt: string; conversationId: string; modelContext: AssistantContext }): Promise<LaunchInput> {
+async function acceptRun(required: { deps: Dependencies; context: CallContext; prompt: string; typed?: string; conversationId: string; modelContext: AssistantContext }): Promise<LaunchInput> {
  const { deps, context, prompt, conversationId, modelContext } = required;
    const runId = deps.ids.next({});
    // Keep the server-minted identity unique. The Studio trace only makes this turn findable in history.
@@ -244,7 +250,7 @@ async function acceptRun(required: { deps: Dependencies; context: CallContext; p
     .where('kind', '=', 'media').where('record_key', 'in', refs.map(ref => ref.path))
     .where(sql`json_extract(payload,'$.chatBatch')`, 'is not', null).execute());
    await acceptance.accept({ principalId: context.scope.ownerId, workspaceId: context.scope.workspaceId, conversationId,
-    messageId: deps.ids.next({}), request: { agentId: 'om', contextRef: JSON.stringify({ userMessage: { id: userMessageId, role: 'user', content: prompt, attachments: modelContext.attachments, createdAt: deps.clock.now({}) } }) } });
+    messageId: deps.ids.next({}), request: { agentId: 'om', contextRef: acceptedContext({ ...required, messageId: userMessageId }) } });
    if (!dispatch) throw new Error('Run metadata acceptance failed');
    });
    return dispatch!;
@@ -264,7 +270,7 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
  if (!accepted.ok) return accepted;
  const dispatch = accepted.value;
  const receipt = await required.launch(dispatch);
- void nameAcceptedConversation({ ...required, conversationId: dispatch.conversationId }).catch(() => required.deps.observer.observe({
+ void nameAcceptedConversation({ ...required, prompt: required.typed ?? required.prompt, conversationId: dispatch.conversationId }).catch(() => required.deps.observer.observe({
   operation: 'conversations.name', outcome: 'failed', correlationId: required.context.correlationId, traceId: required.context.traceId, runId: dispatch.runId }));
  if (receipt.ok) return receipt;
  const detail = redactFailureText({ text: receipt.error.message, exactSecrets: required.deps.exactSecrets });

@@ -44,15 +44,15 @@ describe('trusted migration scripts and catalogue', () => {
     ])('opens a database recorded from %s files with either checkout, without rewriting it', async (_label, recorded, current) => {
         const database = new Database(':memory:');
         const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
-        const text = (newline: string) => ['-- feature migration', 'CREATE TABLE items (id TEXT);', ''].join(newline);
-        const migration = (sql: string) => ({ version: 1, name: 'first', sql });
-        const checksum = createHash('sha256').update(text(recorded)).digest('hex');
+        const text = ({ newline }: { newline: string }) => ['-- feature migration', 'CREATE TABLE items (id TEXT);', ''].join(newline);
+        const migration = ({ sql }: { sql: string }) => ({ version: 1, name: 'first', sql });
+        const checksum = createHash('sha256').update(text({ newline: recorded })).digest('hex');
         try {
-            await runMigrations({ pool, migrations: [migration(text(recorded))] });
+            await runMigrations({ pool, migrations: [migration({ sql: text({ newline: recorded }) })] });
             database.prepare('UPDATE om_schema_migrations SET checksum = ?').run(checksum);
-            expect(await runMigrations({ pool, migrations: [migration(text(current))] })).toEqual({ appliedVersions: [] });
+            expect(await runMigrations({ pool, migrations: [migration({ sql: text({ newline: current }) })] })).toEqual({ appliedVersions: [] });
             expect(database.prepare('SELECT checksum FROM om_schema_migrations').all()).toEqual([{ checksum }]);
-            await expect(runMigrations({ pool, migrations: [migration(text(current) + '-- drift')] })).rejects.toMatchObject({ cause: { code: 'migration_drift' } });
+            await expect(runMigrations({ pool, migrations: [migration({ sql: text({ newline: current }) + '-- drift' })] })).rejects.toMatchObject({ cause: { code: 'migration_drift' } });
         } finally { database.close(); }
     });
     it('rolls back statements and ledger after a failure within one script', async () => {

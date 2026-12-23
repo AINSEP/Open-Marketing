@@ -1,8 +1,10 @@
-import { useT } from '@jini-ai/ui';
+import { useT, useI18n } from '@jini-ai/ui';
+import { formatDate } from '../../../shared/ui/format-date.js';
 import { Select } from '@jini-ai/ui-kit/react';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import { ShareExpiryControls } from '@jini-ai/devops/react/site-share-expiry';
 import { useMediaShare, useShareRecord, shareExpiryChoices, shareExpiryCopy, type ShareDialogInput, type ShareRecord, recordedUrl } from './media-share.hooks.js';
+import { DialogClose } from '../../../shared/ui/index.js';
 import { ShareConnection } from './ShareConnection.js';
 
 export function MediaShareDialog(input: ShareDialogInput) {
@@ -22,15 +24,25 @@ export function MediaShareDialog(input: ShareDialogInput) {
             onValueChange={state.choose} disabled={state.busy} options={choices.map(providerOption)} />}
         {input.item.active && !state.provider && destination && <ShareConnection key={destination.id} {...input} provider={destination} onConnected={state.connectedAccount} />}
         {input.item.active && state.provider && !state.existing && <ShareCreate state={state} />}
-        {emptyShare({ active: input.item.active, state }) && <p role="status">{t('Unavailable')}</p>}
+        {emptyShare({ active: input.item.active, state }) && <EmptyShare active={input.item.active} close={input.close} />}
         {state.busy && <p role="status">{t('Loading…')}</p>}
         </div>
-        <button type="button" onClick={input.close}>{t('Close')}</button>
+        <DialogClose onClose={input.close} />
     </dialog>;
 }
 
 function emptyShare({ active, state }: { active: boolean; state: ReturnType<typeof useMediaShare> }) {
     return !state.busy && state.status && (active ? !state.destination : !state.status.shares.length);
+}
+
+/** Says why there is nothing to do here, and where to go when a sharing service is what is missing. */
+function EmptyShare({ active, close }: { active: boolean; close(): void }) {
+    const t = useT();
+    if (!active) return <p role="status">{t('There are no share links for this file.')}</p>;
+    return <div role="status">
+        <p>{t('No sharing service is available yet. Turn one on in Agent Plugins, then open Share again.')}</p>
+        <a href="#/addons/agent-plugins" onClick={close}>{t('Agent Plugins')}</a>
+    </div>;
 }
 
 function ShareCreate({ state }: { state: ReturnType<typeof useMediaShare> }) {
@@ -51,9 +63,9 @@ function renderRecord({ labels, ...input }: Omit<RecordProps, 'share' | 'label'>
 }
 
 function MediaShareRecord(input: { share: ShareRecord; label: string; busy: boolean; now: number; revoke(input: { provider: string }): Promise<void> }) {
-    const t = useT();
+    const { t, locale } = useI18n();
     const state = useShareRecord(input);
-    const expiry = input.share.expiresAt === undefined ? undefined : new Date(input.share.expiresAt).toLocaleDateString();
+    const expiry = input.share.expiresAt === undefined ? undefined : formatDate({ value: new Date(input.share.expiresAt).getTime(), locale });
     return <section className="media-share-record" aria-label={input.label}>
         <strong>{input.label}</strong>
         {state.expired && <p>{t('Link expired')}</p>}

@@ -372,7 +372,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 parse: value => parseBoundary({ schema: z.strictObject({ rolledBack: z.literal(true) }), input: value.input }) }),
         },
         async start(input) {
-            const parsed = assistantRunRequestSchema.safeParse({ prompt: input.message.text, attachments: input.attachments, conversationId: input.conversationId, frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, watch: input.watch, screen: input.screen, replyLength: input.replyLength });
+            const parsed = assistantRunRequestSchema.safeParse({ prompt: input.message.text, typed: input.typed, attachments: input.attachments, conversationId: input.conversationId, frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, watch: input.watch, screen: input.screen, replyLength: input.replyLength });
             if (!parsed.success) return failure({ code: 'invalid_input', message: assistantRunRequestError({ error: parsed.error }) });
             const trace = { correlationId: 'om-chat-send-' + input.message.id, traceId: input.trace?.traceId ?? required.runtime.ids.next({}) };
             return request({ dependencies: required, origin, path: '/api/runs', method: 'POST', body: parsed.data, signal: input.signal, trace,

@@ -9,6 +9,7 @@ import { cursor, encodeCommand, invocationSchema, vendorId } from "./commands.js
 import { failure } from "./ports.js";
 import type { PinterestAdsAdapter, PinterestDependencies, PinterestInvocation, PinterestResult, PinterestWireRequest, PinterestWriteRequest } from "./ports.js";
 import { decodeReport } from "./reporting.js";
+import { campaignChoices, campaignChoicesRequest } from "./ad-choices.js";
 
 /** Shared binding schema for reads and internal server jobs; parsing performs no effects. */
 export const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountId: vendorId.nullable(), currency: z.string().regex(/^[A-Z]{3}$/).nullable(), apiVersion: z.literal("v5"), pluginDigest: digestSchema, bindingId: idSchema });
@@ -234,6 +235,16 @@ function prepareCapability(required: { dependencies: CapabilityDependencies; inp
   return { ok: true, value: parsed.data };
 }
 
+/** Audience names are not offered: campaigns only. One guarded read, no paging. */
+async function adChoices(required: { dependencies: CapabilityDependencies; input: Parameters<PluginCapability<"ad.choices.list.v1">>[0] }, optional?: CallOptions) {
+  const checked = prepareCapability(required, optional);
+  if (!checked.ok) return checked;
+  if (required.input.input.kind !== "campaign") return failure({ code: "not_implemented" });
+  const request = campaignChoicesRequest({ accountId: checked.value.connection.accountId });
+  const response = await requestCapability({ dependencies: required.dependencies, context: checked.value.context, request }, optional);
+  return response.ok ? campaignChoices({ body: response.value }) : response;
+}
+
 /** Account DAY analytics default to UTC for every account; local-time beta is not selected.
  * @example capabilities["report.metrics.v1"]({ context, connection, input: { grain: "account", days } })
  * @complexity Two <=15s/1MiB guarded reads; O(r) time/space, r<=5,000. No retries. */
@@ -307,6 +318,10 @@ async function readAccount(required: { dependencies: CapabilityDependencies; con
 export const createCapabilities: PluginCapabilitiesFactory = required => {
   const configuration = pluginConfigurationSchema.extend({ accountId: vendorId }).safeParse(required.configuration);
   return {
+    "ad.choices.list.v1": async (input, options) => {
+      if (!configuration.success) return failure({ code: "invalid_input" });
+      return adChoices({ dependencies: { ...required, configuration: configuration.data }, input }, options).catch(() => failure({ code: options?.signal?.aborted ? "cancelled" : "unavailable" }));
+    },
     "report.metrics.v1": async (input, options) => {
       if (!configuration.success) return failure({ code: "invalid_input" });
       return reportMetrics({ dependencies: { ...required, configuration: configuration.data }, input }, options).catch(() => failure({ code: options?.signal?.aborted ? "cancelled" : "unavailable" }));

@@ -1,5 +1,5 @@
 import { useI18n } from '@jini-ai/ui';
-import { argumentLabel, argumentRows, isRecord, moneyValue, rowsOf, type ArgumentRow } from '../model/argument-rows.js';
+import { argumentLabel, argumentRows, asRecord, itemEntries, moneyValue, rowsOf, type ArgumentRow } from '../model/argument-rows.js';
 import { summaryMoney } from '../model/rules.js';
 import { useApprovalText } from '../model/approval-text.js';
 
@@ -21,7 +21,7 @@ function renderRow(row: ArgumentRow) {
   return <div key={row.key}><dt>{row.label}</dt><dd><Value value={row.value} /></dd></div>;
 }
 
-function renderItem(value: unknown, index: number) {
+function renderItem({ value, index }: { value: unknown; index: number }) {
   return <li key={index}><Value value={value} /></li>;
 }
 
@@ -31,7 +31,8 @@ function Value({ value }: { value: unknown }) {
   if (typeof value === 'boolean') return t(value ? 'True' : 'False');
   if (typeof value === 'string') return <Text text={value} />;
   if (Array.isArray(value)) return <Items items={value} />;
-  return isRecord(value) ? <Fields value={value} /> : String(value);
+  const record = asRecord({ value });
+  return record ? <Fields value={record} /> : String(value);
 }
 
 function Fields({ value }: { value: Record<string, unknown> }) {
@@ -52,7 +53,7 @@ function Items({ items }: { items: readonly unknown[] }) {
   const { locale } = useI18n();
   const t = useApprovalText();
   if (!items.length) return t('None');
-  const list = <ol>{items.map(renderItem)}</ol>;
+  const list = <ol>{itemEntries({ items }).map(renderItem)}</ol>;
   if (items.length <= longList) return list;
   return <details><summary>{t('Count: {count}', { count: new Intl.NumberFormat(locale).format(items.length) })}</summary>{list}</details>;
 }

@@ -156,7 +156,7 @@ export interface StudioApiPort {
     restore(required: { id: string }): Promise<Outcome<MediaItem>>;
     purge(required: { id: string }): Promise<Outcome<{ purged: true }>>;
   };
-  start(required: { message: ChatMessage; attachments?: ChatAttachmentRef[]; signal: AbortSignal; trace?: StudioTrace; conversationId?: string; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen; replyLength?: AssistantRunRequest['replyLength'] }): Promise<StudioStartResult>;
+  start(required: { message: ChatMessage; typed?: string; attachments?: ChatAttachmentRef[]; signal: AbortSignal; trace?: StudioTrace; conversationId?: string; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen; replyLength?: AssistantRunRequest['replyLength'] }): Promise<StudioStartResult>;
   /** Validated cursor scan of the existing endpoint; no run is started. */
   runStatus?(required: { runId: string; after?: number; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ runId: string; status: 'running' | 'completed' | 'cancelled' | 'interrupted'; usage?: import('@open-marketing/contracts').AssistantUsage }>>;
   events(required: { runId: string; after: number; signal: AbortSignal; trace?: StudioTrace }): AsyncIterable<RunEventDelivery>;

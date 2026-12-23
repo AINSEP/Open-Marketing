@@ -58,7 +58,6 @@ function AllowanceSettings(props: { readonly model: CampaignSafetyModel; readonl
   const t = useT();
   return <>
     <div className="section-heading"><h2>{t('Daily allowances')}</h2></div>
-    <p className="muted domain-note">{t('Amounts, usage, reservations and revisions are supplied by the API.')}</p>
     {allowanceEntries({ items: props.model.allowances, actions: props.actions }).map(renderAllowance)}
     {props.model.allowances.length === 0 && <p>{t('Your daily allowances and usage will appear here. Ask the assistant to review your settings.')}</p>}
     <p className="domain-note">{t('Neither allowance grants ad-spend authority. Every ad-spend call requires its own exact approval.')}</p>

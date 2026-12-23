@@ -148,6 +148,36 @@ it('binds a discovered account from an authenticated agent run without a card', 
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
+it('saves the discovered manager account on the link and never one the caller sends', async () => {
+    const f = fixture({});
+    const context = { ...agent, scope: { ...agent.scope, workspaceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } };
+    const ownerContext = { ...owner, scope: context.scope };
+    const repo = { ...createMemoryWorkspaceRepo({ workspaces: [context.scope], connections: [{ scope: context.scope, connectionId: 'connection' }] }),
+        rememberConnection: vi.fn(async () => {}) };
+    let listed: { accountId: string; loginAccountId?: string }[] = [{ accountId: '123', loginAccountId: '999' }, { accountId: '456' }];
+    const discovery: OmToolDefinition = { ...f.definition, name: 'vendor_fixture_ads_accounts_discover', connectionOnly: true,
+        effects: ['read'], policy: 'read', invoke: async () => ({ ok: true, value: { accounts: listed, hasMore: false } }) };
+    const bind = bindAccountTool({ ...f, context, repo, plugins: { async definitions() { return { ok: true, value: [discovery] }; } } });
+    const tools = createOmTools({ ...f, confirmations: f.services.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), async definitions() { return { ok: true, value: [bind] }; } });
+    const link = ({ accountId, operationId }: { accountId: string; operationId: string }) => tools.dispatch({ context,
+        call: { name: bind.name, operationId, input: { pluginId: 'fixture-ads', connectionId: 'connection', accountId } } });
+    const stored = async ({ accountId }: { accountId: string }) =>
+        value({ result: await repo.find({ context: ownerContext, pluginId: 'fixture-ads', externalAccountId: accountId }) });
+    try {
+        await link({ accountId: '123', operationId: 'client' });
+        await link({ accountId: '456', operationId: 'direct' });
+        expect(await stored({ accountId: '123' })).toMatchObject({ loginAccountId: '999' });
+        expect(await stored({ accountId: '456' })).not.toHaveProperty('loginAccountId');
+        expect(bind.parse({ input: { pluginId: 'fixture-ads', connectionId: 'connection', accountId: '456', loginAccountId: '999' } }).ok).toBe(false);
+        const first = (await stored({ accountId: '123' }))!.id;
+        listed = [{ accountId: '123' }];
+        await link({ accountId: '123', operationId: 'now-direct' });
+        expect(await stored({ accountId: '123' })).toMatchObject({ id: first });
+        expect(await stored({ accountId: '123' })).not.toHaveProperty('loginAccountId');
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
 it('shows an exact deletion card before a public share permission is removed', async () => {
     const f = fixture({});
     const revoke = vi.fn<NonNullable<OmFeatureServices['mediaSharing']>['revoke']>().mockResolvedValue({ ok: true, value: { revoked: true } });
@@ -670,6 +700,16 @@ it('serializes simultaneous duplicate identities and rejects cross-run/scope rea
     expect(await f.tools.operation({ context: foreign, operationId: f.call.operationId })).toMatchObject({ ok: false });
     expect((await f.answer({ context: foreign })).status).toBeGreaterThanOrEqual(400);
     expect(f.effects).toEqual([]); await f.tools.dispose({});
+});
+
+it('marks the card of an action that cannot be taken back, and not the card of a plain save', async () => {
+    for (const [effect, irreversible] of [['post', true], ['send', true], ['destructive', true], ['write', undefined]] as const) {
+        const f = fixture({}); f.definition.effects = [effect]; f.definition.delegatedOwnerApproval = true;
+        value({ result: await f.tools.dispatch({ context: agent, call: f.call }) });
+        const card = value({ result: await f.tools.card({ context: agent, operationId: f.call.operationId }) })!;
+        expect(card.irreversible).toBe(irreversible);
+        await f.tools.dispose({});
+    }
 });
 
 it('cancellation and expiry void cards before a late owner answer can execute', async () => {

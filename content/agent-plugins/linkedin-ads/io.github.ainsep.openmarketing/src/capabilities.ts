@@ -4,10 +4,11 @@ import { z } from "zod";
 import { callContextSchema, capabilityCatalog, campaignStatusOutputSchema, epochSchema, idSchema, metricBatchSchema, metricMappingSchema, pluginConfigurationSchema, serviceContextSchema, decimalToMicros } from "@open-marketing/contracts";
 import type { CallOptions, CapabilityOutput, CampaignStatusOutput, MetricBatch, Outcome, PluginCapability, ReportMetricsInput, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { failure, linkedInApiVersion, readAccountCurrency, oversizedBody, requestLinkedIn, resolveCredential } from "./transport.js";
+import { campaignChoices, campaignChoicesRequest } from "./ad-choices.js";
 import { pauseRequest, stopArgumentsDigest, vendorIdSchema } from "./commands.js";
 import type { LinkedInWireRequest } from "./ports.js";
 
-type Id = "report.metrics.v1" | "campaign.status.v1" | "campaign.halt-stop.v1";
+type Id = "report.metrics.v1" | "campaign.status.v1" | "campaign.halt-stop.v1" | "ad.choices.list.v1";
 type Call<K extends Id = Id> = Parameters<PluginCapability<K>>[0];
 const vendorId = z.string().regex(/^[1-9]\d{0,18}$/);
 const configurationSchema = pluginConfigurationSchema.extend({ accountId: vendorId });
@@ -34,7 +35,7 @@ const campaign = z.object({ id: vendorId, account: z.string(), status: idSchema,
  * @complexity O(b+n) time/space, b<=1MiB and n<=5,000; at most 32 reads under a 25s pre-issue budget and caller deadline, no retries. */
 export function createCapabilities(required: PluginCapabilityDependencies) {
   const dependencies = { ...required, configuration: required.configuration };
-  return { "report.metrics.v1": (call: Call<"report.metrics.v1">, options?: CallOptions) => invoke({ dependencies, call, id: "report.metrics.v1" }, options), "campaign.status.v1": (call: Call<"campaign.status.v1">, options?: CallOptions) => invoke({ dependencies, call, id: "campaign.status.v1" }, options), "campaign.halt-stop.v1": (call: Call<"campaign.halt-stop.v1">, options?: CallOptions) => invoke({ dependencies, call, id: "campaign.halt-stop.v1" }, options) };
+  return { "ad.choices.list.v1": (call: Call<"ad.choices.list.v1">, options?: CallOptions) => invoke({ dependencies, call, id: "ad.choices.list.v1" }, options), "report.metrics.v1": (call: Call<"report.metrics.v1">, options?: CallOptions) => invoke({ dependencies, call, id: "report.metrics.v1" }, options), "campaign.status.v1": (call: Call<"campaign.status.v1">, options?: CallOptions) => invoke({ dependencies, call, id: "campaign.status.v1" }, options), "campaign.halt-stop.v1": (call: Call<"campaign.halt-stop.v1">, options?: CallOptions) => invoke({ dependencies, call, id: "campaign.halt-stop.v1" }, options) };
 }
 /** Parse closed canonical inputs and binding before credentials; preserve service identity unchanged. */
 async function invoke<K extends Id>(required: { dependencies: PluginCapabilityDependencies; call: Call<K>; id: K }, optional?: CallOptions): Promise<Outcome<CapabilityOutput<K>>> {
@@ -64,7 +65,14 @@ function prepare(required: { dependencies: PluginCapabilityDependencies; call: C
 async function execute(required: { dependencies: Dependencies; call: Call; id: Id; input: Call["input"] }, optional?: CallOptions): Promise<Outcome<unknown>> {
   if ("action" in required.input) return halt({ ...required, input: required.input }, optional);
   if ("grain" in required.input) return report({ ...required, input: required.input }, optional);
+  if ("kind" in required.input) return choices({ ...required, kind: required.input.kind }, optional);
   return status({ ...required, ids: required.input.vendorCampaignIds }, optional);
+}
+/** Audience names need the matched-audience permission this sign-in does not ask for. */
+async function choices(required: { dependencies: Dependencies; call: Call; id: Id; kind: "campaign" | "audience" }, optional?: CallOptions): Promise<Outcome<unknown>> {
+  if (required.kind !== "campaign") return failure({ code: "not_implemented" });
+  const response = await read({ ...required, request: campaignChoicesRequest({ accountId: required.call.connection.accountId }) }, optional);
+  return response.ok ? campaignChoices({ body: response.value.body }) : response;
 }
 /** Reuse token validation and the bounded LinkedIn edge, with exact source tokens for metric values. */
 async function read(required: { dependencies: Dependencies; call: Call; id: Id; request: LinkedInWireRequest }, optional?: CallOptions): Promise<Outcome<{ response: Response; body: unknown }>> {

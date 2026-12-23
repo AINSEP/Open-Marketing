@@ -24,7 +24,8 @@ export async function applyLook({ session, look }) {
   session.look = look;
 }
 
-/** Studio remembers the dock for the tab, so set that and reload: the toggle can sit under the dock on a phone. */
+/** Studio remembers the dock for the tab, so set that and reload: the toggle can sit under the dock on a phone.
+ * @param {{ page: import('playwright-core').Page, open: boolean }} required */
 async function setDock({ page, open }) {
   if (await page.locator(draft).isVisible() === open) return true;
   await page.evaluate(([key, value]) => sessionStorage.setItem(key, value), [dockKey, String(open)]);
@@ -66,7 +67,8 @@ async function shoot({ page, file, size }) {
   if (tall > 0) await page.setViewportSize(size);
 }
 
-/** Fail or hold every read so the screen's own error or loading state shows. */
+/** Fail or hold every read so the screen's own error or loading state shows.
+ * @param {{ page: import('playwright-core').Page, state: string }} required */
 async function starve({ page, state }) {
   if (state !== 'error' && state !== 'loading') return;
   await page.route('**/api/**', route => {
@@ -77,27 +79,45 @@ async function starve({ page, state }) {
   });
 }
 
+const transient = ({ state }) => state === 'error' || state === 'loading';
+
+async function loadUnit({ session, unit }) {
+  const { page } = session;
+  await starve({ page, state: unit.state });
+  await visit({ session, hash: unit.hash });
+  if (transient({ state: unit.state })) await page.reload();
+  await settle({ page, holding: unit.state === 'loading' });
+  if (!arrived({ page, route: unit.route })) throw new Error('Address changed to another screen');
+}
+
+function screenFile({ session, unit, view }) {
+  const state = unit.state === 'full' && !session.seeded ? 'unseeded' : unit.state;
+  return photoName({ ...unit, ...view, state });
+}
+
+async function placeDock({ page, unit, view }) {
+  if (unit.route === '/chat' || await setDock({ page, open: view.dock })) return;
+  throw new Error('Chat dock would not ' + (view.dock ? 'open' : 'close'));
+}
+
 export async function photographScreen({ session, unit, view, out }) {
   const { page } = session, size = sizes[view.size];
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await applyLook({ session, look: view.look });
   await page.setViewportSize(size);
   await visit({ session, hash: 'appearance' });
-  await starve({ page, state: unit.state });
-  await visit({ session, hash: unit.hash });
-  if (unit.state === 'error' || unit.state === 'loading') await page.reload();
-  await settle({ page, holding: unit.state === 'loading' });
-  if (!arrived({ page, route: unit.route })) throw new Error('Address changed to another screen');
+  await loadUnit({ session, unit });
   const findings = unit.tab ? await openTab({ page, tab: unit.tab }) : [];
-  if (unit.route !== '/chat' && !await setDock({ page, open: view.dock })) throw new Error('Chat dock would not ' + (view.dock ? 'open' : 'close'));
+  await placeDock({ page, unit, view });
   await settle({ page, holding: unit.state === 'loading' });
-  const measured = await page.evaluate(measureDom);
-  const file = photoName({ ...unit, ...view, state: unit.state === 'full' && !session.seeded ? 'unseeded' : unit.state });
+  const measured = await measureDom({ page });
+  const file = screenFile({ session, unit, view });
   await shoot({ page, file: join(out, file), size });
   return { file, findings, measured };
 }
 
-/** Tab must stay inside, Escape must close, focus must return to the control that opened it. */
+/** Tab must stay inside, Escape must close, focus must return to the control that opened it.
+ * @param {{ page: import('playwright-core').Page, opener: import('playwright-core').Locator }} required */
 async function keyboardChecks({ page, opener }) {
   const findings = [];
   for (let step = 0; step < 20 && !findings.length; step += 1) {
@@ -131,7 +151,7 @@ export async function photographDialog({ session, unit, view, out }) {
   }
   if (!unit.still && !await page.locator('dialog[open], [role="dialog"], [role="menu"]').filter({ visible: true }).count())
     throw new Error('Nothing opened');
-  const measured = await page.evaluate(measureDom);
+  const measured = await measureDom({ page });
   const file = photoName({ ...unit, ...view });
   await shoot({ page, file: join(out, file), size });
   return { file, findings: unit.still ? [] : await keyboardChecks({ page, opener }), measured };

@@ -14,7 +14,7 @@ import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { MailProviderModule } from '@jini-ai/platform/mail';
 import type { CallContext, CallOptions, Outcome, ToolCall, CampaignDeploymentRequired, PluginToolsFactory, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilitiesFactory, PluginCapability, HaltStopPermit } from '@open-marketing/contracts';
-import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema, toolFailureDetails, toolFailureDetailSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, unsentRequestDetail, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema, toolFailureDetails, toolFailureDetailSchema } from '@open-marketing/contracts';
 import { createHubspotFake } from '../../../development/e2e/fake-services/hubspot.mjs';
 import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
@@ -646,7 +646,7 @@ it('native bundle digests cover actual bytes, change on rebuild, and reject over
 });
 
 /** Actual plugin transports against a bounded synthetic social account, never native fetch. */
-function socialVendor(required: { failLinkedIn?: boolean; failRead?: boolean; includeTikTok?: boolean; failTikTok?: boolean; activation?: boolean; metaReply?(input: { step: string }): Promise<Response | undefined> } = {}) {
+function socialVendor(required: { failLinkedIn?: boolean; failRead?: boolean; includeTikTok?: boolean; failTikTok?: boolean; activation?: boolean; loseBudgetWrite?: boolean; metaReply?(input: { step: string }): Promise<Response | undefined> } = {}) {
     const rows = new Map<string, Record<string, unknown>>(); let meta = 200, linkedin = 400;
     // Existing single-link Meta creative that verifies the reviewed destination before any POST.
     rows.set('987', { id: '987', account_id: '123', object_story_spec: { link_data: { link: 'https://example.test/landing' } } });
@@ -657,6 +657,7 @@ function socialVendor(required: { failLinkedIn?: boolean; failRead?: boolean; in
         if (uri.hostname === 'business-api.tiktok.com') return tikTokDeploymentResponse({ uri, init, rows, fail: required.failTikTok });
         const isMeta = uri.hostname === 'graph.facebook.com';
         const key = decodeURIComponent(uri.pathname.split('/').at(-1)!);
+        if (required.loseBudgetWrite && String(init?.body).startsWith('daily_budget=')) throw new Error('Fixture write reply lost');
         const launch = isMeta && required.activation ? activationResponse({ key, rows, init }) : null;
         if (launch) return launch;
         if (init?.method === 'GET') {
@@ -911,8 +912,12 @@ it.each([false, true])('composes exact launch approval and checks halt again at 
     } finally { await f.closeAll(); }
 });
 
-it('uses the existing exact card for a higher budget and sends only the reviewed amount', async () => {
-    const f = await deploymentFixture({ activation: true });
+it.each([
+    { name: 'observed', lose: false, drift: {}, sent: ['daily_budget=5000'], operation: { status: 'completed', output: { status: 'budget_observed', dailyBudgetMinor: 5000 } } },
+    { name: 'reply lost after sending', lose: true, drift: {}, sent: ['daily_budget=5000'], operation: { status: 'unknown' } },
+    { name: 'spend cap changed after the card', lose: false, drift: { spend_cap: '7000' }, sent: [], operation: { status: 'failed' } }
+])('sends only the reviewed higher budget from the exact card: $name', async ({ lose, drift, sent, operation }) => {
+    const f = await deploymentFixture({ activation: true, loseBudgetWrite: lose });
     const host = bindAgentPluginBackends({ ...f.ports, mode: 'production', unit: f.unit, confirmations: f.confirmations,
         policyForTransaction() { throw new Error('Unexpected conversion'); },
         async wait(_input, options) {
@@ -938,11 +943,11 @@ it('uses the existing exact card for a higher budget and sends only the reviewed
         expect(readWrites()).toHaveLength(before);
         const approver = { kind: 'local_token' as const, ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
         const response = { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' as const };
-        value({ result: await tools.answer({ context, approver, response }) });
-        expect(readWrites().slice(before).map(call => call.options?.body)).toEqual(['daily_budget=5000']);
-        expect(f.vendor.rows.get('202')).toMatchObject({ daily_budget: '5000', configured_status: 'PAUSED' });
-        expect(await tools.operation({ context, operationId })).toMatchObject({ ok: true,
-            value: { status: 'completed', output: { status: 'budget_observed', dailyBudgetMinor: 5000 } } });
+        Object.assign(f.vendor.rows.get('201')!, drift);
+        await tools.answer({ context, approver, response });
+        expect(readWrites().slice(before).map(call => call.options?.body)).toEqual(sent);
+        expect(f.vendor.rows.get('202')).toMatchObject({ configured_status: 'PAUSED' });
+        expect(await tools.operation({ context, operationId })).toMatchObject({ ok: true, value: operation });
     } finally { await tools.dispose({}); await f.closeAll(); }
 });
 
@@ -1570,7 +1575,7 @@ it('honors explicit read-only mode before constructing a handler', async () => {
         const tool = value({ result: await backends.definitions({ context }) }).find(tool => tool.name === 'vendor_fixture_sixth_organic_publish_v1')!;
         expect(tool.unavailableReason).toBe('Local vendor account mode is read-only');
         expect(await tool.invoke({ context, input: { operationId: 'blocked-update', connectionId: 'connection', accountId: '123', arguments: { text: 'Update' } } }))
-            .toMatchObject({ ok: false, error: { code: 'unavailable' } });
+            .toMatchObject({ ok: false, error: { code: 'unavailable', message: expect.stringContaining(unsentRequestDetail) } });
         const send = value({ result: await backends.definitions({ context }) }).find(tool => tool.name === 'om_message_send')!;
         expect(send.unavailableReason).toBe('Local vendor account mode is read-only');
         expect(await send.invoke({ context, input: {} })).toMatchObject({ ok: false });

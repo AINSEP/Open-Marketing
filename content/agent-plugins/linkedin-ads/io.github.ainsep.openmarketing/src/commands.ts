@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { canonicalizeArguments, callContextSchema, dailyLimitRequirementSchema, moneyExposureSchema, idSchema, definePluginTools, parseBoundary } from "@open-marketing/contracts";
+import { accountDiscoveryTool, canonicalizeArguments, callContextSchema, dailyLimitRequirementSchema, moneyExposureSchema, idSchema, definePluginTools, parseBoundary } from "@open-marketing/contracts";
 import type { EffectCategory, HaltStopRequest, Outcome } from "@open-marketing/contracts";
 import type { LinkedInWireRequest } from "./wire.js";
 import { encodeLinkedInReport, reportCommandSchema } from "./reporting.js";
@@ -58,13 +58,13 @@ export interface LinkedInEncodedCommand { readonly request: LinkedInWireRequest;
  * Zod refinements stay in the adapter boundary; the fixed ABI derives JSON Schema below.
  * Draft child variants are internal to neutral deployment, not additional standalone tools.
  */
-export const { tools, parseTool } = definePluginTools({ tools: commandSchema.options.filter(schema => !["create_campaign_draft", "create_creative_draft"].includes(schema.shape.kind.value)).map(schema => ({
+export const { tools, parseTool } = definePluginTools({ tools: [...commandSchema.options.filter(schema => !["create_campaign_draft", "create_creative_draft"].includes(schema.shape.kind.value)).map(schema => ({
   name: schema.shape.kind.value,
   ...(schema.shape.kind.value === "list_accounts" ? { capabilityId: "campaign.read.v1" } : {}),
   description: "LinkedIn " + schema.shape.kind.value,
   effects: [commandEffect({ kind: schema.shape.kind.value })],
   inputSchema: schema,
-})) });
+})), accountDiscoveryTool({ platform: "LinkedIn Ads" })] });
 
 /** Map only documented fields/paths. No egress or arbitrary updater.
  * @param required - Unknown command, server-bound account and currency.

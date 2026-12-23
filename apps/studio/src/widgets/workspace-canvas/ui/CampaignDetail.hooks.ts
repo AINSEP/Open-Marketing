@@ -105,7 +105,7 @@ export function useCampaignDetail({ row, api, runtime, refresh, startEditing }: 
   return { editor, images, isDirty, busy, notice, status, missing, editable, sent, edit, change, objective, changeAd, dateChange, addAd, removeAd, save, discard,
     pause: () => { void pause(); }, sentActions: [{ id: 'duplicate', label: t('Duplicate'), onPress: duplicate }],
     objectiveOptions: Object.entries(objectives).map(([value, label]) => ({ value, label: t(label) })),
-    actions: [{ id: 'duplicate', label: t('Duplicate'), onPress: duplicate }, { id: 'delete', label: t('Delete'), onPress: remove }],
+    actions: [{ id: 'duplicate', label: t('Duplicate'), onPress: duplicate }, { id: 'delete', label: t('Delete'), onPress: remove, attrs: { 'data-jini-variant': 'danger' } }],
   };
 }
 

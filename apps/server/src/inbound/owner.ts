@@ -553,8 +553,13 @@ async function startRun(required: OwnerInput): Promise<HttpResponse> {
     const parsed = assistantRunRequestSchema.safeParse(body.value);
     if (!parsed.success) return respond({ outcome: localFailure({ code: 'invalid_input',
         message: assistantRunRequestError({ error: parsed.error }) }), schema: routes.ask.schema });
-    const { prompt, ...options } = parsed.data;
-    return respond({ outcome: await required.services.runs.start({ context: required.context, prompt: guardUserText({ text: prompt }, { redactUserText: (text, options) => redactKeepingSafeIds({ text: text.text, redact: redactUserText }, options) }) }, options), schema: routes.ask.schema });
+    const { prompt, typed, ...options } = parsed.data;
+    return respond({ outcome: await required.services.runs.start({ context: required.context, prompt: guardPrompt({ text: prompt }) },
+        { ...options, ...(typed ? { typed: guardPrompt({ text: typed }) } : {}) }), schema: routes.ask.schema });
+}
+
+function guardPrompt(required: { text: string }): string {
+    return guardUserText({ text: required.text }, { redactUserText: (text, options) => redactKeepingSafeIds({ text: text.text, redact: redactUserText }, options) });
 }
 
 /** Polling uses the shared CLI read model. The fixed sandbox requests no navigation, so

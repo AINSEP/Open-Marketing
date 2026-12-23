@@ -6,8 +6,10 @@ import { useAudience, useDetailHeading } from '../model/audience.hooks.js';
 import type { AudienceProps, AudienceRowView, Segment } from '../model/audience.hooks.js';
 import { useSendTarget } from '../model/send-target.hooks.js';
 import { connectionOptions, keepSelected } from '../../../shared/integrations/ad-connections.hooks.js';
+import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
-import { AdChoiceField } from '../../../shared/integrations/AdChoiceField.js';
+import { AccountLink } from '../../../shared/integrations/AccountLink.js';
+import { AccountCheck, AdChoiceField } from '../../../shared/integrations/AdChoiceField.js';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import './audience.css';
 
@@ -47,6 +49,7 @@ function Status({ audience }: { audience: Audience }) {
   return <>
     {audience.busy && <p role="status">{t('Loading audience…')}</p>}
     {audience.error && <p role="alert">{t(audience.error)}</p>}
+    {audience.retry && <RetryButton onRetry={audience.retry} />}
     {audience.notice && <p role="status">{t('Sent to the ad platform: {accepted} accepted, {skipped} skipped.', { accepted: String(audience.notice.accepted), skipped: String(audience.notice.skipped) })}</p>}
   </>;
 }
@@ -127,7 +130,7 @@ function SegmentActions({ actions, busy, api, runtime }: AudienceProps & { actio
   return <div className="audience-segment">
     <form onSubmit={actions.onSend} aria-label={t('Send segment to an ad platform')}>
       <h3>{t('Send segment to an ad platform')}</h3>
-      {send.failed && <p role="alert">{t('Connections could not be loaded.')}</p>}
+      {send.failed && <><p role="alert">{t('Connections could not be loaded.')}</p><RetryButton onRetry={send.retry} /></>}
       {empty ? <p><InlineCopy template={t('No connections available. {link} to connect an account, then return here.')} values={{ '{link}': <AgentPluginsLink /> }} /></p> : <SendFields send={send} />}
       <button type="submit" disabled={busy || !send.target || !send.accountId || !send.audienceId}>{t('Send to audience')}</button>
     </form>
@@ -156,6 +159,8 @@ function SendFields({ send }: { send: ReturnType<typeof useSendTarget> }) {
       text={{ label: t('Ad account'), numberLabel: t('Ad account number'), choose: t('Choose an ad account'), loading: t('Loading…'),
         failed: t('The list could not be loaded. Type the number instead.'), empty: t('The list is empty. Type the number instead.'),
         shortened: t('The list is shortened. If yours is missing, type its number.') }} />
+    <AccountCheck check={send.accountCheck} accountId={send.accountId} translate={t} />
+    <AccountLink link={send.accountLink} translate={t} agentHandle="audience-send-link-account" />
     <AdChoiceField choices={send.audiences} value={send.audienceId} change={send.changeAudience} name="audienceId" required className="jini-input"
       agentHandle="audience-send-audience" hintId="audience-id-help" translate={t}
       hint={t('Find it in your ad platform’s audience list, next to the audience or in its details.')}

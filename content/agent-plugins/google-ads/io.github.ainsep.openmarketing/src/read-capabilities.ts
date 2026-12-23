@@ -10,6 +10,7 @@ import type { ReadDependencies as Dependencies } from "./transport.ts";
 export { readAccount, readContext } from "./transport.ts";
 import { stopScopeMatches, transmitStop } from "./stop.ts";
 import { validateCampaignDeployment } from "./hosted.ts";
+import { readChoices } from "./ad-choices.ts";
 
 type ReadBinding = Dependencies["binding"];
 /** Google serves no lead forms; every other callable capability must have a handler. */
@@ -26,6 +27,7 @@ export const createCapabilities = ((required: PluginCapabilityDependencies): Rea
   "report.metrics.v1": (call, options) => configuredRead({ dependencies: required, id: "report.metrics.v1", call }, options),
   "campaign.status.v1": (call, options) => configuredRead({ dependencies: required, id: "campaign.status.v1", call }, options),
   "tracking.tag.v1": (call, options) => configuredRead({ dependencies: required, id: "tracking.tag.v1", call }, options),
+  "ad.choices.list.v1": (call, options) => configuredRead({ dependencies: required, id: "ad.choices.list.v1", call }, options),
   "campaign.validate.v1": (call, options) => protect({ work: () => validateCampaignDeployment({ dependencies: required, call }, options) }),
   "campaign.halt-stop.v1": (call, options) => protect({ work: () => configuredStop({ dependencies: required, call }, options) }),
 })) satisfies PluginCapabilitiesFactory;
@@ -71,6 +73,7 @@ export function createReadCapabilities(required: Dependencies): Pick<Reads, Read
     "report.metrics.v1": (input, options) => invokeRead({ ...required, call: input, id: "report.metrics.v1" }, options),
     "campaign.status.v1": (input, options) => invokeRead({ ...required, call: input, id: "campaign.status.v1" }, options),
     "tracking.tag.v1": (input, options) => invokeRead({ ...required, call: input, id: "tracking.tag.v1" }, options),
+    "ad.choices.list.v1": (input, options) => invokeRead({ ...required, call: input, id: "ad.choices.list.v1" }, options),
   };
 }
 /** Validate context and ownership before any effect; preserve all trace IDs when adapting service contexts. */
@@ -101,6 +104,7 @@ async function executeRead(required: { dependencies: Dependencies; context: Call
   }
   if (required.id === "campaign.status.v1" && "vendorCampaignIds" in input) return readStatus({ dependencies, context, ids: input.vendorCampaignIds }, optional);
   if (required.id === "tracking.tag.v1" && "campaignKey" in input) return readTag({ dependencies, context, input }, optional);
+  if (required.id === "ad.choices.list.v1" && "kind" in input) return readChoices({ dependencies, context, input }, optional);
   return failure({ code: "invalid_input", message: "Invalid Google read capability" });
 }
 /** Consecutive half-open windows; splitting replaces saturated parents, never sums them.

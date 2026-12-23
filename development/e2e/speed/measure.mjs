@@ -8,24 +8,25 @@ const quietTimeoutMs = 10_000;
 // Long-lived streams never finish, and the span upload is the measuring itself.
 const ignored = /\/(?:stream|events)$|\/observability\//;
 
+/** @param {{ page: import('playwright-core').Page }} required */
 export function requestLog({ page }) {
   const pending = new Set();
   let done = [];
   let lastEnd = 0;
-  const wanted = request => {
+  const wanted = ({ request }) => {
     const url = new URL(request.url());
     return url.protocol.startsWith('http') && !ignored.test(url.pathname);
   };
-  page.on('request', request => { if (wanted(request)) pending.add(request); });
-  const finish = failed => request => {
+  page.on('request', request => { if (wanted({ request })) pending.add(request); });
+  const finish = ({ request, failed }) => {
     if (!pending.delete(request)) return;
     lastEnd = Date.now();
     const ms = request.timing().responseEnd;
     done.push({ label: routeLabel({ method: request.method(), path: new URL(request.url()).pathname }),
       ms: ms < 0 ? null : Math.round(ms), failed });
   };
-  page.on('requestfinished', finish(false));
-  page.on('requestfailed', finish(true));
+  page.on('requestfinished', request => finish({ request, failed: false }));
+  page.on('requestfailed', request => finish({ request, failed: true }));
   return {
     reset() { pending.clear(); done = []; lastEnd = 0; },
     taken: () => done,
@@ -75,7 +76,8 @@ export async function measureOpen({ page, db, log, go }) {
   };
 }
 
-/** In-app navigation, on the page's own clock. */
+/** In-app navigation, on the page's own clock.
+ * @param {{ page: import('playwright-core').Page, hash: string }} required */
 export const warmGo = ({ page, hash }) => () => page.evaluate(next => {
   const started = Math.round(performance.timeOrigin + performance.now());
   location.hash = next;

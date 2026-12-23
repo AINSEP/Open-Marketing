@@ -14,6 +14,7 @@
         "read_campaign": "inspect search campaign, google campaign details, ads configuration",
         "create_paused": "draft google search ads, stage campaign offline, build disabled campaign",
         "activate": "enable google search campaign, resume ads, launch search campaign",
+        "accounts_discover": "which google ads accounts, find google customer id, link google account",
         "search_terms_report": "search terms, actual customer searches, search query spend, keyword discovery",
         "add_negative_keyword": "block search phrase, exclude query, negative keyword, unwanted traffic"
       },
@@ -28,6 +29,7 @@
         "read_budget": {"examples": [{"campaignId": "201"}]},
         "read_campaign": {"examples": [{"campaignId": "201"}]},
         "report": {"examples": [{"startDate": "2026-03-08", "endDate": "2026-03-09"}]},
+        "accounts_discover": {"examples": [{}]},
         "search_terms_report": {"examples": [{"campaignId": "201", "days": {"start": "2026-03-08", "end": "2026-03-09"}}]},
         "set_budget": {"examples": [{"campaignId": "123", "averageDailyBudgetMicros": "5000000"}]},
         "tracking.tag.v1": {"examples": [{"campaignKey": {"pluginId": "google-ads", "accountId": "1234567890", "vendorCampaignId": "201"}, "destinationUrl": "https://example.com/offer"}]}
@@ -154,6 +156,8 @@
         }
       },
       "capabilities": [
+        {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "fd721daf1a49f14f5103b20d5297c65fe3bc02a86d9ceaa5237b5eaf0c64e814", "admitted": true, "effects": ["read"]},
+        {"capabilityId": "ad.choices.list.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "64263fce89292686e2526271c45076635bcd64e333370d145f2ad68121c02d7f", "admitted": true, "effects": ["read"]},
         {"capabilityId": "search.terms.report.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "923bc35d15e8493d3b3372ecef24554b208b205c5aad29d37fa317db168b096b", "admitted": true, "effects": ["read"]},
         {"capabilityId": "add.negative.keyword.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "4be1367753e8d987e8e2542f1ca8ea51b31948d8a685e22efd0e68a23c268589", "admitted": true, "effects": ["write"]},
         {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "923bc35d15e8493d3b3372ecef24554b208b205c5aad29d37fa317db168b096b", "admitted": true, "effects": ["write"]},
@@ -202,7 +206,7 @@
           "capabilityId": "campaign.validate.v1",
           "version": 1,
           "pluginId": "google-ads",
-          "schemaFingerprint": "6138e6b0a2c3d6ace5f818115431287cbaed06ea241e6518dadd631a1d7099ce",
+          "schemaFingerprint": "812a157e4cbf2077d89c9f14fe046bb3b028d61c786ded44704eea2ddc3a7bae",
           "admitted": true,
           "effects": [
             "read"
@@ -212,7 +216,7 @@
           "capabilityId": "report.metrics.v1",
           "version": 1,
           "pluginId": "google-ads",
-          "schemaFingerprint": "6138e6b0a2c3d6ace5f818115431287cbaed06ea241e6518dadd631a1d7099ce",
+          "schemaFingerprint": "812a157e4cbf2077d89c9f14fe046bb3b028d61c786ded44704eea2ddc3a7bae",
           "admitted": true,
           "effects": [
             "read"
@@ -222,7 +226,7 @@
           "capabilityId": "campaign.status.v1",
           "version": 1,
           "pluginId": "google-ads",
-          "schemaFingerprint": "6138e6b0a2c3d6ace5f818115431287cbaed06ea241e6518dadd631a1d7099ce",
+          "schemaFingerprint": "812a157e4cbf2077d89c9f14fe046bb3b028d61c786ded44704eea2ddc3a7bae",
           "admitted": true,
           "effects": [
             "read"
@@ -232,7 +236,7 @@
           "capabilityId": "tracking.tag.v1",
           "version": 1,
           "pluginId": "google-ads",
-          "schemaFingerprint": "6138e6b0a2c3d6ace5f818115431287cbaed06ea241e6518dadd631a1d7099ce",
+          "schemaFingerprint": "812a157e4cbf2077d89c9f14fe046bb3b028d61c786ded44704eea2ddc3a7bae",
           "admitted": true,
           "effects": [
             "read"

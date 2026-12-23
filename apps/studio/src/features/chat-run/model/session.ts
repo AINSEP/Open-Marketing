@@ -613,7 +613,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (mayHoldToken({ text: input.text })) {
       const secured = await secureMessage({ text: input.text });
       if (!secured.ok) return null;
-      input = { ...input, text: secured.value.text, watchText: secured.value.text };
+      input = afterSecuring({ input, text: secured.value.text });
     }
     // A send right after a model change waits for the save, so it runs on the chosen model.
     if (!(await settingsSettled()) || sendBlocked(input)) return null;
@@ -629,13 +629,14 @@ export function createChatSession(required: Dependencies): ChatSession {
     display?.release(); keepDeliveredSlots(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
     historyController?.abort(); frontendRun = null;
     frontendCardIds.clear();
-    const sent = { ...message.value, attachments: input.attachments };
+    const typed = typedText(input);
+    const sent = { ...message.value, text: typed ?? message.value.text, attachments: input.attachments };
     const unconfirmedMessage = input.displayId ? { ...sent, id: input.displayId, text: redactChatText({ text: input.watchText ?? text }).text } : undefined;
     update({ messages: mergeMessage({ messages: state.messages, message: sent }), unconfirmedMessage,
       transcriptNotice: undefined, mcpSurfaces: [], tools: [], status: "starting", notice: "Requesting a run…", turnOutcome: undefined });
-    return requestStart({ message: message.value, attachments: input.attachments, replyLength: input.replyLength }, { watchText: input.watchText ?? text });
+    return requestStart({ message: message.value, typed, attachments: input.attachments, replyLength: input.replyLength }, { watchText: input.watchText ?? text });
   }
-  async function requestStart(input: { message: ChatMessage; attachments?: ChatAttachmentRef[]; replyLength?: ReplyLength }, options: { watchText: string }): Promise<ActiveRun | null> {
+  async function requestStart(input: { message: ChatMessage; typed?: string; attachments?: ChatAttachmentRef[]; replyLength?: ReplyLength }, options: { watchText: string }): Promise<ActiveRun | null> {
     const controller = required.runtime.abort(); pendingController = controller;
     const deadline = required.runtime.abort();
     const signal = controller.signal;
@@ -1035,6 +1036,17 @@ export function prepareMessage(required: { text: string; id: string }): Outcome<
   if (!parsed.ok || !parsed.value.text) return { ok: false, error: { code: "invalid_input", message: "Enter a message of at most 65,536 characters.", retryable: false } };
   if (!isSafeUiValue({ value: parsed.value, maxCharacters: 65536 })) return { ok: false, error: { code: "invalid_input", message: "Message rejected: keep credentials out of chat.", retryable: false } };
   return parsed;
+}
+
+/** An unchanged message keeps what the person typed apart from the composer's hints. */
+function afterSecuring<Input extends { text: string; watchText?: string }>(required: { input: Input; text: string }): Input {
+  return required.text === required.input.text ? required.input : { ...required.input, text: required.text, watchText: required.text };
+}
+
+/** The person's own words, only when the sent text also carries composer hints. */
+function typedText(required: { text: string; watchText?: string }): string | undefined {
+  if (required.watchText === undefined || required.watchText === required.text) return undefined;
+  return redactChatText({ text: required.watchText }).text.trim() || undefined;
 }
 
 /** Jini owns the browser preference. Forward only valid IDs for the selected conversation. */
