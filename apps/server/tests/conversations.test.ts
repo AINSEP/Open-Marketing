@@ -259,7 +259,7 @@ it('returns a pollable run receipt while generated title storage is pending', as
  const store = f.conversations.store;
  const rename = vi.fn(() => title.promise);
  vi.spyOn(f.conversations, 'store').mockImplementation(input => ({ ...store(input), rename }));
- const launch = vi.fn(async (input: { runId: string; conversationId: string }) => ({ ok: true as const, value: { ...input, status: 'pending' as const } }));
+ const launch = vi.fn(async ({ runId, conversationId }: { runId: string; conversationId: string }) => ({ ok: true as const, value: { runId, conversationId, status: 'pending' as const } }));
  const runs: NonNullable<OwnerServices['runs']> = { start: (input, options) => f.runs.start({ ...input, ...options, launch }),
   events: f.runs.events, cancel: async () => { throw new Error('Fixture does not cancel'); } };
  const services = { runs } as OwnerServices;
