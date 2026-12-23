@@ -7,9 +7,9 @@ import { createNavigationController } from "../src/features/navigate/index.js";
 import type { BrowserRoutePort } from "../src/features/navigate/index.js";
 import { parseStudioSnapshot } from "../src/shared/api/index.js";
 import { sampleSnapshot } from "../src/shared/api/sample-data.js";
-import { navigationGroups } from "../src/shared/navigation/index.js";
+import { navigationGroups, ROUTES } from "../src/shared/navigation/index.js";
 import { testRuntime } from "./support/runtime.js";
-import { currentRoute } from '../src/shared/ui/route-location.js';
+import { currentRoute, installCleanRoutes, routeUrl } from '../src/shared/ui/route-location.js';
 
 it("structured navigation completes after render and replay does not write twice", async () => {
   const timer = testRuntime(); const paths: string[] = [];
@@ -132,4 +132,20 @@ it('writes the browser pathname so an assistant navigation survives reload', asy
     expect(host.location.pathname).toBe('/browser');
     expect(route.getSnapshot()).toBe('browser');
   } finally { route.dispose(); host.history.replaceState(null, '', '/'); }
+});
+
+it('shows Diagnostics at its new address and forwards the old one, keeping the route name', () => {
+  const read = (pathname: string, search = '') => currentRoute({ host: { location: { hash: '', pathname, search } as Location } });
+  expect(read('/diagnostics')).toBe('#observability');
+  expect(read('/observability')).toBe('#observability');
+  expect(routeUrl({ route: '#observability' })).toBe('/diagnostics');
+  window.history.replaceState(null, '', '/observability?view=jobs');
+  const stop = installCleanRoutes();
+  expect(window.location.pathname + window.location.search).toBe('/diagnostics?view=jobs');
+  expect(currentRoute()).toBe('#observability?view=jobs');
+  stop();
+  window.history.replaceState(null, '', '/');
+  const shell = navigationGroups({ contributions: [] }).find(group => group.label === 'SYSTEM');
+  expect(shell?.targets).toContain('observability');
+  expect(ROUTES.observability.label).toBe('Diagnostics');
 });

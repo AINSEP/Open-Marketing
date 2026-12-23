@@ -18,6 +18,16 @@ function movedRoute({ route }: { route: string }): string {
   return /^#?\/?settings\?(?:[^#]*&)?tab=observability(?:&|$)/u.test(route) ? '#observability' : route;
 }
 
+/** The Diagnostics page keeps its route name, `observability`, so saved timings stay one row; only its address changed. */
+const renamed = { route: '/observability', address: '/diagnostics' } as const;
+
+/** The route of an address to rewrite: an old #route fragment, or a renamed page's former path. */
+function staleRoute({ location }: ReadHost): string | null {
+  const { hash, pathname, search } = location;
+  if (hash.length > 1) return hash;
+  return pathname === renamed.route ? '#observability' + search : null;
+}
+
 /** The page route in hash form ('#campaigns?tab=x', '#/ai-agents'), read from the clean URL path.
  * A fragment still in the URL (an old bookmark, a test) wins, so older links keep opening their page.
  * @complexity O(1) per read against the fixed route list.
@@ -26,7 +36,8 @@ export function currentRoute(optional: { host?: ReadHost } = {}): string {
   const { hash, pathname, search } = (optional.host ?? hostWindow()).location;
   if (hash.length > 1) return movedRoute({ route: hash });
   if (pathname === '/' || pathname === '') return '';
-  return movedRoute({ route: '#' + (routePath({ path: pathname }) ?? pathname.slice(1)) + search });
+  const path = pathname === renamed.address ? renamed.route : pathname;
+  return movedRoute({ route: '#' + (routePath({ path }) ?? path.slice(1)) + search });
 }
 
 /** The URL ('/campaigns?tab=x') for a route in hash form, or null for an in-page anchor such as #main. */
@@ -34,7 +45,8 @@ export function routeUrl(required: { route: string }): string | null {
   const [path = '', query] = movedRoute(required).replace(/^#/u, '').split('?');
   if (!path) return '/' + (query ? '?' + query : '');
   if (routePath({ path }) === null) return null;
-  return '/' + path.replace(/^\//u, '') + (query ? '?' + query : '');
+  const page = '/' + path.replace(/^\//u, '');
+  return (page === renamed.route ? renamed.address : page) + (query ? '?' + query : '');
 }
 
 /** The path of a saved record below its page. A record may name a view inside it, as in <deck>/present/presenter/<slide>. */
@@ -72,10 +84,10 @@ export function goToRoute(required: { route: string }, optional: { replace?: boo
 /** Studio links keep their #route hrefs; a plain click opens the clean path instead. Back/Forward re-announce the route. */
 export function installCleanRoutes(optional: { host?: EventHost } = {}): () => void {
   const host = optional.host ?? hostWindow();
-  // Old #route links (bookmarks, the desktop menu, scripts) land on the clean path before any reader runs.
+  // Old #route links (bookmarks, the desktop menu, scripts) and former paths land on the clean path before any reader runs.
   const cleanHash = (): void => {
-    if (host.location.hash.length < 2) return;
-    const url = routeUrl({ route: host.location.hash });
+    const stale = staleRoute(host);
+    const url = stale === null ? null : routeUrl({ route: stale });
     if (url !== null) host.history.replaceState(host.history.state, '', url);
   };
   cleanHash();

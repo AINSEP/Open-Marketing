@@ -156,7 +156,7 @@ routeChecks['/reports'] = async ({ scope }) => {
   await scope.getByRole('region', { name: 'Saved reports' }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Reports fell back to a planned sketch');
 };
-// Observability is recording, and each view it switches to settles on its table or its empty note.
+// Diagnostics is recording, and each view it switches to settles on its table or its empty note.
 routeChecks.observability = async ({ scope }) => {
   const settled = () => scope.getByRole('table').or(scope.getByText('Nothing has been timed in this range yet.', { exact: true })).first().waitFor();
   await settled();
@@ -164,7 +164,7 @@ routeChecks.observability = async ({ scope }) => {
   await requests.click();
   await requests.and(scope.locator('[aria-pressed="true"]')).waitFor();
   await settled();
-  assert.equal(await scope.getByText('Timings are not being recorded right now.').count(), 0, 'Observability is not recording');
+  assert.equal(await scope.getByText('Timings are not being recorded right now.').count(), 0, 'Diagnostics is not recording');
 };
 // Calendar is the Calendar agent plugin's own page: its mounted fragment, or a note that sends the owner to Agent Plugins.
 routeChecks['/calendar'] = async ({ scope }) => {
