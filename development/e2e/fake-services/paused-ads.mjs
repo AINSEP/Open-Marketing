@@ -25,6 +25,8 @@ export function pausedAds({ creativeDigest }) {
       if (path === '/act_123/campaigns') return { data: [...entities.values()].filter(row => row.id === '903') };
       // Account edges carry each ad's campaign, as the status read filters on campaign.id.
       if (path === '/act_123/ads') return { data: [...entities.values()].filter(row => row.id === '905').map(row => ({ ...row, campaign_id: '903' })) };
+      // The status read asks here for the budget of a campaign that has none of its own.
+      if (path === '/act_123/adsets') return { data: [...entities.values()].filter(row => row.id === '904').map(row => project({ row, fields })) };
       return project({ row: entities.get(path.slice(1)), fields });
     },
     write({ path, body, image }) {

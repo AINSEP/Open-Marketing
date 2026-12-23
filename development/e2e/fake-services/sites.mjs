@@ -79,13 +79,18 @@ function trustSite({ fixture, contacts }) {
 
 const graphPath = ({ url }) => url.pathname.replace(/^\/graph\/v\d+\.\d+/, '');
 
+const routeWord = /^(?:[a-z_-]{1,32}|v\d{1,3}\.\d{1,2}|favicon\.ico)?$/;
+/** A refused route names the missing fixture without its query, ids or any other free text. */
+const routeShape = ({ pathname }) => pathname.split('/').slice(0, 8)
+  .map(part => routeWord.test(part) ? part : /^act_\d+$/.test(part) ? 'act_:id' : ':id').join('/');
+
 async function listen({ site, contacts, read, write, tls, serve }) {
   const handler = async ({ request, response }) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     if (serve?.({ request, response, url })) return;
     if (request.method === 'POST' && write) return replyWrite({ request, response, site, contacts, write, url });
     const content = request.method === 'GET' && read({ url });
-    contacts.push({ method: request.method, site, path: content ? url.pathname : '[refused path]', refused: !content,
+    contacts.push({ method: request.method, site, path: content ? url.pathname : routeShape(url), refused: !content,
       ...(['Northstar', 'fixture'].includes(site) && content && url.search ? { search: url.search } : {}),
       chrome: /Chrome\//.test(request.headers['user-agent'] ?? '') });
     if (!content) {

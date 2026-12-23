@@ -289,7 +289,7 @@ function traceEnvironment({ path, scenario }) {
 
 /** Names each guard that fired, so a flake says which one it was. */
 function firedGuards({ contacts, noPost, refusals = [] }) {
-  const refused = contacts.filter(({ refused }) => refused).map(({ method, path }) => 'refused request ' + method + ' ' + path);
+  const refused = contacts.filter(({ refused }) => refused).map(({ method, site, path }) => 'refused request ' + method + ' ' + site + ' ' + path);
   const posts = noPost ? contacts.filter(({ method }) => method === 'POST').map(({ path }) => 'POST where none is expected ' + path) : [];
   return [...refused, ...posts, ...refusals.map(({ method, origin }) => 'browser refused ' + method + ' ' + origin)];
 }
