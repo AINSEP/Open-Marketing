@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
-import { toolDescriptorSchema, type AppError, type CallContext, type Outcome, type UnitOfWork } from '@open-marketing/contracts';
+import { calendarRefusalDetail, toolDescriptorSchema, type AppError, type CallContext, type Outcome, type UnitOfWork } from '@open-marketing/contracts';
 import { serviceDefinition, workspaceItemReview } from '../om-tools/service-definition.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { localFailure } from './local-auth.js';
@@ -63,7 +63,9 @@ function toOutcome(required: { result: unknown; missingIsEmpty?: boolean }): Out
     if (typeof parsed.data.error !== 'string') return { ok: true, value: parsed.data };
     if (parsed.data.error === 'NOT_FOUND' && required.missingIsEmpty) return { ok: true, value: { found: false } };
     const code = /^[A-Z_]{1,40}$/.test(parsed.data.error) ? parsed.data.error : 'CALENDAR_UNAVAILABLE';
-    return localFailure(refusals[code] ?? { code: 'invalid_input', message: 'The calendar refused this input (' + code + '). See the calendar skill for time, range and recurrence rules.' });
+    const refusal = refusals[code] ?? { code: 'invalid_input' as const, message: 'The input is not valid (' + code + '). See the calendar skill for time, range and recurrence rules.' };
+    // The assistant and the owner only see failure text that carries a declared marker.
+    return localFailure({ code: refusal.code, message: calendarRefusalDetail + ' ' + refusal.message });
 }
 
 /** The bundled Jini Calendar's manifest name; the add-on catalog keys its trust verdict by it. */
