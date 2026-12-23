@@ -72,7 +72,7 @@ async function higgsfieldFixture(options: { generation?: boolean; extraTools?: n
   const observer = { observe() {} };
   let generation: FederationGenerationHost | undefined;
   const sessions = bindAddonFederationSessions({ generation: () => generation, context: f.context, effects: createNodeFederationEffects({ fetch, stdio() { throw new Error('Hosted HTTP must not spawn stdio'); } }), observer,
-    integrations: { list, access }, jobs: { dispatch: input => input.execute({ jobId: 'fixture-job' }), checkpoint: unusedJob, history: unusedJob },
+    integrations: { list, access }, jobs: { dispatch: input => input.execute({ jobId: 'fixture-job' }), checkpoint: unusedJob, history: noEarlierJob },
     async pluginState() {
       const projected = projectHostManifest({ manifest, overlay: { ...overlay, toolArgumentConstraints: controls.constraint ? overlay.toolArgumentConstraints : undefined,
         toolUnavailable: controls.fixtureWrite ? {} : overlay.toolUnavailable,
@@ -524,6 +524,10 @@ function pngHeader(required: { width: number; height: number }): Uint8Array {
   return bytes;
 }
 async function unusedJob(): Promise<never> { throw new Error('Federation must not use deployment journals'); }
+/** A refused write looks up its operation before saying it was not sent. */
+async function noEarlierJob() {
+  return { ok: false as const, error: { code: 'forbidden' as const, message: 'No such job', retryable: false } };
+}
 
 it('disabled vendor MCP refuses discovery and tools/call without any network or credential call', async () => {
   const f = federationFixture();
@@ -710,7 +714,7 @@ it('unknown hosted generation without a quote requires an exact spend card', asy
   const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} },
     integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-private-token' } }; } },
     pluginState: async () => ({ ...await admittedFixtureState(), metadata: { servers: { 'mcp-fixture': { riskHints: { echo: ['write', 'generation'] } } } } }),
-    jobs: { dispatch, checkpoint: unusedJob, history: unusedJob } });
+    jobs: { dispatch, checkpoint: unusedJob, history: noEarlierJob } });
   await sessions.reload({ context: f.context, connection: f.connection });
   const clock = { now: () => 1000 }; let sequence = 0;
   const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'generation-card-' + ++sequence } });
