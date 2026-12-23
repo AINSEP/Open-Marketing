@@ -121,7 +121,7 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/ai-agents": { label: "AI Agents", description: "Choose which AI does the work and see your installed add-ons.", icon: NAV_ICONS.assistant },
   playground: { label: "Playground", description: "Explore your marketing data with charts and tables.", icon: NAV_ICONS.playground },
   creative: { label: "Creative", description: "Turn a brief into creative worth testing.", icon: NAV_ICONS.creative },
-  "media-library": { label: "Media", description: "Your images, videos and their details.", icon: NAV_ICONS.media },
+  "media-library": { label: "Media", description: "", icon: NAV_ICONS.media },
   campaigns: { label: "Campaigns", description: "Draft first. Review every spend call before it runs.", icon: NAV_ICONS.campaigns },
   measure: { label: "Measure", description: "Understand results with clearly attributed evidence.", icon: NAV_ICONS.measure },
   connections: { label: "Connectors", description: "Find apps to connect and manage the ones you use.", icon: NAV_ICONS.connections },
