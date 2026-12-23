@@ -381,6 +381,29 @@ it('does not read static traversal, sensitive files or symlinks outside built st
     } finally { await fixture.close(); }
 });
 
+// Root: OM never set a cache header, so the transport's no-store default applied to every built file.
+it('lets the browser keep content-hashed files and nothing else', async () => {
+    const fixture = await createFixture({});
+    try {
+        for (const name of ['index-BLUvuZdU.js', 'Allura-Regular-DYozU5_8.ttf']) await fs.writeFile(join(fixture.studioRoot, 'assets', name), 'fixture');
+        const started = await fixture.start({});
+        if (!started.ok) throw new Error(started.error.message);
+        const { origin } = new URL(started.value.studioUrl);
+        const bootstrap = await fetch(started.value.studioUrl, { redirect: 'manual' });
+        const cookie = bootstrap.headers.get('set-cookie')?.split(';')[0] ?? '';
+        const caching = async ({ path }: { path: string }) => {
+            const response = await fetch(origin + path, { headers: { cookie } });
+            return { status: response.status, cache: response.headers.get('cache-control') };
+        };
+        const kept = { status: 200, cache: 'private, max-age=31536000, immutable' };
+        expect(await caching({ path: '/assets/index-BLUvuZdU.js' })).toEqual(kept);
+        expect(await caching({ path: '/assets/Allura-Regular-DYozU5_8.ttf' })).toEqual(kept);
+        expect(await caching({ path: '/assets/app.js' })).toEqual({ status: 200, cache: 'no-store' });
+        expect(await caching({ path: '/' })).toEqual({ status: 200, cache: 'no-store' });
+        expect(await caching({ path: '/assets/index-MissingX.js' })).toEqual({ status: 404, cache: 'no-store' });
+    } finally { await fixture.close(); }
+});
+
 // Root: the single-page fallback decided by file extension only (bug 8036).
 it('opens a page address containing a dot and never serves the page for bare /api', async () => {
     const fixture = await createFixture({});
