@@ -134,7 +134,7 @@ export function createTiming(required: Sinks) {
         } catch { /* A failing sink must not fail startup. */ }
     }
 
-    /** One `job.run` span per handled job; `failed` reads the handler's own result. */
+    /** One `job.run` span per handled job; `failed` reads the handler's own result, whose `error` is saved. */
     async function job<T>(input: { kind: string; run: () => Promise<T>; failed: (required: { result: T }) => boolean },
         optional: { claim?: JobClaim } = {}): Promise<T> {
         const { parent, options } = jobTrace({ kind: input.kind, claim: optional.claim });
