@@ -107,6 +107,10 @@ function reportWithCampaign(required: { accountId: string; campaignId: string })
   };
 }
 
+const adPlugins: NonNullable<StudioApiPort['addons']>['list'] = async () => ({ ok: true, value: { items: [
+  { id: reportQuery.pluginId, kind: 'agent-plugin', name: 'Fixture ads', description: '', version: '1', revision: '1', enabled: true, accountKinds: ['ad'] },
+], cursor: null } });
+
 async function showConnectedMeasure(required: { tool: NonNullable<StudioApiPort['tool']>; connectionIds?: readonly string[] }) {
   const { api, addons, runtime } = pageHost();
   const { pluginId, connectionId } = reportQuery;
@@ -119,8 +123,9 @@ async function showConnectedMeasure(required: { tool: NonNullable<StudioApiPort[
   });
   const tool: NonNullable<StudioApiPort['tool']> = request => request.call.name === 'om_measure_account_default'
     ? discoverAccount(request) : required.tool(request);
-  render(createElement(MeasurePage, { api: { ...api, tool }, runtime }));
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Connection' }).textContent).toBe(`${pluginId} / ${connectionId}`));
+  render(createElement(MeasurePage, { api: { ...api, addons: { ...addons, list: adPlugins }, tool }, runtime }));
+  const label = required.connectionIds ? `Fixture ads (${connectionId})` : 'Fixture ads';
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Connection' }).textContent).toBe(label));
   expect(discoverAccount).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     call: expect.objectContaining({ name: 'om_measure_account_default', input: {} }),
   }));
@@ -174,9 +179,9 @@ describe('Measure', () => {
     const picker = screen.getByRole('combobox', { name: 'Connection' });
     fireEvent.click(picker);
     const options = within(await screen.findByRole('listbox'));
-    expect(options.getByRole('option', { name: `${reportQuery.pluginId} / ${reportQuery.connectionId}`, selected: true })).toBeTruthy();
-    fireEvent.click(options.getByRole('option', { name: `${reportQuery.pluginId} / alternate-reporting` }));
-    expect(picker.textContent).toBe(`${reportQuery.pluginId} / alternate-reporting`);
+    expect(options.getByRole('option', { name: `Fixture ads (${reportQuery.connectionId})`, selected: true })).toBeTruthy();
+    fireEvent.click(options.getByRole('option', { name: 'Fixture ads (alternate-reporting)' }));
+    expect(picker.textContent).toBe('Fixture ads (alternate-reporting)');
     expect(screen.queryByRole('table')).toBeNull();
     expect(tool).toHaveBeenCalledOnce();
   });
