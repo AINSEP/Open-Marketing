@@ -62,7 +62,7 @@ function trackingFixture(required: { bound?: boolean; foreign?: boolean; publish
     const invoke = vi.spyOn(host, 'invokeCapability').mockResolvedValue({ ok: true, value: tag });
     const find = vi.fn(async () => ({ ok: true as const, value: required.bound === false ? null : { ...binding, scope: required.foreign ? { ...context.scope, ownerId: 'foreign' } : context.scope } }));
     const destinationReadiness = vi.fn(async () => ({ ok: true as const, value: { status: 'missing' as const, heartbeatAt: null } }));
-    const listPublished = vi.fn(async () => ({ ok: true as const, value: required.published === false ? [] : [{ slug: 'lead', publicationId: 'publication' }] }));
+    const listPublished = vi.fn(async () => ({ ok: true as const, value: required.published === false ? [] : [{ slug: 'lead', publicationId: 'publication', fieldCount: 1 }] }));
     return { invoke, find, listPublished, destinationReadiness, tag, service: bindTracking({ host: required.hostMissing ? undefined : host,
         accounts: { find }, webEvents: { destinationReadiness }, forms: { listPublished }, publicOrigin: required.publicOrigin }) };
 }

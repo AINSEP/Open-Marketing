@@ -5,9 +5,10 @@ import type { FormSubjectPort } from '@open-marketing/forms';
 import type { LeadsRepoPort } from '@open-marketing/leads';
 import { alertCandidateSchema, listAlerts, redactAlert, type AlertCandidate, type AlertNotice } from '../alerts/index.js';
 import type { bindIdentity } from './identity.js';
+import type { ScheduleErasure } from './schedule-erasure.js';
 import { createPersonMatcher, erasedMark, type PersonDetails, type PersonMatcher } from './person-matcher.js';
 
-export type ScheduleErasurePort = (input: { matcher: PersonMatcher }) => Promise<{ left: number }>;
+export type ScheduleErasurePort = (input: { matcher: PersonMatcher }) => Promise<ScheduleErasure>;
 type Sources = { contacts: ReturnType<typeof bindIdentity>['contactsRepo']; leads: Pick<LeadsRepoPort, 'list'>;
     subjects: Pick<FormSubjectPort, 'answers'>; addressDigest: ReturnType<typeof bindIdentity>['addressDigest'] };
 type Subject = { context: CallContext; subjectId: string; subjectIds: readonly string[] };
@@ -19,7 +20,7 @@ function answeredNames(answers: Readonly<Record<string, unknown>>): string[] {
     return [fields.get('name'), fields.get('fullname'), split].filter((name): name is string => !!name);
 }
 
-async function namesOf(required: Sources & Subject): Promise<Outcome<string[]>> {
+export async function namesOf(required: Sources & Subject): Promise<Outcome<string[]>> {
     const names: string[] = [];
     for (const subjectId of required.subjectIds) {
         const answers = await required.subjects.answers({ context: required.context, subjectId });
@@ -33,7 +34,7 @@ async function namesOf(required: Sources & Subject): Promise<Outcome<string[]>> 
 }
 
 /** A corrected or removed address has no stored text left, so text is matched by its kept digest. */
-async function retiredAddresses(required: Sources & Subject & { active: ReadonlySet<string> }): Promise<Outcome<PersonDetails['retired']>> {
+export async function retiredAddresses(required: Pick<Sources, 'contacts' | 'addressDigest'> & Omit<Subject, 'subjectIds'> & { active: ReadonlySet<string> }): Promise<Outcome<PersonDetails['retired']>> {
     const kept = await required.contacts.retainedDigests({ context: required.context, subjectId: required.subjectId });
     if (!kept.ok) return kept;
     const retired = kept.value.filter(item => !required.active.has(item.identifierDigest) && (item.kind === 'email' || item.kind === 'phone'));
@@ -94,9 +95,10 @@ async function scrubNotices(required: Feed): Promise<Outcome<void>> {
     return { ok: true, value: undefined };
 }
 
-/** 'remaining' means the scheduler's run history still names the person. 'unchecked' means the check or a
- * removal failed, so whatever it searches with must be kept for the retry. */
-export type MentionCheck = 'clear' | 'remaining' | 'unchecked';
+/** 'remaining' means the scheduler's run history still names the person. 'waiting' means the same, but only until
+ * a run under way ends. 'unchecked' means the check or a removal failed. After the last two, whatever the check
+ * searches with must be kept for the retry. */
+export type MentionCheck = 'clear' | 'remaining' | 'waiting' | 'unchecked';
 
 /** Never fails: a failed participant would hold back the purges after it.
  * @example eraseScheduledMentions({ context, subjectId, subjectIds, contacts, leads, subjects, unit }, { schedules }) */
@@ -114,5 +116,6 @@ async function checkMentions(required: Sources & Subject & { unit: UnitOfWork },
     const scheduled = await optional.schedules?.({ matcher });
     const notices = await scrubNotices({ ...person.value, context: required.context, unit: required.unit });
     if (!notices.ok) return 'unchecked';
-    return scheduled?.left ? 'remaining' : 'clear';
+    if (!scheduled?.left) return 'clear';
+    return scheduled.waiting ? 'waiting' : 'remaining';
 }

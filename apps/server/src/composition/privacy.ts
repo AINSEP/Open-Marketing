@@ -11,7 +11,8 @@ import { formRetryPolicy } from './forms.js';
 import { bindErasurePhasePlan } from './privacy-plan.js';
 import { queueErasure } from './privacy-jobs.js';
 import type { createSubjectLane } from './subject-lane.js';
-import { eraseScheduledMentions, type ScheduleErasurePort } from './privacy-schedules.js';
+import { eraseScheduledMentions, namesOf, type ScheduleErasurePort } from './privacy-schedules.js';
+import { bindTextErasure } from './text-erasure.js';
 
 type Identity = ReturnType<typeof bindIdentity>;
 type PhaseInput = Parameters<ErasureParticipantPort['run']>[0];
@@ -58,11 +59,13 @@ export function bindPrivacy(required: {
     const participants = createErasureParticipantRegistry({});
     const plan = bindErasurePhasePlan({ clock: required.clock });
     const leadsRepo = createSqlLeadsRepo({ unitOfWork: required.unit });
-    /** Requests whose schedules check last failed. It runs first on every pass, and what it searches
-     * with (identifiers, and names from form answers and leads) is kept until it succeeds. */
-    const unchecked = new Set<string>();
+    const textErasure = bindTextErasure(required);
+    const sources = { contacts: required.identity.contactsRepo, leads: leadsRepo, subjects: required.subjects, addressDigest: required.identity.addressDigest };
+    /** Requests whose schedules check last failed or met a run still under way. It runs first on every pass, and
+     * what it searches with (identifiers, and names from form answers and leads) is kept until it can finish. */
+    const held = new Set<string>();
     const afterCheck = (participant: ErasureParticipantPort): ErasureParticipantPort => ({ id: participant.id, async run(input, options) {
-        if (input.phase === 'purgeLocal' && unchecked.has(input.requestId)) return { ok: true, value: { complete: false, removedCount: 0 } };
+        if (input.phase === 'purgeLocal' && held.has(input.requestId)) return { ok: true, value: { complete: false, removedCount: 0 } };
         return participant.run(input, options);
     } });
     const contacts = phaseParticipant({ id: 'contacts', phase: 'purgeLocal', async run(input) {
@@ -79,12 +82,21 @@ export function bindPrivacy(required: {
         // Cancellation commits with the processing block before any erasure phase.
         return { ok: true, value: { complete: true, removedCount: 0 } };
     } };
+    /** What the later text cleaning needs, saved while the records holding their name still exist. */
+    async function remembered(person: Parameters<typeof namesOf>[0] & { requestId: string }): Promise<boolean> {
+        try {
+            const names = await namesOf(person);
+            if (names.ok) await textErasure.remember({ ...person, names: names.value });
+            return names.ok;
+        } catch { return false; }
+    }
     const schedules = phaseParticipant({ id: 'schedules', phase: 'purgeLocal', async run(input) {
         const subjects = await subjectIds({ identity: required.identity, input });
         if (!subjects.ok) return subjects;
-        const check = await eraseScheduledMentions({ context: input.context, subjectId: input.subjectId, subjectIds: subjects.value,
-            contacts: required.identity.contactsRepo, leads: leadsRepo, subjects: required.subjects, unit: required.unit, addressDigest: required.identity.addressDigest }, optional);
-        if (check === 'unchecked') unchecked.add(input.requestId); else unchecked.delete(input.requestId);
+        const person = { ...sources, context: input.context, subjectId: input.subjectId, subjectIds: subjects.value };
+        const check = await remembered({ ...person, requestId: input.requestId })
+            ? await eraseScheduledMentions({ ...person, unit: required.unit }, optional) : 'unchecked';
+        if (check === 'unchecked' || check === 'waiting') held.add(input.requestId); else held.delete(input.requestId);
         return { ok: true, value: { complete: check === 'clear', removedCount: 0 } };
     } });
     const inventory = [schedules, afterCheck(contacts), policy, jobs,
@@ -129,5 +141,5 @@ export function bindPrivacy(required: {
             const request = await root.status(input, options);
             return request.ok ? required.subjectLane.run({ context: input.context, subjectIds: [request.value.subjectId], work: () => root.advance(input, options) }, options) : request;
         } };
-    return { privacy, participants };
+    return { privacy, participants, textErasure };
 }

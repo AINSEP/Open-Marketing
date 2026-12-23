@@ -141,7 +141,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(native.pragma('journal_mode', { simple: true })).toBe('wal');
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
-        expect(migrationManifest.slice(-18)).toEqual([
+        expect(migrationManifest.slice(-19)).toEqual([
             { version: 28, feature: 'measure', local: 5, path: 'features/measure/migrations/0005_measurement_grants.sql' },
             { version: 29, feature: 'measure', local: 6, path: 'features/measure/migrations/0006_metrics_partition.sql' },
             { version: 30, feature: 'server', local: 7, path: 'apps/server/migrations/0007_workspace_account_identity.sql' },
@@ -160,10 +160,11 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
             { version: 43, feature: 'leads', local: 4, path: 'features/leads/migrations/0004_enquiry_profile.sql' },
             { version: 44, feature: 'workspaces', local: 2, path: 'features/workspaces/migrations/0002_binding_login_account.sql' },
             { version: 45, feature: 'server', local: 17, path: 'apps/server/migrations/0017_alert_redaction.sql' },
+            { version: 46, feature: 'server', local: 18, path: 'apps/server/migrations/0018_text_erasure.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
         expect(native.prepare('SELECT id FROM om_connector_vault_migrations').all()).toEqual([{ id: '0000_secrets_vault_schema' }]);
-        for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag_event', 'server_email_draft', 'server_saved_report', 'server_audience_segment', 'server_alert_redaction']) {
+        for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag_event', 'server_email_draft', 'server_saved_report', 'server_audience_segment', 'server_alert_redaction', 'server_text_erasure']) {
             expect(native.prepare('SELECT name FROM sqlite_master WHERE name=?').get(table)).toEqual({ name: table });
         }
         expect((await fetch(origin + '/health')).status).toBe(200);
@@ -1150,7 +1151,7 @@ it('publishes lead-form edits as a new version and refuses edits to a stale publ
         expect(edited.value.output.publicationId).not.toBe(prior.publicationId);
         const stale = await call({ name: 'om_forms_edit', input });
         expect(stale).toMatchObject({ ok: false, error: { code: 'conflict' } });
-        expect(await call({ name: 'om_forms_list', input: {} })).toEqual({ ok: true, value: { status: 'completed', output: [{ slug: 'lead', publicationId: edited.value.output.publicationId, responseCount: expect.any(Number) }] } });
+        expect(await call({ name: 'om_forms_list', input: {} })).toEqual({ ok: true, value: { status: 'completed', output: [{ slug: 'lead', publicationId: edited.value.output.publicationId, fieldCount: fields.length, responseCount: expect.any(Number) }] } });
     } finally { await f.close(); }
 });
 

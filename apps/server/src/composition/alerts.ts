@@ -86,6 +86,12 @@ async function joinedAccounts(required: Pick<Dependencies, 'accountBindings' | '
     }) };
 }
 
+/** True while a refused account waits for its next try. */
+function accountWaiting(required: Pick<Dependencies, 'unit' | 'db' | 'clock'> & { context: CallContext; account: Pick<JoinedAccount, 'pluginId' | 'connectionId' | 'externalAccountId'> }): Promise<boolean> {
+    const { pluginId, connectionId, externalAccountId: accountId } = required.account;
+    return syncWaiting({ context: required.context, db: required.db, unit: required.unit, now: required.clock.now({}), pluginId, connectionId, accountId });
+}
+
 /** One stable refresh per account/window/slot; enqueue only, never invoke reporting inline.
  * A refused account is skipped until its next try is due.
  * A refresh failure is observed without suppressing a status read. O(1) outbox operation.
@@ -93,8 +99,7 @@ async function joinedAccounts(required: Pick<Dependencies, 'accountBindings' | '
 async function refreshAccount(required: Pick<Dependencies, 'reporting' | 'observer' | 'unit' | 'db' | 'clock'> & { context: CallContext; account: Pick<JoinedAccount, 'pluginId' | 'connectionId' | 'externalAccountId'>; days: MetricDay['batch']['days']; now: number; grain?: 'account' }, options?: CallOptions): Promise<void> {
     const { pluginId, connectionId, externalAccountId: accountId } = required.account;
     const { days } = required;
-    if (await syncWaiting({ context: required.context, db: required.db, unit: required.unit, now: required.clock.now({}),
-        pluginId, connectionId, accountId })) return;
+    if (await accountWaiting(required)) return;
     const slot = Math.floor(required.now / ALERT_EVALUATION_INTERVAL_MS);
     const identity = [pluginId, connectionId, accountId, days.start, days.end, slot];
     if (required.grain) identity.push(required.grain);
@@ -293,12 +298,14 @@ async function collectWeeklyPacing(required: Dependencies & { context: CallConte
     } catch { evidenceGap({ ...required, code: 'unavailable' }); return undefined; }
 }
 
+/** A refused account is not asked for its campaign status either, until its next try is due. */
 async function collectCampaignEvidence(required: Dependencies & { context: CallContext; evidence: AccountEvidence;
     accounts: JoinedAccount[]; now: number }, options?: CallOptions): Promise<void> {
     const { now } = required;
     const days = recentDays({ now });
     let count = 0;
     for (const account of required.accounts) {
+        if (await accountWaiting({ ...required, account })) continue;
         const result = await accountEvidence({ ...required, account, days, now, remaining: 100 - count }, options);
         if (options?.signal?.aborted) { evidenceGap({ ...required, code: 'cancelled' }); break; }
         if (!result.ok) { evidenceGap({ ...required, code: result.error.code }); continue; }

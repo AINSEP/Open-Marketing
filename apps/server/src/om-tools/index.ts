@@ -97,7 +97,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...trackingDefinitions({ tracking: services.tracking }),
         ...reportingDefinitions({ reporting: services.reporting }),
         ...savedReportDefinitions({ savedReports: services.savedReports }),
-        ...privacyDefinitions({ privacy: services.privacy }),
+        ...privacyDefinitions(services),
         ...measureDefinitions({ measure: services.measure }),
         ...campaignDefinitions({ campaignWorkflow: services.campaignWorkflow, addons: required.addons }),
         ...campaignPauseDefinitions(required),

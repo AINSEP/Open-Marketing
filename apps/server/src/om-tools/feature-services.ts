@@ -20,6 +20,7 @@ import type { pauseSentCampaign } from '../composition/campaign-pause.js';
 import type { bindMeasurementGrants } from '../composition/conversions.js';
 import type { WebEventService } from '@open-marketing/web-events';
 import type { PrivacyService } from '@open-marketing/privacy';
+import type { TextErasure } from '../composition/text-erasure.js';
 import type { MeasureService } from '@open-marketing/measure';
 import type { CampaignService } from '@open-marketing/campaigns';
 import type { AccountBindingListPort, AccountBindingLookupPort, WorkspaceListing } from '@open-marketing/workspaces';
@@ -57,6 +58,7 @@ export interface OmFeatureServices {
     webEvents?: WebEventService;
     tracking?: ReturnType<typeof bindTracking>;
     privacy?: PrivacyService;
+    textErasure?: Pick<TextErasure, 'progress'>;
     measure?: MeasureService;
     reporting?: Pick<ReturnType<typeof bindReporting>, 'results' | 'enqueue'> & Partial<Pick<ReturnType<typeof bindReporting>, 'preflight' | 'defaultAccount' | 'adResults' | 'syncProblems'>>;
     campaignWorkflow?: CampaignService;

@@ -448,7 +448,7 @@ describe('W22 lifetime pacing sources', () => {
     });
 });
 
-it('skips the scheduled refresh of an account that keeps being refused, until its next try is due', async () => {
+it('asks an account that keeps being refused for nothing, until its next try is due', async () => {
     const f = evidenceFixture({ accounts: ['account-a', 'account-b'] });
     try {
         const tenant = JSON.stringify([context.scope.ownerId, context.scope.workspaceId]);
@@ -460,11 +460,14 @@ it('skips the scheduled refresh of an account that keeps being refused, until it
         event.run(1, tenant, 'reporting.failed', 'dispatching', now - 1000, JSON.stringify({ code: 'forbidden' }));
         event.run(2, tenant, 'complete', 'failed', now - 1000, null);
         const refreshed = () => f.enqueue.mock.calls.map(([input]) => input.request.accountId);
+        const statusAsked = () => f.invokeCapability.mock.calls.map(([input]) => input.connection?.accountId);
         await bindAlerts(f).sources({ context });
         expect(refreshed()).toContain('account-b');
         expect(refreshed()).not.toContain('account-a');
+        expect(statusAsked()).toEqual(['account-b']);
         vi.spyOn(f.clock, 'now').mockReturnValue(now + ALERT_EVALUATION_INTERVAL_MS);
         await bindAlerts(f).sources({ context });
         expect(refreshed()).toContain('account-a');
+        expect(statusAsked()).toContain('account-a');
     } finally { f.close(); }
 });

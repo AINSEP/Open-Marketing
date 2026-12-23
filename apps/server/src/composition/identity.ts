@@ -108,7 +108,10 @@ export function bindIdentity(required: { unit: UnitOfWork; clock: ClockPort; ids
         const digest = identifierDigest({ kind, normalizedValue: normalized.value, key: required.digestKey, keyVersion });
         return digest.ok ? digest.value : undefined;
     }
-    return { addressDigest, contactsRepo, contacts: { ...contacts, merge: (request: Parameters<typeof contacts.merge>[0], options?: Parameters<typeof contacts.merge>[1]) => {
+    /** Marks a saved name without keeping it. Its own prefix, so it never equals an address digest. */
+    const nameDigest = ({ name }: { name: string }) =>
+        createHmac('sha256', required.digestKey).update(JSON.stringify(['om.erasure.name.v1', name]), 'utf8').digest('hex');
+    return { addressDigest, nameDigest, contactsRepo, contacts: { ...contacts, merge: (request: Parameters<typeof contacts.merge>[0], options?: Parameters<typeof contacts.merge>[1]) => {
         const input = structuredClone(request);
         return 'query' in required.unit ? contacts.merge(input, options) : required.subjectLane.run({ context: input.context, subjectIds: [input.sourceSubjectId, input.targetSubjectId], work: () => contacts.merge(input, options) }, options);
     } }, policy, webRepo, webEvents, identifiers, touches,

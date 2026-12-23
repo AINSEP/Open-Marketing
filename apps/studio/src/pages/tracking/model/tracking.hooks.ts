@@ -16,7 +16,7 @@ const campaignKeysSchema = z.array(campaignKeySchema).max(2);
 const setupOutputSchema = z.strictObject({ source: z.string().max(64512), campaignUrlTemplates: z.array(z.strictObject({ campaignKey: campaignKeySchema, template: z.string().max(4096) })).max(2),
   consentBanner: z.strictObject({ head: z.string().max(65536), body: z.string().max(65536) }) });
 const readinessSchema = z.strictObject({ status: z.enum(['missing', 'stale', 'ready']), heartbeatAt: epochSchema.nullable(), fallbackUrl: z.url({ protocol: /^https$/ }).nullable(),
-  publishedForms: z.array(z.strictObject({ slug: z.string(), publicationId: z.string(), url: z.url({ protocol: /^https$/ }) })).max(10).default([]),
+  publishedForms: z.array(z.strictObject({ slug: z.string(), publicationId: z.string(), url: z.url({ protocol: /^https$/ }) })).max(100).default([]),
   testUrl: z.url({ protocol: /^https$/ }).nullable().default(null) });
 export type TrackingTemplate = z.infer<typeof setupOutputSchema>['campaignUrlTemplates'][number];
 export type TrackingProps = { api: StudioApiPort; runtime: StudioRuntime };

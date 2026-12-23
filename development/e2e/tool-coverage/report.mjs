@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { globSync, readFileSync, writeFileSync } from 'node:fs';
+import { globSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { toolCoverage } from './gate.mjs';
+import { newestAttempts, toolCoverage } from './gate.mjs';
 
 const here = 'development/e2e/tool-coverage';
 const skill = 'content/agent-plugins/om-playbook/skills/om-playbook';
@@ -24,10 +24,12 @@ function playbookClaims() {
 }
 
 function evidence({ directory }) {
-  const catalogs = globSync('*/60-web/1/tool-catalog.json', { cwd: directory });
+  const slices = newestAttempts({ names: readdirSync(directory) });
+  const inSlices = ({ pattern }) => slices.flatMap(slice => globSync(slice + '/' + pattern, { cwd: directory }));
+  const catalogs = inSlices({ pattern: '60-web/1/tool-catalog.json' });
   assert.equal(catalogs.length, 1, 'Expected one catalog from the fresh live fixture');
-  const tested = new Set(globSync('*/*/*/covered-tools.json', { cwd: directory }).flatMap(path => read({ path: join(directory, path) })));
-  const observed = globSync('*/*/*/studio-actions.json', { cwd: directory }).flatMap(path => read({ path: join(directory, path) }));
+  const tested = new Set(inSlices({ pattern: '*/*/covered-tools.json' }).flatMap(path => read({ path: join(directory, path) })));
+  const observed = inSlices({ pattern: '*/*/studio-actions.json' }).flatMap(path => read({ path: join(directory, path) }));
   return { catalog: read({ path: join(directory, catalogs[0]) }), tested, observed };
 }
 

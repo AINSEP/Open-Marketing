@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { idSchema, type CallContext, type ClockPort, type IdPort } from '@open-marketing/contracts';
-import { publicationSchema, type FormPublicationPort, type FormsService } from '@open-marketing/forms';
+import { publicationSchema, publishedFormLimit, type FormPublicationPort, type FormsService } from '@open-marketing/forms';
 import { localFailure } from '../composition/local-auth.js';
 import { serviceDefinition } from './service-definition.js';
 
@@ -22,7 +22,8 @@ const editForm = getForm.extend({
     fields: fieldEdit.array().min(1).max(20).describe('Every field on the current form, once each.'),
 });
 type Edit = z.infer<typeof editForm>;
-const publishedItems = z.array(z.strictObject({ slug: idSchema, publicationId: idSchema, responseCount: z.number().int().min(0) })).max(10);
+const publishedItems = z.array(z.strictObject({ slug: idSchema, publicationId: idSchema, fieldCount: z.number().int().min(1).max(20),
+    responseCount: z.number().int().min(0) })).max(publishedFormLimit);
 
 async function readPublication(input: { settings: FormSettings; context: CallContext; slug: string; signal?: AbortSignal }) {
     return input.settings.publications.findBySlug(input, { signal: input.signal });
@@ -65,7 +66,7 @@ export function formSettingsDefinitions(required: { formSettings?: FormSettings 
 Use when: You need to find a live lead form before inspecting its fields.
 Don't use when: You know the form slug and need its current fields — use om_forms_get instead.
 Arguments: The workspace comes from the current session.
-Returns: Up to ten forms with slug, publicationId and responseCount (responses held across all versions). Pass slug to om_forms_get.
+Returns: Up to 100 forms with slug, publicationId, fieldCount and responseCount (responses held across all versions). Pass slug to om_forms_get.
 Side effects: None; read-only.
 Fails when: The forms service receives a cancellation (cancelled) or the result exceeds the publication listing bound (unavailable)`, policy: 'read', schema: z.strictObject({}),
             outputSchema: publishedItems, invoke: ({ context, signal }) => listForms({ forms: settings.forms, context, signal }) }),

@@ -24,7 +24,8 @@ function phonePatterns({ phone }: { phone: string }): RegExp[] {
     return forms.map(form => new RegExp(`(?<![\\p{L}\\p{N}])(?:\\+|\\()?${form.split('').join('[\\s().-]{0,2}')}(?![\\p{L}\\p{N}])`, 'gu'));
 }
 
-const emailLike = /[^\s@<>()",;:]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+/** Bounded at an address's longest length, so a long unbroken text such as an encoded image is still read quickly. */
+const emailLike = /[^\s@<>()",;:]{1,254}@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 const phoneLike = /(?<![\p{L}\p{N}])(?:\+|\()?\d(?:[\s().-]{0,2}\d){6,14}(?![\p{L}\p{N}])/gu;
 
 function scrubRetired({ text, retired }: { text: string; retired: NonNullable<PersonDetails['retired']> }): string {
@@ -33,7 +34,13 @@ function scrubRetired({ text, retired }: { text: string; retired: NonNullable<Pe
         const forms = digits.length === 10 ? [`+${digits}`, `+1${digits}`] : [`+${digits}`];
         return forms.some(value => retired({ kind: 'phone', value })) ? erasedMark : found;
     };
-    return text.replace(emailLike, found => retired({ kind: 'email', value: found }) ? erasedMark : found).replace(phoneLike, found => phone({ found }));
+    // Quotes, brackets and markdown marks around an address are not part of it: `a@b.test`, **a@b.test**, to=a@b.test.
+    const email = ({ found }: { found: string }) => {
+        if (retired({ kind: 'email', value: found })) return erasedMark;
+        const bare = found.match(/[\p{L}\p{N}][\p{L}\p{N}._%+-]*@.+$/u)?.[0];
+        return bare && bare !== found && retired({ kind: 'email', value: bare }) ? found.slice(0, -bare.length) + erasedMark : found;
+    };
+    return text.replace(emailLike, found => email({ found })).replace(phoneLike, found => phone({ found }));
 }
 
 /** @example createPersonMatcher({ emails: ['a@b.test'], phones: [], names: ['Ada King'] }).scrub({ text: 'Call Ada King' }) */

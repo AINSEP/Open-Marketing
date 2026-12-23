@@ -67,7 +67,7 @@ async function fixture(_input: Record<string, never>) {
     await fs.mkdir(studioRoot);
     await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><head></head><body>Fixture</body>');
     let now = 1792000000123;
-    const hooks: { schedules?: () => Promise<{ left: number }> } = {};
+    const hooks: { schedules?: () => Promise<{ left: number; waiting: boolean }> } = {};
     const clock: ClockPort = { now: () => now };
     const ids = { next: () => randomUUID() };
     const events: ObserverEvent[] = [];
@@ -138,7 +138,7 @@ async function fixture(_input: Record<string, never>) {
         return { forms, identity, visits, database, campaigns, links, subjectLane, manualLeads, consent: { store: consentStore(), ids: () => randomUUID() },
             jobs: createSqlJobRepo({ database: database.unit, clock, ids, retryPolicy: formRetryPolicy }),
             privacy: bindPrivacy({ unit: database.unit, subjectLane, identity, subjects: forms.subjects, measure, clock, ids, observer },
-                { schedules: async () => await hooks.schedules?.() ?? { left: 0 } }) };
+                { schedules: async () => await hooks.schedules?.() ?? { left: 0, waiting: false } }) };
     }
     try { await start(); } catch (error) { if (native?.open) native.close(); await removeStateRoot({ path: directory }); throw error; }
     return {
@@ -1114,6 +1114,48 @@ it('waits longer after a failed phase and finishes once it recovers', async () =
     } finally { await f.close(); }
 });
 
+it('removes the person from chats sixty days later, by the name on their lead and their address', async () => {
+    const f = await fixture({});
+    try {
+        const row = { name: 'Mark Hale', email: 'mark@example.test', source: 'Front desk', consent: 'unknown' as const, kind: 'manual' as const };
+        expect(await f.adapters().manualLeads.add({ context: f.context, sourceId: 'entry-1', row })).toMatchObject({ ok: true });
+        const requestId = await erase({ f, subjectId: await contact({ f, raw: row.email }) });
+        const { textErasure } = f.adapters().privacy;
+        const { ownerId, workspaceId } = f.context.scope;
+        f.native.prepare("INSERT INTO ai_chats (id,scope_id,owner_kind,owner_id,title,created_at,updated_at) VALUES ('chat',?,'user',?,?,1,1)")
+            .run(workspaceId, ownerId, 'Reply to Mark Hale (mark@example.test)');
+        const title = () => (f.native.prepare("SELECT title FROM ai_chats WHERE id='chat'").get() as { title: string }).title;
+        const requested = f.clock.now({});
+        const jobs = erasureWorkers({ f });
+        for (let turn = 0; turn < 12; turn++) await tick({ f, workers: jobs });
+        expect(stored({ f, requestId })).toEqual({ phase: 'attest', status: 'complete' });
+        const later = await textErasure.progress({ context: f.context, requestId });
+        expect(later).toMatchObject({ finishedAt: null });
+        expect(later!.dueAt - requested - 60 * 86_400_000).toBeLessThan(1000);
+        expect(title()).toBe('Reply to Mark Hale (mark@example.test)');
+
+        f.advance({ ms: 61 * 86_400_000 });
+        await f.restart();
+        // The worker's own loop, turned by hand.
+        const loop: { next?: () => void } = {};
+        const { database, forms, privacy } = f.adapters();
+        const workers = createFormWorkers({ unit: database.unit, context: f.context, clock: f.clock, ids: { next: () => randomUUID() }, forms,
+            observer: { observe() {} }, privacy: privacy.privacy, textErasure: privacy.textErasure,
+            schedule: ({ callback }) => { loop.next = callback; return () => {}; } });
+        workers.start({});
+        const finished = async () => (await privacy.textErasure.progress({ context: f.context, requestId }))?.finishedAt ?? null;
+        for (let turn = 0; turn < 40 && await finished() === null; turn++) {
+            const { next } = loop;
+            loop.next = undefined;
+            next?.();
+            await vi.waitFor(() => expect(loop.next).toBeDefined());
+        }
+        await workers.stop({});
+        expect(await finished()).toBe(f.clock.now({}));
+        expect(title()).toBe('Reply to [—] ([—])');
+    } finally { await f.close(); }
+});
+
 const noticeWords = (required: { f: Fixture }) => required.f.native.prepare(
     "SELECT json_extract(candidate,'$.title') AS title, json_extract(candidate,'$.body') AS body FROM server_alert_notice WHERE dedup_key LIKE 'fixture-%' ORDER BY dedup_key").all();
 async function remindOwner(required: { f: Fixture; dedupKey: string; body: string }) {
@@ -1137,7 +1179,8 @@ it('removes the person from past alerts and completes, leaving other people\'s a
         const done = await f.adapters().privacy.privacy.status({ context: f.context, requestId });
         if (!done.ok) throw new Error('Missing request');
         expect(describeErasure({ request: done.value }).state).toBe('Erasure is complete. A keyed do-not-process record is kept. '
-            + 'Erasure does not search assistant chats, email and post drafts, saved reports or activity records.');
+            + 'It did not search assistant chats, email and post drafts, saved reports and activity records. '
+            + 'Erasure does not search collections, files attached to chats, or the history an assistant app keeps itself.');
         expect(noticeWords({ f })).toEqual([{ title: 'Call back', body: 'Write to [—] today' },
             { title: 'Call back', body: 'Write to other@example.test today' }]);
         expect(count({ fixture: f, table: 'server_alert_redaction' })).toBe(0);
@@ -1165,7 +1208,7 @@ it('finishes a request whose addresses were already purged, by their kept digest
     try {
         const { subjectId } = await accepted({ f, email: 'stuck@example.test' });
         let left = 1;
-        f.hooks.schedules = async () => ({ left });
+        f.hooks.schedules = async () => ({ left, waiting: false });
         const requestId = await erase({ f, subjectId });
         const workers = erasureWorkers({ f });
         for (let turn = 0; turn < 8; turn++) await tick({ f, workers });
@@ -1232,7 +1275,7 @@ it('keeps what the schedules check searches with until it succeeds, then erases 
         let calls = 0;
         f.hooks.schedules = async () => {
             if (++calls === 1) throw new Error('store unavailable');
-            return { left: 0 };
+            return { left: 0, waiting: false };
         };
         const requestId = await erase({ f, subjectId: first.subjectId });
         const workers = erasureWorkers({ f });

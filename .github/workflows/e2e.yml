@@ -100,7 +100,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: e2e-web-${{ matrix.shard }}
+          name: e2e-web-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: test-results/e2e/ci/
           retention-days: 7
       - uses: actions/upload-artifact@v4
@@ -138,7 +138,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: e2e-desktop
+          name: e2e-desktop-attempt-${{ github.run_attempt }}
           path: test-results/e2e/ci/
           retention-days: 7
       - uses: actions/upload-artifact@v4
@@ -163,7 +163,8 @@ jobs:
           node-version: 24.2.0
       - uses: actions/download-artifact@v4
         with:
-          pattern: e2e-{web-1,web-2,web-3,web-4,web-5,web-6,desktop}
+          # A re-run of one slice uploads a new attempt; the report reads the newest attempt of each slice.
+          pattern: e2e-{web-1,web-2,web-3,web-4,web-5,web-6,desktop}-attempt-*
           path: tool-evidence
       - name: Compare catalog, behavior evidence, and prior exceptions
         env:

@@ -307,6 +307,21 @@ it('token paste rejects non-owners before lazy body access and never saves ambig
         expect(f.enabled).toEqual([]); expect(f.native.prepare('SELECT * FROM om_credential_connection').all()).toEqual([]);
     } finally { await f.dispose(); }
 });
+it('token paste skips a plugin whose cards cannot be read and still checks the others', async () => {
+    const f = await fixture({ attach: false }), token = 'fixture' + 'A'.repeat(60);
+    const plugin = ({ id }: { id: string }) => ({ kind: 'agent-plugin' as const, id, name: id, description: '', version: '1', enabled: true, revision: 'revision' });
+    const tokenPaste = createTokenPaste({ ids: f.ids, integrations: f.integrations,
+        readCredentialCards: async ({ pluginId }) => pluginId === 'broken-plugin'
+            ? { ok: false, error: { code: 'invalid_input', message: 'Invalid cards', retryable: false } }
+            : { ok: true, value: { pluginId, credentialAssets: {}, credentialCards: [{ ...card, tokenPattern: '^fixture[A-Za-z0-9]{60,}$' }] } },
+        addons: { async list() { return { ok: true, value: { items: [plugin({ id: 'broken-plugin' }), plugin({ id: card.pluginId })], cursor: null } }; },
+            async setEnabled(args) { f.enabled.push(args); return { ok: true, value: plugin({ id: card.pluginId }) }; } } });
+    try {
+        expect(await tokenPaste({ context: owner, request: { text: 'Read /Users/someone/Documents/reports/2026/december/summary.md' } })).toEqual({ ok: true, value: { status: 'no-match' } });
+        expect(f.enabled).toEqual([]);
+        expect(await tokenPaste({ context: owner, request: { text: token } })).toMatchObject({ ok: true, value: { status: 'saved', pluginId: card.pluginId } });
+    } finally { await f.dispose(); }
+});
 it('token paste refuses oversized input and redacts save and body-reader errors', async () => {
     const f = await fixture({ attach: false }), token = 'fixture' + 'A'.repeat(60);
     try {
