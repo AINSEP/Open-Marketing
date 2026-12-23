@@ -126,7 +126,7 @@ it('keeps a changed model tentative until starting a chat with it', async () => 
 });
 
 /** A role query over the whole shell costs close to a second on a busy machine; select fixed elements directly. */
-function element(selector: string) {
+function element({ selector }: { selector: string }) {
   const found = document.querySelector<HTMLElement>(selector);
   if (!found) throw new Error(`Missing element ${selector}`);
   return found;
@@ -134,20 +134,21 @@ function element(selector: string) {
 
 it('preserves the current draft when the settings write is rejected', async () => {
   const { session, setSettings } = mount({ failSave: true });
-  fireEvent.click(element('a[aria-label="Chat"]'));
-  const draft = within(await waitFor(() => element('#om-chat:not([hidden])'))).getByRole('textbox');
+  fireEvent.click(element({ selector: 'a[aria-label="Chat"]' }));
+  const draft = within(await waitFor(() => element({ selector: '#om-chat:not([hidden])' }))).getByRole('textbox');
   fireEvent.change(draft, { target: { value: 'Keep this draft' } });
-  fireEvent.click(element('a[aria-label="AI Agents"]'));
+  fireEvent.click(element({ selector: 'a[aria-label="AI Agents"]' }));
   fireEvent.click(await screen.findByText('Codex CLI', { exact: true }));
   const before = session.getSnapshot().transcriptVersion;
-  fireEvent.click(element('[data-agent-element="ai-agents-start-chat"]'));
+  fireEvent.click(element({ selector: '[data-agent-element="ai-agents-start-chat"]' }));
   expect(await screen.findByText('Assistant selection could not be saved.')).toBeDefined();
   expect(setSettings).toHaveBeenCalledTimes(1);
   expect(session.getSnapshot().transcriptVersion).toBe(before);
   expect(currentRoute().split('?')[0]).toBe('#/ai-agents');
-  fireEvent.click(screen.getByText('Try again'));
+  // Both runtime tabs stay mounted and each has its own retry; a person sees only the open tab's.
+  fireEvent.click(within(element({ selector: '.ai-agents .om-tabpanel:not([hidden]) .ai-agents-actions' })).getByText('Try again'));
   await waitFor(() => expect(setSettings).toHaveBeenCalledTimes(2));
-  fireEvent.click(element('a[aria-label="Chat"]'));
+  fireEvent.click(element({ selector: 'a[aria-label="Chat"]' }));
   expect(draft).toHaveProperty('value', 'Keep this draft');
 });
 

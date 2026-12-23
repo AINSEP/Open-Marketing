@@ -706,7 +706,7 @@ export const observabilityI18n = {
   "fr": {
     "See how long pages and requests take on this computer, and whether recording is on.": "Voyez combien de temps prennent les pages et les requêtes sur cet ordinateur, et si l’enregistrement est activé.",
     "Show": "Afficher",
-    "Pages": "Pages",
+    "Pages": "Pages de l’app",
     "Requests": "Requêtes",
     "Jobs": "Tâches",
     "Assistant runs": "Exécutions de l’assistant",
