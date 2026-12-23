@@ -111,7 +111,7 @@ it('shows the effective backend while backend discovery is still pending', async
     browserBackend: async () => ({ ok: false, error: { code: 'unavailable', message: 'Fixture form unavailable', retryable: true } }),
   };
   render(createElement(BrowserPage, { api, runtime }));
-  const picker = await screen.findByRole('combobox', { name: 'Backend' });
+  const picker = await screen.findByRole('combobox', { name: 'Browser' });
   expect(picker.textContent).toContain('fixture-default');
   expect(screen.queryByText('Loading browser…')).toBeNull();
   await act(async () => discovery.resolve({ ok: true, value: { items: [{ pluginId: 'fixture-default', label: 'Fixture browser' }] } }));
@@ -627,7 +627,7 @@ it('chooses Browser rules and backends through listboxes and saves through the o
   fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
   expect(browserCommand).toHaveBeenCalledWith(expect.objectContaining({ command: { kind: 'sites', body: { url: 'https://fixture.example', mode: 'block' } } }));
 
-  const backend = screen.getByRole<HTMLButtonElement>('combobox', { name: 'Backend' });
+  const backend = screen.getByRole<HTMLButtonElement>('combobox', { name: 'Browser' });
   await waitFor(() => expect(backend.disabled).toBe(false));
   fireEvent.click(backend);
   fireEvent.click(await screen.findByRole('option', { name: 'Fixture browser' }));

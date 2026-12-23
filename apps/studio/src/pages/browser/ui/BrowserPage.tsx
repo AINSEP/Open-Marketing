@@ -37,7 +37,7 @@ function CompanionCard({ label, installation, installUrl, companionName }: Brows
     <p>{t('Let the assistant use sites you’re already signed in to in your browser.')}</p>
     {installation === 'installed' && <p>{t('{name} is installed.', { name })}</p>}
     {installation === 'unavailable' && <p>{t('Could not check whether {name} is installed.', { name })}</p>}
-    {installUrl && installation !== 'installed' && <a href={installUrl} target="_blank" rel="noreferrer">{t('Install {name}', { name })}</a>}
+    {installUrl && installation !== 'installed' && <a className="om-browser-install" href={installUrl} target="_blank" rel="noreferrer">{t('Install {name}', { name })}</a>}
   </section>;
 }
 
@@ -46,7 +46,7 @@ function StatusCard(props: { page: BrowserPageModel }) {
   const { page } = props;
   return <section className="settings-card om-browser-status" aria-label={t("Browser status")} data-stopped={page.stopped}>
     {page.ready ? <div>
-      <h2>{page.stopped ? t("Stopped") : t("Running")}</h2>
+      <h2>{page.stopped ? t("Stopped") : t("Ready to use")}</h2>
       <p>{page.backend ? t("Browser: {name}", { name: page.backend }) : t("No browser chosen. Pick one below.")}</p>
       {page.stopped && <p>{t("The assistant can't use the browser until you resume.")}</p>}
     </div> : page.busy ? <p role="status">{t("Loading browser…")}</p> : null}
@@ -133,10 +133,10 @@ function SiteRow(props: BrowserSiteRow) {
 function BackendCard(props: { page: BrowserPageModel }) {
   const t = useT();
   const { backendForm, busy } = props.page;
-  return <section className="settings-card" aria-label={t("Browser backend")}>
-    <h2>{t("Browser backend")}</h2>
+  return <section className="settings-card" aria-label={t("Which browser the assistant uses")}>
+    <h2>{t("Which browser the assistant uses")}</h2>
     <form className="om-browser-form" onSubmit={backendForm.onSubmit}>
-      <label>{t("Backend")}<Select aria-label={t("Backend")} agentHandle="browser-backend" value={backendForm.picked} onChange={selectChange({ change: backendForm.onPick })} options={backendForm.options} disabled={busy} translate={t} /></label>
+      <label>{t("Browser")}<Select aria-label={t("Browser")} agentHandle="browser-backend" value={backendForm.picked} onChange={selectChange({ change: backendForm.onPick })} options={backendForm.options} disabled={busy} translate={t} /></label>
       {backendForm.fields.map(renderField)}
       <button type="submit" className="primary-button" data-agent-element="browser-backend-save" disabled={busy || backendForm.formLoading}>{t("Save browser settings")}</button>
     </form>

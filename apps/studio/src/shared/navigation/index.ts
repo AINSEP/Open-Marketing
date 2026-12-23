@@ -135,7 +135,7 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/settings/messaging": { label: "Messaging", description: "See who sends your messages and how people can opt out.", icon: NAV_ICONS.messaging },
   appearance: { label: "Appearance", description: "Theme, light or dark, and accent for this device.", icon: NAV_ICONS.appearance },
   observability: { label: "Diagnostics", description: "See how long pages and requests take on this computer, and whether recording is on.", icon: NAV_ICONS.observability },
-  browser: { label: "Browser", description: "What the assistant can do in a web browser, and a stop button.", icon: NAV_ICONS.browser },
+  browser: { label: "Browser", description: "Control what the assistant does in a web browser, or stop it.", icon: NAV_ICONS.browser },
   "/addons/plugins": { label: "Plugins", description: "Upload and manage your workspace plugins.", icon: NAV_ICONS.plugins },
   "/addons/agent-plugins": { label: "Agent Plugins", description: "Manage assistant capabilities and their skills.", icon: NAV_ICONS.agentPlugins },
   "/addons/skills": { label: "Skills", description: "Upload and manage instructions for the assistant.", icon: NAV_ICONS.skills },
