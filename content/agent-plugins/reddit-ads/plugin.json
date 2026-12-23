@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
-      "toolKeywords": {"accounts_discover": "which reddit ad accounts, link reddit ad account"}, "toolInputSchemas": {"accounts_discover": {"examples": [{"accountId": "a2_example"}]}, 
+      "toolKeywords": {"accounts_discover": "which reddit ad accounts, link reddit ad account"}, "toolInputSchemas": {"accounts_discover": {"examples": [{"accountId": "a2_example"}]},
         "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["456"]}]}
       },
       "credentialSetupUrl": "https://ads-api.reddit.com/docs/v3/guides/quick-start/create-dev-app",
