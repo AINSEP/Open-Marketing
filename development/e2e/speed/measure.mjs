@@ -8,6 +8,37 @@ const quietTimeoutMs = 10_000;
 // Long-lived streams never finish, and the span upload is the measuring itself.
 const ignored = /\/(?:stream|events)$|\/observability\//;
 
+// Only short identifiers leave a request or response body: a tool's name and an error code.
+const identifier = value => typeof value === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(value) ? value : undefined;
+const toolCall = ({ path }) => path === '/api/tools/call';
+
+/** The tool a call names, never its arguments. */
+function toolName({ request }) {
+  try {
+    const body = request.postDataJSON();
+    return identifier(body?.call?.name ?? body?.name);
+  } catch { return undefined; }
+}
+
+async function toolErrorCode({ request }) {
+  try {
+    const body = await (await request.response()).json();
+    return identifier(body?.error?.code ?? body?.value?.error?.code);
+  } catch { return undefined; }
+}
+
+function requestRecord({ request, failed }) {
+  const path = new URL(request.url()).pathname;
+  const tool = toolCall({ path }) ? toolName({ request }) : undefined;
+  const ms = request.timing().responseEnd;
+  // Leaving a page aborts what it was still loading; that is not a failure.
+  const cancelled = failed && !!request.failure()?.errorText.includes('ERR_ABORTED');
+  const record = { label: [routeLabel({ method: request.method(), path }), tool].filter(Boolean).join(' '),
+    ms: ms < 0 ? null : Math.round(ms), failed: failed && !cancelled, cancelled };
+  if (!failed && toolCall({ path })) void toolErrorCode({ request }).then(code => { if (code) record.error = code; });
+  return record;
+}
+
 /** @param {{ page: import('playwright-core').Page }} required */
 export function requestLog({ page }) {
   const pending = new Set();
@@ -21,9 +52,7 @@ export function requestLog({ page }) {
   const finish = ({ request, failed }) => {
     if (!pending.delete(request)) return;
     lastEnd = Date.now();
-    const ms = request.timing().responseEnd;
-    done.push({ label: routeLabel({ method: request.method(), path: new URL(request.url()).pathname }),
-      ms: ms < 0 ? null : Math.round(ms), failed });
+    done.push(requestRecord({ request, failed }));
   };
   page.on('requestfinished', request => finish({ request, failed: false }));
   page.on('requestfailed', request => finish({ request, failed: true }));
