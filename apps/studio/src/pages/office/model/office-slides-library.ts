@@ -1,3 +1,4 @@
+import type { useFileDropTarget } from '@jini-ai/ui/browser';
 import { z } from 'zod';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 import { describeError } from './office-library.hooks.js';
@@ -57,7 +58,7 @@ export function libraryPage({ files, query = '', offset = 0, limit = 24 }: { fil
 }
 
 /** Jini calls this with the drop handler and then whether dropping is off. */
-const fileDrop = z.function({ input: z.tuple([z.custom<(files: File[]) => void>(), z.custom<boolean>().optional()], z.unknown()) })
+const fileDrop = z.function({ input: z.tuple([z.custom<Parameters<typeof useFileDropTarget>[0]>(), z.custom<boolean>().optional()], z.unknown()) })
     .implement((onFiles, disabled) => {
         const accept = (event: Dragged) => {
             const files = event.dataTransfer.types.includes('Files');
