@@ -6,7 +6,7 @@ import type { DurableRunStore } from '@jini-ai/chat/server/durable-runs';
 import type { ChatRunLedger, ChatDatabase as JiniDatabase } from '@jini-ai/chat/store/runtime';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { DOCUMENT_CONTENT_TYPES, decodeDocumentUtf8, DOCUMENT_EXTRACTION_LIMITS, sniffContentType, withSha256Lock } from '@jini-ai/cms/media';
-import { createPdfTextExtractor } from './composition/pdf-engine.js';
+import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import type { MediaLibrary } from '@open-marketing/media-library';
@@ -427,7 +427,7 @@ async function documentText(required: { bytes: Uint8Array; contentType: string }
  if (required.contentType === DOCUMENT_CONTENT_TYPES.docx || required.contentType === DOCUMENT_CONTENT_TYPES.pptx)
   return { bytes: Buffer.from('[Office attachment. Use the file reader with its attachment ID.]'), contentType: 'text/plain; charset=utf-8' };
  const pdf = required.contentType === 'application/pdf';
- const extracted = pdf ? await createPdfTextExtractor({}).extract({ bytes: required.bytes, limits: DOCUMENT_EXTRACTION_LIMITS })
+ const extracted = pdf ? await createUnpdfDocumentTextExtractor({}).extract({ bytes: required.bytes, limits: DOCUMENT_EXTRACTION_LIMITS })
   : { text: decodeDocumentUtf8(required), truncated: false };
  const text = pdf && !extracted.text.trim() ? '[No embedded PDF text. A text-based PDF is needed for this model.]' : extracted.text;
  return { bytes: Buffer.from(text + (extracted.truncated ? '\n[Document text truncated during extraction.]' : '')), contentType: 'text/plain; charset=utf-8' };

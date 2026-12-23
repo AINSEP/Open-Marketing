@@ -1,11 +1,11 @@
 import { createFileReader, fileReadToolDescriptor, type FileReadResult } from '@jini-ai/file-processor';
 import { docxExtractor } from '@jini-ai/file-processor/read/docx';
+import { pdfExtractor } from '@jini-ai/file-processor/read/pdf';
 import { pptxExtractor } from '@jini-ai/file-processor/read/pptx';
 import { xlsxExtractor } from '@jini-ai/file-processor/read/xlsx';
 import { chatDocumentMaxBytes, idSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { localFailure } from '../composition/local-auth.js';
-import { sharedEnginePdfExtractor } from '../composition/pdf-engine.js';
 import { serviceDefinition } from './service-definition.js';
 
 const input = z.strictObject({ attachmentId: idSchema.describe('File ID from this workspace.'), cursor: z.string().regex(/^(0|[1-9][0-9]*)$/).max(16).optional().describe('Continuation returned by the previous read of the same file and sheet.'),
@@ -17,7 +17,7 @@ export type ReadRunAttachmentFile = (required: z.output<typeof input> & { contex
 
 /** This reader has no filesystem roots. Jini owns format detection, extraction, redaction and paging. */
 export function createRunFileReader(_required: Record<string, never>) {
-    return createFileReader({ roots: {} }, { extractors: [sharedEnginePdfExtractor, xlsxExtractor, docxExtractor, pptxExtractor],
+    return createFileReader({ roots: {} }, { extractors: [pdfExtractor, xlsxExtractor, docxExtractor, pptxExtractor],
         limits: { maxInputBytes: chatDocumentMaxBytes, maxOutputBytes: 200_000, maxColumns: 512 } });
 }
 

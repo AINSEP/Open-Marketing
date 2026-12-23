@@ -24,7 +24,7 @@ import { addonPackageMaxBytes, addonFolderJsonMaxBytes, addonUploadSchema, chatA
 import { mimeForTransformFormat, preserveMediaCreator, MediaConflictError, MediaValidationError, withSha256Lock, type DocumentTextExtractorPort } from '@jini-ai/cms/media';
 import { createCatalogMediaFiles } from './catalog-media-files.js';
 import { unreadablePdf } from './pdf-admission.js';
-import { createPdfTextExtractor } from './pdf-engine.js';
+import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { createHttpClient, createNodeGuardedHttpPorts } from '@jini-ai/platform/http/guarded';
 import { canonicalMediaRecordSchema as mediaRecord, createMediaLibrary, createSqlMediaRepo, createJiniMediaAdapter,
     createJiniGuardedAssetImport, createJiniImageTransform, createImageInspectionAdapter, createJiniLibraryFiles } from '@open-marketing/media-library';
@@ -336,7 +336,7 @@ export function createCatalogMediaEffects(required: { stateRoot: string; clock: 
             connectTimeoutMs: 10000, maxResponseBytes: 10000000, maxDecompressedBytes: 10000000 } });
     const yauzl = createRequire(import.meta.url)('yauzl') as YauzlPort;
     const documentArchiveReader = createDocumentArchiveReader({ yauzl, createArchiveReader: createYauzlAgentPluginArchiveReader });
-    return { createHash, documentArchiveReader, pdfText: createPdfTextExtractor({}), ...createCatalogMediaFiles({ root: join(required.stateRoot, 'media') }), httpClient,
+    return { createHash, documentArchiveReader, pdfText: createUnpdfDocumentTextExtractor({}), ...createCatalogMediaFiles({ root: join(required.stateRoot, 'media') }), httpClient,
         outboundGuard: { send: ({ request, httpClient }) => httpClient.send({ request }) },
         localClient: ({ url, host }) => createHttpClient({ ...ports, ...optional?.httpPorts,
             clock: { ...ports.clock, nowMs: () => required.clock.now({}) }, userAgent: 'Open-Marketing',
