@@ -126,4 +126,3 @@ async function removeMediaRows(required: MediaSql & { kind: Exclude<MediaKind, '
     await required.db.query({ text: `DELETE FROM server_media_record WHERE owner_id=$1 AND workspace_id=$2 AND kind=$3 ${required.where}`,
         values: [required.context.scope.ownerId, required.workspaceId, required.kind, ...required.values] });
 }
-

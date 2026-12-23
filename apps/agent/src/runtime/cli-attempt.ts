@@ -38,7 +38,7 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
  }
  if (data.data.type !== 'text_delta' || input.signal.aborted) return;
  const text = z.object({ delta: z.string() }).safeParse(data.data);
- if (!text.success) return failed({ ...cliFailed, detail: 'The CLI sent an invalid piece of text.' });
+ if (!text.success) return failed({ ...cliFailed, detail: 'The CLI sent an event that Open Marketing could not read.' });
  evidence.observeText({ text: text.data.delta });
  input.onText({ text: text.data.delta, exactSecrets: replySecrets(required) });
 }
