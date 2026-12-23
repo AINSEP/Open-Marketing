@@ -3,12 +3,12 @@ import type { ReactNode } from 'react';
 import './settings-page.css';
 import { PageTabs, PageTabIcon, type PageSection } from '../../../shared/ui/index.js';
 
-export function MeasureSections(props: { readonly tracking: ReactNode; readonly results: ReactNode }) {
+export function MeasureSections(props: { readonly tracking: ReactNode; readonly results: ReactNode; readonly notice?: ReactNode }) {
   const t = useT();
-  return <PageTabs page="measure" tabs={[
+  return <>{props.notice}<PageTabs page="measure" tabs={[
     { id: 'tracking-setup', label: t("Tracking setup"), icon: <PageTabIcon path="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2" />, content: props.tracking },
     { id: 'campaign-results', label: t("Campaign results"), icon: <PageTabIcon path="M4 20V10 M12 20V4 M20 20v-7" />, content: props.results },
-  ]} />;
+  ]} /></>;
 }
 
 export function SettingsSections(props: { readonly contributions: readonly PageSection[]; readonly developer: ReactNode; readonly language?: ReactNode }) {
