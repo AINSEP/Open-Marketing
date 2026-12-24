@@ -1,13 +1,16 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { browserLogCause, browserRecentSiteLimit, browserRecentSitesSchema, type BrowserRecentSite, type ClockPort } from "@open-marketing/contracts";
-import type { TabState } from "./connection.js";
+import type { Page } from "playwright-core";
 
 export type ProfileSitesDeps = {
   profileRoot: string;
   clock: ClockPort;
   writeProfileJson(input: { filePath: string; data: unknown }): Promise<void>;
 };
+
+/** The part of a connection tab a visit needs. Importing the connection's own type would form a cycle. */
+type VisitedTab = { page: Page; protected?: true };
 
 const maxBytes = 32768;
 
@@ -69,7 +72,7 @@ export function createProfileSites({ filePath, clock, writeProfileJson }: Omit<P
   return { visit, flushed: () => saving, async list() { await saving; return read(); } };
 }
 
-export function watchProfileVisit({ tab, sites }: { tab: TabState; sites: ReturnType<typeof createProfileSites> }): void {
+export function watchProfileVisit({ tab, sites }: { tab: VisitedTab; sites: ReturnType<typeof createProfileSites> }): void {
   tab.page.on("domcontentloaded", () => {
     if (tab.protected) return;
     const url = tab.page.url();
