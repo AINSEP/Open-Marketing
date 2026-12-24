@@ -4,7 +4,7 @@ import { axisNames } from './axis-names.js';
 import { format as echartsFormat } from 'echarts/core';
 import type { EChartsOption, TooltipComponentOption } from 'echarts';
 import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts';
-import { chartValueAxisKey, type ChartRenderInput, type ChartSpec } from '@jini-ai/core/contracts/charts';
+import { chartValueAxisKey, type ChartRenderInput, type ChartSpec, type ChartValue } from '@jini-ai/core/contracts/charts';
 
 // Separate hue and lightness under protanopia, deuteranopia and tritanopia.
 // Keep the accent first and at least 3:1 contrast on the corresponding base surface.
@@ -20,7 +20,11 @@ const darkPalette = [
 ];
 const linePatterns = ['solid', 'dashed', 'dotted'] as const;
 
-type OptionsInput = { spec: ChartSpec; theme: ChartRenderInput['theme']; element: HTMLElement; initial: boolean; lineY: (input: { value: number }) => number };
+/** Rows and series are spelled out so repository lint, which runs without this plugin's packages, still sees them as arrays. */
+type Spec = Pick<ChartSpec, 'kind' | 'categoryKey' | 'title' | 'axes' | 'format' | 'columns'> & {
+  data: Record<string, ChartValue>[]; series: { key: string; label?: string | undefined; color?: string | undefined }[];
+};
+type OptionsInput = { spec: Spec; theme: ChartRenderInput['theme']; element: HTMLElement; initial: boolean; lineY: (input: { value: number }) => number };
 type ValueFormatter = ReturnType<typeof formatter>;
 
 function chartMode({ element, theme }: Pick<OptionsInput, 'element' | 'theme'>) {
@@ -123,7 +127,7 @@ function legend({ theme }: { theme: ReturnType<typeof appearance> }): EChartsOpt
 }
 
 /** One format for a chart whose series all declare the same unit, else plain numbers. */
-function sharedFormat({ spec }: { spec: ChartSpec }): ValueFormatter {
+function sharedFormat({ spec }: { spec: Spec }): ValueFormatter {
   return chartValueAxisKey({ spec }) ? metricFormat({ spec, index: 0 }) : formatter({ format: spec.format });
 }
 
@@ -196,7 +200,7 @@ function cartesian({ input, theme, categories, top, bottom }: {
   };
 }
 
-type SeriesInput = { spec: ChartSpec; index: number; theme: ReturnType<typeof appearance> };
+type SeriesInput = { spec: Spec; index: number; theme: ReturnType<typeof appearance> };
 
 /** Whole-number data gets whole-number ticks: half a click is not a thing. */
 function countsOnly({ spec, index }: Pick<SeriesInput, 'spec' | 'index'>): boolean {
@@ -219,7 +223,7 @@ const barMaxWidth = 26;
 const barCategoryGap = 54;
 const barLabelFont = { fontSize: 11, fontWeight: 600 };
 
-function barFractionDigits({ spec }: { spec: ChartSpec }): number {
+function barFractionDigits({ spec }: { spec: Spec }): number {
   const bars = spec.kind === 'combo' ? spec.series.slice(0, 1) : spec.series;
   return bars.some(({ key }) => spec.data.some(row => typeof row[key] === 'number' && !Number.isInteger(row[key]))) ? 2 : 0;
 }
@@ -274,7 +278,7 @@ function cartesianSeries({ spec, index, theme, color, width, lineY, labelDecimal
   };
 }
 
-function slices({ spec, categories }: { spec: ChartSpec; categories: string[] }) {
+function slices({ spec, categories }: { spec: Spec; categories: string[] }) {
   const key = spec.series[0]!.key;
   return spec.data.map((row, index) => ({ name: categories[index]!, value: row[key] as number }));
 }
@@ -323,7 +327,7 @@ function donutTooltip({ element, formatValue, percent }: { element: HTMLElement;
   };
 }
 
-function longHeatmapKey({ spec }: { spec: ChartSpec }): string | undefined {
+function longHeatmapKey({ spec }: { spec: Spec }): string | undefined {
   if (spec.series.length !== 1) return;
   const metric = spec.series[0]!.key;
   const keys = Object.keys(spec.data[0] ?? {}).filter(key => key !== spec.categoryKey && key !== metric);
@@ -334,7 +338,7 @@ function longHeatmapKey({ spec }: { spec: ChartSpec }): string | undefined {
 
 type HeatCell = [x: number, y: number, value: number | null];
 
-function heatmapCells({ spec, categories }: { spec: ChartSpec; categories: string[] }) {
+function heatmapCells({ spec, categories }: { spec: Spec; categories: string[] }) {
   const key = longHeatmapKey({ spec });
   if (!key) return {
     categories,

@@ -1383,7 +1383,7 @@ it('seeds a declared registry package unchanged and retains activation on restar
         const upstream = new URL('../node_modules/@jini-ai/agent-plugins/higgsfield-media/', import.meta.url);
         const manifest = JSON.parse(await fs.readFile(new URL('plugin.json', upstream), 'utf8'));
         expect(row).toMatchObject({ name: row.id, enabled: true, builtIn: true, version: manifest.version, hasCredentialCards: true });
-        expect(Object.keys(row.skillDescriptions ?? {}).sort()).toEqual([...row.skills].sort());
+        expect(Object.keys(row.skillDescriptions ?? {}).sort()).toEqual([...row.skills ?? []].sort());
         const cards = value({ result: await binding.readCredentialCards({ context, pluginId: row.id }) });
         expect(cards.credentialCards[0]).toMatchObject({ title: 'Connect Higgsfield', saveKind: 'oauth', pluginId: row.id });
         expect(JSON.parse(value({ result: await binding.readOAuthMetadata({ context, pluginId: row.id }) })!)).toMatchObject({ provider: { clientAuth: 'none', usesPkce: true } });

@@ -149,9 +149,9 @@ it('formats columns from their declared meaning', () => {
   const { data, options } = vendor.instances.at(-1)!;
   expect(data.labels).toEqual(['Oct 1, 2026', 'Oct 2, 2026']);
   expect(data.datasets[0]!.data).toEqual([12.5, null]);
-  const tick = options!.scales!.y!.ticks!.callback as unknown as (value: number) => string;
-  expect(tick(20)).toBe('€20.00');
-  const label = options!.plugins!.tooltip!.callbacks!.label as unknown as (item: object) => string;
-  expect(label({ datasetIndex: 0, dataset: { label: 'Spend' }, parsed: { y: 12.5 } })).toBe('Spend: €12.50');
+  const tick = options!.scales!.y!.ticks!.callback!;
+  expect(Reflect.apply(tick, undefined, [20])).toBe('€20.00');
+  const label = options!.plugins!.tooltip!.callbacks!.label!;
+  expect(Reflect.apply(label, undefined, [{ datasetIndex: 0, dataset: { label: 'Spend' }, parsed: { y: 12.5 } }])).toBe('Spend: €12.50');
   instance.destroy();
 });
