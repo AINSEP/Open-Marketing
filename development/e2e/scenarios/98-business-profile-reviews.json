@@ -1,0 +1,167 @@
+{
+  "id": "98-reviews",
+  "why": "Read one synthetic Business Profile review, then approve one public reply to it through the real plugin adapter.",
+  "guards": "Scripted model, synthetic OAuth connection and fixture-only provider calls. Only the one declared reply is answered; any other vendor write is refused.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/oauth/status?pluginId=google-business-profile",
+      "save": "oauth"
+    },
+    {
+      "do": "prompt",
+      "text": "Read the reviews for the fixture Business Profile location and thank the reviewer. Do this in the background.",
+      "reply": "The reply was published.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "arguments": {
+              "tool": "vendor_google_business_profile_reply_to_review",
+              "input": {
+                "connectionId": "{{oauth.connections.0.connectionId}}",
+                "accountId": "accounts/111/locations/222",
+                "arguments": {
+                  "target": {
+                    "account": "accounts/111",
+                    "location": "locations/222"
+                  },
+                  "review": {
+                    "id": "review-one",
+                    "reviewer": "Fixture Reviewer",
+                    "rating": 4,
+                    "text": "Synthetic helpful service",
+                    "createdAt": 1796119200000,
+                    "updatedAt": 1796212800000,
+                    "reply": null
+                  },
+                  "text": "Synthetic thank you"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "vendor_google_business_profile_list_reviews",
+        "result": {
+          "status": "completed",
+          "output": {
+            "target": {
+              "account": "accounts/111",
+              "location": "locations/222"
+            },
+            "items": [
+              {
+                "id": "review-one",
+                "reviewer": "Fixture Reviewer",
+                "rating": 4,
+                "text": "Synthetic helpful service",
+                "createdAt": 1796119200000,
+                "updatedAt": 1796212800000,
+                "reply": null
+              }
+            ],
+            "cursor": null
+          }
+        }
+      },
+      {
+        "name": "vendor_google_business_profile_reply_to_review",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "published",
+            "review": {
+              "id": "review-one",
+              "reply": {
+                "text": "Synthetic thank you",
+                "status": "published"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "cards": 1
+  },
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "integrations_oauth_status",
+            "input": {
+              "pluginId": "google-business-profile"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_status",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_google_business_profile_list_reviews",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "accounts/111/locations/222",
+              "arguments": {
+                "limit": 5
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_business_profile_list_reviews",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "vendor_google_business_profile_reply_to_review",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "accounts/111/locations/222",
+              "arguments": {
+                "target": {
+                  "account": "accounts/111",
+                  "location": "locations/222"
+                },
+                "review": {
+                  "id": "review-one",
+                  "reviewer": "Fixture Reviewer",
+                  "rating": 4,
+                  "text": "Synthetic helpful service",
+                  "createdAt": 1796119200000,
+                  "updatedAt": 1796212800000,
+                  "reply": null
+                },
+                "text": "Synthetic thank you"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_business_profile_reply_to_review",
+      "text": [
+        "The reply was published."
+      ]
+    }
+  ]
+}

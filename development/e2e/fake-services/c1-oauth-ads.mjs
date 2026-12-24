@@ -188,10 +188,30 @@ async function businessPublishFixture({ request }) {
     return Response.json({ name: gbpLocation + '/localPosts/333', state: 'LIVE' });
 }
 
+/** One review that shows the reply once it is sent. Any other write stays refused. */
+function businessReviewFixture() {
+  const url = 'https://businessprofilereviews.googleapis.com/v1alpha/locations/222/reviews';
+  const review = { name: 'locations/222/reviews/review-one', reviewer: { displayName: 'Fixture Reviewer' }, starRating: 4,
+    comment: 'Synthetic helpful service', createTime: '2026-12-01T10:00:00Z', updateTime: '2026-12-02T12:00:00Z' };
+  let reviewReply;
+  const current = () => ({ ...review, ...reviewReply && { reviewReply } });
+  return async ({ request }) => {
+    if (request.headers.get('authorization') !== 'Bearer c1-fixture-access-token') return;
+    if (request.method === 'GET' && request.url === url + '?pageSize=5') return Response.json({ reviews: [current()] });
+    if (request.method === 'GET' && request.url === url + '/review-one') return Response.json(current());
+    if (request.method !== 'PATCH' || request.url !== url + '/review-one/reply?updateMask=comment') return;
+    const { comment } = await request.clone().json();
+    if (comment !== 'Synthetic thank you') return;
+    reviewReply = { comment, updateTime: '2026-12-04T10:00:00Z', reviewReplyState: 'APPROVED' };
+    return Response.json(reviewReply);
+  };
+}
+
 export function configureOAuthAdCoverage({ io, scenario }) {
   const lanes = { '70-oauthads': { providers, answer: adFixture }, '72-google': { providers, answer: adFixture },
     '91-google': { providers: providers.slice(0, 1), answer: adFixture },
     '92-accounts': { providers, answer: adFixture }, '98-publish': { providers: gbpProviders, answer: businessPublishFixture },
+    '98-reviews': { providers: gbpProviders, answer: businessReviewFixture() },
     // Its account and campaign reads come from the c1-ad-status fixtures underneath.
     '88-linkedin': { providers: providers.filter(({ pluginId }) => pluginId === 'linkedin-ads'), answer: async () => undefined } };
   const lane = lanes[scenario];
