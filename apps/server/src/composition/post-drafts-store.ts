@@ -57,9 +57,10 @@ export async function unlinkDraft(input: InSession & { scheduleId: string }) {
 function stale() { return localFailure<never>({ code: 'conflict', message: 'This draft changed or no longer exists. List the drafts again.' }); }
 
 export async function insert(input: InSession & { draftId: string; data: Content; clock: ClockPort }): Promise<Outcome<PostDraft>> {
-    if (await readDraft(input)) return stale();
-    await input.session.query({ text: 'INSERT INTO server_post_draft(owner_id, workspace_id, draft_id, revision, updated_at, payload) VALUES($1,$2,$3,1,$4,$5)',
+    // Saved copy shares this table, so the ID can be taken even when no draft has it.
+    const added = await input.session.query({ text: 'INSERT INTO server_post_draft(owner_id, workspace_id, draft_id, revision, updated_at, payload) VALUES($1,$2,$3,1,$4,$5) ON CONFLICT DO NOTHING RETURNING draft_id',
         values: [...scope(input), input.draftId, input.clock.now({}), JSON.stringify(input.data)] });
+    if (!added.rows.length) return stale();
     return { ok: true as const, value: (await readDraft(input))! };
 }
 export async function update(input: InSession & { key: DraftKey; data: Content; clock: ClockPort }): Promise<Outcome<PostDraft>> {

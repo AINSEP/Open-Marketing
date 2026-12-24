@@ -133,3 +133,11 @@ it('updates saved text by ID and pages matching text within its workspace', asyn
     expect(await list.invoke({ context: other, input: {} })).toEqual({ ok: true, value: { items: [], cursor: null } });
     expect(await drafts.list({ context })).toMatchObject({ ok: true, value: { items: [{ draftId: 'post-draft' }], cursor: null } });
 });
+
+it('refuses a draft whose ID already belongs to saved text', async () => {
+    const drafts = fixture();
+    const save = postDraftDefinitions({ postDrafts: drafts }).find(tool => tool.name === 'om_copy_save')!;
+    await save.invoke({ context, input: { id: 'shared-id', title: 'Welcome', text: 'Thanks for your order' } });
+    expect(await drafts.save({ context, operationId: 'shared-id', request: { text: 'Caption' } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    expect(await drafts.list({ context })).toMatchObject({ ok: true, value: { items: [] } });
+});

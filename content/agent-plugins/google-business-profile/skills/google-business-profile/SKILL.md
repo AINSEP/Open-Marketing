@@ -24,7 +24,7 @@ Never ask for tokens in chat. This plugin adds no approval rule.
 
 ## Marketing guidance
 
-This guidance is advisory; use only tools listed in the OM catalog; any launch, budget or spend change goes through OM's server approval. Publish only text Updates through the catalog tool below; review replies, Offers and Events remain owner-facing drafts.
+This guidance is advisory; use only tools listed in the OM catalog; any launch, budget or spend change goes through OM's server approval. Publish only text Updates and review replies through the catalog tools below; Offers and Events remain owner-facing drafts.
 
 ### Listing accuracy
 
@@ -81,8 +81,8 @@ available, supply one operationId, the connected connectionId, the bound account
 within 1,500 characters. The owner approves the exact location and text on a fresh
 server card for each call. Never reuse approval or substitute another location.
 Report `published`, `processing` or `rejected` as returned. For `unknown`, check
-the profile, never re-post. No media, CTA, Offer/Event, scheduling or review reply
-is implemented. Check the live catalog for current availability. Publishing requires a writable server mode.
+the profile, never re-post. No media, CTA, Offer/Event or scheduling is
+implemented. Check the live catalog for current availability. Publishing requires a writable server mode.
 
 ## Reviews
 Find the connected location's `list_reviews` tool. Use the cursor with the
