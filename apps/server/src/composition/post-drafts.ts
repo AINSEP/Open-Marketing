@@ -1,3 +1,4 @@
+import { decodeCopy, listCopyRows, savedCopy, upsertCopy, type SavedCopyPort } from './saved-copy-store.js';
 import { insert, update, listRows, deleteDraft, decode, readDraft, type DraftKey, type SaveDraftInput, type PostDraft } from './post-drafts-store.js';
 export { draftKey, saveDraftInput, listDraftsInput, readDraft, linkDraft, unlinkDraft, type DraftKey, type SaveDraftInput, type PostDraft } from './post-drafts-store.js';
 import { decodeKeysetCursor, encodeKeysetCursor } from '@jini-ai/core/keyset-cursor';
@@ -18,13 +19,15 @@ function pagePosition({ cursor }: { cursor?: string }) {
     } catch { return undefined; }
 }
 
-function pageOf({ drafts, count }: { drafts: PostDraft[]; count: number }) {
+type PageRow = { updatedAt: number; draftId: string };
+
+function pageOf<T extends PageRow>({ drafts, count }: { drafts: T[]; count: number }) {
     const items = drafts.slice(0, count);
     const last = items.at(-1);
     return { items, cursor: last && drafts.length > count ? encodeKeysetCursor({ createdAt: new Date(last.updatedAt).toISOString(), id: last.draftId }) : null };
 }
 
-function fittingPage({ drafts, limit }: { drafts: PostDraft[]; limit: number }) {
+function fittingPage<T extends PageRow>({ drafts, limit }: { drafts: T[]; limit: number }) {
     let count = Math.min(limit, drafts.length);
     while (count > 1 && !fitsToolOutput({ value: pageOf({ drafts, count }) })) count -= 1;
     return pageOf({ drafts, count });
@@ -51,11 +54,25 @@ export function bindPostDrafts({ unit, clock }: { unit: UnitOfWork; clock: Clock
             return deleteDraft({ ...input, session });
         } });
     }
+    const copy: SavedCopyPort = {
+        save: input => contained({ run: () => unit.transaction({ work: ({ session }) => upsertCopy({ ...input, session, updatedAt: clock.now({}) }) }) }),
+        list: input => contained({ run: () => listCopy({ ...input, unit }) }),
+    };
     return {
+        copy,
         save: (input: Parameters<typeof save>[0]) => contained({ run: () => save(input) }),
         list: (input: Parameters<typeof list>[0]) => contained({ run: () => list(input) }),
         get: (input: Scoped & { draftId: string }) => contained({ run: async () => ({ ok: true as const,
             value: await unit.transaction({ work: ({ session }) => readDraft({ ...input, session }) }) }) }),
         remove: (input: Parameters<typeof remove>[0]) => contained({ run: () => remove(input) }),
     };
+}
+
+async function listCopy(input: Parameters<SavedCopyPort['list']>[0] & { unit: UnitOfWork }): ReturnType<SavedCopyPort['list']> {
+    const after = pagePosition({ cursor: input.cursor });
+    if (!after) return localFailure({ code: 'invalid_input', message: 'That cursor is not valid. List saved texts again without one.' });
+    const limit = input.limit ?? 20;
+    const result = await input.unit.transaction({ work: ({ session }) => listCopyRows({ ...input, session, after, limit }) });
+    const page = fittingPage({ drafts: result.rows.map(row => decodeCopy({ row })), limit });
+    return { ok: true, value: { items: page.items.map(savedCopy), cursor: page.cursor } };
 }

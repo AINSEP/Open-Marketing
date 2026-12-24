@@ -1,3 +1,4 @@
+import { listCopyInput, saveCopyInput, type SavedCopyPort } from '../composition/saved-copy-store.js';
 import { draftKey, listDraftsInput, saveDraftInput } from '../composition/post-drafts.js';
 import { localFailure } from '../composition/local-auth.js';
 import type { OmFeatureServices } from './feature-services.js';
@@ -6,6 +7,7 @@ import { serviceDefinition, workspaceItemReview } from './service-definition.js'
 export function postDraftDefinitions({ postDrafts: drafts }: Pick<OmFeatureServices, 'postDrafts'>) {
     if (!drafts) return [];
     return [
+        ...savedCopyDefinitions({ copy: drafts.copy }),
         { ...serviceDefinition({ name: 'om_posts_draft_save', capability: `Save a social post as a local draft, with no connected account needed.
 Use when: You want to keep captions or a planned post for later, or no publisher is connected yet.
 Don't use when: The post should be queued for review with a connected publisher — use om_posts_schedule instead.
@@ -44,5 +46,28 @@ Fails when: The draft changed (conflict) or it cannot be found during review (un
             invoke: ({ context, value }) => drafts.remove({ context, key: value }) }),
             search: { keywords: ['delete draft', 'remove caption', 'discard draft'],
                 queries: ['Delete that draft.', 'Throw away the Friday caption.'] } },
+    ];
+}
+
+function savedCopyDefinitions({ copy }: { copy: SavedCopyPort }) {
+    return [
+        { ...serviceDefinition({ name: 'om_copy_save', capability: `Save one text for later use.
+Use when: You want to keep or replace reusable text in this workspace.
+Don't use when: You want to plan a post — use om_posts_draft_save instead.
+Arguments: Give an ID, title and text. Channel is optional. Use the same ID to edit a saved text.
+Returns: The saved text with its ID and last edit time.
+Side effects: Writes one saved text in the workspace.
+Fails when: The text is empty or too long, the ID belongs to a post draft, or the workspace is full`,
+            policy: 'write', schema: saveCopyInput, invoke: ({ context, value }) => copy.save({ context, request: value }) }),
+            search: { keywords: ['saved text', 'save copy', 'reuse wording'], queries: ['Save this text for later.', 'Update my welcome template.'] } },
+        { ...serviceDefinition({ name: 'om_copy_list', capability: `List reusable texts saved in this workspace.
+Use when: You want to find a saved text or its ID.
+Don't use when: You want to find a post draft — use om_posts_draft_list instead.
+Arguments: Search the title and text with search. Continue using the same search and the returned cursor.
+Returns: A page of saved texts, newest first, and a cursor if there are more.
+Side effects: None; read-only.
+Fails when: The cursor is invalid or saved texts cannot be read`,
+            policy: 'read', schema: listCopyInput, invoke: ({ context, value }) => copy.list({ context, ...value }) }),
+            search: { keywords: ['find saved text', 'saved copy', 'saved wording'], queries: ['Find my saved welcome text.', 'Show my reusable copy.'] } },
     ];
 }

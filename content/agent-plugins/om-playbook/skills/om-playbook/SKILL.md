@@ -25,6 +25,8 @@ For “remember this” or “save this for later”, store the business fact wi
 
 ## Calendar, forms, lead tags and Media
 
+To keep reusable wording, call `om_copy_save` with an ID, title and exact text. Use `om_copy_list` to find it and reuse its ID for edits.
+
 To keep a caption or post for later, save it with `om_posts_draft_save`. It needs no connected account and never posts. Do this when no publisher is connected, and say the post can be scheduled for review once one is (the browser publisher counts). When scheduling a saved draft, pass its `draftId` to `om_posts_schedule`.
 
 Use today’s local date and IANA time zone from the workspace context. Read `om_workspace_current` when you need to refresh them. For “remind me tomorrow at 8am”, advance the local calendar date by one day and use 08:00 in that time zone. Set reminders and repeating reminders with `om_scheduler_create` (read `om_scheduler_context` first for job types); they appear in the app when due. For work to be done on a schedule ("every Monday, summarise last week"), use an `agent-run` job with a self-contained prompt and `notifyWhen`: each run is a new chat, results appear in the app, and anything needing approval waits and is reported as not done if nobody answers. Use Calendar for dated events and organic scheduling for posts that have a connected publisher.

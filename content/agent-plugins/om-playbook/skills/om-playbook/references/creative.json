@@ -13,6 +13,8 @@
     "om_brand_confirmed",
     "om_brand_save_draft",
     "om_brand_confirm",
+    "om_copy_save",
+    "om_copy_list",
     "om_posts_draft_save",
     "om_posts_image_snapshot"
   ],

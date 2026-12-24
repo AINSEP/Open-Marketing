@@ -133,7 +133,7 @@ it('cleans drafts and reports; a draft addressed to the person loses its recipie
         .run(id, JSON.stringify({ draftId: id, recipient, subject: 'Hello Mark Hale', body: 'Hi\nMark Hale' }));
     draft({ id: 'theirs', recipient: 'Mark.Hale@example.test' });
     draft({ id: 'another', recipient: 'ada@example.test' });
-    native.prepare("INSERT INTO server_post_draft VALUES ('owner','workspace','post',1,1,NULL,?)").run(JSON.stringify({ text: 'Thanks Mark Hale' }));
+    native.prepare("INSERT INTO server_post_draft(owner_id,workspace_id,draft_id,revision,updated_at,schedule_id,payload) VALUES ('owner','workspace','post',1,1,NULL,?)").run(JSON.stringify({ text: 'Thanks Mark Hale' }));
     native.prepare("INSERT INTO server_saved_report VALUES ('owner','workspace','report',1,?,1)").run(JSON.stringify({ title: 'Calls to (415) 555-0100' }));
     await remember();
     now += textErasureDelayMs;

@@ -62,6 +62,8 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "om_conversations_delete": {"conversationId": "example-conversation"},
     "om_conversations_get": {"id": "record_123","limit": 5},
     "om_conversations_open": {"conversationId": "record_123"},
+    "om_copy_save": {"id": "welcome-text","title": "Welcome","text": "Thanks for joining.","channel": "email"},
+    "om_copy_list": {"search": "welcome","limit": 10},
     "om_creative_cancel": {"generationId": "record_123"},
     "om_creative_generate": {"prompt": "A simple product photo","surface": "image","model": "sandbox","rightsEvidenceId": "record_123","deadlineAt": 1912032000000},
     "om_creative_status": {"generationId": "record_123"},

@@ -5,13 +5,14 @@ import type { CallContext, SqlSession } from '@open-marketing/contracts';
 import { draftLink, draftProblem } from '../src/composition/organic-schedules.js';
 import { insertSchedule, settleSchedule } from '../src/composition/organic-schedule-store.js';
 import { bindPostDrafts, linkDraft, unlinkDraft } from '../src/composition/post-drafts.js';
+import { postDraftDefinitions } from '../src/om-tools/post-drafts.js';
 import { fitsToolOutput } from '../src/om-tool-schema.js';
 
 const context = { scope: { ownerId: 'owner', workspaceId: 'workspace' } } as CallContext;
 
 function fixture() {
     const native = new Database(':memory:');
-    for (const migration of ['0010_organic_schedules', '0016_post_drafts'])
+    for (const migration of ['0010_organic_schedules', '0016_post_drafts', '0019_saved_copy'])
         native.exec(readFileSync(new URL('../migrations/' + migration + '.sql', import.meta.url), 'utf8'));
     const session: SqlSession = { async query<Row extends Record<string, unknown>>({ text, values = [] }: { text: string; values?: unknown[] }) {
         const statement = native.prepare(text);
@@ -109,4 +110,26 @@ it.each([
     ['unavailable', { ok: false, error: { code: 'unavailable', message: 'gone' } }],
 ])('says it cannot tell whether the draft was posted when the outcome is %s', async (_name, operation) => {
     expect(await reviewed({ operation })).toMatchObject({ error: { code: 'conflict', message: expect.stringContaining('cannot tell') } });
+});
+
+it('updates saved text by ID and pages matching text within its workspace', async () => {
+    const drafts = fixture();
+    const definitions = postDraftDefinitions({ postDrafts: drafts });
+    const save = definitions.find(tool => tool.name === 'om_copy_save')!;
+    const list = definitions.find(tool => tool.name === 'om_copy_list')!;
+    const write = (input: { id: string; title: string; text: string; channel?: string }) => save.invoke({ context, input });
+    const read = (input: { search?: string; limit?: number; cursor?: string } = {}) => list.invoke({ context, input });
+    await drafts.save({ context, operationId: 'post-draft', request: { text: 'A saved caption' } });
+    await write({ id: 'follow-up', title: 'Follow-up', text: 'Thank you for your order', channel: 'email' });
+    await write({ id: 'reminder', title: 'Reminder', text: 'Your order is ready' });
+    const updated = await write({ id: 'follow-up', title: 'Welcome', text: 'Thanks for your order' });
+    expect(updated).toMatchObject({ ok: true, value: { id: 'follow-up', title: 'Welcome', text: 'Thanks for your order' } });
+    const first = await read({ limit: 1, search: 'ORDER' });
+    expect(first).toMatchObject({ ok: true, value: { items: [{ id: 'follow-up' }], cursor: expect.any(String) } });
+    const { cursor } = (first as { ok: true; value: { cursor: string } }).value;
+    expect(await read({ limit: 1, cursor, search: 'ORDER' })).toMatchObject({ ok: true, value: { items: [{ id: 'reminder' }], cursor: null } });
+    expect(await read({ search: 'welcome' })).toMatchObject({ ok: true, value: { items: [{ id: 'follow-up' }], cursor: null } });
+    const other = { ...context, scope: { ...context.scope, workspaceId: 'other-workspace' } };
+    expect(await list.invoke({ context: other, input: {} })).toEqual({ ok: true, value: { items: [], cursor: null } });
+    expect(await drafts.list({ context })).toMatchObject({ ok: true, value: { items: [{ draftId: 'post-draft' }], cursor: null } });
 });
