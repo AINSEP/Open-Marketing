@@ -19,7 +19,8 @@ import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarg
  * Browser: lucide-static-1.61.0/package/icons/globe.svg
  * Slides: lucide-static-1.61.0/package/icons/presentation.svg
  * Marketplace creators, sponsorships, freelancers, plugins: lucide 0.525.0 (ISC) users, radio, briefcase, store
- * Planned pages: lucide-static-1.61.0/package/icons/link-2.svg (Connect), calendar-days.svg, contact.svg (Audience), inbox.svg, workflow.svg (Automations), file-chart-column.svg (Reports)
+ * Planned pages: lucide-static-1.61.0/package/icons/link-2.svg (Connect), calendar-days.svg, inbox.svg, file-chart-column.svg (Reports)
+ * Automations: Lucide rocket (ISC)
  * VidCut: lucide-static-1.61.0/package/icons/scissors.svg
  * Rail toggle: lucide-static-1.61.0/package/icons/panel-left-close.svg
  * History: lucide-static-1.61.0/package/icons/arrow-left.svg, arrow-right.svg
@@ -27,7 +28,7 @@ import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarg
  * Assistant FAB: lucide-static-1.61.0/package/icons/bot.svg
  * Group chevron: lucide-static-1.61.0/package/icons/chevron-down.svg
  * Observability: lucide-static-1.61.0/package/icons/gauge.svg
- * Forms, Brand and Messaging use simple Studio-authored icons. All constants are trusted markup.
+ * Forms, Brand, Messaging and Audience (bullseye with an arrow) use simple Studio-authored icons. All constants are trusted markup.
  */
 /*
 ISC License
@@ -105,9 +106,9 @@ export const NAV_ICONS = {
   "slides": "<path d=\"M2 3h20\" />\n  <path d=\"M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3\" />\n  <path d=\"m7 21 5-5 5 5\" />",
   "vidCut": "<circle cx=\"6\" cy=\"6\" r=\"3\" />\n  <path d=\"M8.12 8.12 12 12\" />\n  <path d=\"M20 4 8.12 15.88\" />\n  <circle cx=\"6\" cy=\"18\" r=\"3\" />\n  <path d=\"M14.8 14.8 20 20\" />",
   "calendar": "<path d=\"M8 2v4\" />\n  <path d=\"M16 2v4\" />\n  <rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\" />\n  <path d=\"M3 10h18\" />\n  <path d=\"M8 14h.01\" />\n  <path d=\"M12 14h.01\" />\n  <path d=\"M16 14h.01\" />\n  <path d=\"M8 18h.01\" />\n  <path d=\"M12 18h.01\" />\n  <path d=\"M16 18h.01\" />",
-  "audience": "<path d=\"M16 2v2\" />\n  <path d=\"M7 22v-2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2\" />\n  <path d=\"M8 2v2\" />\n  <circle cx=\"12\" cy=\"11\" r=\"3\" />\n  <rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"2\" />",
+  "audience": "<path d=\"M13 4.23A9 9 0 1 0 19.77 11\" />\n  <path d=\"M12 8.61A4.5 4.5 0 1 0 15.39 12\" />\n  <path d=\"m11 13 5.5-5.5\" />\n  <path d=\"M16.5 7.5v-3l3-3v3h3l-3 3z\" />",
   "inbox": "<polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\" />\n  <path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\" />",
-  "automations": "<rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M7 11v4a2 2 0 0 0 2 2h4\" />\n  <rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\" />",
+  "automations": "<path d=\"M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z\" />\n  <path d=\"m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z\" />\n  <path d=\"M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0\" />\n  <path d=\"M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5\" />",
   "reports": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" />\n  <path d=\"M14 2v5a1 1 0 0 0 1 1h5\" />\n  <path d=\"M8 18v-2\" />\n  <path d=\"M12 18v-4\" />\n  <path d=\"M16 18v-6\" />",
   "observability": "<path d=\"m12 14 4-4\" />\n  <path d=\"M3.34 19a10 10 0 1 1 17.32 0\" />",
   "rail": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />\n  <path d=\"m16 15-3-3 3-3\" />",
