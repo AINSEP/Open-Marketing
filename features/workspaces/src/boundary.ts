@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, Outcome, ObserverPort } from "@open-marketing/contracts";
 import type { z } from "zod";
 import { failure } from "./rules.js";
@@ -10,8 +11,8 @@ export async function callPort<T>(required: { invoke: () => Promise<Outcome<T>>;
     const parsed = outcomeSchema({ value: required.schema }).safeParse(await required.invoke());
     if (!parsed.success) return failure({ code: "unavailable", message: "Invalid workspace adapter result" });
     return parsed.data;
-  } catch {
-    return failure({ code: "unavailable", message: "Workspace adapter unavailable" });
+  } catch (error) {
+    return failedWithCause({ outcome: failure({ code: "unavailable", message: "Workspace adapter unavailable" }), error });
   }
 }
 /** Nonblocking observer failures cannot undo a committed binding. No secrets emitted. @complexity O(1). */

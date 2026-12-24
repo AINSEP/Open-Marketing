@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { callContextSchema, epochSchema, idSchema, measurementGrantSchema, moneySchema, parseBoundary, scopeSchema, timeWindowSchema } from "@open-marketing/contracts";
@@ -82,5 +83,5 @@ export function nextId(required: { ids?: IdPort; fallback: string }): Outcome<st
     if (required.ids) value = required.ids.next({});
     return parseBoundary({ schema: idSchema, input: value });
   }
-  catch { return failure({ code: "unavailable", message: "Measurement ID allocation failed" }); }
+  catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Measurement ID allocation failed" }), error }); }
 }

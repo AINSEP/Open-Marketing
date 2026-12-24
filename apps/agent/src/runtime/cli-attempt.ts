@@ -1,3 +1,4 @@
+import { failureCause } from "@open-marketing/contracts";
 import { z } from 'zod';
 import type { RunLifecycle } from '@jini-ai/daemon';
 import { assistantFailureDetailMaxChars, type CliRunReport, type CliSession } from '@open-marketing/contracts';
@@ -12,8 +13,10 @@ type Identity = Pick<CliSession, 'sessionKey' | 'systemDigest' | 'screenDigest'>
 type CliStages = NonNullable<CliRunReport['stages']>;
 export type ReachStage = (required: { name: string }) => void;
 export type CliProgress = 'bridge_ready' | 'bridge_failed' | 'bridge_closed' | 'tool_started' | 'tool_completed'
- | 'child_spawned' | 'child_error' | 'child_exited' | 'lifecycle_terminal' | 'lifecycle_interrupted' | 'cancel_failed' | 'finish_failed';
-export type CliAttemptProgress = { outcome: CliProgress; detail?: never } | { outcome: 'native_error'; category: Failure['category']; detail: string };
+ | 'child_spawned' | 'child_error' | 'child_exited' | 'lifecycle_terminal' | 'lifecycle_interrupted';
+export type CliAttemptProgress = { outcome: CliProgress; detail?: never }
+ | { outcome: 'cancel_failed' | 'finish_failed'; detail: ReturnType<typeof failureCause> }
+ | { outcome: 'native_error'; category: Failure['category']; detail: string };
 type Attempt = { input: Input; runId: string; resume?: CliSession; lifecycle: RunLifecycle; reached: ReachStage;
  trace(required: CliAttemptProgress): void;
  exactSecrets: readonly (string | undefined)[];
@@ -86,7 +89,7 @@ function attemptControl(required: Attempt) {
  const signal = AbortSignal.any([input.signal, lifetime.signal]);
  let cancellation: Promise<unknown> | undefined;
  const cancel = ({ reason }: { reason: string }) => cancellation ??= Promise.resolve()
-  .then(() => lifecycle.cancel({ runId, reason })).catch(() => { required.trace({ outcome: 'cancel_failed' }); });
+  .then(() => lifecycle.cancel({ runId, reason })).catch(error => { required.trace({ outcome: 'cancel_failed', detail: failureCause({ error }) }); });
  const interrupt = () => { void cancel({ reason: 'OM run interrupted' }); };
  let failure: Failure | undefined;
  const remember: Failed = ({ category, detail }) => {
@@ -165,7 +168,7 @@ export async function executeNativeAttempt(required: Attempt): Promise<Result> {
   required.trace({ outcome: 'lifecycle_interrupted' });
   await control.cancel({ reason: 'OM run failed' });
   await lifecycle.finish({ runId, status: input.signal.aborted ? 'cancelled' : 'failed', code: null, signal: null, resumable: false })
-   .catch(() => { required.trace({ outcome: 'finish_failed' }); });
+   .catch(error => { required.trace({ outcome: 'finish_failed', detail: failureCause({ error }) }); });
   throw attemptFailure({ attempt: required, failure: control.failure(), error });
  } finally {
   control.close(); input.signal.removeEventListener('abort', control.interrupt); subscription?.unsubscribe();

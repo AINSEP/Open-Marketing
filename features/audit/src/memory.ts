@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { CallContext, ClockPort, IdPort, ObserverEvent, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { AuditRepoPort, AuditRedactorPort } from "./ports.js";
 import type { AuditEntry, AuditPage, AuditQuery, AuditReceipt } from "./types.js";
@@ -29,7 +30,7 @@ export function createMemoryAuditRepo(required: { clock: ClockPort; ids: IdPort 
         const result = memoryAppend({ ...required, ...parsed.value, scopes, allocatedIds, maxEntries });
         observe({ observer: optional?.observer, context: parsed.value.context, operation: "audit.memory.append", outcome: result });
         return result;
-      } catch { return failure({ code: "unavailable" }); }
+      } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable" }), error }); }
     },
     async list(input, options) {
       const parsed = validateList({ input }, options);

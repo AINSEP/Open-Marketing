@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { CallContext, Outcome } from "@open-marketing/contracts";
 import type { CreativeJobPort, CreativeRepoPort } from "./ports.js";
 import { failure, sameEvidence, validContext } from "./rules.js";
@@ -37,5 +38,5 @@ export function createTransactionalCreativeJob(required: { transaction: Creative
  */
 async function transactionBoundary<T>(required: { transaction: CreativeJobTransaction; context: CallContext; run: (required: { repo: CreativeRepoPort; enqueue: CreativeTransactionalEnqueue }) => Promise<Outcome<T>> }): Promise<Outcome<T>> {
   try { return await required.transaction({ context: required.context, run: required.run }); }
-  catch { return failure({ code: "unavailable", message: "Creative intent/outbox transaction unavailable", retryable: true }); }
+  catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Creative intent/outbox transaction unavailable", retryable: true }), error }); }
 }

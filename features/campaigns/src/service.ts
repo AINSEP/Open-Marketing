@@ -1,3 +1,4 @@
+import { failureCause } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, Outcome } from "@open-marketing/contracts";
 import type { CampaignService } from "./types.js";
 import type { CampaignDependencies, CampaignInstrumentation } from "./dependencies.js";
@@ -32,12 +33,13 @@ export function createCampaignService(required: CampaignDependencies, optional: 
 async function boundary<T>(required: { context: CallContext; operation: string; instrumentation: CampaignInstrumentation; execute: () => Promise<Outcome<T>> }, optional?: CallOptions): Promise<Outcome<T>> {
   if (optional?.signal?.aborted) return fail({ code: "cancelled", message: "Campaign call cancelled" });
   let outcome: Outcome<T>;
+  let cause: string | undefined;
   try { outcome = await required.execute(); }
-  catch { outcome = fail({ code: "unavailable", message: "Campaign boundary unavailable" }); }
-  report({ ...required, outcome: outcome.ok ? "succeeded" : outcome.error.code });
+  catch (error) { cause = failureCause({ error }); outcome = fail({ code: "unavailable", message: "Campaign boundary unavailable" }); }
+  report({ ...required, outcome: outcome.ok ? "succeeded" : outcome.error.code, cause });
   return outcome;
 }
-function report(required: { context: CallContext; operation: string; instrumentation: CampaignInstrumentation; outcome: string }): void {
-  try { required.instrumentation.observer?.observe({ operation: required.operation, outcome: required.outcome, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
+function report(required: { context: CallContext; operation: string; instrumentation: CampaignInstrumentation; outcome: string; cause?: string }): void {
+  try { required.instrumentation.observer?.observe({ operation: required.operation, outcome: required.outcome, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId, ...(required.cause ? { vendorMessage: required.cause } : {}) }); }
   catch { /* Observability must not change an irreversible operation's outcome. */ }
 }

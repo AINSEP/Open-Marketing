@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { AuditRedactorPort, AuditRepoPort } from "./ports.js";
 import type { AuditEntry, AuditListEntry, AuditPage, AuditQuery, AuditReceipt, AuditService } from "./types.js";
@@ -38,7 +39,7 @@ async function append(required: { repo: AuditRepoPort; context: CallContext; ent
   try {
     const result = await required.repo.append(structuredClone({ context: required.context, entry: required.entry }), optional);
     return parseOutcome({ input: result, schema: auditReceiptSchema });
-  } catch { return failure({ code: "unavailable" }); }
+  } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable" }), error }); }
 }
 
 /** Reject adapters violating page bounds or cursor progress. @complexity One read plus O(p*r) redaction. */
@@ -51,7 +52,7 @@ async function readPage(required: {
     if (result.value.items.length > required.query.limit) return failure({ code: "protocol_mismatch" });
     if (result.value.cursor === required.query.cursor) return failure({ code: "protocol_mismatch" });
     return await redactPage({ ...required, page: result.value }, optional);
-  } catch { return failure({ code: "unavailable" }); }
+  } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable" }), error }); }
 }
 
 /** No partial page escapes when any redaction fails or cancellation arrives during the last await.

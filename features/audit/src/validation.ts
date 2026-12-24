@@ -59,7 +59,10 @@ export function parseOutcome<T>(required: { input: unknown; schema: z.ZodType<T>
     z.strictObject({ ok: z.literal(false), error: appErrorSchema }),
   ]).safeParse(required.input);
   if (!parsed.success) return failure({ code: "protocol_mismatch" });
-  if (!parsed.data.ok) return failure({ code: parsed.data.error.code });
+  if (!parsed.data.ok) {
+    const failed = failure<never>({ code: parsed.data.error.code });
+    return parsed.data.error.cause && !failed.ok ? { ok: false, error: { ...failed.error, cause: parsed.data.error.cause } } : failed;
+  }
   return { ok: true, value: parsed.data.value };
 }
 

@@ -14,6 +14,7 @@ export type { NavigationTarget, NavigationAction, NavigationResult, Confirmation
 export { effectCategorySchema, moneyExposureSchema, dailyLimitRequirementSchema, effectEnvelopeSchema, capabilityEnvelopeSchema, generationCostQuoteSchema, generationAllowanceSettingsSchema, paidSendingAllowanceSchema, DEFAULT_GENERATION_ALLOWANCE, generationApprovalRequirementSchema, haltStopRequestSchema, measurementGrantSchema } from "./capabilities/index.js";
 export type { EffectCategory, MoneyExposure, DailyLimitRequirement, EffectEnvelope, CapabilityEnvelope, GenerationCostQuote, GenerationAllowanceSettings, PaidSendingAllowance, GenerationApprovalRequirement, HaltStopRequest, HaltStopPermit, MeasurementGrant } from "./capabilities/index.js";
 export { idSchema, epochSchema, digestSchema, moneySchema, timeWindowSchema, validTimezone, scopeSchema, principalSchema, appErrorSchema, callContextSchema, pageQuerySchema, notImplemented, parseBoundary } from "./values/index.js";
+export { failedWithCause, failureCause } from "./values/index.js";
 export type { AppError, Outcome, Scope, Principal, Money, TimeWindow, OperationId, CallContext, ServiceContext, CallOptions, ClockPort, IdPort, ObserverEvent, ObserverPort, PageQuery, Page } from "./values/index.js";
 export { assistantRunFieldMessage, assistantRunRequestError } from './api/run-request-error.js';
 export { localeSchema, OM_LOCALES, supportedLocales, workspaceLanguagePath, workspaceLanguageSchema, type Locale } from "./values/index.js";

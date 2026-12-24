@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 /** Paid sending accounting is independent of generation and grants no dispatch authority. */
 import { z } from "zod";
 import { paidSendingAllowanceSchema, type PaidSendingAllowance, callContextSchema, moneySchema, epochSchema, idSchema, digestSchema, generationCostQuoteSchema, parseBoundary } from "@open-marketing/contracts";
@@ -58,9 +59,9 @@ function service(required: { store: Store; observer: ObserverPort; clock: ClockP
     async function access<T>(input: Access<T>): Promise<Outcome<T>> {
         let result: Outcome<T>;
         try { result = await required.store.access(input); }
-        catch { result = failure({ code: "unavailable", message: "Paid sending accounting unavailable" }); }
+        catch (error) { result = failedWithCause({ outcome: failure({ code: "unavailable", message: "Paid sending accounting unavailable" }), error }); }
         try { required.observer.observe({ operation: "safety.paidSending." + input.operation, outcome: result.ok ? "ok" : result.error.code,
-            correlationId: input.context.correlationId, traceId: input.context.traceId, runId: input.context.runId }); } catch { /* Diagnostics cannot change committed accounting. */ }
+            correlationId: input.context.correlationId, traceId: input.context.traceId, runId: input.context.runId, ...(!result.ok && result.error.cause ? { vendorMessage: result.error.cause } : {}) }); } catch { /* Diagnostics cannot change committed accounting. */ }
         return structuredClone(result);
     }
     async function run<I extends { context: CallContext }, T>(input: { schema: z.ZodType<I>; value: I; operation: string; operationId: string; write: boolean; change(value: I): Change<T> }, optional?: CallOptions): Promise<Outcome<T>> {

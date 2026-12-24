@@ -93,6 +93,7 @@ export interface RetryPolicy {
 export interface OutboxEvent {
     readonly operation: "enqueue" | "claim" | "authorization" | "dispatch" | "complete" | "recovery";
     readonly outcome: string;
+    readonly cause?: import("@open-marketing/contracts").AppError["cause"];
 }
 export interface OutboxPorts {
     readonly store: OutboxStore;

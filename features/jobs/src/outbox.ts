@@ -1,3 +1,4 @@
+import { failureCause } from "@open-marketing/contracts";
 import { assertEpochMilliseconds } from "@open-marketing/om-clock";
 import { failureCompletion, validateRetryPolicy } from "./retry.js";
 import { enqueueTimingSchema, parseTransportResult } from "./schema.js";
@@ -45,8 +46,8 @@ export function createOutbox({ ports, inputPolicy }: {
         try {
             authorized = await ports.authorize(structuredClone(job));
         }
-        catch {
-            observe({ operation: "authorization", outcome: "unavailable" });
+        catch (error) {
+            observe({ operation: "authorization", outcome: "unavailable", cause: failureCause({ error }) });
             return complete(job, failureCompletion({ kind: "transient", attempt: job.attempts, now: now(), policy: policy, idempotent: false }));
         }
         observe({ operation: "authorization", outcome: authorized ? "allowed" : "denied" });
@@ -73,14 +74,16 @@ export function createOutbox({ ports, inputPolicy }: {
         if (signal?.aborted)
             return complete(job, failureCompletion({ kind: "transient", attempt: job.attempts, now: now(), policy, idempotent: false }));
         let result: TransportResult;
+        let cause: OutboxEvent["cause"];
         const request: EnqueueRequest = { tenantId: job.tenantId, idempotencyKey: job.idempotencyKey, requestDigest: job.requestDigest, operation: job.operation, payload: job.payload, context: job.context };
         try {
             result = parseTransportResult({ value: await ports.transport.dispatch(request, signal) });
         }
-        catch {
+        catch (error) {
+            cause = failureCause({ error });
             result = { kind: "failure", classification: "unknown" };
         }
-        observe({ operation: "dispatch", outcome: result.kind === "success" ? "success" : result.classification });
+        observe({ operation: "dispatch", outcome: result.kind === "success" ? "success" : result.classification, ...(cause ? { cause } : {}) });
         return complete(job, result.kind === "success" ? { state: "succeeded" } : failureCompletion({ kind: result.classification, attempt: job.attempts, now: now(), policy: policy, idempotent: ports.transport.idempotent }));
     }
     return Object.freeze({

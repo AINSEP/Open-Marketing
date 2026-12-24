@@ -81,7 +81,7 @@ describe("audit service record", () => {
       return committed.append(input, options);
     } };
     const { audit } = fixture({ repo });
-    expect(await audit.record({ context: context(), entry: entry() })).toStrictEqual(failure({ code: "unavailable" }));
+    expect(await audit.record({ context: context(), entry: entry() })).toStrictEqual({ ok: false, error: { code: "unavailable", message: "Audit unavailable", retryable: false, cause: "Error" } });
     available = true;
     expect(await audit.record({ context: context(), entry: entry() }))
       .toStrictEqual({ ok: true, value: { entryId: "audit-1", recordedAt: 1234 } });
@@ -229,7 +229,7 @@ describe("audit service list", () => {
     const repo = scriptedRead({ query, async list() {
       throw new Error("access_token=fixture", { cause: { credentials: { api_key: "fixture" } } });
     } });
-    expect(await fixture({ repo }).audit.list({ context: context(), query })).toStrictEqual(failure({ code: "unavailable" }));
+    expect(await fixture({ repo }).audit.list({ context: context(), query })).toStrictEqual({ ok: false, error: { code: "unavailable", message: "Audit unavailable", retryable: false, cause: "Error" } });
   });
 
   it("S13 returns a typed list rejection while stripping the adapter message", async () => {

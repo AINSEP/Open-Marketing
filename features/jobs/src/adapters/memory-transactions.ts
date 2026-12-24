@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { CallContext, ClockPort, IdPort, Outcome } from "@open-marketing/contracts";
 import { idSchema } from "@open-marketing/contracts";
 import type { JobRepoPort } from "../ports.js";
@@ -82,7 +83,7 @@ function stageIntent(required: {
     if (existing && existing.payload !== payload) return jobFailure({ code: "conflict", message: "Intent identity already binds another effect" });
     let acceptance: Outcome<void> | undefined;
     try { acceptance = required.acceptIntent?.(required); }
-    catch { return jobFailure({ code: "unavailable", message: "Test intent writer unavailable" }); }
+    catch (error) { return failedWithCause({ outcome: jobFailure({ code: "unavailable", message: "Test intent writer unavailable" }), error }); }
     if (acceptance && !acceptance.ok) return acceptance;
     const staged = new Map(required.intents);
     staged.set(key, { jobId: required.receipt.jobId, operationId: required.job.operationId, payload });

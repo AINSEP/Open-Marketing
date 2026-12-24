@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import { z } from "zod";
 import { callContextSchema, epochSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
 import type { AppError, CallContext, CallOptions, ObserverPort, Outcome } from "@open-marketing/contracts";
@@ -52,7 +53,7 @@ export function validateEvidence(required: { context: CallContext; evidence: Pol
 export async function boundary<T>(required: { context: CallContext; operation: string; observer?: ObserverPort; work: () => Promise<Outcome<T>> }): Promise<Outcome<T>> {
   let outcome: Outcome<T>;
   try { outcome = await required.work(); }
-  catch { outcome = failure({ code: "unavailable", message: "Policy dependency unavailable" }); }
+  catch (error) { outcome = failedWithCause({ outcome: failure({ code: "unavailable", message: "Policy dependency unavailable" }), error }); }
   observe({ ...required, outcome: outcome.ok ? "succeeded" : outcome.error.code });
   return outcome;
 }
