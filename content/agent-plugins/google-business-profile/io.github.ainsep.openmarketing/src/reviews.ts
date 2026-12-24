@@ -13,8 +13,11 @@ const pageLimit = 20;
 const listInput = z.strictObject({
   limit: z.int().min(1).max(pageLimit).default(10).describe("Maximum number of reviews in this page."),
   cursor: cursor.optional().describe("Cursor from the previous page for this location."),
-});
-const replyInput = publicReviewReplyInputSchema.extend({ review: publicReviewSchema.extend({ id: reviewIdSchema }) });
+}).describe("Which page of reviews to read.");
+const replyInput = publicReviewReplyInputSchema.extend({
+  review: publicReviewSchema.extend({ id: reviewIdSchema.describe("Review ID from the list.") })
+    .describe("Copy the entire review, including the existing reply."),
+}).describe("The review to answer and the exact reply text.");
 const list = "list_reviews";
 const reply = "reply_to_review";
 

@@ -17,7 +17,7 @@
       "capabilityId": "inbox.list.v1",
       "version": 1,
       "pluginId": "google-business-profile",
-      "schemaFingerprint": "9094f5018ea8468a0ebcbd1533897f96735871d7771564bebc23f24050031039",
+      "schemaFingerprint": "17a6449e107a26ee99f5c49dcf4f8583736e590e4a4aa10828af1ece554a5c9e",
       "admitted": true,
       "effects": [
         "read"
@@ -27,7 +27,7 @@
       "capabilityId": "inbox.reply.v1",
       "version": 1,
       "pluginId": "google-business-profile",
-      "schemaFingerprint": "9094f5018ea8468a0ebcbd1533897f96735871d7771564bebc23f24050031039",
+      "schemaFingerprint": "17a6449e107a26ee99f5c49dcf4f8583736e590e4a4aa10828af1ece554a5c9e",
       "admitted": true,
       "effects": [
         "post"
