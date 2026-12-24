@@ -3,6 +3,7 @@ import { createSqlCampaignRepo, deployedCampaignConflict } from '@open-marketing
 import type { ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import { bindAgentPluginJobs } from './agent-plugin-backends.js';
 import { localFailure } from './local-auth.js';
+import { hasPendingCampaignDeployment } from './campaign-store.js';
 
 type EditGuard = NonNullable<CampaignDependencies['deployed']>;
 export function bindCampaignEditGuard({ unit, campaignDeployments }: {
@@ -10,12 +11,7 @@ export function bindCampaignEditGuard({ unit, campaignDeployments }: {
 }): EditGuard {
     return async (input, optional) => {
         const { context, ...key } = input;
-        const pending = await unit.transaction({ work: ({ session }) => session.query({ text: `SELECT 1 FROM server_tool_operations
-            WHERE owner_id=$1 AND workspace_id=$2 AND status IN ('pending','dispatching')
-            AND json_extract(payload,'$.call.name')='om_campaign_deploy_paused'
-            AND json_extract(payload,'$.call.input.campaignId')=$3 LIMIT 1`,
-        values: [context.scope.ownerId, context.scope.workspaceId, key.campaignId] }) });
-        if (pending.rows.length) return localFailure({ code: 'conflict',
+        if (await hasPendingCampaignDeployment({ unit, context, campaignId: key.campaignId })) return localFailure({ code: 'conflict',
             message: 'This campaign is waiting for your approval to be sent. Cancel that first or wait for it to finish.' });
         const deployed = await campaignDeployments({ context, drafts: [key] }, optional);
         return deployed.ok ? { ok: true, value: deployed.value.length > 0 } : deployed;
