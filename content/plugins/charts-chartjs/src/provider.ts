@@ -35,10 +35,12 @@ function validate({ spec }: { spec: ChartSpec }): ChartSpec & { kind: Kind } {
   const parsed = chartSpecSchema.safeParse(spec);
   if (!parsed.success) throw new ChartProviderError({ code: 'invalid_spec', cause: parsed.error });
   const next = chartPlotSpec({ spec: parsed.data });
-  if (next.kind !== 'line' && next.kind !== 'bar') throw new ChartProviderError({ code: 'invalid_spec' });
+  // The contract type stays open for new kinds, so compare it as plain text to narrow it.
+  const kind: string = next.kind;
+  if (kind !== 'line' && kind !== 'bar') throw new ChartProviderError({ code: 'invalid_spec' });
   if (!next.categoryKey || next.series.length === 0 || next.data.length * next.series.length > 5000) throw new ChartProviderError({ code: 'invalid_spec' });
   for (const [index, row] of next.data.entries()) validateRow({ row, spec: next, rowNumber: index + 1 });
-  return { ...next, kind: next.kind };
+  return { ...next, kind };
 }
 
 function validateRow({ row, spec, rowNumber }: { row: ChartSpec['data'][number]; spec: ChartSpec; rowNumber: number }): void {
