@@ -393,7 +393,10 @@ async function messagePreview(required: MessageRead & { input: z.infer<typeof me
         const counted = segmentOutcomeSchema.safeParse(exported<(input: { content: string }) => unknown>({ module: execution.module, name: 'countMessageSegments' })({ content: required.input.content }));
         if (!counted.success) return localFailure({ code: 'unavailable', message: 'Segment count unavailable' });
         return counted.data.ok ? { ok: true, value: { segments: counted.data.value } } : localFailure({ code: 'invalid_input', message: 'Message cannot be segmented' });
-    } catch { return localFailure({ code: 'unavailable', message: 'Segment count unavailable' }); }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'message.preview', error }, { classOnly: true });
+        return localFailure({ code: 'unavailable', message: 'Segment count unavailable' });
+    }
 }
 
 /** Bind guarded credentials/fetch for this call only. Invalid post-send receipts stay uncertain. */
@@ -417,7 +420,10 @@ async function callMessage(required: MessageCall & { execution: Execution }): Pr
         const receipt = messageReceiptSchema.safeParse(result.value);
         if (!receipt.success || receipt.data.deliveryId !== required.input.operationId) return { ok: true, value: { status: 'unknown' } };
         return { ok: true, value: receipt.data };
-    } catch { return { ok: true, value: { status: 'unknown' } }; }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'message.dispatch', error }, { classOnly: true });
+        return { ok: true, value: { status: 'unknown' } };
+    }
     finally { timers.forEach(timer => timer.abort()); }
 }
 
@@ -635,7 +641,10 @@ async function readCompanionInstallation(required: { dependencies: Dependencies;
         const driver = await browserDriverModule(required);
         const raw = driver.ok ? await driver.value.probe?.({}) : undefined;
         return browserCompanionInstallationSchema.safeParse(raw).data ?? 'unavailable';
-    } catch { return 'unavailable'; }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'server.browser.companion.probe', error }, { classOnly: true });
+        return 'unavailable';
+    }
 }
 
 /** Studio's backend picker: first declaration per installed plugin. */
@@ -878,7 +887,10 @@ async function ingestWebhook(required: WebhookInvocation & { dependencies: Depen
         const result = await exported<WebhookEntry>({ module: execution.module, name: 'ingestWebhook' })({
             dependencies: dependencies.value, rawBody: required.rawBody, headers: required.headers, path: required.path }, optional);
         return await bindingCurrent(execution) ? result : unavailable();
-    } catch { return unavailable(); }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'server.plugin.webhook', error }, { classOnly: true });
+        return unavailable();
+    }
 }
 
 /** Call-scoped factory and catalog validation; no token/adapter registry survives a call.
@@ -1352,7 +1364,7 @@ async function conversionCall(required: { dependencies: Dependencies; authority:
             const lock = await dependencies.accountLocks.acquire({ purpose: 'dispatch', context, accountId: input.grant.accountId }, { signal: required.signal });
             if (!lock.ok) { attempt.refused = true; throw new Error('Conversion account barrier unavailable'); }
             try { return await guarded(url, options); }
-            catch { if (!attempt.egressed) attempt.refused = true; throw new Error('Conversion transport unavailable'); }
+            catch (error) { if (!attempt.egressed) attempt.refused = true; throw new Error('Conversion transport unavailable', { cause: error }); }
             finally {
                 const released = await dependencies.accountLocks.release({ lockId: lock.value.lockId });
                 if (!released.ok) throw new Error('Conversion account barrier release failed');
@@ -1365,7 +1377,10 @@ async function conversionCall(required: { dependencies: Dependencies; authority:
             } } });
         const result = required.action === 'reconcile' ? await backend.reconcile({ ...input, deliveryId: input.deliveryId }, { signal: required.signal }) : await backend.deliver(required.input, { signal: required.signal });
         return conversionOutcome({ result, attempt, action: required.action });
-    } catch { return conversionOutcome({ result: undefined, attempt, action: required.action }); }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.input.context, operation: 'server.plugin.conversion', error: error instanceof Error ? error.cause ?? error : error }, { classOnly: true });
+        return conversionOutcome({ result: undefined, attempt, action: required.action });
+    }
 }
 /** The foreign fetch ABI can carry a method on Request or RequestInit; refuse both
  * forms of writes on claim-less diagnostic reads. @complexity O(1), no I/O. */
@@ -1429,7 +1444,8 @@ async function pluginDefinitions(required: { dependencies: Dependencies; context
         moduleUrl.searchParams.set('revision', state.revision);
         const module = z.record(z.string(), z.unknown()).parse({ ...await dependencies.loadModule({ moduleUrl: moduleUrl.href }) });
         return [...capabilityContributions({ module, state, pluginId, pluginDigest: loaded.revision, privateCapability: required.privateCapability }), ...contributions({ module }), ...deploymentContribution({ module })].map(contribution => definition({ dependencies, context, pluginId, state, module, contribution, egress: required.egress }));
-    } catch {
+    } catch (error) {
+        observeFailureCause({ observer: dependencies.observer, context, operation: 'server.plugin.catalog', error }, { classOnly: true });
         const message = 'Agent-plugin unavailable; check installed metadata and runtime bundle';
         return [{ name: 'vendor_' + pluginId.replaceAll('-', '_') + '_unavailable', description: pluginId + ': ' + message,
             capability: pluginId, effects: ['write'], policy: 'write', revision: 'unavailable', inputSchema: { type: 'object' },
@@ -1701,7 +1717,10 @@ async function invoke(required: Omit<Execution, 'input' | 'signal'> & { invocati
         if (!ready.ok) return stopped(ready);
         if (read) return await executePlugin(execution);
         return await dispatchPluginWrite({ execution, invocation: required.invocation });
-    } catch { return localFailure({ message: 'Plugin binding failed; reconcile any submitted operation' }); }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.invocation.context, operation: 'server.plugin.invoke', error }, { classOnly: true });
+        return localFailure({ message: 'Plugin binding failed; reconcile any submitted operation' });
+    }
 }
 
 /** Host checks that run before any job or plugin call. Their refusals are definite, so they are marked unsent. */
@@ -1782,7 +1801,10 @@ async function haltStop(required: { dependencies: Dependencies; context: CallCon
             contribution: { name: 'campaign.stop-only.v1', description: 'Typed backend stop', effects: ['halt_stop'], inputSchema: {}, parse: () => ({ ok: true, value: request }) } };
         if (!await bindingCurrent(execution)) return localFailure({ message: 'Stop account binding unavailable' });
         return await capabilityCall({ ...execution, capabilityId: 'campaign.halt-stop.v1' });
-    } catch { return localFailure({ message: 'Stop result unknown; reconcile before retrying' }); }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'server.plugin.campaign.stop', error }, { classOnly: true });
+        return localFailure({ message: 'Stop result unknown; reconcile before retrying' });
+    }
 }
 /** Pause one remote campaign through the plugin's campaign.cut.v1 control. Only the spend-reducing
  * "pause" action exists here; the owning OM tool shows the exact card first and every egress still
@@ -1806,7 +1828,10 @@ async function pauseCampaign(required: { dependencies: Dependencies; context: Ca
             contribution: { name: 'campaign.cut.v1', description: 'Typed campaign pause', effects: ['write'], inputSchema: {}, parse: () => ({ ok: true, value: args }) } };
         if (!await bindingCurrent(execution)) return localFailure({ code: 'forbidden', message: 'Pause account binding unavailable' });
         return await capabilityCall({ ...execution, capabilityId: 'campaign.cut.v1' });
-    } catch { return localFailure({ message: 'Pause result unknown; read the campaign status before trying again' }); }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'server.plugin.campaign.pause', error }, { classOnly: true });
+        return localFailure({ message: 'Pause result unknown; read the campaign status before trying again' });
+    }
 }
 /** Invoke the fixed tool factory with call-local dependencies and the reviewed input.
  * @complexity One factory/invocation; existing binding/egress fences own all external I/O.
@@ -1871,7 +1896,11 @@ export function bindAgentPluginJobs(required: { unit: UnitOfWork; clock: ClockPo
         const fence = { id: job.id, tenantId: job.tenantId, token: job.leaseToken!, now: required.clock.now({}) };
         if (!await repo.outbox.beginDispatch(fence) || required.clock.now({}) >= job.leaseExpiresAt!) return localFailure({ code: 'conflict', message: 'Plugin claim expired' });
         let result: Outcome<unknown>;
-        try { result = await input.execute({ jobId: job.id }); } catch { result = localFailure({ message: 'Plugin result unknown; reconcile' }); }
+        try { result = await input.execute({ jobId: job.id }); }
+        catch (error) {
+            observeFailureCause({ observer: required.observer, context: input.context, operation: 'server.plugin.job.execute', error }, { classOnly: true });
+            result = localFailure({ message: 'Plugin result unknown; reconcile' });
+        }
         const checked = result.ok ? parseBoundary({ schema: boundedJsonSchema, input: result.value }) : result;
         const completion = jobCompletion({ result: checked });
         const finished = await repo.outbox.complete({ ...fence, now: required.clock.now({}) }, completion);

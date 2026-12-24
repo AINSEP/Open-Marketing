@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 /** Recurrence uses the single durable jobs outbox; factories/imports never start workers. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -86,7 +87,10 @@ export async function generateWeeklyReport(required: {
         observe({ ...required, operation: 'weekly_report', outcome: 'stored' });
         if (loaded.value.value.observations.length > 0) return enqueueWeeklyReport({ ...required, slot: currentSlot + 1 });
         return { ok: true, value: undefined };
-    } catch { return alertFailure({ code: 'unavailable', message: 'Weekly report evidence unavailable' }); }
+    } catch (error) {
+        observeFailureCause({ ...required, operation: 'server.alerts.weekly_report', error }, { classOnly: true });
+        return alertFailure({ code: 'unavailable', message: 'Weekly report evidence unavailable' });
+    }
 }
 
 /** Build identity from validated scope/slot inputs for enqueue and worker admission; no effects.
@@ -150,7 +154,10 @@ export async function evaluateAlerts(required: {
         if (!loaded.ok) { observe({ ...required, operation: 'evaluate', outcome: 'invalid_input' }); return loaded; }
         const evidence = loaded.value;
         result = evidence.ok ? await recordEvidence({ ...required, evidence: evidence.value, now: required.clock.now({}) }) : evidence;
-    } catch { result = alertFailure({ code: 'unavailable', message: 'Alert evidence unavailable' }); }
+    } catch (error) {
+        observeFailureCause({ ...required, operation: 'server.alerts.evaluate', error }, { classOnly: true });
+        return alertFailure({ code: 'unavailable', message: 'Alert evidence unavailable' });
+    }
     observe({ ...required, operation: 'evaluate', outcome: result.ok ? 'evaluated' : result.error.code });
     return result;
 }

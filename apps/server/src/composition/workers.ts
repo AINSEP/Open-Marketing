@@ -1,3 +1,4 @@
+import { failureCauseClass } from '../failure-detail.js';
 /** One bounded host loop over the existing jobs outbox, with acceptance registered before start. */
 import { noteClaims, timedJob, type JobReason, type JobResult, type ReasonedJobHandler } from '../observability/jobs.js';
 import type { Timing } from '../observability/timing.js';
@@ -106,9 +107,10 @@ function checkJobIdentityMatch(required: { job: JobRequest; expected: JobRequest
     if (job.operationId !== expected.operationId || job.idempotencyKey !== expected.idempotencyKey
         || job.argumentsDigest !== expected.argumentsDigest) throw new Error('Worker identity mismatch');
 }
-function observe(required: { observer: ObserverPort; context: CallContext; outcome: string }): void {
+function observe(required: { observer: ObserverPort; context: CallContext; outcome: string; cause?: { error: unknown } }): void {
     try { required.observer.observe({ operation: 'server.forms.worker', outcome: required.outcome,
-        correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
+        correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId,
+        ...(required.cause ? { vendorMessage: failureCauseClass(required.cause) } : {}) }); }
     catch { /* Diagnostics cannot change a durable acknowledgement. */ }
 }
 const reportingCooldownEvent = 'reporting.cooldown';
@@ -137,8 +139,11 @@ async function runReportingClaim(required: {
     const live = await outbox.beginDispatch({ ...fence, now: beforeDispatch });
     if (!live || clock.now({}) >= lease.leaseExpiresAt!) return localFailure({ code: 'conflict', message: 'Reporting lease is stale' });
     const egress: EgressAttempt = { reachedWire: false, refused: false };
-    const result = await reporting.sync({ context, request, egress }, options).catch(() => null);
-    observe({ ...required, context, outcome: result?.ok ? 'metrics_stored' : result?.error.code ?? 'reconcile' });
+    const result = await reporting.sync({ context, request, egress }, options).catch(error => {
+        observe({ ...required, context, outcome: 'reconcile', cause: { error } });
+        return null;
+    });
+    if (result) observe({ ...required, context, outcome: result.ok ? 'metrics_stored' : result.error.code });
     const now = clock.now({});
     const until = egress.cooldownUntil ?? 0;
     if (egress.reachedWire && until > now) {
@@ -369,7 +374,7 @@ export function createFormWorkers(required: {
         if (!required.textErasure || required.clock.now({}) < textErasureIdleUntil) return;
         try {
             if (await required.textErasure.advance({ context: required.context })) return;
-        } catch { observe({ ...required, outcome: 'text_erasure_unavailable' }); }
+        } catch (error) { observe({ ...required, outcome: 'text_erasure_unavailable', cause: { error } }); }
         textErasureIdleUntil = required.clock.now({}) + idlePollMs;
     }
     // Reuse Jini's serial cadence while preserving OM's durable job leases and retry semantics.

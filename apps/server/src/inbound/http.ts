@@ -1,3 +1,4 @@
+import { failureCauseClass } from '../failure-detail.js';
 /** Node transport only: bounded metadata/body reads, static studio assets, explicit lifecycle. */
 import { browserSpanBatchMaxBytes, observabilityBrowserSpansPath } from '@open-marketing/contracts';
 import { createHash } from 'node:crypto';
@@ -121,8 +122,9 @@ function parseFormBody(required: { text: string }): Outcome<unknown> {
 }
 
 /** Best-effort telemetry uses only the request's checked tracing IDs. */
-function observeRequest({ observer, trace, outcome }: { observer: ObserverPort; trace: ResolvedTraceIds; outcome: string }): void {
-    try { observer.observe({ operation: 'server.http.request', outcome, correlationId: trace.correlationId, traceId: trace.traceId }); }
+function observeRequest({ observer, trace, outcome, cause }: { observer: ObserverPort; trace: ResolvedTraceIds; outcome: string; cause?: { error: unknown } }): void {
+    try { observer.observe({ operation: 'server.http.request', outcome, correlationId: trace.correlationId, traceId: trace.traceId,
+        ...(cause ? { vendorMessage: failureCauseClass(cause) } : {}) }); }
     catch { /* Diagnostics cannot turn a sent response into a failed operation. */ }
 }
 
@@ -143,6 +145,7 @@ async function dispatchRequest(required: {
 }): Promise<void> {
     const { outgoing, trace } = required;
     let outcome = 'unavailable';
+    let cause: { error: unknown } | undefined;
     try {
         const request = requestMetadata({ incoming: required.incoming, signal: required.signal });
         if (!request.ok) { outcome = '400'; await sendResponse({ outgoing, response: { status: 400, body: request } }); return; }
@@ -157,7 +160,8 @@ async function dispatchRequest(required: {
         const response = await required.handle(request.value);
         outcome = String(response.status);
         await sendResponse({ outgoing, response: stampIncident({ response, traceId: trace.traceId }) });
-    } catch {
+    } catch (error) {
+        cause = { error };
         outcome = 'unavailable';
         if (outgoing.headersSent) outgoing.destroy();
         else {
@@ -165,7 +169,7 @@ async function dispatchRequest(required: {
             await sendResponse({ outgoing, response: stampIncident({ response, traceId: trace.traceId }) });
         }
     } finally {
-        observeRequest({ ...required, outcome });
+        observeRequest({ ...required, outcome, cause });
     }
 }
 

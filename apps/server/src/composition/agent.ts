@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 /** Independent agent process and scoped authority; optional Jini persistence owns durable observation. */
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -292,7 +293,10 @@ export function createLocalAgent(required: {
     }
     async function cleanRevokedRun({ run, status }: { run: LocalRun; status: 'cancelled' | 'interrupted' }): Promise<void> {
         try { await required.onRevoked?.({ context: run.context, runId: run.grant.runId, status }); }
-        catch { observe({ ...required, context: run.context, operation: 'server.agent.cleanup', outcome: 'unavailable' }); }
+        catch (error) {
+            observeFailureCause({ observer: required.observer, context: run.context, operation: 'server.agent.cleanup', error }, { classOnly: true });
+            observe({ ...required, context: run.context, operation: 'server.agent.cleanup', outcome: 'unavailable' });
+    }
     }
     async function lost() {
         available = false;
@@ -373,7 +377,10 @@ export function createLocalAgent(required: {
             for await (const event of source) {
                 if (!event.ok || !(await record({ grant: input.run.grant, event: event.value })).ok) { await terminate({ run: input.run, status: 'interrupted' }); break; }
             }
-        } catch { await terminate({ run: input.run, status: 'interrupted' }); }
+        } catch (error) {
+            observeFailureCause({ observer: required.observer, context: input.run.context, operation: 'server.agent.reconcile', error }, { classOnly: true });
+            await terminate({ run: input.run, status: 'interrupted' });
+        }
     }
 
     async function cancelAgent(input: { control: AgentControl; runId: string; trace: RunTrace }): ReturnType<OwnerRunPort['cancel']> {
@@ -385,7 +392,10 @@ export function createLocalAgent(required: {
     /** Only the control acknowledgement is detached. Refusals become events on the admitted run. */
     async function dispatchRun(input: { control: AgentControl; run: LocalRun; request: StartRunRequest }): Promise<void> {
         const { control, run, request } = input;
-        const started = await control.start(request).catch(() => failure<never>({ code: 'unavailable', message: 'Agent start unavailable' }));
+        const started = await control.start(request).catch(error => {
+            observeFailureCause({ observer: required.observer, context: run.context, operation: 'server.agent.start', error }, { classOnly: true });
+            return failure<never>({ code: 'unavailable', message: 'Agent start unavailable' });
+        });
         if (!started.ok || started.value.runId !== request.runId) {
             const text = started.ok ? 'The agent returned a different run ID.' : started.error.message;
             if (!run.grant.revoked) await terminate({ run, status: 'interrupted', detail: redactFailureText({ text, exactSecrets: [...exactSecrets, request.runBearer ?? ''] }) });
@@ -418,8 +428,8 @@ export function createLocalAgent(required: {
         const request: StartRunRequest = { protocolVersion: 1, context, agentInstanceId: instanceId,
             conversationId: input.conversationId, runId: input.runId, grant, prompt: input.prompt,
             ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, screen: input.frontendSessionId ? input.screen : undefined, replyLength: input.replyLength };
-        void dispatchRun({ control, run, request }).catch(() =>
-            observe({ ...required, context, operation: 'server.agent.dispatch', outcome: 'unavailable' }));
+        void dispatchRun({ control, run, request }).catch(error =>
+            observeFailureCause({ observer: required.observer, context, operation: 'server.agent.dispatch', error }, { classOnly: true }));
         return { ok: true, value: { runId: input.runId, status: 'pending', expiresAt: grant.expiresAt,
             conversationId: input.conversationId, mode: input.mode } };
     }

@@ -462,7 +462,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const row = input.catalog ?? await repo.readAgentPlugin({ context: required.context, pluginId: input.pluginId });
         if (!row || !isAgentPluginName({ value: row.id })) throw new Error('Credential package unavailable');
         const installed = (await Promise.all(packageDigests({ row }).map(archiveDigest =>
-            input.index({ pluginId: row.id, archiveDigest }).catch(() => undefined)))).filter(plugin => plugin !== undefined);
+            input.index({ pluginId: row.id, archiveDigest }).catch(error =>
+                observeFailureCause({ observer: required.observer, context: required.context, operation: 'addons.catalog.package-revision', error }, { classOnly: true }))))).filter(plugin => plugin !== undefined);
         const plugin = findCredentialPackage({ row, installed });
         if (!plugin) throw new Error('Credential package unavailable');
         return plugin;
@@ -846,7 +847,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         for (const filename of metadata.slice(0, 100)) {
             try {
                 effects.push(...readDeclaredEffects({ value: JSON.parse(await lifecycle.readTrustedPluginFile({ plugin: input.plugin, filename })) }));
-            } catch { continue; }
+            } catch (error) {
+                observeFailureCause({ observer: required.observer, context: required.context, operation: 'addons.catalog.effect-metadata', error }, { classOnly: true });
+            }
         }
         return effects;
     }

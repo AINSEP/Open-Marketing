@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 /** Binds the automatic budget pause to the saved account, campaign and notification-link readers. */
 import { sendTextNotification } from '@jini-ai/integrations/webhooks';
 import { budgetAlertSettingsSchema, capabilityCatalog, parseBoundary } from '@open-marketing/contracts';
@@ -67,7 +68,10 @@ async function setLink(required: BudgetPauseDependencies & { context: CallContex
 /** Reads share the alert evaluator's deadline, so a hanging status call cannot hold the single worker. */
 async function boundedRead(required: BudgetPauseDependencies & { context: CallContext; campaign: CampaignKey }, options?: CallOptions) {
     try { return await withDeadline({ schedule: required.schedule, work: ({ signal }) => readCampaignPacing(required, { ...options, signal }) }, options); }
-    catch { return alertFailure({ code: 'unavailable', message: 'Campaign figures unavailable' }); }
+    catch (error) {
+        observeFailureCause({ ...required, operation: 'server.alerts.budget_pause_read', error }, { classOnly: true });
+        return alertFailure({ code: 'unavailable', message: 'Campaign figures unavailable' });
+    }
 }
 
 /** A sent pause is never cancelled. A slow one counts as unconfirmed here and is read back. */
@@ -90,9 +94,8 @@ async function notifyLink(required: BudgetPauseDependencies & { context: CallCon
         const link = await required.integrations.hostSecret({ context, id: LINK_ID });
         if (!link.ok) throw new Error(link.error.code);
         if (link.value !== null) await send({ url: link.value, text });
-    } catch {
-        observer.observe({ operation: 'server.alerts.budget_pause_notify', outcome: 'unavailable',
-            correlationId: context.correlationId, traceId: context.traceId, runId: context.runId });
+    } catch (error) {
+        observeFailureCause({ observer, context, operation: 'server.alerts.budget_pause_notify', error }, { classOnly: true });
     }
 }
 

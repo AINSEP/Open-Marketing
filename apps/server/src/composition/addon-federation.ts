@@ -182,7 +182,7 @@ async function probeOAuthBinding(required: DiscoveryInput & { signal: AbortSigna
   let authRefused = false;
   const ready = await discover({ ...required, onAuthRefused: () => { authRefused = true; } })
     .then(tools => discoveredDefinitions({ ...required, tools })).catch(error => {
-      observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'tool.catalog.oauth-probe', error }, { credentialRead: true });
+      observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'tool.catalog.oauth-probe', error }, { classOnly: true });
       return [];
     });
   if (authRefused) return { ok: false, error: { code: 'unauthenticated', message: 'MCP authorization refused', retryable: false } };
@@ -423,7 +423,10 @@ function remoteCall(required: McpInput): RemoteCall {
       const [definition] = sibling ? await discoveredDefinitions({ ...call, tools: [sibling] }) : [];
       if (definition?.policy !== 'read' || definition.unavailableReason) return denied();
       return await definition.invoke({ context: input.context, input: call.input, signal: input.signal }) as Outcome<ExternalToolResult>;
-    } catch { return denied(); }
+    } catch (error) {
+      observeFailureCause({ observer: required.dependencies.observer, context: input.context, operation: 'tool.catalog.mcp-sibling', error }, { classOnly: true });
+      return denied();
+    }
   };
 }
 
@@ -439,7 +442,10 @@ async function invokeDiscovered(required: DiscoveredCall): Promise<Outcome<unkno
     if (result.ok && result.value.status === 'unknown') return { ok: false, error: { code: 'unavailable', message: 'MCP outcome unknown; reconcile before retrying', retryable: false } };
     return result;
   }
-  catch { return unavailable; }
+  catch (error) {
+    observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'tool.invoke.mcp-write', error }, { classOnly: true });
+    return unavailable;
+  }
 }
 
 const readHttpErrors: Partial<Record<number, AppError>> = {
@@ -473,7 +479,10 @@ async function invokeDiscoveredRead(required: DiscoveredCall): Promise<Outcome<E
       throw error;
     }
   } } };
-  const result = await dispatchDiscovered({ ...required, signal, dependencies: { ...required.dependencies, effects } }).catch(() => undefined);
+  const result = await dispatchDiscovered({ ...required, signal, dependencies: { ...required.dependencies, effects } }).catch(error => {
+    if (!signal.aborted) observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'tool.invoke.mcp-read', error }, { classOnly: true });
+    return undefined;
+  });
   if (result?.ok && result.value.status !== 'unknown') return result;
   if (required.signal?.aborted) return { ok: false, error: { ...readCancelled } };
   if (deadline.aborted) return { ok: false, error: { code: 'unavailable', message: 'MCP read timed out. Retry the read later.', retryable: true } };

@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 /** Alert bindings reuse local approvals, notice persistence and the single jobs outbox. */
 import { createHash } from 'node:crypto';
 import { parseBoundary } from '@open-marketing/contracts';
@@ -42,7 +43,7 @@ export function bindAlerts(required: {
                     await collectEvidence({ ...required, ...input, evidence }, { ...options, signal });
                     return { ok: true, value: evidence };
                 } }, options);
-            } catch { evidenceGap({ ...required, ...input, code: 'unavailable' }); }
+            } catch (error) { observeFailureCause({ ...required, ...input, operation: 'server.alerts.evidence', error }, { classOnly: true }); }
             return { ok: true, value: { pendingCards: pending.value.items.map(card => ({ cardId: card.cardId,
                 status: 'pending', expiresAt: card.expiresAt })), ...evidence } };
         },
@@ -108,8 +109,8 @@ async function refreshAccount(required: Pick<Dependencies, 'reporting' | 'observ
         const result = await required.reporting.enqueue({ context: required.context,
             request: { syncId, pluginId, connectionId, accountId, input: { grain: required.grain ?? 'campaign', days } } }, options);
         if (!result.ok && !options?.signal?.aborted) evidenceGap({ ...required, code: result.error.code });
-    } catch {
-        if (!options?.signal?.aborted) evidenceGap({ ...required, code: 'unavailable' });
+    } catch (error) {
+        if (!options?.signal?.aborted) observeFailureCause({ ...required, operation: 'server.alerts.evidence', error }, { classOnly: true });
     }
 }
 
@@ -216,8 +217,8 @@ async function lifetimeEvidence(required: Dependencies & { context: CallContext;
         const { pluginId, externalAccountId: accountId } = required.account;
         return required.status.campaigns.flatMap(observation => lifetimePacingEvidence({ campaign: { pluginId, accountId, vendorCampaignId: observation.vendorCampaignId },
             observation, observedAt: required.status.observedAt, partitions, now: required.now }) ?? []);
-    } catch {
-        evidenceGap({ ...required, code: 'unavailable' });
+    } catch (error) {
+        observeFailureCause({ ...required, operation: 'server.alerts.evidence', error }, { classOnly: true });
         return [];
     }
 }
@@ -295,7 +296,7 @@ async function collectWeeklyPacing(required: Dependencies & { context: CallConte
         if (!cap.ok) { evidenceGap({ ...required, code: cap.error.code }); return undefined; }
         return await readWeeklyPacing({ ...required, readDays: required.reporting.repo.readDays, cap: cap.value?.weekly,
             timezone: required.weeklyCap.timezone, refresh: (input, optional) => refreshAccount({ ...required, ...input, grain: 'account' }, optional) }, options);
-    } catch { evidenceGap({ ...required, code: 'unavailable' }); return undefined; }
+    } catch (error) { observeFailureCause({ ...required, operation: 'server.alerts.evidence', error }, { classOnly: true }); return undefined; }
 }
 
 /** A refused account is not asked for its campaign status either, until its next try is due. */

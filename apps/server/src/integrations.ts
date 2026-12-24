@@ -443,7 +443,7 @@ async function declaredSecrets(required: {
 }, optional?: CallOptions): Promise<Outcome<Readonly<Record<string, string>> | null>> {
     const { dependencies, context, pluginId } = required;
     const manifest = await Promise.resolve().then(() => dependencies.readCredentialCards?.({ context, pluginId })).catch(error =>
-        observeFailureCause({ observer: dependencies.observer, context, operation: 'integrations.credentials.declarations', error }, { credentialRead: true }));
+        observeFailureCause({ observer: dependencies.observer, context, operation: 'integrations.credentials.declarations', error }, { classOnly: true }));
     if (!manifest?.ok) return { ok: true, value: null };
     const secretFields = [...new Set(manifest.value.credentialCards.filter(card => card.saveKind === 'plugin-secret').flatMap(card => card.secretFields ?? []).map(field => field.name))];
     if (!secretFields.length) return { ok: true, value: null };
@@ -498,7 +498,10 @@ async function integrationBoundary<T>(required: {
     try {
         if (optional?.signal?.aborted) result = integrationFailure({ code: 'cancelled' });
         else result = await required.run();
-    } catch { result = integrationFailure({ code: 'unavailable' }); }
+    } catch (error) {
+        observeFailureCause({ ...required, observer: required.dependencies.observer, error }, { classOnly: true });
+        return integrationFailure({ code: 'unavailable' });
+    }
     if (!result.ok) {
         const code = appErrorSchema.shape.code.safeParse(result.error.code);
         result = integrationFailure({ code: code.success ? code.data : 'unavailable' });

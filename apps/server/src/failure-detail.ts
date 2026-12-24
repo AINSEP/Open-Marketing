@@ -1,4 +1,4 @@
-import { stripVTControlCharacters } from 'node:util';
+import { getSystemErrorMap, stripVTControlCharacters } from 'node:util';
 import { assistantFailureDetailMaxChars, browserLogCause, type CallContext, type ObserverPort } from '@open-marketing/contracts';
 import { redactSecrets } from '@jini-ai/core/redaction';
 
@@ -23,15 +23,32 @@ export function serverFailureSecrets({ env, ownerToken, sessionTokens }: {
 }
 
 
+const knownErrorNames = new Set(['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError',
+ 'AggregateError', 'AbortError', 'TimeoutError', 'ZodError', 'SqliteError']);
+const knownErrorCodes = new Set([...Array.from(getSystemErrorMap().values(), ([code]) => code),
+ 'ABORT_ERR', 'SQLITE_BUSY', 'SQLITE_LOCKED', 'SQLITE_CONSTRAINT', 'ERR_ENCODING_INVALID_ENCODED_DATA']);
+
+/** For paths that may receive personal data or secrets, record only known error classes and codes. */
+export function failureCauseClass({ error }: { error: unknown }): string {
+ if (!(error instanceof Error)) return 'Error';
+ const name = knownErrorNames.has(error.name) ? error.name : 'Error';
+ const code = 'code' in error && typeof error.code === 'string' && knownErrorCodes.has(error.code) ? error.code : '';
+ return code ? name + ' ' + code : name;
+}
+
 /** Keep the cause of a degraded operation on the server, outside its reply or tool result. */
 export function observeFailureCause({ observer, context, operation, error }: {
- observer: ObserverPort; context: CallContext; operation: string; error: unknown;
-}, options?: { credentialRead?: true }): undefined {
- const name = error instanceof Error && /^[A-Za-z]{1,48}(?:Error|Exception)$|^Error$/.test(error.name) ? error.name : 'Error';
- const code = error instanceof Error && 'code' in error && typeof error.code === 'string' && /^[A-Z][A-Z0-9_]{1,39}$/.test(error.code) ? error.code : undefined;
- // Credential readers may throw arbitrary secret values; their error class and code are enough.
- const detail = !options?.credentialRead && error instanceof Error ? redactFailureText({ text: browserLogCause({ text: error.message }), maxChars: 400 }) : '';
+ observer: ObserverPort; context: Pick<CallContext, 'correlationId' | 'traceId' | 'runId'>; operation: string; error: unknown;
+}, options?: { classOnly?: true }): undefined {
  try {
+  if (options?.classOnly) {
+   observer.observe({ operation, outcome: 'unavailable', correlationId: context.correlationId, traceId: context.traceId, runId: context.runId,
+    vendorMessage: failureCauseClass({ error }) });
+   return undefined;
+  }
+  const name = error instanceof Error && /^[A-Za-z]{1,48}(?:Error|Exception)$|^Error$/.test(error.name) ? error.name : 'Error';
+  const code = error instanceof Error && 'code' in error && typeof error.code === 'string' && /^[A-Z][A-Z0-9_]{1,39}$/.test(error.code) ? error.code : undefined;
+  const detail = error instanceof Error ? redactFailureText({ text: browserLogCause({ text: error.message }), maxChars: 400 }) : '';
   observer.observe({ operation, outcome: 'unavailable', correlationId: context.correlationId, traceId: context.traceId, runId: context.runId,
    vendorMessage: [name, code, detail].filter(Boolean).join(' ') });
  } catch { /* Diagnostics cannot break the operation reporting the error. */ }

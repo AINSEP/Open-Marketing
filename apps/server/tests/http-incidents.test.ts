@@ -17,12 +17,12 @@ function listenerFixture() {
 }
 
 it.each([
-    { name: 'typed failure', outcome: '502', status: 502, error: typedError,
+    { name: 'typed failure', cause: undefined, outcome: '502', status: 502, error: typedError,
         respond: (): HttpResponse => ({ status: 502, body: { ok: false, error: typedError } }) },
-    { name: 'catch-all', outcome: 'unavailable', status: 503,
+    { name: 'catch-all', cause: 'TypeError EACCES', outcome: 'unavailable', status: 503,
         error: { code: 'unavailable', message: 'HTTP request unavailable', retryable: false },
-        respond: (): HttpResponse => { throw new Error('Fixture private exception'); } },
-])('stamps the trace on the $name and observes the request once', async ({ status, error, outcome, respond }) => {
+        respond: (): HttpResponse => { throw Object.assign(new TypeError('Fixture private exception'), { code: 'EACCES' }); } },
+])('stamps the trace on the $name and observes the request once', async ({ status, error, outcome, respond, cause }) => {
     const { listener, observe } = listenerFixture();
     try {
         expect((await listener.start({ handle: async () => respond() })).ok).toBe(true);
@@ -33,7 +33,7 @@ it.each([
         expect(body).toEqual({ ok: false, error: { ...error, incidentId: traceId } });
         expect(appErrorSchema.safeParse(body.error).success).toBe(true);
         expect(response.headers.get('x-incident-id')).toBe(traceId);
-        expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', outcome, traceId, correlationId: 'fixture-correlation' });
+        expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', outcome, traceId, correlationId: 'fixture-correlation', ...(cause ? { vendorMessage: cause } : {}) });
     } finally { await listener.stop({}); }
 });
 

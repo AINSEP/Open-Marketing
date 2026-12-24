@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 /** Adds the optional tool lists to the host's own: add-ons shipped with the app, installed plugins and
  * connected services. */
 import type { ObserverPort } from '@open-marketing/contracts';
@@ -45,13 +46,20 @@ async function readSources(required: Read & { sources: readonly ToolSource[] }):
 async function readSource({ operation, source, input, observer, trace }: Read & ToolSource): Promise<Tools> {
     if (!source) return [];
     const { context } = input;
-    const found = await traceStep({ trace, context, label: operation, run: () => readCatalog({ source, input }) });
+    let cause: { error: unknown } | undefined;
+    const found = await traceStep({ trace, context, label: operation,
+        async run() {
+            try { return await source.definitions(input); }
+            catch (error) {
+                cause = { error };
+                return localFailure<Tools>({ message: 'Optional tool catalog unavailable' });
+            }
+        } });
     if (found.ok) return found.value;
+    if (cause) {
+        observeFailureCause({ observer, context, operation, ...cause }, { classOnly: true });
+        return [];
+    }
     observer.observe({ operation, outcome: found.error.code, correlationId: context.correlationId, traceId: context.traceId });
     return [];
-}
-
-async function readCatalog({ source, input }: { source: ToolCatalog; input: CatalogInput }) {
-    try { return await source.definitions(input); }
-    catch { return localFailure<Tools>({ message: 'Optional tool catalog unavailable' }); }
 }
