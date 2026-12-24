@@ -1,6 +1,6 @@
 ---
 name: connectors
-description: Find and connect MCP connectors with find_connector and connect_connector after the owner selects a catalog match.
+description: Search for a connector, show the matches, and connect the one the owner picks.
 ---
 
 # Connectors

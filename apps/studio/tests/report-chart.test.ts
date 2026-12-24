@@ -175,3 +175,15 @@ it('presents the requested weekly breakdown table without a renderer refusal', a
     expect(view.container.querySelector('[data-chart-failure]')).toBeNull();
     expect(mount).not.toHaveBeenCalled();
 });
+
+it('formats table cells and totals from declared column meanings', async () => {
+    const loaded = await loadStudioChartProviders({ descriptors: [descriptor], importModule: async () => ({ mount: vi.fn(strictMount) }),
+        dependencies: { signal: new AbortController().signal, loadStylesheet: async () => () => {} } });
+    if (!loaded.ok) throw new Error(loaded.error.code);
+    const entry = reportRegistry({ providers: loaded.value, siteProvider: 'echarts' }).list().find(item => item.id === CHART_SPEC_COMPONENT_ID)!;
+    const spec = { kind: 'table', title: 'Declared', categoryKey: 'name', series: [{ key: 'spend', label: 'Spend' }], format: { locale: 'en-US' },
+        columns: { spend: { meaning: { kind: 'currency' as const, code: 'EUR' } } }, data: [{ name: 'A', spend: 10 }, { name: 'B', spend: 2.5 }] };
+    const view = render(createElement(entry.Component, { spec }));
+    await waitFor(() => expect(view.container.querySelector('tfoot')?.textContent).toContain('€12.50'));
+    expect([...view.container.querySelectorAll('tbody tr')].map(row => row.lastElementChild?.textContent)).toEqual(['€10.00', '€2.50']);
+});

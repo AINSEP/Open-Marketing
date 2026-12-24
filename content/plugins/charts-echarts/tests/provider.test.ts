@@ -427,3 +427,32 @@ it.each([
   expect(series[1].tooltip.valueFormatter(98.15)).toBe('$98.15');
   instance.destroy({});
 });
+
+it('formats columns from their declared meaning and keeps labels for the rest', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'combo', categoryKey: 'day', title: 'Cost in USD', series: [{ key: 'spend' }, { key: 'rate' }],
+    columns: { day: { meaning: { kind: 'date' } }, spend: { meaning: { kind: 'currency', code: 'EUR' } },
+      rate: { meaning: { kind: 'percent', scale: 'fraction' }, missing: 'gap' } },
+    data: [{ day: '2026-12-01T00:00:00Z', spend: 12.5, rate: 0.031 }, { day: '2026-12-02', spend: 20 }],
+  } }) });
+  const option = vendor.setOption.mock.lastCall![0];
+  expect(option.xAxis.data).toEqual(['2026-12-01', '2026-12-02']);
+  expect(option.yAxis[0].axisLabel.formatter(20)).toBe('€20.00');
+  expect(option.yAxis[1].axisLabel.formatter(0.031)).toBe('3.1%');
+  expect(option.series[1].tooltip.valueFormatter(0.031)).toBe('3.1%');
+  expect(option.series[1].data).toEqual([0.031, null]);
+  instance.destroy({});
+});
+
+it('uses plain axis numbers when declared units differ, and one scale for mixed percentages', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    columns: { a: { meaning: { kind: 'currency', code: 'USD' } }, b: { meaning: { kind: 'number' } } },
+  } }) });
+  expect(vendor.setOption.mock.lastCall![0].yAxis.axisLabel.formatter(20)).toBe('20');
+  instance.update({ theme, spec: spec({ overrides: { data: [{ date: 'x', a: 25, b: 0.5 }],
+    columns: { a: { meaning: { kind: 'percent', scale: 'whole' } }, b: { meaning: { kind: 'percent', scale: 'fraction' } } } } }) });
+  const option = vendor.setOption.mock.lastCall![0];
+  expect(option.series.map(({ data }: { data: number[] }) => data)).toEqual([[0.25], [0.5]]);
+  expect(option.yAxis.axisLabel.formatter(0.5)).toBe('50%');
+  instance.destroy({});
+});

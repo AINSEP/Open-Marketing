@@ -1,10 +1,10 @@
-import { formatter, metricFormat } from './metrics.js';
+import { axisFormat, formatter, metricFormat } from './metrics.js';
 import { categoryLabels, dateLabels } from './category-labels.js';
 import { axisNames } from './axis-names.js';
 import { format as echartsFormat } from 'echarts/core';
 import type { EChartsOption, TooltipComponentOption } from 'echarts';
 import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts';
-import type { ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
+import { chartValueAxisKey, type ChartRenderInput, type ChartSpec, type ChartValue } from '@jini-ai/core/contracts/charts';
 
 // Separate hue and lightness under protanopia, deuteranopia and tritanopia.
 // Keep the accent first and at least 3:1 contrast on the corresponding base surface.
@@ -20,9 +20,9 @@ const darkPalette = [
 ];
 const linePatterns = ['solid', 'dashed', 'dotted'] as const;
 
-type Series = { key: string; label?: string; color?: string };
-type Spec = Pick<ChartSpec, 'kind' | 'categoryKey' | 'title' | 'axes' | 'format'> & {
-  data: Record<string, unknown>[]; series: Series[];
+/** Rows and series are spelled out so repository lint, which runs without this plugin's packages, still sees them as arrays. */
+type Spec = Pick<ChartSpec, 'kind' | 'categoryKey' | 'title' | 'axes' | 'format' | 'columns'> & {
+  data: Record<string, ChartValue>[]; series: { key: string; label?: string | undefined; color?: string | undefined }[];
 };
 type OptionsInput = { spec: Spec; theme: ChartRenderInput['theme']; element: HTMLElement; initial: boolean; lineY: (input: { value: number }) => number };
 type ValueFormatter = ReturnType<typeof formatter>;
@@ -126,12 +126,17 @@ function legend({ theme }: { theme: ReturnType<typeof appearance> }): EChartsOpt
     pageIconColor: theme.text, pageIconInactiveColor: theme.grid, pageTextStyle: { color: theme.text } };
 }
 
+/** One format for a chart whose series all declare the same unit, else plain numbers. */
+function sharedFormat({ spec }: { spec: Spec }): ValueFormatter {
+  return chartValueAxisKey({ spec }) ? metricFormat({ spec, index: 0 }) : formatter({ format: spec.format });
+}
+
 /** Translate a validated spec. The chart title is optional and the description labels the host image. */
 export function chartOption(input: OptionsInput): EChartsOption {
   const { spec, element } = input;
   const theme = appearance(input);
   const xFormat = formatter({ format: spec.axes?.x?.format });
-  const formatValue = formatter({ format: spec.format });
+  const formatValue = sharedFormat({ spec });
   const categories = spec.data.map(row => xFormat({ value: row[spec.categoryKey!] }));
   const top = 12;
   const base = baseOption({ input, theme, formatValue });
@@ -204,7 +209,7 @@ function countsOnly({ spec, index }: Pick<SeriesInput, 'spec' | 'index'>): boole
 }
 
 function valueAxis({ spec, theme, index }: SeriesInput) {
-  const format = metricFormat({ spec, index });
+  const format = axisFormat({ spec, index });
   return {
     type: 'value' as const, splitNumber: 4, alignTicks: index === 1, ...(countsOnly({ spec, index }) && { minInterval: 1 }),
     axisLine: { show: false }, axisTick: { show: false },
@@ -378,7 +383,7 @@ function heatmap({ input, base, theme, categories, top }: {
   const { spec } = input;
   const cells = heatmapCells({ spec, categories });
   const axes = cartesian({ input, theme, categories: cells.categories, top, bottom: 37 });
-  const scale = heatScale({ data: cells.data, theme, formatValue: formatter({ format: spec.format }) });
+  const scale = heatScale({ data: cells.data, theme, formatValue: sharedFormat({ spec }) });
   const name = axisNames({ spec }).y;
   return { ...base, ...axes,
     yAxis: { type: 'category', data: cells.labels, axisLabel: { color: theme.axis },

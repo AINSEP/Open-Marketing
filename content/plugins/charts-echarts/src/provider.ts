@@ -6,7 +6,7 @@ import { GridComponent, TooltipComponent, LegendComponent, VisualMapComponent, G
 import { LabelLayout, LegacyGridContainLabel } from 'echarts/features';
 import { CanvasRenderer } from 'echarts/renderers';
 import { chartSpecSchema } from '@jini-ai/ui/charts';
-import type { ChartInstance, ChartMountOptions, ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
+import { chartColumnValue, chartPlotSpec, formatChartColumn, type ChartInstance, type ChartMountOptions, type ChartRenderInput, type ChartSpec } from '@jini-ai/core/contracts/charts';
 import { renderHeading } from './heading.js';
 import { appearanceAttributes, appearanceKey, chartOption } from './options.js';
 import { applyChartTheme } from '@jini-ai/ui/charts/browser';
@@ -31,7 +31,7 @@ function validate({ spec }: { spec: ChartSpec }): ChartSpec {
   if (spec?.data?.length > 5000 || spec?.series?.length > 16) throw new ChartProviderError({ code: 'invalid_spec' });
   const parsed = chartSpecSchema.safeParse(spec);
   if (!parsed.success) throw new ChartProviderError({ code: 'invalid_spec', cause: parsed.error });
-  const next = parsed.data;
+  const next = chartPlotSpec({ spec: parsed.data });
   if (!kinds.includes(next.kind) || !next.categoryKey) throw new ChartProviderError({ code: 'invalid_spec' });
   if (!validSeriesCount({ spec: next }) || next.data.length * next.series.length > 5000) throw new ChartProviderError({ code: 'invalid_spec' });
   if (next.kind === 'heatmap' && next.data.length === 0) throw missingHeatmapValue({ key: next.series[0]!.key });
@@ -55,12 +55,20 @@ function requireColumns({ spec }: { spec: ChartSpec }): void {
 
 function validateRow({ row, spec, rowNumber }: { row: ChartSpec['data'][number]; spec: ChartSpec; rowNumber: number }): void {
   const categoryKey = spec.categoryKey!;
-  const category = row[categoryKey];
+  const category = row[categoryKey] = categoryCell({ spec, key: categoryKey, row });
   if (typeof category !== 'string' && typeof category !== 'number')
     throw invalidCell({ rowNumber, key: categoryKey, expected: 'a category name or number' });
   const nonnegative = isSingleSeries({ kind: spec.kind });
   for (const { key } of spec.series)
-    row[key] = numericCell({ value: row[key], rowNumber, key, nonnegative });
+    row[key] = numericCell({ value: chartColumnValue({ spec, key, value: row[key] }), rowNumber, key, nonnegative });
+}
+
+/** A declared date becomes its ISO day, so the axis can shorten it. Other declared cells use their own format. */
+function categoryCell({ spec, key, row }: { spec: ChartSpec; key: string; row: ChartSpec['data'][number] }) {
+  const value = chartColumnValue({ spec, key, value: row[key] });
+  const isDate = spec.columns && Object.hasOwn(spec.columns, key) && spec.columns[key]!.meaning?.kind === 'date';
+  if (isDate && typeof value === 'number') return new Date(value).toISOString().slice(0, 10);
+  return formatChartColumn({ spec, key, value: row[key] }) ?? row[key] ?? null;
 }
 
 /** A missing, null or blank value is a gap in the chart, never a reason to drop it. */

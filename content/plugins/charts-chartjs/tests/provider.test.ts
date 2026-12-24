@@ -139,3 +139,19 @@ it.each(['light', 'dark'] as const)('distinguishes 16 line series in %s mode', m
   expect(new Set(datasets.map(({ borderDash }) => JSON.stringify(borderDash))).size).toBeGreaterThan(1);
   instance.destroy({});
 });
+
+it('formats columns from their declared meaning', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    format: { locale: 'en-US' }, series: [{ key: 'a', label: 'Spend' }],
+    columns: { date: { meaning: { kind: 'date' } }, a: { meaning: { kind: 'currency', code: 'EUR' }, missing: 'gap' } },
+    data: [{ date: '2026-10-01', a: 12.5 }, { date: '2026-10-02' }],
+  } }) });
+  const { data, options } = vendor.instances.at(-1)!;
+  expect(data.labels).toEqual(['Oct 1, 2026', 'Oct 2, 2026']);
+  expect(data.datasets[0]!.data).toEqual([12.5, null]);
+  const tick = options!.scales!.y!.ticks!.callback!;
+  expect(Reflect.apply(tick, undefined, [20])).toBe('€20.00');
+  const label = options!.plugins!.tooltip!.callbacks!.label!;
+  expect(Reflect.apply(label, undefined, [{ datasetIndex: 0, dataset: { label: 'Spend' }, parsed: { y: 12.5 } }])).toBe('Spend: €12.50');
+  instance.destroy();
+});
