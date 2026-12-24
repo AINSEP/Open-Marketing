@@ -142,6 +142,6 @@ it("records the sanitized outcome and original correlation when boundary work th
     observer: { observe(record) { records.push(record); } },
     async work() { throw new Error("provider-secret"); },
   });
-  expect(result).toEqual({ ok: false, error: { code: "unavailable", message: "Reporting boundary failed", retryable: false } });
-  expect(records).toEqual([{ operation: "measure.fixture", outcome: "unavailable", correlationId: "correlation", traceId: "trace", runId: "job-1" }]);
+  expect(result).toEqual({ ok: false, error: { code: "unavailable", message: "Reporting boundary failed", retryable: false, cause: "Error" } });
+  expect(records).toEqual([{ operation: "measure.fixture", outcome: "unavailable", correlationId: "correlation", traceId: "trace", runId: "job-1", vendorMessage: "Error" }]);
 });

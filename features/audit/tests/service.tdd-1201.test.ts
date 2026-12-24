@@ -11,6 +11,11 @@ function failure(required: { code: AppError["code"] }) {
   return { ok: false as const, error: { code: required.code, message: `Audit ${required.code}`, retryable: false } };
 }
 
+/** A port that threw: the caller also gets the safe error class, never the thrown details. */
+function thrownFailure() {
+  return { ok: false as const, error: { ...failure({ code: "unavailable" }).error, cause: "Error" as const } };
+}
+
 function fixture(required: { repo?: AuditRepoPort; redactor?: AuditRedactorPort } = {}) {
   const repo = required.repo ?? createMemoryAuditRepo(dependencies());
   const redactor = required.redactor ?? createMemoryAuditRedactor({});
@@ -165,7 +170,7 @@ describe("audit service record", () => {
     } };
     const { audit } = fixture({ repo });
     const original = entry({ kind: "outcome" });
-    expect(await audit.record({ context: context(), entry: original })).toStrictEqual(failure({ code: "unavailable" }));
+    expect(await audit.record({ context: context(), entry: original })).toStrictEqual(thrownFailure());
     expect(await committed.list({ context: context(), query: { limit: 3 } }))
       .toStrictEqual({ ok: true, value: { items: [original], cursor: null } });
   });
@@ -429,7 +434,7 @@ describe("audit service list", () => {
     const original = entry({ references: ["sealed-evidence-1"] });
     value({ outcome: await repo.append({ context: context(), entry: original }) });
     const input = { context: context(), query: { limit: 1 } };
-    expect(await audit.list(input)).toStrictEqual(failure({ code: "unavailable" }));
+    expect(await audit.list(input)).toStrictEqual(thrownFailure());
     available = true;
     expect(await audit.list(input))
       .toStrictEqual({ ok: true, value: { items: [{ ...original, references: ["[redacted]"] }], cursor: null } });

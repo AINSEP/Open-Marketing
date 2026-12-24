@@ -90,7 +90,7 @@ it("keeps the binding uncommitted when the clock throws and accepts a retry", as
   const context = unwrap({ result: await service.resolveContext(resolveInput) });
   clockOffline = true;
   expect(await service.bindAccount({ context, binding })).toEqual({
-    ok: false, error: { code: "unavailable", message: "Workspace clock unavailable", retryable: true },
+    ok: false, error: { code: "unavailable", message: "Workspace clock unavailable", retryable: true, cause: "Error" },
   });
   expect(await repo.find({ context, externalAccountId: binding.externalAccountId })).toEqual({ ok: true, value: null });
   clockOffline = false;

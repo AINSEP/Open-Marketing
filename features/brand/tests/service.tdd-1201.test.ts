@@ -50,7 +50,7 @@ it("redacts an append exception and allows the same draft on retry", async () =>
   } };
   const draft = { ...input, repo, kit, expectedRevision: 0 };
   expect(await saveBrandDraft(draft)).toEqual({
-    ok: false, error: { code: "unavailable", message: "Brand dependency unavailable", retryable: false },
+    ok: false, error: { code: "unavailable", message: "Brand dependency unavailable", retryable: false, cause: "Error" },
   });
   expect(await getBrandRevision(input)).toEqual({ ok: true, value: null });
   offline = false;

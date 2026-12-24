@@ -152,7 +152,7 @@ describe("claimed operations and uncertainty", () => {
       throw new Error("private connection lost after activation");
     } };
     const service = createCampaignService({ ...env, capabilities });
-    expect(await service.dispatch({ context, operationId: env.approved.operationId })).toEqual({ ok: false, error: { code: "unavailable", message: "Claimed campaign dispatch unavailable", retryable: false } });
+    expect(await service.dispatch({ context, operationId: env.approved.operationId })).toEqual({ ok: false, error: { code: "unavailable", message: "Claimed campaign dispatch unavailable", retryable: false, cause: "Error" } });
     expect(value({ outcome: await env.jobs.get({ context, operationId: env.approved.operationId }) })?.status).toBe("unknown");
     expect((await providerState({ env })).state.state).toBe("active");
     expect(env.audit.entries({}).map(entry => entry.outcome)).toEqual(["submitted", "unknown"]);

@@ -42,6 +42,6 @@ describe("SQL durability and transaction boundaries", () => {
     fixture.native.prepare("UPDATE creative_generation_request SET status_json = ?").run("{corrupt");
     expect(await fixture.repo.get({ context, generationId: status.generationId })).toMatchObject({ ok: false, error: { code: "unavailable" } });
     const failing = createSqlCreativeRepo({ database: { async transaction() { throw new Error("private driver detail"); } } });
-    expect(await failing.get({ context, generationId: status.generationId })).toEqual({ ok: false, error: { code: "unavailable", message: "Creative persistence unavailable", retryable: true } });
+    expect(await failing.get({ context, generationId: status.generationId })).toEqual({ ok: false, error: { code: "unavailable", message: "Creative persistence unavailable", retryable: true, cause: "Error" } });
   });
 });
