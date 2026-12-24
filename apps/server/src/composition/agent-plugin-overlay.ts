@@ -10,7 +10,7 @@ export const toolArgumentConstraintsSchema = z.record(argumentKey, z.strictObjec
   path: z.tuple([argumentKey, argumentKey]), equals: z.number().int(),
 }));
 export const hostOverlaySchema = z.object({ hostedMcp: z.literal(true), capabilities: z.array(z.unknown()).max(100),
-  oauth: boundedJsonSchema, toolEffects: z.record(z.string(), addonToolEffectsSchema), cardDefaults: z.record(z.string(), boundedJsonSchema),
+  oauth: boundedJsonSchema.optional(), toolEffects: z.record(z.string(), addonToolEffectsSchema), cardDefaults: z.record(z.string(), boundedJsonSchema),
   cardUrls: z.record(argumentKey, z.strictObject({ baseUrl: z.url().max(2048).optional(), helpUrl: z.url().max(2048).optional() })).optional(),
   cardFields: z.record(argumentKey, cardFieldsSchema).optional(),
   toolArgumentConstraints: toolArgumentConstraintsSchema.optional(),

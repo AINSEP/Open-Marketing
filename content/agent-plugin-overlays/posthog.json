@@ -1,7 +1,6 @@
 {
   "hostedMcp": true,
   "capabilities": [],
-  "oauth": {},
   "toolEffects": {},
   "cardDefaults": {
     "intro": "Send anonymous usage of Open Marketing to your PostHog project.",

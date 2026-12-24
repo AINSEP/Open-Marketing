@@ -4,6 +4,7 @@ import { parseAgentPluginManifest } from '@jini-ai/agent-plugins/lifecycle';
 import { expect, it } from 'vitest';
 import { hostOverlaySchema, projectHostManifest } from '../src/composition/agent-plugin-overlay.js';
 import { parseCredentialCardManifest } from '../src/integration-credential-cards.js';
+import { oauthMetadataSchema } from '../src/integration-oauth-contracts.js';
 
 const bundledRoot = new URL('../../../content/agent-plugins/', import.meta.url);
 const topicPlugins = ['seo', 'email-lifecycle'];
@@ -58,6 +59,14 @@ it.each([...localPlugins, ...registryPlugins])('validates the bundled %s manifes
     ? JSON.stringify(projectHostManifest({ manifest, overlay: hostOverlaySchema.parse(JSON.parse(readFileSync(overlay, 'utf8'))) }))
     : raw;
   expect(parseCredentialCardManifest({ raw: projected, pluginId: name }).ok).toBe(true);
+});
+
+it('declares browser sign-in in a host overlay only when it is usable', () => {
+  const root = new URL('../../../content/agent-plugin-overlays/', import.meta.url);
+  for (const file of readdirSync(root).filter(name => name.endsWith('.json'))) {
+    const { oauth } = hostOverlaySchema.parse(JSON.parse(readFileSync(new URL(file, root), 'utf8')));
+    if (oauth !== undefined) expect(oauthMetadataSchema.safeParse(oauth).success, file).toBe(true);
+  }
 });
 
 it.each(registryPlugins)('resolves the registry source and any packaged stdio entry for %s', name => {
