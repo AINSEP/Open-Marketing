@@ -21,6 +21,7 @@
         {
           "choice": "allow",
           "card": {
+            "classification": "write",
             "arguments": {
               "tool": "vendor_google_business_profile_reply_to_review",
               "input": {
