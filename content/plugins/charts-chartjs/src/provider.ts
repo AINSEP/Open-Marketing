@@ -2,7 +2,7 @@
 import { Chart, LineController, BarController, LineElement, PointElement, BarElement, CategoryScale, LinearScale, Title, SubTitle, Legend, Tooltip } from 'chart.js';
 import type { ChartConfiguration, ChartType, TickOptions } from 'chart.js';
 import { chartSpecSchema } from '@jini-ai/ui/charts';
-import type { ChartInstance, ChartMountOptions, ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
+import { chartColumnValue, chartPlotSpec, chartValueAxisKey, formatChartColumn, type ChartInstance, type ChartMountOptions, type ChartRenderInput, type ChartSpec, type ChartValue } from '@jini-ai/core/contracts/charts';
 import { applyChartTheme } from '@jini-ai/ui/charts/browser';
 
 Chart.register(LineController, BarController, LineElement, PointElement, BarElement, CategoryScale, LinearScale, Title, SubTitle, Legend, Tooltip);
@@ -34,7 +34,7 @@ function validate({ spec }: { spec: ChartSpec }): ChartSpec & { kind: Kind } {
   if (spec?.data?.length > 5000 || spec?.series?.length > 16) throw new ChartProviderError({ code: 'invalid_spec' });
   const parsed = chartSpecSchema.safeParse(spec);
   if (!parsed.success) throw new ChartProviderError({ code: 'invalid_spec', cause: parsed.error });
-  const next = parsed.data;
+  const next = chartPlotSpec({ spec: parsed.data });
   if (next.kind !== 'line' && next.kind !== 'bar') throw new ChartProviderError({ code: 'invalid_spec' });
   if (!next.categoryKey || next.series.length === 0 || next.data.length * next.series.length > 5000) throw new ChartProviderError({ code: 'invalid_spec' });
   for (const [index, row] of next.data.entries()) validateRow({ row, spec: next, rowNumber: index + 1 });
@@ -47,12 +47,13 @@ function validateRow({ row, spec, rowNumber }: { row: ChartSpec['data'][number];
   if (typeof category !== 'string' && typeof category !== 'number')
     throw invalidCell({ rowNumber, key: categoryKey, expected: 'a category name or number' });
   for (const { key } of spec.series) {
-    const value = row[key];
+    const value = chartColumnValue({ spec, key, value: row[key] });
     if ((value === null || (typeof value === 'string' && !value.trim()))) {
       row[key] = null;
       continue;
     }
     if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidCell({ rowNumber, key, expected: 'a number' });
+    row[key] = value;
   }
 }
 
@@ -103,13 +104,15 @@ function configuration({ spec, element, input }: { spec: ChartSpec & { kind: Kin
   const yFormat = formatter({ format: spec.axes?.y?.format ?? spec.format });
   const valueFormat = formatter({ format: spec.format });
   const rows: Record<string, unknown>[] = spec.data;
+  const axisKey = chartValueAxisKey({ spec });
+  const declared = ({ key, value }: { key?: string; value: unknown }) => key === undefined ? undefined : formatChartColumn({ spec, key, value: value as ChartValue });
   const series: { key: string; label?: string; color?: string }[] = spec.series;
   // Chart.js supplies the tick value as the first positional argument.
-  const tick = (function () { return yFormat({ value: arguments[0] }); }) satisfies TickOptions['callback'];
+  const tick = (function () { return declared({ key: axisKey, value: arguments[0] }) ?? yFormat({ value: arguments[0] }); }) satisfies TickOptions['callback'];
   return {
     type: spec.kind,
     data: {
-      labels: rows.map(row => xFormat({ value: row[spec.categoryKey!] })),
+      labels: rows.map(row => declared({ key: spec.categoryKey, value: row[spec.categoryKey!] }) ?? xFormat({ value: row[spec.categoryKey!] })),
       datasets: series.map((item, index) => {
         const ink = item.color ? color({ element, value: item.color }) : theme.palette[index]!;
         return { label: item.label ?? item.key, data: rows.map(row => row[item.key] as number | null), backgroundColor: ink, borderColor: ink, borderDash: linePatterns[Math.floor(index / 6)] };
@@ -122,7 +125,8 @@ function configuration({ spec, element, input }: { spec: ChartSpec & { kind: Kin
         subtitle: { display: Boolean(spec.description), text: spec.description ?? '', color: theme.axis },
         legend: { labels: { color: theme.text } },
         tooltip: { backgroundColor: theme.surface, titleColor: theme.text, bodyColor: theme.text,
-          callbacks: { label: (context: { dataset: { label?: string }; parsed: { y: unknown } }) => `${context.dataset.label ?? ''}: ${valueFormat({ value: context.parsed.y })}` } },
+          callbacks: { label: (context: { datasetIndex: number; dataset: { label?: string }; parsed: { y: unknown } }) =>
+            `${context.dataset.label ?? ''}: ${declared({ key: series[context.datasetIndex]?.key, value: context.parsed.y }) ?? valueFormat({ value: context.parsed.y })}` } },
       },
       scales: {
         x: { type: 'category', title: { display: Boolean(spec.axes?.x?.label), text: spec.axes?.x?.label ?? '', color: theme.axis }, ticks: { color: theme.axis }, grid: { color: theme.grid } },

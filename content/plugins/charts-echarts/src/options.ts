@@ -1,10 +1,10 @@
-import { formatter, metricFormat } from './metrics.js';
+import { axisFormat, formatter, metricFormat } from './metrics.js';
 import { categoryLabels, dateLabels } from './category-labels.js';
 import { axisNames } from './axis-names.js';
 import { format as echartsFormat } from 'echarts/core';
 import type { EChartsOption, TooltipComponentOption } from 'echarts';
 import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts';
-import type { ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
+import { chartValueAxisKey, type ChartRenderInput, type ChartSpec } from '@jini-ai/core/contracts/charts';
 
 // Separate hue and lightness under protanopia, deuteranopia and tritanopia.
 // Keep the accent first and at least 3:1 contrast on the corresponding base surface.
@@ -20,11 +20,7 @@ const darkPalette = [
 ];
 const linePatterns = ['solid', 'dashed', 'dotted'] as const;
 
-type Series = { key: string; label?: string; color?: string };
-type Spec = Pick<ChartSpec, 'kind' | 'categoryKey' | 'title' | 'axes' | 'format'> & {
-  data: Record<string, unknown>[]; series: Series[];
-};
-type OptionsInput = { spec: Spec; theme: ChartRenderInput['theme']; element: HTMLElement; initial: boolean; lineY: (input: { value: number }) => number };
+type OptionsInput = { spec: ChartSpec; theme: ChartRenderInput['theme']; element: HTMLElement; initial: boolean; lineY: (input: { value: number }) => number };
 type ValueFormatter = ReturnType<typeof formatter>;
 
 function chartMode({ element, theme }: Pick<OptionsInput, 'element' | 'theme'>) {
@@ -126,12 +122,17 @@ function legend({ theme }: { theme: ReturnType<typeof appearance> }): EChartsOpt
     pageIconColor: theme.text, pageIconInactiveColor: theme.grid, pageTextStyle: { color: theme.text } };
 }
 
+/** One format for a chart whose series all declare the same unit, else plain numbers. */
+function sharedFormat({ spec }: { spec: ChartSpec }): ValueFormatter {
+  return chartValueAxisKey({ spec }) ? metricFormat({ spec, index: 0 }) : formatter({ format: spec.format });
+}
+
 /** Translate a validated spec. The chart title is optional and the description labels the host image. */
 export function chartOption(input: OptionsInput): EChartsOption {
   const { spec, element } = input;
   const theme = appearance(input);
   const xFormat = formatter({ format: spec.axes?.x?.format });
-  const formatValue = formatter({ format: spec.format });
+  const formatValue = sharedFormat({ spec });
   const categories = spec.data.map(row => xFormat({ value: row[spec.categoryKey!] }));
   const top = 12;
   const base = baseOption({ input, theme, formatValue });
@@ -195,7 +196,7 @@ function cartesian({ input, theme, categories, top, bottom }: {
   };
 }
 
-type SeriesInput = { spec: Spec; index: number; theme: ReturnType<typeof appearance> };
+type SeriesInput = { spec: ChartSpec; index: number; theme: ReturnType<typeof appearance> };
 
 /** Whole-number data gets whole-number ticks: half a click is not a thing. */
 function countsOnly({ spec, index }: Pick<SeriesInput, 'spec' | 'index'>): boolean {
@@ -204,7 +205,7 @@ function countsOnly({ spec, index }: Pick<SeriesInput, 'spec' | 'index'>): boole
 }
 
 function valueAxis({ spec, theme, index }: SeriesInput) {
-  const format = metricFormat({ spec, index });
+  const format = axisFormat({ spec, index });
   return {
     type: 'value' as const, splitNumber: 4, alignTicks: index === 1, ...(countsOnly({ spec, index }) && { minInterval: 1 }),
     axisLine: { show: false }, axisTick: { show: false },
@@ -218,7 +219,7 @@ const barMaxWidth = 26;
 const barCategoryGap = 54;
 const barLabelFont = { fontSize: 11, fontWeight: 600 };
 
-function barFractionDigits({ spec }: { spec: Spec }): number {
+function barFractionDigits({ spec }: { spec: ChartSpec }): number {
   const bars = spec.kind === 'combo' ? spec.series.slice(0, 1) : spec.series;
   return bars.some(({ key }) => spec.data.some(row => typeof row[key] === 'number' && !Number.isInteger(row[key]))) ? 2 : 0;
 }
@@ -273,7 +274,7 @@ function cartesianSeries({ spec, index, theme, color, width, lineY, labelDecimal
   };
 }
 
-function slices({ spec, categories }: { spec: Spec; categories: string[] }) {
+function slices({ spec, categories }: { spec: ChartSpec; categories: string[] }) {
   const key = spec.series[0]!.key;
   return spec.data.map((row, index) => ({ name: categories[index]!, value: row[key] as number }));
 }
@@ -322,7 +323,7 @@ function donutTooltip({ element, formatValue, percent }: { element: HTMLElement;
   };
 }
 
-function longHeatmapKey({ spec }: { spec: Spec }): string | undefined {
+function longHeatmapKey({ spec }: { spec: ChartSpec }): string | undefined {
   if (spec.series.length !== 1) return;
   const metric = spec.series[0]!.key;
   const keys = Object.keys(spec.data[0] ?? {}).filter(key => key !== spec.categoryKey && key !== metric);
@@ -333,7 +334,7 @@ function longHeatmapKey({ spec }: { spec: Spec }): string | undefined {
 
 type HeatCell = [x: number, y: number, value: number | null];
 
-function heatmapCells({ spec, categories }: { spec: Spec; categories: string[] }) {
+function heatmapCells({ spec, categories }: { spec: ChartSpec; categories: string[] }) {
   const key = longHeatmapKey({ spec });
   if (!key) return {
     categories,
@@ -378,7 +379,7 @@ function heatmap({ input, base, theme, categories, top }: {
   const { spec } = input;
   const cells = heatmapCells({ spec, categories });
   const axes = cartesian({ input, theme, categories: cells.categories, top, bottom: 37 });
-  const scale = heatScale({ data: cells.data, theme, formatValue: formatter({ format: spec.format }) });
+  const scale = heatScale({ data: cells.data, theme, formatValue: sharedFormat({ spec }) });
   const name = axisNames({ spec }).y;
   return { ...base, ...axes,
     yAxis: { type: 'category', data: cells.labels, axisLabel: { color: theme.axis },

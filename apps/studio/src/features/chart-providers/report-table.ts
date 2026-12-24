@@ -1,4 +1,4 @@
-import type { ChartSpec } from '@jini-ai/core/contracts/charts';
+import { chartColumnValue, formatChartColumn, type ChartSpec } from '@jini-ai/core/contracts/charts';
 import { withSeriesLabels } from '@jini-ai/ui/charts';
 
 /** Present Jini's own native fallback. Keep extra columns, the original rows and provider inputs intact. */
@@ -46,19 +46,22 @@ function columnFormat({ spec, column }: { spec: ChartSpec; column: Column }) {
 function presentColumn({ spec, column, table, index }: {
     spec: ChartSpec; column: Column; table: HTMLTableElement; index: number;
 }) {
-    const format = columnFormat({ spec, column });
+    const { key } = column;
+    const legacy = columnFormat({ spec, column });
+    // A column that declares its meaning keeps Jini's format. Older charts name the currency in a label.
+    const format = ({ value }: { value: number }) => formatChartColumn({ spec, key, value }) ?? legacy.format(value);
     let total = 0;
     let complete = true;
     const rows = table.tBodies[0].rows;
     for (const [position, row] of spec.data.entries()) {
-        const value = row[column.key];
+        const value = chartColumnValue({ spec, key, value: row[key] });
         if (typeof value !== 'number') { complete = false; continue; }
-        rows[position].cells[index].textContent = format.format(value);
+        rows[position].cells[index].textContent = format({ value });
         total += value;
     }
     // Never sum rates, averages, reach, or incomplete series.
-    const additive = /^(spend|clicks|impressions|conversions|revenue|orders|leads)$/i.test(column.key);
-    return additive && complete && Number.isFinite(total) ? format.format(total) : undefined;
+    const additive = /^(spend|clicks|impressions|conversions|revenue|orders|leads)$/i.test(key);
+    return additive && complete && Number.isFinite(total) ? format({ value: total }) : undefined;
 }
 
 function totalsRow({ table, totals, label }: { table: HTMLTableElement; totals: Map<number, string>; label: string }) {
