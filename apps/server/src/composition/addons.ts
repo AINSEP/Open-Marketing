@@ -601,7 +601,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     async function readSkillDescriptions(input: { plugin: PackageFiles; names: readonly string[] }): Promise<Record<string, string>> {
         const rows = await Promise.all(input.names.map(async name => {
             try {
-                const bytes = await credentialFile({ plugin: input.plugin, path: 'skills/' + name + '/SKILL.md', maxBytes: 65536 });
+                const bytes = await containedPackageFile({ packageRoot: input.plugin.packageRoot, path: 'skills/' + name + '/SKILL.md', maxBytes: 65536 });
                 const metadata = validateSkillMarkdown({ markdown: Buffer.from(bytes).toString('utf8'), yamlReader: required.yamlReader });
                 return [[name, metadata.description.slice(0, 4096)] as const];
             } catch (error) {
