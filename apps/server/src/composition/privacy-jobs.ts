@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 /** Carries out recorded erasure requests on the existing jobs outbox: one job per request, one phase per
  * run. Payloads, logs and errors hold request IDs only. */
 import { createHash } from 'node:crypto';
@@ -61,8 +62,9 @@ function report(required: { observer: ObserverPort; context: CallContext; operat
 async function resumePage(required: Parameters<typeof resumeErasures>[0] & { requestIds: readonly string[] }): Promise<boolean> {
     for (const requestId of required.requestIds) {
         if (!required.running()) return false;
-        const queued = await resumeOne({ ...required, requestId }).catch(() => false);
-        if (!queued) report({ ...required, operation: 'server.privacy.resume.' + requestId, outcome: 'unavailable' });
+        const queued = await resumeOne({ ...required, requestId }).catch(error =>
+            observeFailureCause({ ...required, operation: 'server.privacy.resume', error }, { classOnly: true }));
+        if (queued === false) report({ ...required, operation: 'server.privacy.resume.' + requestId, outcome: 'unavailable' });
     }
     return true;
 }
@@ -74,8 +76,10 @@ export async function resumeErasures(required: Store & { context: CallContext; o
     const repo = createSqlPrivacyRepo({ unitOfWork: required.unit });
     let after: string | undefined;
     do {
-        const page = await repo.listUnfinished({ context: required.context, limit: 100, ...(after ? { afterRequestId: after } : {}) }).catch(() => null);
-        if (!page?.ok) return report({ ...required, operation: 'server.privacy.resume', outcome: 'unavailable' });
+        const page = await repo.listUnfinished({ context: required.context, limit: 100, ...(after ? { afterRequestId: after } : {}) }).catch(error =>
+            observeFailureCause({ ...required, operation: 'server.privacy.resume', error }, { classOnly: true }));
+        if (!page) return;
+        if (!page.ok) return report({ ...required, operation: 'server.privacy.resume', outcome: 'unavailable' });
         if (!await resumePage({ ...required, requestIds: page.value.requestIds })) return;
         after = page.value.next;
     } while (after);
@@ -100,7 +104,8 @@ type Step = { done: true } | { done: false; moved: boolean; requestedAt?: number
 /** A missing or completed request has nothing left to do. */
 async function runStep(required: Claim & { context: CallContext; requestId: string }, optional?: CallOptions): Promise<Step> {
     const { context, requestId } = required;
-    const before = await required.repo.get({ context, requestId }, optional).catch(() => null);
+    const before = await required.repo.get({ context, requestId }, optional).catch(error =>
+        observeFailureCause({ ...required, operation: 'server.privacy.read', error }, { classOnly: true }));
     if (!before?.ok) return { done: false, moved: false };
     if (!before.value || before.value.status === 'complete') return { done: true };
     return runPhase({ ...required, before: before.value }, optional);
@@ -108,9 +113,10 @@ async function runStep(required: Claim & { context: CallContext; requestId: stri
 
 async function runPhase(required: Claim & { context: CallContext; requestId: string; before: ErasureRequest }, optional?: CallOptions): Promise<Step> {
     const { before, context, requestId } = required;
-    const after = await required.privacy.advance({ context, requestId }, optional).catch(() => null);
+    const after = await required.privacy.advance({ context, requestId }, optional).catch(error =>
+        observeFailureCause({ ...required, operation: 'server.privacy.advance', error }, { classOnly: true }));
     const request = after?.ok ? after.value : undefined;
-    report({ ...required, operation: 'server.privacy.advance.' + requestId, outcome: request?.status ?? 'unavailable' });
+    if (after) report({ ...required, operation: 'server.privacy.advance.' + requestId, outcome: request?.status ?? 'unavailable' });
     if (request?.status === 'complete') return { done: true };
     return { done: false, moved: !!request && movedForward({ before, after: request }), requestedAt: before.requestedAt };
 }

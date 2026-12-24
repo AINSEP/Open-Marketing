@@ -1,3 +1,4 @@
+import { observeFailureCause } from './failure-detail.js';
 import { z } from 'zod';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 /** Owner-scoped Jini history; OM settings contain identifiers, never provider credentials. */
@@ -103,7 +104,10 @@ async function namedFromHistory(required: { store: ConversationStore; conversati
 export async function conversationBoundary<T>(required: { context: CallContext; observer: ObserverPort; operation: string; work(): Promise<Outcome<T>> }): Promise<Outcome<T>> {
  let result: Outcome<T>;
  try { result = await required.work(); }
- catch { result = localFailure({ message: 'Assistant storage unavailable' }); }
+ catch (error) {
+  observeFailureCause({ ...required, error }, { classOnly: true });
+  return localFailure({ message: 'Assistant storage unavailable' });
+ }
  try { required.observer.observe({ operation: required.operation, outcome: result.ok ? 'ok' : result.error.code,
   correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
  catch { /* Diagnostics cannot alter persisted state. */ }

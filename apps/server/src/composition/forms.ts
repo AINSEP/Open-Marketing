@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 /** Real Jini forms + one ID-only OM jobs outbox. All adapters share the checked kernel. */
 import { createHash } from 'node:crypto';
 import { formDefinitionRepoFor, formSubmissionRepoFor } from '@jini-ai/cms/forms/sql';
@@ -193,7 +194,10 @@ export function bindForms(required: {
             // Unavailable retries the job, so refused answers are not left behind.
             const erased = await erasure.purgeRefused(input);
             return erased.ok ? result : localFailure<{ subjectId: string }>({ message: 'Refused answers not yet erased' });
-        } catch { return localFailure<{ subjectId: string }>({ message: 'Acceptance unavailable' }); }
+        } catch (error) {
+            observeFailureCause({ observer: required.observer, context: input.context, operation: 'server.forms.accept', error }, { classOnly: true });
+            return localFailure<{ subjectId: string }>({ message: 'Acceptance unavailable' });
+        }
     } };
 }
 

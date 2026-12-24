@@ -1,3 +1,4 @@
+import { failureCauseClass } from '../failure-detail.js';
 import { composeBootConnectors, migrateBootConnectorDatabase } from './boot-connectors.js';
 import type { RegistryFetch } from '@jini-ai/connectors/ports';
 import { bindAssistantEventReads } from '../assistant-event-reads.js';
@@ -214,9 +215,10 @@ export interface BootedServer { readonly studioUrl: string;
 interface BootResources { usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
-function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }): void {
+function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string; cause?: { error: unknown } }): void {
     try { required.observer.observe({ operation: required.operation, outcome: required.outcome,
-        correlationId: required.context.correlationId, traceId: required.context.traceId }); }
+        correlationId: required.context.correlationId, traceId: required.context.traceId,
+        ...(required.cause ? { vendorMessage: failureCauseClass(required.cause) } : {}) }); }
     catch { /* Observer failure cannot change committed work or readiness. */ }
 }
 
@@ -228,7 +230,7 @@ async function recoverBootCreative(required: { creative: OmFeatureServices['crea
     try {
         const recovered = await required.creative.service.recover({ context: required.context });
         if (!recovered.ok) observeBoot({ ...required, operation: 'server.boot.creative', outcome: recovered.error.code });
-    } catch { observeBoot({ ...required, operation: 'server.boot.creative', outcome: 'unavailable' }); }
+    } catch (error) { observeBoot({ ...required, operation: 'server.boot.creative', outcome: 'unavailable', cause: { error } }); }
 }
 
 /** Cleanup continues after an explicit/throwing port failure; no acquired service is skipped. */
@@ -992,8 +994,8 @@ async function readOAuthProvider(required: { context: CallContext; observer: Obs
         const parsed = oauthMetadataSchema.safeParse(JSON.parse(raw.value));
         if (!parsed.success || parsed.data.provider.providerId !== required.pluginId) throw new Error('Invalid OAuth metadata');
         return parsed.data;
-    } catch {
-        observeBoot({ ...required, operation: 'server.boot.oauth', outcome: 'invalid' });
+    } catch (error) {
+        observeBoot({ ...required, operation: 'server.boot.oauth', outcome: 'invalid', cause: { error } });
         return undefined;
     }
 }

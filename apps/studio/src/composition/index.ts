@@ -75,7 +75,12 @@ export function createStudioApp(required: StudioAppDependencies) {
         if (!mounted) return;
         if (reload) source.sharedReads?.clear();
         if (reload && reconnected) { reconnectVersion++; addonRevision++; }
-        if (reload) for (const projection of Object.values(projections)) projection.invalidate();
+        if (reload) {
+          const { language, ...otherProjections } = projections;
+          for (const projection of Object.values(otherProjections)) projection.invalidate();
+          // Startup already reads the saved language. Read it again if a reconnect missed a change.
+          if (reconnected) language.invalidate();
+        }
         paint();
       } });
       const source = required.api ?? createSampleStudioApi({ runtime: required.runtime });

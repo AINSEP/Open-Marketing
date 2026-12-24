@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import { z } from "zod";
 import type { CallContext, Outcome, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { CreativeRepoPort } from "./ports.js";
@@ -30,7 +31,7 @@ export function createSqlCreativeRepo(required: { database: CreativeSqlDatabase 
 async function sqlBoundary<T>(required: { database: CreativeSqlDatabase; context: CallContext; work: (required: { session: CreativeSqlSession }) => Promise<Outcome<T>> }): Promise<Outcome<T>> {
   if (!validContext({ context: required.context })) return failure({ code: "forbidden", message: "Invalid creative scope" });
   try { return await required.database.transaction({ work: required.work }); }
-  catch { return failure({ code: "unavailable", message: "Creative persistence unavailable", retryable: true }); }
+  catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Creative persistence unavailable", retryable: true }), error }); }
 }
 function scopeParameters(required: { context: CallContext }): readonly string[] { return [required.context.scope.ownerId, required.context.scope.workspaceId]; }
 async function getSql(required: { session: CreativeSqlSession; context: CallContext; generationId: string }): Promise<Outcome<GenerationStatus>> {

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { failureCause } from "@open-marketing/contracts";
 /** Executable OM composition. Server-issued run grants choose sandbox or the Jini model runtime. */
 import * as files from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -54,6 +55,7 @@ function createContextClient(required: { config: Configuration; fetch: typeof fe
     async function call<T>(input: { run: StartRunRequest; operation: 'context' | 'events'; body?: unknown; signal: AbortSignal; schema: z.ZodType<T> }): Promise<Outcome<T>> {
         const authorization = 'Bearer ' + createHmac('sha256', required.config.OM_AGENT_GRANT_KEY).update(input.run.grant.grantId).digest('hex');
         let outcome = 'unavailable';
+        let cause: string | undefined;
         try {
             const response = await required.fetch(required.config.OM_AGENT_SERVER_URL + '/api/agent/v1/runs/' + encodeURIComponent(input.run.runId) + '/' + input.operation, {
                 method: input.operation === 'context' ? 'GET' : 'POST', redirect: 'error',
@@ -63,9 +65,12 @@ function createContextClient(required: { config: Configuration; fetch: typeof fe
             const result = await readCallbackResponse({ response, schema: input.schema, maxResponseBytes: 16384, envelope: 'outcome' });
             outcome = result.ok ? 'ok' : result.error.code;
             return result;
-        } catch { return { ok: false, error: { code: 'unavailable', message: 'Sandbox server callback unavailable', retryable: false } }; }
+        } catch (error) {
+            cause = failureCause({ error });
+            return { ok: false, error: { code: 'unavailable', message: 'Sandbox server callback unavailable', retryable: false } };
+        }
         finally {
-            try { required.observer.observe({ operation: 'agent.om.' + input.operation, outcome, correlationId: input.run.context.correlationId, traceId: input.run.context.traceId, runId: input.run.runId }); }
+            try { required.observer.observe({ operation: 'agent.om.' + input.operation, outcome, correlationId: input.run.context.correlationId, traceId: input.run.context.traceId, runId: input.run.runId, ...(cause ? { vendorMessage: cause } : {}) }); }
             catch { /* Diagnostics do not change callback authority or the recorded outcome. */ }
         }
     }

@@ -20,7 +20,7 @@ import { readWorkspaceTime, type WorkspaceClock } from './composition/local-cale
 import { createRunFileReader, runFileResult, type ReadRunAttachmentFile } from './om-tools/run-attachments.js';
 import type { OwnerRunPort } from './ports.js';
 import { assistantEventLimit, runDeadlineMs } from './run-limits.js';
-import { redactFailureText } from './failure-detail.js';
+import { failureCauseClass, redactFailureText } from './failure-detail.js';
 import { chatAttachmentLockKey, type ChatMedia } from './composition/catalog.js';
 
 /** Extra tables belong to the server; Jini borrows the same host-owned kernel. */
@@ -282,8 +282,11 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
  const dispatch = accepted.value;
  required.deps.observeRun?.({ status: 'started' });
  const receipt = await required.launch(dispatch);
- void nameAcceptedConversation({ ...required, prompt: required.typed ?? required.prompt, conversationId: dispatch.conversationId }).catch(() => required.deps.observer.observe({
-  operation: 'conversations.name', outcome: 'failed', correlationId: required.context.correlationId, traceId: required.context.traceId, runId: dispatch.runId }));
+ void nameAcceptedConversation({ ...required, prompt: required.typed ?? required.prompt, conversationId: dispatch.conversationId }).catch(error => {
+  try { required.deps.observer.observe({ operation: 'conversations.name', outcome: 'failed', correlationId: required.context.correlationId,
+   traceId: required.context.traceId, runId: dispatch.runId, vendorMessage: failureCauseClass({ error }) }); }
+  catch { /* A naming or diagnostic failure cannot change the accepted turn. */ }
+ });
  if (receipt.ok) return receipt;
  const detail = redactFailureText({ text: receipt.error.message, exactSecrets: required.deps.exactSecrets });
  await interruptRun({ deps: required.deps, context: required.context, runId: dispatch.runId, detail });

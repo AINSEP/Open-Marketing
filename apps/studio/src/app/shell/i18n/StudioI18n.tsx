@@ -15,6 +15,6 @@ export function StudioI18n(props: StudioI18nProps) {
 }
 
 function LocalizedShell(props: StudioI18nProps) {
-  const language = useWorkspaceLanguage({ api: props.api, unavailable: props.languageUnavailable, words: props.words });
+  const language = useWorkspaceLanguage({ api: props.api, runtime: props.runtime, unavailable: props.languageUnavailable, words: props.words });
   return <Shell {...props} language={language} />;
 }

@@ -676,14 +676,18 @@ it('the actual boot root seeds the public form and starts/stops its acceptance w
         if (!credentials.ok) throw new Error('Credentials unavailable');
         // The worker runs one job per tick and boot also queues alert evaluation, so tick until the form job has completed.
         let observed: Response | undefined; let body: unknown;
+        // Activity also lists recorded audit actions, so look for the lead row itself.
+        const leadRows = () => ((body as { value?: { rows?: { activity?: { title: string }[] } } }).value?.rows?.activity ?? [])
+            .filter(row => row.title === 'Sandbox lead accepted');
         for (let tick = 0; tick < 6; tick++) {
             const complete = new Promise<void>(resolve => { settled = resolve; });
             next!(); await complete;
             observed = await fetch(origin + '/api/studio/snapshot', { headers: { authorization: 'Bearer ' + credentials.value.token } });
             body = await observed.json();
-            if ((body as { value?: { rows?: { activity?: unknown[] } } }).value?.rows?.activity?.length) break;
+            if (leadRows().length) break;
         }
-        expect(body).toMatchObject({ ok: true, value: { rows: { activity: [expect.objectContaining({ title: 'Sandbox lead accepted' })] } } });
+        expect(body).toMatchObject({ ok: true });
+        expect(leadRows()).toHaveLength(1);
         expect(await server.stop({})).toEqual({ ok: true, value: undefined });
         expect(next).toBeUndefined();
     } finally { await server?.stop({}); await removeStateRoot({ path: directory }); }

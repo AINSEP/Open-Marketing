@@ -74,10 +74,10 @@ describe("audit service", () => {
 
   it("maps thrown adapter errors without leaking credentials or claiming success", async () => {
     const audit = service({ repo: {
-      async append() { throw new Error("password=secret person@example.com"); },
-      async list() { throw new Error("password=secret person@example.com"); },
+      async append() { throw new TypeError("password=secret person@example.com"); },
+      async list() { throw new TypeError("password=secret person@example.com"); },
     } });
-    const failure = { ok: false, error: { code: "unavailable", message: "Audit unavailable", retryable: false } };
+    const failure = { ok: false, error: { code: "unavailable", message: "Audit unavailable", retryable: false, cause: "TypeError" } };
     expect(await audit.record({ context: context(), entry: entry() })).toEqual(failure);
     expect(await audit.list({ context: context(), query: { limit: 10 } })).toEqual(failure);
   });

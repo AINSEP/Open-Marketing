@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import { z } from "zod";
 import { appErrorSchema, callContextSchema, epochSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
 import type { AppError, CallContext, CallOptions, Outcome, Scope } from "@open-marketing/contracts";
@@ -19,7 +20,7 @@ export function failure(required: { code: AppError["code"]; message: string }): 
 /** Catch port/driver throws without leaking PII or turning uncertain effects into success. */
 export async function boundary<T>(required: { work: () => Promise<Outcome<T>> }): Promise<Outcome<T>> {
   try { return await required.work(); }
-  catch { return failure({ code: "unavailable", message: "Privacy boundary failed" }); }
+  catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Privacy boundary failed" }), error }); }
 }
 /** Validate scope/trace metadata and caller IDs before any I/O. @complexity O(1), bounded IDs. */
 export function validateInput(required: { context: CallContext; id: string; options?: CallOptions }): Outcome<never> | undefined {

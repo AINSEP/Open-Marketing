@@ -1,3 +1,4 @@
+import { failureCauseClass } from '../failure-detail.js';
 import { campaignActivationName, approvalResponseSchema, approverRefSchema, callContextSchema, parseBoundary, toolCallSchema,
     type AppError, type CallContext, type ClockPort, type Outcome, type ToolCall, type ToolResult, type ObserverPort, type WatchMessage } from '@open-marketing/contracts';
 import { z } from 'zod';
@@ -215,12 +216,17 @@ export function createOmTools(required: Dependencies): OmTools {
         return localFailure({ code: 'cancelled', message: 'Unsent. Studio did not start the change. Request it again in background if needed.' });
     }
     async function relayWatch({ operation, ...input }: { operation: Operation; context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>> {
-        const result = await required.watch!(input).catch(() => localFailure({ message: 'Studio delivery unavailable' }));
+        let cause: { error: unknown } | undefined;
+        const result = await required.watch!(input).catch(error => {
+            cause = { error };
+            return localFailure({ message: 'Studio delivery unavailable' });
+        });
         try {
             required.observer.observe({ operation: 'om.tools.watch.' + input.message.phase,
                 outcome: result.ok && ['ready', 'background', 'unsent', 'fallback', 'submitted'].includes(String(result.value)) ? String(result.value) : 'unavailable',
                 correlationId: input.context.correlationId, traceId: input.context.traceId, runId: input.context.runId,
-                operationId: operation.call.operationId, argumentsDigest: operation.request.envelope.argumentsDigest, initiator: operation.context.principal.kind });
+                operationId: operation.call.operationId, argumentsDigest: operation.request.envelope.argumentsDigest, initiator: operation.context.principal.kind,
+                ...(cause ? { vendorMessage: failureCauseClass(cause) } : {}) });
         } catch { /* An observer cannot grant or interrupt a dispatch. */ }
         return result;
     }

@@ -130,7 +130,8 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
  function connect(command: { id: number }): void {
   connected = true;
   seq = 0; // each connect starts a new sequence: the server checks seq from 1 on every relay
-  send({ t: "res", id: command.id, result: { chrome: required.chromeVersion, userAgent: guestSession().getUserAgent() } });
+  const profile = guestSession();
+  send({ t: "res", id: command.id, result: { chrome: required.chromeVersion, userAgent: profile.getUserAgent(), storagePath: profile.storagePath } });
   for (const [tabId, entry] of tabs) send({ t: "tab", tabId, opener: entry.opener });
  }
 

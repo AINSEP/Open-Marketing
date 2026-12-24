@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 import type { CallContext, ClockPort, ObserverPort, Outcome, ToolOperation } from '@open-marketing/contracts';
 import type { ConfirmationExchangePort } from '@open-marketing/safety';
 import { localFailure } from '../composition/local-auth.js';
@@ -175,7 +176,10 @@ export function createOperationLifecycle(required: {
         let revoked: Outcome<void> = { ok: true, value: undefined };
         try {
             if (operation.card) revoked = await required.confirmations.revoke({ context: operation.context, cardId: operation.card.cardId, retainDecision: true });
-        } catch { revoked = localFailure({ message: 'Card revocation failed; reconcile before retrying' }); }
+        } catch (error) {
+            observeFailureCause({ observer: required.observer, context: operation.context, operation: 'om.tools.revoke', error }, { classOnly: true });
+            revoked = localFailure({ message: 'Card revocation failed; reconcile before retrying' });
+        }
         if (!saved) return { ok: false, error: { code: 'unavailable', message: 'Cancellation persistence failed; reconcile before retrying', retryable: false } };
         return revoked;
     }

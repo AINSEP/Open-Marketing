@@ -219,7 +219,7 @@ it("records uncertainty when the provider throws after creating a paused campaig
   } };
 
   expect(await createCampaignService({ ...env, capabilities }).dispatch(env.operation)).toEqual({
-    ok: false, error: { code: "unavailable", message: "Claimed campaign dispatch unavailable", retryable: false },
+    ok: false, error: { code: "unavailable", message: "Claimed campaign dispatch unavailable", retryable: false, cause: "Error" },
   });
   expect((await provider({ env })).state.state).toBe("paused");
   expect(await status({ env })).toBe("unknown");

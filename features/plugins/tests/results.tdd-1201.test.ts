@@ -46,7 +46,7 @@ it("redacts an unexpected mutation exception with a nonretryable reconciliation 
     throw new Error("private failure after publication");
   } });
   expect(outcome).toEqual({
-    ok: false, error: { code: "unavailable", message: "Plugin boundary failed; reconcile before retry", retryable: false },
+    ok: false, error: { code: "unavailable", message: "Plugin boundary failed; reconcile before retry", retryable: false, cause: "Error" },
   });
   expect(state.get("catalog")).toBe("revision-2");
 });

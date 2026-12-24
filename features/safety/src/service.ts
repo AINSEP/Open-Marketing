@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { Outcome, CallContext, CallOptions, ClockPort, IdPort, ObserverPort, ConfirmationCard, ServiceContext, HaltStopPermit } from "@open-marketing/contracts";
 import { confirmationCardSchema, effectEnvelopeSchema, haltStopRequestSchema, scopeSchema, idSchema } from "@open-marketing/contracts";
 import type { SafetyRepoPort, SpendPolicyPort, ConfirmationExchangePort, VerifiedEffectResolverPort, PlatformLimitEvidencePort, AccountDispatchLockPort, SafetyAuditPort } from "./ports.js";
@@ -16,7 +17,7 @@ async function boundary<T>(required: { runtime: Runtime; context: CallContext; o
   const outcome = await required.execute({ context });
   required.runtime.options.observer?.observe({ operation: required.operation, outcome: outcome.ok ? "ok" : outcome.error.code, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId });
   return outcome;
- } catch { return failure({ code: "unavailable", message: "Safety dependency failed; reconcile any submitted operation" }); }
+ } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Safety dependency failed; reconcile any submitted operation" }), error }); }
 }
 /** Freeze once at the boundary. Values and digest must agree before any approval or effects. @complexity O(n log n), O(n) space, <=64KiB. */
 function validateEffect(required: { request: EffectRequest }): Outcome<EffectRequest> {

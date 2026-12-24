@@ -74,7 +74,7 @@ describe("audit redactor contract", () => {
     } } });
     const input = { context: context(), entry: entry() };
     expect(await redactor.redact(input))
-      .toStrictEqual({ ok: false, error: { code: "unavailable", message: "Audit unavailable", retryable: false } });
+      .toStrictEqual({ ok: false, error: { code: "unavailable", message: "Audit unavailable", retryable: false, cause: "Error" } });
     available = true;
     expect(await redactor.redact(input))
       .toStrictEqual({ ok: true, value: entry({ references: ["[redacted]"] }) });

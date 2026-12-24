@@ -1,21 +1,25 @@
+import { basename, join } from "node:path";
 import type { BrowserContext, Dialog, Download as PlaywrightDownload, Page } from "playwright-core";
 import { browserLogCause, type Outcome } from "@open-marketing/contracts";
 import { createCdpBridge } from "./cdp-bridge.js";
-import { chromeMissing, launchChrome, saveChromeDownload } from "./chrome.js";
+import { chromeMissing, chromeProfile, launchChrome, saveChromeDownload } from "./chrome.js";
 import type { OpenCdpRelay } from "./relay.js";
+import { createProfileSites, watchProfileVisit, type ProfileSitesDeps } from "./profile-sites.js";
 
 /** One agent-visible tab: refs from the latest snapshot are `<generation>.<playwright ref>`; any action bumps the generation. */
 export type TabState = { tabId: string; page: Page; generation: number; refs: Map<string, { role: string; name: string }>;
   dialog?: Dialog; controller: "agent" | "user"; released: boolean; protected?: true };
 type Download = { name: string; bytes: number; state: string };
 type SavedDownload = Awaited<ReturnType<typeof saveChromeDownload>>;
-type BrowserSession = { savedDownload?: (required: { download: PlaywrightDownload }) => Promise<SavedDownload>; context: BrowserContext; close: () => Promise<void>; cancel: () => void | Promise<void>; resume: () => void };
+type BrowserSession = { profileSites?: ReturnType<typeof createProfileSites>; savedDownload?: (required: { download: PlaywrightDownload }) => Promise<SavedDownload>; context: BrowserContext; close: () => Promise<void>; cancel: () => void | Promise<void>; resume: () => void };
 export type Live = BrowserSession & { tabs: Map<string, TabState>; downloads: { count: number; last?: Download }; windowsOpened: { count: number }; active?: string };
+
+export type BrowserBackendInput = { openCdpRelay: OpenCdpRelay } & (ProfileSitesDeps | { profileRoot?: never });
 
 /** Open the OM Chrome profile or the in-app relay on first use. Reconnect after the owned window closes.
  * @example const connection = createConnection({ openCdpRelay }); const live = await connection.live();
  * @complexity O(open tabs) on connect. */
-export function createConnection(required: { openCdpRelay: OpenCdpRelay; profileRoot?: string },
+export function createConnection(required: BrowserBackendInput,
   optional: { launch?: typeof launchChrome } = {}) {
   let current: Promise<Outcome<Live>> | undefined;
   let nextTab = 1;
@@ -25,6 +29,7 @@ export function createConnection(required: { openCdpRelay: OpenCdpRelay; profile
     if (existing) return existing;
     const tab: TabState = { tabId: "t" + nextTab++, page: input.page, generation: 1, refs: new Map(), controller: "agent", released: false };
     input.live.tabs.set(tab.tabId, tab);
+    if (input.live.profileSites) watchProfileVisit({ tab, sites: input.live.profileSites });
     input.page.on("popup", page => {
       if (tab.protected) register({ live: input.live, page }).protected = true;
     });
@@ -62,18 +67,27 @@ export function createConnection(required: { openCdpRelay: OpenCdpRelay; profile
       const { chromium } = await import("playwright-core");
       const browser = await chromium.connectOverCDP(bridge.transport, { timeout: 15_000, artifactsDir: relay.value.artifactsDir });
       const context = browser.contexts()[0]!;
-      return { ok: true, value: attach({ context, downloads, windowsOpened, cancel: bridge.cancel, resume: bridge.resume,
-        close: () => browser.close() }) };
+      const profiles = relay.value.hello.storagePath;
+      const profileSites = profiles && required.profileRoot !== undefined
+        ? createProfileSites({ ...required, filePath: join(profiles, "om-recent-sites-" + basename(required.profileRoot) + ".json") })
+        : undefined;
+      return { ok: true, value: attach({ context, downloads, windowsOpened, cancel: bridge.cancel, resume: bridge.resume, profileSites,
+        close: async () => { await browser.close(); await profileSites?.flushed(); } }) };
     } catch {
       bridge.transport.close();
       return { ok: false, error: { code: "unavailable", message: "The in-app browser did not answer; reopen Open Marketing and try again", retryable: true } };
     }
   }
 
-  async function connectChrome(input: { profileRoot: string }): Promise<Outcome<Live>> {
+  async function connectChrome(input: ProfileSitesDeps): Promise<Outcome<Live>> {
     try {
-      const context = await (optional.launch ?? launchChrome)(input);
-      const close = () => context.close().catch(() => undefined);
+      const context = await (optional.launch ?? launchChrome)({ profileRoot: input.profileRoot });
+      const profileSites = createProfileSites({ ...input, filePath: join(chromeProfile(input), "om-recent-sites.json") });
+      const close = async () => {
+        try { await context.close(); }
+        catch { /* The context may have been closed by the owner. */ }
+        await profileSites.flushed();
+      };
       const downloads: Live["downloads"] = { count: 0 };
       const windowsOpened = { count: 0 };
       const saved = new WeakMap<PlaywrightDownload, Promise<SavedDownload>>();
@@ -91,7 +105,7 @@ export function createConnection(required: { openCdpRelay: OpenCdpRelay; profile
       };
       context.pages().forEach(watch);
       context.on("page", page => { windowsOpened.count += 1; watch(page); });
-      return { ok: true, value: attach({ context, close, cancel: close, resume: () => undefined, downloads, windowsOpened, savedDownload }) };
+      return { ok: true, value: attach({ context, close, cancel: close, resume: () => undefined, downloads, windowsOpened, savedDownload, profileSites }) };
     } catch (error) {
       if (chromeMissing({ error })) return connectInApp();
       // The model gets fixed advice; the server log keeps why the launch failed (binary, profile, process output).
@@ -101,7 +115,7 @@ export function createConnection(required: { openCdpRelay: OpenCdpRelay; profile
   }
 
   function connect(): Promise<Outcome<Live>> {
-    return required.profileRoot ? connectChrome({ profileRoot: required.profileRoot }) : connectInApp();
+    return required.profileRoot !== undefined ? connectChrome(required) : connectInApp();
   }
 
   return {

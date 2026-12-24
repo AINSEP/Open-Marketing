@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 import { boundedJsonSchema, campaignDeploymentReceiptSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { AddonKind, CallContext, CallOptions, CampaignDeploymentReceipt, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { jobTenant } from '@open-marketing/jobs';
@@ -215,7 +216,10 @@ function jobUsesAddon(required: { kind: AddonKind; id: string; operation: string
 export async function pluginJobBoundary<T>(required: { context: CallContext; observer: ObserverPort; execute(): Promise<Outcome<T>> }): Promise<Outcome<T>> {
     let result: Outcome<T>;
     try { result = await required.execute(); }
-    catch { result = localFailure({ message: 'Plugin outbox unavailable; reconcile any submitted operation' }); }
+    catch (error) {
+        observeFailureCause({ ...required, operation: 'server.agent-plugin.jobs', error }, { classOnly: true });
+        return localFailure({ message: 'Plugin outbox unavailable; reconcile any submitted operation' });
+    }
     try { required.observer.observe({ operation: 'server.agent-plugin.jobs', outcome: result.ok ? 'ok' : result.error.code,
         correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); } catch { /* Diagnostics do not grant retries. */ }
     return result;

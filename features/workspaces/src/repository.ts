@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import { parseBoundary } from "@open-marketing/contracts";
 import type { CallOptions, ObserverPort, Outcome, Page } from "@open-marketing/contracts";
 import type { AccountBinding } from "./types.js";
@@ -18,8 +19,8 @@ export function createRepository(required: { store: WorkspaceStore }, optional?:
       const { scope } = parsed.value;
       try {
         return { ok: true, value: await required.store.hasWorkspace({ scope }) };
-      } catch {
-        return failure({ code: "unavailable", message: "Workspace repository unavailable" });
+      } catch (error) {
+        return failedWithCause({ outcome: failure({ code: "unavailable", message: "Workspace repository unavailable" }), error });
       }
     },
     async bind(input, options) {
@@ -55,7 +56,7 @@ export function createRepository(required: { store: WorkspaceStore }, optional?:
 async function bindStored(required: { store: WorkspaceStore } & Parameters<WorkspaceStore["bind"]>[0], optional?: CallOptions) {
   if (optional?.signal?.aborted) return failure<import("./types.js").AccountBinding>({ code: "cancelled", message: "Workspace operation cancelled" });
   try { return await required.store.bind({ binding: required.binding }); }
-  catch { return failure<import("./types.js").AccountBinding>({ code: "unavailable", message: "Workspace repository unavailable" }); }
+  catch (error) { return failedWithCause({ outcome: failure<import("./types.js").AccountBinding>({ code: "unavailable", message: "Workspace repository unavailable" }), error }); }
 }
 /** Scoped read; no account ID is queried globally. @complexity O(1) indexed reads. */
 async function findStored(required: { store: WorkspaceStore; input: import("zod").z.infer<typeof findSchema> }, optional?: CallOptions) {
@@ -64,7 +65,7 @@ async function findStored(required: { store: WorkspaceStore; input: import("zod"
     if (!await required.store.hasWorkspace({ scope: required.input.context.scope })) return failure<import("./types.js").AccountBinding | null>({ code: "forbidden", message: "Workspace is not owned by this identity" });
     const { context, ...account } = required.input;
     return await required.store.find({ ...account, scope: context.scope });
-  } catch { return failure<import("./types.js").AccountBinding | null>({ code: "unavailable", message: "Workspace repository unavailable" }); }
+  } catch (error) { return failedWithCause({ outcome: failure<import("./types.js").AccountBinding | null>({ code: "unavailable", message: "Workspace repository unavailable" }), error }); }
 }
 
 /** Read one scoped page plus lookahead; foreign/excess rows and thrown storage errors fail the whole page.
@@ -79,5 +80,5 @@ async function listStored(required: { store: WorkspaceStore; input: import("zod"
     if (rows.length > query.limit + 1 || rows.some(row => !sameScope({ left: row.scope, right: context.scope }))) return failure({ code: "unavailable", message: "Invalid workspace adapter result" });
     const items = rows.slice(0, query.limit);
     return { ok: true, value: { items, cursor: rows.length > query.limit ? items[query.limit - 1].id : null } };
-  } catch { return failure({ code: "unavailable", message: "Workspace repository unavailable" }); }
+  } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Workspace repository unavailable" }), error }); }
 }

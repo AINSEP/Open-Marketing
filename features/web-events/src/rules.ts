@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { callContextSchema, campaignKeySchema, encodeCampaignKey, parseCampaignKey, digestSchema, epochSchema, idSchema, scopeSchema, timeWindowSchema } from "@open-marketing/contracts";
@@ -189,5 +190,5 @@ export async function boundary<T>(required: { options?: CallOptions; work: () =>
   try {
     if (required.options?.signal?.aborted) return failure({ code: "cancelled" });
     return await required.work();
-  } catch { return failure({ code: "unavailable" }); }
+  } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable" }), error }); }
 }

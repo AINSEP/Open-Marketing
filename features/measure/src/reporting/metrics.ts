@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import { z } from "zod";
 import { appErrorSchema, callContextSchema, campaignKeySchema, epochSchema, idSchema, metricBatchSchema, metricGrainSchema, parseBoundary, reportMetricsInputSchema } from "@open-marketing/contracts";
 import type { AppError, CallContext, CallOptions, CampaignKey, MetricBatch, ObserverPort, Outcome } from "@open-marketing/contracts";
@@ -52,8 +53,8 @@ export async function metricsBoundary<T>(required: { context: CallContext; opera
   if (optional?.signal?.aborted) return metricsFailure({ code: "cancelled", message: "Reporting cancelled" });
   let result: Outcome<T>;
   try { result = await required.work(); }
-  catch { result = metricsFailure({ code: "unavailable", message: "Reporting boundary failed" }); }
-  try { required.observer?.observe({ operation: required.operation, outcome: result.ok ? "succeeded" : result.error.code, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
+  catch (error) { result = failedWithCause({ outcome: metricsFailure({ code: "unavailable", message: "Reporting boundary failed" }), error }); }
+  try { required.observer?.observe({ operation: required.operation, outcome: result.ok ? "succeeded" : result.error.code, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId, ...(!result.ok && result.error.cause ? { vendorMessage: result.error.cause } : {}) }); }
   catch { /* Observation cannot turn a committed append into a failed job. */ }
   return result;
 }

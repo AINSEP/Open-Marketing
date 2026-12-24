@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { ApprovalCardClass, ApproverContext, ApproverRef, Scope, CallContext, ConfirmationCard, ClockPort, IdPort, Outcome, ApprovalResponse } from "@open-marketing/contracts";
 import { approverContextSchema, approverRefSchema, scopeSchema, epochSchema, approvalReviewCopySchema, confirmationCardSchema, approvalResponseSchema, callContextSchema, idSchema, mayAnswerCard, pageQuerySchema, parseBoundary } from "@open-marketing/contracts";
 import { z } from "zod";
@@ -210,7 +211,7 @@ export function createMemoryConfirmationExchange(required: { clock: ClockPort; i
     if (!recorded.ok) return recorded;
     stored!.answer = answer.value;
     return success({ value: undefined });
-   } catch { return failure({ code: "unavailable", message: "Approval audit unavailable" }); }
+   } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Approval audit unavailable" }), error }); }
    finally { answering.delete(response.cardId); }
   },
   async verify(input) {

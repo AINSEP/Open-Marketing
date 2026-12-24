@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { SafetyCalendarPort } from "./ports.js";
 import type { Outcome } from "@open-marketing/contracts";
 import type { SafetyState, StateStore } from "./state.js";
@@ -14,7 +15,7 @@ export function createMemoryStateStore(required: { ownerTimezone: string; calend
     const key = scopeKey(input);
     await tails.get(key);
     return structuredClone(input.change({ state: structuredClone(states.get(key) ?? initialState(required)) }));
-   } catch { return failure({ code: 'unavailable', message: 'Safety snapshot read failed' }); }
+   } catch (error) { return failedWithCause({ outcome: failure({ code: 'unavailable', message: 'Safety snapshot read failed' }), error }); }
   },
   async transact(input) {
    const key = scopeKey(input);
@@ -28,7 +29,7 @@ export function createMemoryStateStore(required: { ownerTimezone: string; calend
     if (state.journal.length > 10_000 || JSON.stringify(state).length > 4_194_304) return failure({ code: "limit_exceeded", message: "Safety accounting capacity reached; archive required" });
     if (outcome.ok) states.set(key, state);
     return structuredClone(outcome);
-   } catch { return failure({ code: "unavailable", message: "Safety transaction failed" }); }
+   } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Safety transaction failed" }), error }); }
    finally { done.resolve(); if (tails.get(key) === done.promise) tails.delete(key); }
   },
  };

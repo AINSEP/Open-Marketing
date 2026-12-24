@@ -1,3 +1,4 @@
+import { failureCause } from "@open-marketing/contracts";
 import { parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, Outcome } from "@open-marketing/contracts";
 import type { CreativeDependencies } from "./lifecycle.js";
@@ -183,13 +184,14 @@ export async function reconcilePage(required: { deps: CreativeDependencies; cont
  */
 async function reconcileGeneration(required: { deps: CreativeDependencies; context: CallContext; status: GenerationStatus }, optional?: CallOptions): Promise<boolean> {
   let outcome: Outcome<GenerationStatus>;
+  let cause: string | undefined;
   try { outcome = await refreshJob({ ...required, generationId: required.status.generationId }, optional); }
-  catch { outcome = failure({ code: "unavailable", message: "Generation projection unavailable" }); }
+  catch (error) { cause = failureCause({ error }); outcome = failure({ code: "unavailable", message: "Generation projection unavailable" }); }
   if (outcome.ok) return statusChanged({ before: required.status, after: outcome.value });
   try {
     required.deps.observer?.observe({ operation: "creative.reconcileGeneration", outcome: outcome.error.code,
       correlationId: required.context.correlationId, traceId: required.context.traceId,
-      ...(required.context.runId === undefined ? {} : { runId: required.context.runId }) });
+      ...(required.context.runId === undefined ? {} : { runId: required.context.runId }), ...(cause ? { vendorMessage: cause } : {}) });
   } catch { /* A diagnostic failure must not starve later generations. */ }
   // A failed refresh changed nothing. Counting it would add an audit row on every sweep.
   return false;

@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import { z } from "zod";
 import { callContextSchema, digestSchema, epochSchema, idSchema, parseBoundary, scopeSchema, validTimezone } from "@open-marketing/contracts";
 import type { AppError, CallContext, CallOptions, Outcome, Scope, ServiceContext } from "@open-marketing/contracts";
@@ -87,7 +88,7 @@ export function validateWrite(required: Parameters<ContactRepoPort["upsert"]>[0]
 export async function boundary<T>(required: { work: () => Promise<Outcome<T>> }, optional?: CallOptions): Promise<Outcome<T>> {
   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Contacts call cancelled" });
   try { return await required.work(); }
-  catch { return failure({ code: "unavailable", message: "Contacts dependency unavailable" }); }
+  catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Contacts dependency unavailable" }), error }); }
 }
 
 /** Validate untrusted repository subjects, including their caller scope and canonical shape. */

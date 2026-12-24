@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { z } from "zod";
 import type { CallContext, CallOptions, Outcome, ObserverPort } from "@open-marketing/contracts";
 import type { CampaignRepoPort, CampaignSqlPort } from "../ports.js";
@@ -242,8 +243,8 @@ async function sqlBoundary<T>(required: { dependencies: Dependencies; context: C
   if (!cancelled.ok) return cancelled;
   let outcome: Outcome<T>;
   try { outcome = await required.execute(); }
-  catch { outcome = fail({ code: "unavailable", message: "Campaign SQL unavailable" }); }
-  try { required.dependencies.observer?.observe({ operation: required.operation, outcome: outcome.ok ? "succeeded" : outcome.error.code, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
+  catch (error) { outcome = failedWithCause({ outcome: fail({ code: "unavailable", message: "Campaign SQL unavailable" }), error }); }
+  try { required.dependencies.observer?.observe({ operation: required.operation, outcome: outcome.ok ? "succeeded" : outcome.error.code, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId, ...(!outcome.ok && outcome.error.cause ? { vendorMessage: outcome.error.cause } : {}) }); }
   catch { /* Telemetry never changes persistence semantics. */ }
   return outcome;
 }

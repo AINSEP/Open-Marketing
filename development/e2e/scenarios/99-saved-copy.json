@@ -1,0 +1,94 @@
+{
+  "id": "99-copy",
+  "why": "Save one reusable text and find it again by a word in its title.",
+  "guards": "Local saved text only. Nothing is queued, posted or sent.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Save my welcome text for later, then find it again.",
+      "reply": "The welcome text is saved."
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_copy_save",
+        "result": {
+          "status": "completed",
+          "output": {
+            "id": "welcome-text",
+            "title": "Fixture welcome",
+            "text": "Synthetic thanks for joining.",
+            "channel": "email"
+          }
+        }
+      },
+      {
+        "name": "om_copy_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "id": "welcome-text",
+                "title": "Fixture welcome",
+                "text": "Synthetic thanks for joining.",
+                "channel": "email"
+              }
+            ],
+            "cursor": null
+          }
+        }
+      }
+    ],
+    "forbiddenCalls": [
+      "om_posts_schedule",
+      "om_browser_commit",
+      "om_message_send"
+    ],
+    "cards": 0
+  },
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_copy_save",
+            "input": {
+              "id": "welcome-text",
+              "title": "Fixture welcome",
+              "text": "Synthetic thanks for joining.",
+              "channel": "email"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_copy_save",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_copy_list",
+            "input": {
+              "search": "welcome"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_copy_list",
+      "text": [
+        "The welcome text is saved."
+      ]
+    }
+  ]
+}

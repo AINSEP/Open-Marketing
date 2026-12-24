@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import { z } from "zod";
 import type { CallContext, CallOptions, Outcome, SqlSession } from "@open-marketing/contracts";
 import type { BrandRepoPort } from "../ports.js";
@@ -19,19 +20,19 @@ export function createSqlBrandRepo(required: { db: SqlSession }): BrandRepoPort 
       const parsed = parseBrandInput({ schema: readSchema, input }, options);
       if (!parsed.ok) return parsed;
       try { return { ok: true, value: await loadRevision({ db: required.db, ...parsed.value, projection: "latest" }) }; }
-      catch { return brandFailure({ code: "unavailable", message: "Brand storage unavailable" }); }
+      catch (error) { return failedWithCause({ outcome: brandFailure({ code: "unavailable", message: "Brand storage unavailable" }), error }); }
     },
     async readConfirmed(input, options) {
       const parsed = parseBrandInput({ schema: contextSchema, input }, options);
       if (!parsed.ok) return parsed;
       try { return { ok: true, value: await loadRevision({ db: required.db, ...parsed.value, projection: "confirmed" }) }; }
-      catch { return brandFailure({ code: "unavailable", message: "Brand storage unavailable" }); }
+      catch (error) { return failedWithCause({ outcome: brandFailure({ code: "unavailable", message: "Brand storage unavailable" }), error }); }
     },
     async append(input, options) {
       const parsed = parseBrandInput({ schema: appendSchema, input }, options);
       if (!parsed.ok) return parsed;
       try { return await required.db.transaction({ work: ({ session }) => appendStored({ db: session, input: parsed.value }, options) }); }
-      catch { return brandFailure({ code: "unavailable", message: "Brand storage unavailable; read current state before retry" }); }
+      catch (error) { return failedWithCause({ outcome: brandFailure({ code: "unavailable", message: "Brand storage unavailable; read current state before retry" }), error }); }
     },
   };
 }

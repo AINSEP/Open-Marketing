@@ -9,7 +9,7 @@ export type CdpRelayEvent = { t: "tab"; tabId: number; opener?: number } | { t: 
   | { t: "closed"; reason: string };
 export type CdpRelayReply = { error?: Error; result?: unknown };
 export interface CdpRelayPort {
-  readonly hello: { chrome: string; userAgent: string };
+  readonly hello: { chrome: string; userAgent: string; storagePath?: string };
   readonly artifactsDir: string;
   call(required: { command: CdpRelayCommand; callback: (reply: CdpRelayReply) => void }): void;
   on(required: { listener: (event: CdpRelayEvent) => void }): () => void;

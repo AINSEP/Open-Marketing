@@ -1,3 +1,4 @@
+import { errorCodeOf } from "@jini-ai/core/primitives";
 import { z } from "zod";
 /** Pure shared values; schemas reject unknown authority-bearing fields. */
 export const idSchema = z.string().min(1).max(256);
@@ -49,9 +50,27 @@ export function validTimezone({ value }: { value: string }): boolean {
 }
 export const scopeSchema = z.strictObject({ ownerId: idSchema, workspaceId: idSchema });
 export const principalSchema = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("owner"), ownerId: idSchema }), z.strictObject({ kind: z.literal("agent"), agentInstanceId: idSchema, runId: idSchema }), z.strictObject({ kind: z.literal("service"), serviceId: idSchema })]);
-export const appErrorSchema = z.strictObject({ code: z.enum(["not_implemented", "invalid_input", "unauthenticated", "forbidden", "unavailable", "conflict", "cancelled", "expired", "protocol_mismatch", "limit_exceeded"]), message: z.string().max(1024), retryable: z.boolean(), retryAfterSeconds: epochSchema.optional(), incidentId: idSchema.regex(/^[A-Za-z0-9._:-]+$/).optional(), reason: z.enum(["frontend_attachment_stale", "not_found", "already_deleted", "no_connection", "platform_refused"]).optional() });
+/** A bounded diagnosis that can travel with a typed error without carrying its message or input. */
+const failureCauseSchema = z.enum(["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "AggregateError",
+ "AbortError", "TimeoutError", "ZodError", "SqliteError", "EACCES", "EPERM", "ENOENT", "EIO", "ENOSPC",
+ "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "SQLITE_BUSY", "SQLITE_LOCKED", "SQLITE_CONSTRAINT"]);
+export function failureCause({ error }: { error: unknown }): z.infer<typeof failureCauseSchema> {
+ try {
+  const code = failureCauseSchema.safeParse(errorCodeOf({ error }));
+  if (code.success) return code.data;
+  const type = failureCauseSchema.safeParse(error instanceof Error ? error.name : null);
+  return type.success ? type.data : "Error";
+ } catch { return "Error"; /* A foreign exception can have getters that throw. */ }
+}
+
+export const appErrorSchema = z.strictObject({ code: z.enum(["not_implemented", "invalid_input", "unauthenticated", "forbidden", "unavailable", "conflict", "cancelled", "expired", "protocol_mismatch", "limit_exceeded"]), message: z.string().max(1024), retryable: z.boolean(), retryAfterSeconds: epochSchema.optional(), incidentId: idSchema.regex(/^[A-Za-z0-9._:-]+$/).optional(), cause: failureCauseSchema.optional(), reason: z.enum(["frontend_attachment_stale", "not_found", "already_deleted", "no_connection", "platform_refused"]).optional() });
 export type AppError = z.infer<typeof appErrorSchema>;
 export type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: AppError };
+
+/** Keep the existing boundary result and add the safe cause only when the port threw. */
+export function failedWithCause<T>({ outcome, error }: { outcome: Outcome<T>; error: unknown }): Outcome<T> {
+ return outcome.ok ? outcome : { ok: false, error: { ...outcome.error, cause: failureCause({ error }) } };
+}
 export type Scope = z.infer<typeof scopeSchema>;
 export type Principal = z.infer<typeof principalSchema>;
 export type Money = z.infer<typeof moneySchema>;

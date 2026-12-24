@@ -36,6 +36,7 @@ import { bindServerDatabase } from '../src/composition/database.js';
 import { bindCatalogMedia, createCatalogMediaEffects } from '../src/composition/catalog.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
 import { handleOwnerRequest, readStudioSnapshot } from '../src/inbound/owner.js';
+import { auditDefinitions } from '../src/om-tools/activity.js';
 import { handleOmRequest } from '../src/inbound/om.js';
 import { runOmCli } from '../src/cli/index.js';
 import type { CliRuntime } from '../src/cli/index.js';
@@ -216,6 +217,36 @@ it('projects only saved deployment evidence onto neutral campaign rows', async (
             { id: partial.campaignId, title: campaign.name, status: 'partial', detail: 'leads', objective: 'leads', schedule: campaign.schedule, dailySpendCap: budget, channelIds: ['fixture-plugin'], deploymentOperationId: 'partial-launch', ...preview },
             { id: draft.campaignId, title: campaign.name, status: 'draft', detail: 'leads', objective: 'leads', schedule: campaign.schedule, dailySpendCap: budget, channelIds: ['fixture-plugin'], ...preview },
         ]);
+    } finally { await f.close(); }
+});
+
+it('shows the workspace audit and leads together with the newest activity first', async () => {
+    const f = await ownerFixture({});
+    let time = 100;
+    const audit = createAuditService({ repo: createMemoryAuditRepo({ ...f, clock: { now: () => time } }), redactor: createMemoryAuditRedactor({}) });
+    const argumentsDigest = 'a'.repeat(64);
+    const entry = { operationId: 'private-operation', references: ['private-reference'], argumentsDigest };
+    try {
+        const approval = value({ result: await audit.record({ context: f.context, entry: { ...entry, kind: 'approval', approval: {
+            approver: f.approver, response: { choice: 'allow', operationId: entry.operationId, argumentsDigest, cardId: 'private-card' },
+        } } }) });
+        time = 300;
+        const outcome = value({ result: await audit.record({ context: f.context, entry: { ...entry, kind: 'outcome' } }) });
+        value({ result: await audit.record({ context: f.otherContext, entry: { ...entry, kind: 'intent' } }) });
+        const formSubjects = { list: async () => ({ ok: true as const, value: [{ submissionId: 'test-lead', publicationId: 'test-form', subjectId: 'private-subject', acceptedAt: 200 }] }) };
+        Object.assign(f.services, { audit, formSubjects });
+        const response = await f.get({ path: '/api/studio/snapshot' });
+        expect(response.status).toBe(200);
+        const activity = routes.snapshot.schema.parse((await response.json()).value).rows.activity;
+        expect(activity?.map(({ id, title }) => [id, title])).toEqual([
+            [`audit:${outcome.entryId}`, 'Result recorded'], ['test-lead', 'Sandbox lead accepted'], [`audit:${approval.entryId}`, 'Action approved'],
+        ]);
+        expect(JSON.stringify(activity)).not.toContain('private-');
+        expect(JSON.stringify(activity)).not.toContain(argumentsDigest);
+        const [tool] = auditDefinitions({ services: { audit } });
+        expect(await tool.invoke({ context: f.context, input: { limit: 2 } })).toMatchObject({
+            ok: true, value: { items: [{ title: 'Action approved' }, { title: 'Result recorded' }] },
+        });
     } finally { await f.close(); }
 });
 

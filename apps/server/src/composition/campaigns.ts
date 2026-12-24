@@ -2,11 +2,11 @@
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { callContextSchema, digestSchema, idSchema, boundedJsonSchema, neutralCampaignLaunchSchema, parseBoundary, chatImageMaxBytes } from '@open-marketing/contracts';
-import type { CallContext, CallOptions, CampaignValidationEvidence, ClockPort, IdPort, NeutralCampaignLaunch, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
+import type { CallContext, CallOptions, CampaignValidationEvidence, ClockPort, IdPort, NeutralCampaignLaunch, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import { campaignRevisionSchema, checkMissingItems, createCampaignService } from '@open-marketing/campaigns';
 import type { CampaignRepoPort, CampaignJobPort, CampaignJob, CampaignSafetyPort, CampaignCapabilityPort } from '@open-marketing/campaigns';
 import { appendJobEvidence, enqueueInlineJob, createSqlJobRepo, jobTenant, JobStoreError } from '@open-marketing/jobs';
-import type { ApprovalAnswer, CampaignConstituent, VerifiedEffectResolverPort, SpendPolicyPort, EffectRequest, SafetyRepoPort } from '@open-marketing/safety';
+import type { CampaignConstituent, VerifiedEffectResolverPort, SpendPolicyPort, EffectRequest, SafetyRepoPort } from '@open-marketing/safety';
 import { digestArguments, effectRequestSchema } from '@open-marketing/safety';
 import type { AuditService } from '@open-marketing/audit';
 import type { MediaLibrary } from '@open-marketing/media-library';
@@ -16,6 +16,8 @@ import { localFailure } from './local-auth.js';
 import { neverDispatched, refusedBeforeJob } from '../om-tools/unsent-refusal.js';
 import { bindAgentPluginJobs, checkDestinationReview, zeroHandoffCampaignHalt } from './agent-plugin-backends.js';
 import { bindCampaignEditGuard, bindCampaignEditRepo } from './campaign-edit.js';
+import { deploymentName, readCampaignCreationJobId } from './campaign-store.js';
+export { recordCampaignDeploymentCancel } from './campaign-store.js';
 import type { DestinationReview } from './agent-plugin-backends.js';
 import { toolInputSchema } from '../om-tool-schema.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
@@ -35,10 +37,9 @@ export function bindCampaignJobs(required: { unit: UnitOfWork; repo: CampaignRep
      * @complexity Constant bounded queries and O(n) bounded intent bytes/space. */
     async function get(input: Input): Promise<Outcome<CampaignJob | null>> {
         if (!jobKeySchema.safeParse(input).success) return localFailure({ code: 'invalid_input', message: 'Invalid campaign job key' });
-        const rows = await database.transaction({ work: ({ session }) => session.query({ text: 'SELECT id FROM job WHERE tenant_id=$1 AND idempotency_key=$2 AND operation=$3', values: [jobTenant(input), 'campaign:' + input.operationId, 'campaign.create'] }) });
-        const row = z.array(z.object({ id: idSchema })).max(1).parse(rows.rows)[0];
-        if (!row) return { ok: true, value: null };
-        const stored = await outbox.get({ tenantId: jobTenant(input), id: row.id });
+        const id = await readCampaignCreationJobId({ ...input, database });
+        if (!id) return { ok: true, value: null };
+        const stored = await outbox.get({ tenantId: jobTenant(input), id });
         if (!stored) return localFailure({ message: 'Campaign job disappeared' });
         const job = z.object({ payload: z.object({ intent: boundedJsonSchema }) }).parse(JSON.parse(stored.payload));
         const payload = payloadSchema.parse(job.payload);
@@ -167,7 +168,6 @@ export function bindSandboxCampaigns(required: { unit: UnitOfWork; repo: Campaig
     }, { observer: required.observer });
 }
 
-const deploymentName = 'om_campaign_deploy_paused';
 const deploymentInput = z.strictObject({ campaignId: idSchema.describe('ID of the saved campaign to deploy paused.') });
 const deploymentDraft = z.object({ input: deploymentInput, campaign: neutralCampaignLaunchSchema, revision: campaignRevisionSchema });
 const deploymentReview = deploymentDraft.extend({ pluginDigests: z.array(digestSchema).min(1).max(4) });
@@ -176,20 +176,6 @@ const childArguments = z.strictObject({ tool: idSchema, input: z.record(z.string
 const childSelection = z.object({ operationId: idSchema, connectionId: idSchema, accountId: idSchema });
 const hierarchyEvidence = z.strictObject({ complete: z.literal(true), entities: z.array(z.strictObject({ operationId: idSchema, entityId: idSchema, state: z.enum(['paused', 'draft']) })).min(1).max(500), outcomes: z.array(boundedJsonSchema).max(4).optional() });
 const acknowledgement = z.object({ entityIds: z.array(idSchema).min(1).max(500).refine(ids => new Set(ids).size === ids.length) });
-
-/** Save the explicit owner's Cancel on the scoped campaign in the same transaction as
- * the answer audit. Exact cancellation happens before vendor preparation or dispatch. */
-export async function recordCampaignDeploymentCancel({ session, context, answer }: { session: SqlSession; context: CallContext; answer: ApprovalAnswer }): Promise<Outcome<void>> {
-    const { choice, cardId, operationId, argumentsDigest } = answer.response;
-    if (choice === 'cancel') await session.query({ text: `UPDATE campaign SET record_json=json_set(record_json,'$.cancelledDeployment',$3)
-        WHERE owner_id=$1 AND workspace_id=$2 AND campaign_id LIKE 'neutral-campaign-%' AND campaign_id=(
-          SELECT json_extract(payload,'$.call.input.campaignId') FROM server_tool_operations
-          WHERE owner_id=$1 AND workspace_id=$2 AND operation_id=$3 AND card_id=$4 AND status='pending'
-            AND json_extract(payload,'$.call.name')=$5 AND json_extract(payload,'$.card.argumentsDigest')=$6
-            AND COALESCE(json_extract(payload,'$.request.arguments.revision'),0)=COALESCE(json_extract(campaign.record_json,'$.revision'),0)
-        )`, values: [context.scope.ownerId, context.scope.workspaceId, operationId, cardId, deploymentName, argumentsDigest] });
-    return { ok: true, value: undefined };
-}
 
 /** Bind the neutral deployment to the existing catalog and ONE outbox.
  * Only closed plugin-owned sequences are accepted; fixed parent slots stay inside each plugin.

@@ -14,6 +14,7 @@ export type { NavigationTarget, NavigationAction, NavigationResult, Confirmation
 export { effectCategorySchema, moneyExposureSchema, dailyLimitRequirementSchema, effectEnvelopeSchema, capabilityEnvelopeSchema, generationCostQuoteSchema, generationAllowanceSettingsSchema, paidSendingAllowanceSchema, DEFAULT_GENERATION_ALLOWANCE, generationApprovalRequirementSchema, haltStopRequestSchema, measurementGrantSchema } from "./capabilities/index.js";
 export type { EffectCategory, MoneyExposure, DailyLimitRequirement, EffectEnvelope, CapabilityEnvelope, GenerationCostQuote, GenerationAllowanceSettings, PaidSendingAllowance, GenerationApprovalRequirement, HaltStopRequest, HaltStopPermit, MeasurementGrant } from "./capabilities/index.js";
 export { idSchema, epochSchema, digestSchema, moneySchema, timeWindowSchema, validTimezone, scopeSchema, principalSchema, appErrorSchema, callContextSchema, pageQuerySchema, notImplemented, parseBoundary } from "./values/index.js";
+export { failedWithCause, failureCause } from "./values/index.js";
 export type { AppError, Outcome, Scope, Principal, Money, TimeWindow, OperationId, CallContext, ServiceContext, CallOptions, ClockPort, IdPort, ObserverEvent, ObserverPort, PageQuery, Page } from "./values/index.js";
 export { assistantRunFieldMessage, assistantRunRequestError } from './api/run-request-error.js';
 export { localeSchema, OM_LOCALES, supportedLocales, workspaceLanguagePath, workspaceLanguageSchema, type Locale } from "./values/index.js";
@@ -29,6 +30,7 @@ export type { AddonKind, AddonSummary, AddonListRequest, AddonList, SetAddonEnab
 export { oauthClientStatusSchema, oauthStatusSchema, oauthChallengeSchema } from "./addons/index.js";
 export { pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretSaveSchema, pluginSecretStatusSchema, cardSchema, credentialCardSchema, credentialPluginStatusSchema, credentialSetupUrlSchema, credentialSaveKindSchema } from "./addons/index.js";
 export type { PluginSecretSet, PluginSecretSave, PluginSecretStatus, CredentialCard, CredentialSaveKind } from "./addons/index.js";
+export { publicReviewReplyCapability, publicReviewReplyInputSchema, publicReviewSchema, reviewLocationSchema, reviewReplyStatusSchema } from "./addons/reviews.js";
 export { pluginToolSchema, definePluginTools } from "./addons/index.js";
 export { accountDiscoveryInputSchema, accountDiscoveryTool, discoveryConfiguration, accountDiscoveryResult, adChoicesResult } from "./addons/account-discovery.js";
 export type { AccountDiscoveryInput, AccountDiscovery, ListedRow } from "./addons/account-discovery.js";
@@ -97,11 +99,11 @@ export type { TokenPasteRequest, TokenPasteResult } from "./addons/index.js";
 export { addonPackageFilesSchema, addonPackageFilesQuerySchema } from "./addons/index.js";
 export type { AddonPackageFiles } from "./addons/index.js";
 
-export { browserRefSchema, browserTabIdSchema, browserMandatorySchema, browserCapabilitiesSchema, browserTabSchema, browserTabsRequestSchema, browserConditionSchema, browserLookRequestSchema, browserElementSchema, browserSnapshotSchema, browserActionSchema, browserCommitSchema, browserActReceiptSchema, browserHandoffRequestSchema, browserHandoffStateSchema, browserRefusalSchema, browserRefusal, browserLogCause, browserDriverSettingFieldSchema, browserDriverDescriptorSchema, browserManifestExtensionSchema, browserSiteModeWireSchema, browserOwnerStateSchema, browserBackendListSchema, browserBackendFormSchema, browserCompanionInstallationSchema } from "./browser/index.js";
+export { browserRefSchema, browserTabIdSchema, browserMandatorySchema, browserCapabilitiesSchema, browserTabSchema, browserRecentSiteLimit, browserRecentSitesSchema, browserTabsRequestSchema, browserConditionSchema, browserLookRequestSchema, browserElementSchema, browserSnapshotSchema, browserActionSchema, browserCommitSchema, browserActReceiptSchema, browserHandoffRequestSchema, browserHandoffStateSchema, browserRefusalSchema, browserRefusal, browserLogCause, browserDriverSettingFieldSchema, browserDriverDescriptorSchema, browserManifestExtensionSchema, browserSiteModeWireSchema, browserOwnerStateSchema, browserBackendListSchema, browserBackendFormSchema, browserCompanionInstallationSchema } from "./browser/index.js";
 export type { BrowserCredentialElement } from "./browser/index.js";
 export { postGuardName, postGuardSchema, postingAccountSchema } from "./browser/index.js";
 export type { PostGuardRequest, PostingAccount } from "./browser/index.js";
-export type { BrowserCapabilities, BrowserTab, BrowserTabsRequest, BrowserTabsResult, BrowserCondition, BrowserLookRequest, BrowserElement, BrowserSnapshot, BrowserLookResult, BrowserAction, BrowserCommit, BrowserActReceipt, BrowserHandoffRequest, BrowserHandoffState, BrowserDriver, BrowserRefusal, BrowserDriverSettingField, BrowserDriverDescriptor, BrowserOwnerState, BrowserBackendList, BrowserBackendForm, BrowserCompanionInstallation } from "./browser/index.js";
+export type { BrowserCapabilities, BrowserTab, BrowserRecentSite, BrowserTabsRequest, BrowserTabsResult, BrowserCondition, BrowserLookRequest, BrowserElement, BrowserSnapshot, BrowserLookResult, BrowserAction, BrowserCommit, BrowserActReceipt, BrowserHandoffRequest, BrowserHandoffState, BrowserDriver, BrowserRefusal, BrowserDriverSettingField, BrowserDriverDescriptor, BrowserOwnerState, BrowserBackendList, BrowserBackendForm, BrowserCompanionInstallation } from "./browser/index.js";
 export { mediaShareExpirySchema, mediaShareInputSchema, mediaShareUrlSchema, mediaShareLinkSchema,
   mediaShareRecordSchema, mediaShareStatusSchema, mediaShareRevokeSchema } from './api/media-share.js';
 export { declaredLeadConsentSchema, manualLeadAddSchema, manualLeadProfileSchema, type ManualLeadAdd } from "./api/manual-lead.js";

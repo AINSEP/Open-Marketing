@@ -3,6 +3,7 @@ import { realpath } from 'node:fs/promises';
 import { readPluginPackageFiles } from '@jini-ai/plugins/host/node';
 import { createPackageInspection, type PackageDirectory } from '../addon-package-files.js';
 import { createDeferredSessions } from './addon-sessions.js';
+import { activationRepository } from './addon-activation-store.js';
 import { recordedRevisionFilesystem } from './recorded-revisions.js';
 /** Independent add-on composition; boot integration is sequenced by the Coordinator. */
 import * as fs from 'node:fs/promises';
@@ -22,7 +23,7 @@ import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
 import { createNodeSkillFilesystem, createSkillInstaller, createSkillLayout, createYauzlSkillArchiveReader, SkillInputError, validateSkillMarkdown, validateSkillPath } from '@jini-ai/agentic/skills/install';
 import type { SkillZipSdkPort, YamlReaderPort } from '@jini-ai/agentic/skills/install';
 import { createPluginContributionRegistry } from '@jini-ai/plugins/host';
-import type { ManifestHostPorts, PluginActivationRepoPort, PluginTierPolicy } from '@jini-ai/plugins/host';
+import type { ManifestHostPorts, PluginTierPolicy } from '@jini-ai/plugins/host';
 import type { DefinedPlugin } from '@jini-ai/core/contracts/plugin-sdk';
 import { sitePluginRoot, snapshotPluginModuleGraph, snapshotSitePluginPackage } from '@jini-ai/plugins/host/node';
 import type { AddonSummary, CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
@@ -462,7 +463,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const row = input.catalog ?? await repo.readAgentPlugin({ context: required.context, pluginId: input.pluginId });
         if (!row || !isAgentPluginName({ value: row.id })) throw new Error('Credential package unavailable');
         const installed = (await Promise.all(packageDigests({ row }).map(archiveDigest =>
-            input.index({ pluginId: row.id, archiveDigest }).catch(() => undefined)))).filter(plugin => plugin !== undefined);
+            input.index({ pluginId: row.id, archiveDigest }).catch(error =>
+                observeFailureCause({ observer: required.observer, context: required.context, operation: 'addons.catalog.package-revision', error }, { classOnly: true }))))).filter(plugin => plugin !== undefined);
         const plugin = findCredentialPackage({ row, installed });
         if (!plugin) throw new Error('Credential package unavailable');
         return plugin;
@@ -846,7 +848,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         for (const filename of metadata.slice(0, 100)) {
             try {
                 effects.push(...readDeclaredEffects({ value: JSON.parse(await lifecycle.readTrustedPluginFile({ plugin: input.plugin, filename })) }));
-            } catch { continue; }
+            } catch (error) {
+                observeFailureCause({ observer: required.observer, context: required.context, operation: 'addons.catalog.effect-metadata', error }, { classOnly: true });
+            }
         }
         return effects;
     }
@@ -1310,25 +1314,4 @@ export function executableHostPorts(_required: Record<string, never>): ManifestH
 
 function executableTierPolicy(_required: Record<string, never>): PluginTierPolicy {
     return { siteErrors: () => [], checkInstall() {}, allowLoad: () => true, execution: 'in-process' };
-}
-
-/** Foreign Jini repository ABI is bound to one host workspace; reads validate persisted row shape. */
-function activationRepository(required: { db: CredentialSqlPort; context: CallContext }): PluginActivationRepoPort {
-    const workspaceId = required.context.scope.workspaceId;
-    function assertWorkspace(input: { workspaceId: string }): void { if (input.workspaceId !== workspaceId) throw new Error('Activation scope mismatch'); }
-    return {
-        async getActivation(input) { assertWorkspace(input); return (await this.listAll({})).find(row => row.pluginId === input.pluginId) ?? null; },
-        async save(record) {
-            assertWorkspace(record);
-            await required.db.query({ text: 'INSERT INTO addon_plugin_activation (workspace_id,plugin_id,version,enabled,updated_at) VALUES ($1,$2,$3,$4,$5) ON CONFLICT(workspace_id,plugin_id) DO UPDATE SET version=excluded.version,enabled=excluded.enabled,updated_at=excluded.updated_at',
-                values: [workspaceId, record.pluginId, record.version, Number(record.enabled), record.updatedAt] });
-        },
-        async deleteActivation(input) { assertWorkspace(input); await required.db.query({ text: 'DELETE FROM addon_plugin_activation WHERE workspace_id=$1 AND plugin_id=$2', values: [workspaceId, input.pluginId] }); },
-        async listAll() {
-            const result = await required.db.query({ text: 'SELECT plugin_id,version,enabled,updated_at FROM addon_plugin_activation WHERE workspace_id=$1 LIMIT 1001', values: [workspaceId] });
-            if (result.rows.length > 1000) throw new RangeError('Activation cap');
-            return result.rows.map(row => ({ pluginId: z.string().parse(row.plugin_id), workspaceId, version: z.string().parse(row.version),
-                enabled: z.union([z.literal(0), z.literal(1)]).parse(row.enabled) === 1, updatedAt: z.string().parse(row.updated_at) }));
-        },
-    };
 }

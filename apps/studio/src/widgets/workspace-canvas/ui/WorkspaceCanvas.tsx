@@ -76,11 +76,12 @@ function recordedLabel({ target, mode, hasRows }: { target: NavigationTarget; mo
 }
 
 function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly campaign?: boolean; readonly media?: StudioApiPort["media"] }) {
+  const t = useT();
   const { visible, filter } = useListFilter({ items: props.rows, fieldsOf: snapshotRowFields, element: props.campaign ? 'campaigns-search' : 'activity-search' });
   return props.rows.length === 0 ? null : <>
     {props.label && <div className="section-heading"><h2>{props.label}</h2></div>}
     <ListFilter filter={filter} />
-    <div className="canvas-grid">{renderRows({ ...props, rows: visible })}</div>
+    <div className="canvas-grid">{renderRows({ ...props, rows: visible, t })}</div>
   </>;
 }
 /** A row is found by its visible copy and filtered by the status the server gave it. */
@@ -133,11 +134,11 @@ function ActivityEvidence({ model }: { readonly model: OperationsModel }) {
 function activityFields({ item }: { item: OperationsModel['activity'][number] }): FilterableItem {
   return { status: item.status, text: [item.title, item.detail, item.operationId] };
 }
-function renderRows({ rows, campaign, media }: { rows: readonly StudioRow[]; campaign?: boolean; media?: StudioApiPort["media"] }) {
+function renderRows({ rows, campaign, media, t }: { rows: readonly StudioRow[]; campaign?: boolean; media?: StudioApiPort["media"]; t: ReturnType<typeof useT> }) {
   const cards: ReactElement[] = [];
   for (const row of rows) {
     cards.push(campaign ? <CampaignListCard key={row.id} row={row} media={media} /> : <article key={row.id} className="canvas-card" data-agent-selection="row" data-agent-selection-id={row.id}>
-      <div className="canvas-card-body"><span className="row-status">{row.status}</span><h3>{row.title}</h3><p>{row.detail}</p></div></article>);
+      <div className="canvas-card-body"><span className="row-status">{t(row.status)}</span><h3>{t(row.title)}</h3><p>{row.detail}</p></div></article>);
   }
   return cards;
 }

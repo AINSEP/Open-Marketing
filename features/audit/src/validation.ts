@@ -12,10 +12,10 @@ const operationalIdentifierSchema = idSchema.refine(value => operationalId({ val
 /** Reject invalid injected IDs/clocks and malformed adapters before exposing a receipt. */
 export const auditReceiptSchema = z.strictObject({ entryId: operationalIdentifierSchema, recordedAt: epochSchema });
 /** Bound adapter output; a continuation must accompany at least one returned entry. */
-export const auditPageSchema = z.strictObject({ items: z.array(auditEntrySchema).max(100), cursor: operationalIdentifierSchema.nullable() })
+export const auditPageSchema = z.strictObject({ items: z.array(auditEntrySchema.safeExtend({ receipt: auditReceiptSchema.optional() })).max(100), cursor: operationalIdentifierSchema.nullable() })
   .refine(value => value.cursor === null || value.items.length > 0);
 /** Queries cannot request unbounded exports. */
-export const auditQuerySchema = pageQuerySchema.extend({ operationId: idSchema.optional() });
+export const auditQuerySchema = pageQuerySchema.extend({ operationId: idSchema.optional(), newestFirst: z.literal(true).optional() });
 const contextSchema = callContextSchema.refine(value => JSON.stringify(value).length <= 8192);
 const appendSchema = z.strictObject({ context: contextSchema, entry: auditEntrySchema });
 const listSchema = z.strictObject({ context: contextSchema, query: auditQuerySchema });
@@ -59,7 +59,10 @@ export function parseOutcome<T>(required: { input: unknown; schema: z.ZodType<T>
     z.strictObject({ ok: z.literal(false), error: appErrorSchema }),
   ]).safeParse(required.input);
   if (!parsed.success) return failure({ code: "protocol_mismatch" });
-  if (!parsed.data.ok) return failure({ code: parsed.data.error.code });
+  if (!parsed.data.ok) {
+    const failed = failure<never>({ code: parsed.data.error.code });
+    return parsed.data.error.cause && !failed.ok ? { ok: false, error: { ...failed.error, cause: parsed.data.error.cause } } : failed;
+  }
   return { ok: true, value: parsed.data.value };
 }
 

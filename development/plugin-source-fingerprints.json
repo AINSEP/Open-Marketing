@@ -14,7 +14,8 @@
     "schemas.ts": ["google-ads.search.v1", "google-ads.reporting.v1", "google-ads.stop.v1", "google-ads.conversions.v1"]
   },
   "google-business-profile": {
-    "posts.ts": ["organic.publish.v1"]
+    "posts.ts": ["organic.publish.v1"],
+    "reviews.ts": ["inbox.list.v1", "inbox.reply.v1"]
   },
   "hubspot": {
     "commands.ts": ["crm.records-read.v1", "crm.records-write.v1", "crm.records-delete.v1", "crm.records-bulk-write.v1"]

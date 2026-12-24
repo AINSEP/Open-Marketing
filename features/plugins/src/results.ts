@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import { appErrorSchema, callContextSchema } from '@open-marketing/contracts';
 import type { AddonDependencies } from './types.js';
 import type { AppError, Outcome, CallContext, CallOptions } from "@open-marketing/contracts";
@@ -26,7 +27,7 @@ export function installRefusal(required: { error: unknown }): { ok: false; error
 /** Foreign exception adapter; never leaks vendor errors. @complexity O(1). */
 export async function attempt<T>(required: { run: () => Promise<Outcome<T>> }): Promise<Outcome<T>> {
   try { return await required.run(); }
-  catch { return failure({ code: "unavailable", message: "Plugin boundary failed; reconcile before retry" }); }
+  catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Plugin boundary failed; reconcile before retry" }), error }); }
 }
 
 /** Successful typed value. @complexity O(1). */

@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, ClockPort, Outcome } from "@open-marketing/contracts";
 import type { BrandRepoPort } from "./ports.js";
 import { brandFailure, brandRevisionSchema, canConfirmBrand, confirmSchema, contextSchema, draftSchema, parseBrandInput, readSchema } from "./schemas.js";
@@ -35,7 +36,7 @@ export async function getBrandRevision(required: { context: CallContext; repo: B
   const input = parseBrandInput({ schema: readSchema, input: { context: required.context, revision: required.revision } }, optional);
   if (!input.ok) return input;
   try { return await required.repo.read(input.value, optional); }
-  catch { return brandFailure({ code: "unavailable", message: "Brand repository unavailable" }); }
+  catch (error) { return failedWithCause({ outcome: brandFailure({ code: "unavailable", message: "Brand repository unavailable" }), error }); }
 }
 
 /** Read the last confirmed kit even when newer drafts exist. Same typed failures as history reads.
@@ -45,7 +46,7 @@ export async function getConfirmedBrand(required: { context: CallContext; repo: 
   const input = parseBrandInput({ schema: contextSchema, input: { context: required.context } }, optional);
   if (!input.ok) return input;
   try { return await required.repo.readConfirmed(input.value, optional); }
-  catch { return brandFailure({ code: "unavailable", message: "Brand repository unavailable" }); }
+  catch (error) { return failedWithCause({ outcome: brandFailure({ code: "unavailable", message: "Brand repository unavailable" }), error }); }
 }
 
 /** Stamp a new immutable revision using injected time, preserving caller trace evidence.
@@ -57,5 +58,5 @@ async function appendRevision(required: { context: CallContext; kit: BrandKit; e
     const revision = brandRevisionSchema.safeParse({ scope: context.scope, revision: required.expectedRevision + 1, status: required.status, kit: required.kit, actor: context.principal, at: required.clock.now({}), correlationId: context.correlationId, traceId: context.traceId, ...(context.runId === undefined ? {} : { runId: context.runId }) });
     if (!revision.success) return brandFailure({ code: "invalid_input", message: "Invalid brand revision or clock" });
     return await required.repo.append({ context, expectedRevision: required.expectedRevision, revision: revision.data }, optional);
-  } catch { return brandFailure({ code: "unavailable", message: "Brand dependency unavailable" }); }
+  } catch (error) { return failedWithCause({ outcome: brandFailure({ code: "unavailable", message: "Brand dependency unavailable" }), error }); }
 }

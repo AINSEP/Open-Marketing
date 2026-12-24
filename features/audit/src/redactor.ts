@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, Outcome } from "@open-marketing/contracts";
 import type { AuditRedactorPort } from "./ports.js";
 import type { AuditEntry } from "./types.js";
@@ -18,7 +19,7 @@ export function createJiniAuditRedactor(required: {
       if (!parsed.ok) return parsed;
       try {
         return scrubEntry({ ...required, ...parsed.value });
-      } catch { return failure({ code: "unavailable" }); }
+      } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable" }), error }); }
     },
   };
 }

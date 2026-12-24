@@ -1,3 +1,4 @@
+import { failureCause, failedWithCause } from "@open-marketing/contracts";
 import { COMMAND_SURFACE_GUIDANCE, META_TOOLS } from '@jini-ai/mcp';
 import { z } from 'zod';
 import { commandValueAt, readCommandInputRecovery } from '@jini-ai/core';
@@ -162,7 +163,7 @@ export function createOmModelClient(required: {
     const documents: RunDocument[] = [];
     for (const ref of refs) documents.push({ name: ref.name, bytes: await readRunDocument({ ...required, ...input, ref, raw: context.value.settings.mode === 'cli' }) });
     return { ok: true, value: { ...context.value, documents } };
-   } catch { return { ok: false, error: { code: 'unavailable', message: 'Run document unavailable', retryable: false } }; }
+   } catch (error) { return failedWithCause({ outcome: { ok: false, error: { code: 'unavailable', message: 'Run document unavailable', retryable: false } }, error }); }
   },
   async publish(input) {
    const result = await modelRequest({ ...required, ...input, operation: 'events', body: input.event, schema: z.strictObject({ recorded: z.literal(true) }) });
@@ -187,6 +188,7 @@ async function modelRequest<T>(required: {
  const timeout = required.deadline({ timeoutMs: toolCall ? toolsCallDeadlineMs : callbackDeadlineMs });
  const signal = AbortSignal.any([required.signal, timeout.signal]);
  let outcome = 'unavailable';
+ let cause: string | undefined;
  try {
   const response = await required.fetch(required.serverOrigin + modelPath(required), {
    method: required.operation === 'events' || required.operation === 'mcp' ? 'POST' : 'GET', redirect: 'error', signal,
@@ -197,11 +199,14 @@ async function modelRequest<T>(required: {
   if (signal.aborted) return { ok: false, error: { code: 'cancelled', message: 'OM callback interrupted', retryable: false } };
   outcome = result.ok ? 'ok' : result.error.code;
   return result;
- } catch { return { ok: false, error: { code: 'unavailable', message: 'OM callback unavailable', retryable: false } }; }
+ } catch (error) {
+  cause = failureCause({ error });
+  return { ok: false, error: { code: 'unavailable', message: 'OM callback unavailable', retryable: false } };
+ }
  finally {
   timeout.dispose();
   try { required.observer.observe({ operation: 'agent.om.' + required.operation, outcome, runId: required.run.runId,
-   correlationId: required.run.context.correlationId, traceId: required.run.context.traceId }); }
+   correlationId: required.run.context.correlationId, traceId: required.run.context.traceId, ...(cause ? { vendorMessage: cause } : {}) }); }
   catch { /* Diagnostics cannot replace the callback outcome. */ }
  }
 }
