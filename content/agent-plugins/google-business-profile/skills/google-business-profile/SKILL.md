@@ -83,3 +83,9 @@ server card for each call. Never reuse approval or substitute another location.
 Report `published`, `processing` or `rejected` as returned. For `unknown`, check
 the profile, never re-post. No media, CTA, Offer/Event, scheduling or review reply
 is implemented. Check the live catalog for current availability. Publishing requires a writable server mode.
+
+## Reviews
+Find the connected location's `list_reviews` tool. Use the cursor with the
+same location to continue. For a public response, pass the returned target and
+whole review to `reply_to_review`, with the user's exact reply text. Wait for
+approval and report the readback. If the result is unclear, read the review.

@@ -12,6 +12,26 @@
       "effects": [
         "publish"
       ]
+    },
+    {
+      "capabilityId": "inbox.list.v1",
+      "version": 1,
+      "pluginId": "google-business-profile",
+      "schemaFingerprint": "9094f5018ea8468a0ebcbd1533897f96735871d7771564bebc23f24050031039",
+      "admitted": true,
+      "effects": [
+        "read"
+      ]
+    },
+    {
+      "capabilityId": "inbox.reply.v1",
+      "version": 1,
+      "pluginId": "google-business-profile",
+      "schemaFingerprint": "9094f5018ea8468a0ebcbd1533897f96735871d7771564bebc23f24050031039",
+      "admitted": true,
+      "effects": [
+        "post"
+      ]
     }
   ],
   "reporting": {

@@ -29,6 +29,7 @@ export type { AddonKind, AddonSummary, AddonListRequest, AddonList, SetAddonEnab
 export { oauthClientStatusSchema, oauthStatusSchema, oauthChallengeSchema } from "./addons/index.js";
 export { pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretSaveSchema, pluginSecretStatusSchema, cardSchema, credentialCardSchema, credentialPluginStatusSchema, credentialSetupUrlSchema, credentialSaveKindSchema } from "./addons/index.js";
 export type { PluginSecretSet, PluginSecretSave, PluginSecretStatus, CredentialCard, CredentialSaveKind } from "./addons/index.js";
+export { publicReviewReplyCapability, publicReviewReplyInputSchema, publicReviewSchema, reviewLocationSchema, reviewReplyStatusSchema } from "./addons/reviews.js";
 export { pluginToolSchema, definePluginTools } from "./addons/index.js";
 export { accountDiscoveryInputSchema, accountDiscoveryTool, discoveryConfiguration, accountDiscoveryResult, adChoicesResult } from "./addons/account-discovery.js";
 export type { AccountDiscoveryInput, AccountDiscovery, ListedRow } from "./addons/account-discovery.js";

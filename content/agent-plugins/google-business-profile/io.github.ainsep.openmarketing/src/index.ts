@@ -4,3 +4,4 @@ export type { GoogleBusinessProfilePlugin, GoogleBusinessProfileDependencies } f
 export { bindingSchema, daysSchema, locationPageSchema, performanceSchema, reportingContextSchema } from "./schemas.ts";
 export type { Binding, BusinessProfilePerformance, Context, Credential, Days, LocationInput, LocationPage, PerformanceInput, ReportingContext } from "./schemas.ts";
 export type { CredentialPort, DeadlinePort } from "./transport.ts";
+export { createTools, parseTool, tools } from "./reviews.ts";

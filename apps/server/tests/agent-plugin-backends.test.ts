@@ -14,7 +14,7 @@ import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { MailProviderModule } from '@jini-ai/platform/mail';
 import type { CallContext, CallOptions, Outcome, ToolCall, CampaignDeploymentRequired, PluginToolsFactory, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilitiesFactory, PluginCapability, HaltStopPermit } from '@open-marketing/contracts';
-import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, unsentRequestDetail, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema, toolFailureDetails, toolFailureDetailSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, unsentRequestDetail, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema, toolFailureDetails, toolFailureDetailSchema, publicReviewReplyCapability, publicReviewReplyInputSchema } from '@open-marketing/contracts';
 import { createHubspotFake } from '../../../development/e2e/fake-services/hubspot.mjs';
 import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
@@ -1488,6 +1488,36 @@ it('native reads honor explicit capability IDs and current effects', async () =>
         expect(await tool.invoke({ context, input })).toMatchObject({ ok: false });
         expect(f.calls).toHaveLength(1);
     } finally { f.close(); }
+});
+
+it('presents an exact public approval for a plugin review reply before invoking it', async () => {
+    const capabilityId = publicReviewReplyCapability;
+    const definition = definePluginTools({ tools: [{ name: 'reply_to_review', capabilityId, description: 'Reply to one review.',
+        effects: ['post'], inputSchema: publicReviewReplyInputSchema }] });
+    const invoke = vi.fn(async () => ({ ok: true as const, value: { status: 'published' } }));
+    const f = await capabilityFixture({ module: { ...definition, createTools: () => ({ invoke }) },
+        capabilities: [capabilityRow({ capabilityId, effects: ['post'] })] });
+    const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
+    const tools = createOmTools({ definitions: f.binding.definitions, clock, observer, confirmations, authorize: () => ({ ok: true, value: undefined }) });
+    const call: ToolCall = { name: 'vendor_fixture_sixth_reply_to_review', operationId: 'review-operation',
+        input: { operationId: 'review-operation', connectionId: 'connection', accountId: '123', arguments: {
+            target: { account: 'Test account', location: 'Test location' },
+            review: { id: 'review-one', reviewer: 'A reviewer', rating: 4, text: 'Helpful service', createdAt: 10, updatedAt: 20, reply: null },
+            text: 'Thanks for the review!',
+        } } };
+    try {
+        expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        await vi.waitFor(async () => {
+            const listed = value({ result: await confirmations.list({ context, query: { limit: 10 } }) });
+            expect(listed.items).toMatchObject([{
+                reviewTitle: 'Post this public reply?', allowedChoices: ['allow', 'cancel'], reviewFacts: [
+                    { label: 'Account', value: 'Test account' }, { label: 'Location', value: 'Test location' },
+                    { label: 'Review', value: 'A reviewer · 4/5 · Helpful service' }, { label: 'Reply', value: 'Thanks for the review!' },
+                ],
+            }]);
+        });
+        expect(invoke).not.toHaveBeenCalled();
+    } finally { await tools.dispose({}); f.close(); }
 });
 
 it('runs both native account reads when their shipped capability IDs are explicitly admitted', async () => {

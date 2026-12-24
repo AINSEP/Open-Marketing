@@ -1,3 +1,4 @@
+import { publicReviewReplyCapability, publicReviewReplyInputSchema } from '@open-marketing/contracts';
 import { observeFailureCause } from '../failure-detail.js';
 import { campaignDeployments, campaignJobPayloadSchema, campaignStopTargets, deploymentReferencesSchema, history, jobEvidence,
     latestDeploymentReceipt, pluginJobBoundary, savedCampaignEvidence, savedDeploymentReferences } from './plugin-job-store.js';
@@ -1496,6 +1497,7 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
         effects, policy, revision: state.revision, bindOperationId: true, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), unavailableReason,
         modelInputSchema: toolDescriptorSchema.shape.inputSchema.safeParse(modelSelectionInput({ inputSchema, metadata: state.metadata, name: contribution.name })).data,
         ...(contribution.name === deploymentName ? { exactApproval: true as const } : {}),
+        ...reviewReplyApproval({ contribution }),
         safety: dependencies.safety, ownerOnly: contribution.ownerOnly, connectionOnly: contribution.connectionOnly, typedCapability: contribution.capability?.capabilityId,
         parse: input => parseSelection({ contribution, input: input.input }),
         prepareEffect: async input => {
@@ -1513,6 +1515,23 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
         invoke: input => invoke({ ...required, invocation: input }),
     };
 }
+/** The existing public-post card shows the same snapshot and reply that the tool must verify before sending. */
+function reviewReplyApproval({ contribution }: { contribution: Contribution }): Pick<OmToolDefinition, 'prepareReview'> {
+    if (contribution.capabilityId !== publicReviewReplyCapability || !contribution.effects.includes('post')) return {};
+    return { async prepareReview({ input }) {
+        const selection = parseSelection({ contribution, input });
+        if (!selection.ok) return selection;
+        const checked = parseBoundary({ schema: publicReviewReplyInputSchema, input: selection.value.arguments });
+        if (!checked.ok) return checked;
+        const { target, review, text } = checked.value;
+        const reviewText = ((review.reviewer || 'Reviewer') + ' · ' + review.rating + '/5 · ' + (review.text || 'No review text')).slice(0, 2048);
+        return { ok: true, value: { reviewTitle: 'Post this public reply?', reviewFacts: [
+            { label: 'Account', value: target.account }, { label: 'Location', value: target.location },
+            { label: 'Review', value: reviewText }, { label: 'Reply', value: text },
+        ] } };
+    } };
+}
+
 function unavailable(required: { dependencies: Dependencies; policy: string }): string | undefined {
     if (required.policy !== 'read' && required.dependencies.mode === 'read_only') return 'Local vendor account mode is read-only';
     return undefined;
