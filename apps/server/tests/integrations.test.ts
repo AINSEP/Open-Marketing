@@ -412,8 +412,9 @@ it('discovers disabled installed OAuth metadata and isolates absent, malformed, 
     expect(providers.get('google-ads')!.provider.label).toBe('fixture-oauth-file-text');
     expect(readOAuthMetadata.mock.calls.map(([input]) => input.pluginId)).toEqual(rows.map(row => row.id));
     expect(events).toHaveLength(3);
-    expect(events).toEqual(Array.from({ length: 3 }, () => ({ operation: 'server.boot.oauth', outcome: 'invalid',
-        correlationId: owner.correlationId, traceId: owner.traceId })));
+    // Malformed, mismatched and failed rows, in catalog order; only the error class is recorded.
+    expect(events).toEqual(['SyntaxError', 'Error', 'Error'].map(vendorMessage => ({ operation: 'server.boot.oauth', outcome: 'invalid',
+        correlationId: owner.correlationId, traceId: owner.traceId, vendorMessage })));
     expect(JSON.stringify(events)).not.toContain('fixture-oauth-file-text');
 });
 
