@@ -8,3 +8,8 @@ it('wraps the header buttons below the chat title instead of squeezing it', () =
   expect(css).toMatch(/\.jini-chat-pane__heading \{ flex:1 1 9em/);
   expect(css).toMatch(/\.jini-conv-title-button \{ flex:1 1 9em/);
 });
+
+// Jini wraps the kept header, so it is no longer a direct child of the pane.
+it('trims the chat page header wherever the pane holds it', () => {
+  expect(css).toMatch(/\.jini-chat-pane--workspace \.jini-chat-pane__header \{ padding-top:0/);
+});
