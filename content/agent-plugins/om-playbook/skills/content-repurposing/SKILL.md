@@ -50,6 +50,7 @@ all of them.
 
 If the owner also wants an article, follow `article-draft-and-refresh`. Give it
 the source and the chosen ideas, and treat the source's claims as claims to check.
+When the article is meant to be found in search, plan it with `seo-article` first.
 
 ## Save and publish
 
