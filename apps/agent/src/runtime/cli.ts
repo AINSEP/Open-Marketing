@@ -62,11 +62,15 @@ async function guarded<T>(required: { read(): T | Promise<T> }): Promise<T | und
  try { return await required.read(); } catch { return undefined; }
 }
 /** One login-shell read per run: provider resolution and the flat host projection share the result. */
-function memoLogin(required: { deps: Dependencies }): Dependencies {
+function memoLogin(required: { deps: Dependencies; input: CliInput }): Dependencies {
  const read = required.deps.loginEnvironment;
  if (!read) return required.deps;
  let pending: Promise<NodeJS.ProcessEnv> | undefined;
- return { ...required.deps, loginEnvironment: input => pending ??= read(input) };
+ return { ...required.deps, loginEnvironment: env => pending ??= Promise.resolve().then(() => read(env)).catch((error: unknown) => {
+  // Shell output can contain credentials. Report only that the read failed.
+  traceCli({ ...required, outcome: 'login_environment_failed' });
+  throw error;
+ }) };
 }
 /** The ONE value resolver for scan and launch. Order: login shell (skipped when nothing is selected), then the injected
  * name-gated source. Only selected names are picked and the rest of the environment is dropped at once. Nothing is cached
@@ -242,7 +246,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
    const selection = launchSelection({ launch: input.context.cliLaunch, last: lastSelection });
    lastSelection = selection; selectionSeq++;
    const seq = selectionSeq;
-   const deps = memoLogin({ deps: required });
+   const deps = memoLogin({ deps: required, input });
    const prepared = await prepare({ selection, deps });
    const found = snapshot({ rows: await ownRows({ seq, prepared, runtimeId: input.context.settings.runtimeId ?? '' }) });
    if (!found.ok) throw { code: 'unavailable', category: 'cli_failed' };
@@ -262,7 +266,7 @@ type NativeTurn = { deps: Dependencies; input: CliInput; launches: CliLaunchAudi
 type NativeAttempt = NativeTurn & { runId: string; cwd: string; launch: CliLaunch; browser: ReturnType<typeof nativeBrowserOptions>; sessionKey: string;
  attachments?: Awaited<ReturnType<typeof prepareCliAttachments>>; resume?: CliSession; exactSecrets: string[]; reached: ReachStage };
 
-function traceCli({ input, deps, outcome, detail }: NativeTurn & CliAttemptProgress): void {
+function traceCli({ input, deps, outcome, detail }: Pick<NativeTurn, 'input' | 'deps'> & CliAttemptProgress): void {
  const { correlationId, traceId } = input.run.context;
  try { deps.observer?.observe({ operation: 'agent.cli.progress', outcome, correlationId, traceId, runId: input.run.runId, ...(detail ? { vendorMessage: detail } : {}) }); }
  catch { /* Diagnostics cannot change execution or tool authority. */ }
