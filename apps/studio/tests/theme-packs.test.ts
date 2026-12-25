@@ -2,7 +2,7 @@
 import { createElement } from 'react';
 import { cleanup, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { defaultAdminTheme } from '@jini-ai/ui/theme';
 import { Shell } from '../src/app/shell/Shell.js';
 import { createThemePacks } from '../src/themes/packs.js';
@@ -66,4 +66,21 @@ it('uses the public application path to reject an incomplete scheme', () => {
   const json = JSON.stringify({ ...pack, schemes: { ...pack.schemes, dark: { bg: '#ffffff' } } });
   expect(store.dispatch({ input: { action: 'install', json } })).toMatchObject({ ok: false, error: { message: expect.stringContaining('light and dark') } });
   expect(store.getSnapshot().installed).toEqual([]);
+});
+
+it('keeps the active pack when removing it fails to save', () => {
+  const host = fixture();
+  const store = createThemePacks(host);
+  expect(store.dispatch({ input: { action: 'install', json: JSON.stringify(pack) } }).ok).toBe(true);
+  expect(store.select({ id: pack.id }).ok).toBe(true);
+
+  vi.spyOn(host.storage, 'setItem').mockImplementationOnce(() => {
+    throw new DOMException('Storage quota exceeded', 'QuotaExceededError');
+  });
+  expect(store.dispatch({ input: { action: 'remove', id: pack.id } })).toMatchObject({
+    ok: false, error: { code: 'unavailable' },
+  });
+  const expected = { active: { id: pack.id }, installed: [{ id: pack.id }] };
+  expect(store.getSnapshot()).toMatchObject(expected);
+  expect(createThemePacks(host).getSnapshot()).toMatchObject(expected);
 });
