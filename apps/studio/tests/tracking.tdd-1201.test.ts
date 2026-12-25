@@ -100,7 +100,7 @@ it('T3 aborts setup at the 25 second boundary and allows a fresh setup request',
   expect(screen.getByRole('status').textContent).toBe('Checking tracking…');
   await act(async () => host.advance({ ms: 1 }));
   expect(pending?.aborted).toBe(true);
-  expect(screen.getByRole('alert').textContent).toBe('Could not generate tracking setup. Check the destination and connected accounts.');
+  expect(screen.getByRole('alert').textContent).toBe('Tracking request cancelled or timed out. (unavailable)');
   request();
   expect((await screen.findByLabelText<HTMLTextAreaElement>('Installation source')).value).toBe(output.source);
 });
@@ -189,7 +189,7 @@ it('T11 surfaces noncompleted readiness as an error and accepts evidence on expl
     return completeRead ? complete({ output: readiness }) : { ok: true, value: { status: 'pending', operationId: 'pending-readiness' } };
   } });
   request({ name: 'Check readiness' });
-  expect((await screen.findByRole('alert')).textContent).toBe('Could not check tracking readiness.');
+  expect((await screen.findByRole('alert')).textContent).toBe('Tracking request unavailable. Check connections and try again. (unavailable)');
   expect(screen.queryByText(/^Collector:/)).toBeNull();
   completeRead = true;
   request({ name: 'Check readiness' });
@@ -226,7 +226,7 @@ it('T13 rejects a setup response arriving after its deadline even when the port 
     expect(pending?.aborted).toBe(true);
     deferred.resolve(complete({ output }));
   });
-  expect(screen.getByRole('alert').textContent).toBe('Could not generate tracking setup. Check the destination and connected accounts.');
+  expect(screen.getByRole('alert').textContent).toBe('Tracking request cancelled or timed out. (unavailable)');
   expect(screen.queryByLabelText('Installation source')).toBeNull();
 });
 
@@ -244,4 +244,13 @@ it('T14 invalidates installed source when the consent preference changes and gen
   expect(screen.queryByLabelText('Installation source')).toBeNull();
   request();
   expect((await screen.findByLabelText<HTMLTextAreaElement>('Installation source')).value).toBe(manual);
+});
+
+it('keeps the specific refusal returned by the tracking tool', async () => {
+  trackingFixture({ tool: async ({ call }) => {
+    checkSetup({ call });
+    return { ok: false, error: { code: 'forbidden', message: 'Tracking setup requires workspace access.', retryable: false } };
+  } });
+  request();
+  expect((await screen.findByRole('alert')).textContent).toBe('Tracking setup requires workspace access. (forbidden)');
 });
