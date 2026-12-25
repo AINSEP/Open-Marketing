@@ -427,8 +427,7 @@ async function keepServerLog({ isolated, config, destination }) {
 
 function matchesLane({ scenario, surface, options }) {
   if (!scenario.surfaces.includes(surface)) return false;
-  // A long case spends a real account for many turns, so no lane picks it up unless it is named.
-  if (scenario.long && options.scenario !== scenario.id) return false;
+  if (scenario.long && !options.liveCli) return false;
   if (options.live) return !scenario.hardFixture && !scenario.cli && scenario.live === surface;
   if (options.liveCli) return surface === 'web' && !!(scenario.hardFixture || scenario.cli) && scenario.live === surface;
   return true;
