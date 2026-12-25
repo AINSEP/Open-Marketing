@@ -91,7 +91,7 @@
     "sharp": "0.35.5",
     "tailwindcss": "4.3.5",
     "unpdf": "1.9.1",
-    "yaml": "2.8.4",
+    "yaml": "2.9.1",
     "yauzl": "3.4.0",
     "zod": "4.6.7",
     "@jini-ai/daemon": "0.7.50"
