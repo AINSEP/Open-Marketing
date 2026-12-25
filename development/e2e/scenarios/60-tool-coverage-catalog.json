@@ -1,7 +1,7 @@
 {
   "id": "60",
   "why": "Capture the executable catalog and verify newly reachable vendor inputs and manual qualification.",
-  "guards": "Use one synthetic local lead. Reject malformed vendor arguments before any approval or egress.",
+  "guards": "Use one synthetic local lead and no linked account. Reject malformed tool arguments before any approval or egress.",
   "surfaces": ["web"],
   "live": false,
   "seed": [],
