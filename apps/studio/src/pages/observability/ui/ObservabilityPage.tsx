@@ -6,7 +6,6 @@ import { InfoTip } from '@jini-ai/ui/admin-widgets';
 import type { ObservabilityGroup, ObservabilitySummary, TraceDetail } from '@open-marketing/contracts';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { PageTabs } from '../../../shared/ui/PageTabs.js';
-import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { useObservability, type ObservabilityHost, type ObservabilityModel } from '../model/observability.hooks.js';
 import { duration, groupKey, kindName, megabytes, spanTitle, tableRows, visibleGroups, waterfall, type SortKey, type TableRow, type View, type WaterfallRow } from '../model/observability.rules.js';
 import './observability.css';
@@ -182,7 +181,7 @@ function SlowestEntry({ entry }: { entry: ObservabilityGroup['slowest'][number] 
 function Trace() {
   const t = useT();
   const { trace, copied, copyTraceId } = use(ModelContext)!;
-  if (trace.failed) return <><p role="alert">{t('Could not load this trace.')}</p><RetryButton onRetry={trace.retry} /></>;
+  if (trace.failed) return <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load this trace.')} onRetry={trace.retry} />;
   if (!trace.value) return <Spinner label={t('Loading trace…')} />;
   return <div aria-busy={trace.loading}>
     <div className="observability-toolbar">

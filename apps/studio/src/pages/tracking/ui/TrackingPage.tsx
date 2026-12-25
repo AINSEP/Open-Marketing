@@ -1,6 +1,6 @@
 import { useI18n, useT } from '@jini-ai/ui';
 import { Select } from '@jini-ai/ui/admin-widgets';
-import { RetryButton } from '../../../shared/ui/RetryButton.js';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import { keepSelected, pluginOptions, AccountLink, AccountCheck, AdChoiceField } from '../../../entities/integrations/index.js';
 import { hasLinkedPlugin, useCampaignChoices, useTracking } from '../model/tracking.hooks.js';
@@ -72,7 +72,7 @@ function renderPublishedForm(form: NonNullable<Tracking['readiness']>['published
 function CampaignRows({ tracking }: { tracking: Tracking }) {
   const t = useT();
   const { ads, campaignKeys } = tracking;
-  if (ads.failed) return <><p className="error-notice" role="alert">{t("Connections could not be loaded.")}</p><RetryButton onRetry={ads.retry} /></>;
+  if (ads.failed) return <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t("Connections could not be loaded.")} onRetry={ads.retry} />;
   if (ads.loading) return <p className="measure-help">{t("Loading…")}</p>;
   if (!ads.connections.length && !hasLinkedPlugin({ keys: campaignKeys })) {
     return <p className="measure-notice"><InlineCopy template={t("No connections available. {link} to connect an account, then return here.")} values={{ "{link}": <AgentPluginsLink /> }} /></p>;

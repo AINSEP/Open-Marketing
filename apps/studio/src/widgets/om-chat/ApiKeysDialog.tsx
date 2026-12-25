@@ -5,7 +5,7 @@ import { ApprovalCard } from '../../features/approve/index.js';
 import { usePluginOAuth } from '../../shared/api/plugin-oauth.hooks.js';
 import { OAuthHandoff, OAuthSetup, CredentialFields, cardFields, submitOAuthClient, useFilledForm } from '../../entities/integrations/index.js';
 import { PluginLogo } from '../../shared/ui/index.js';
-import { RetryButton } from '../../shared/ui/RetryButton.js';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { loadFailure, useApiKeysDialog, useKeyForm } from './ApiKeysDialog.hooks.js';
 import type { FailedKeysRow, KeysHost, UpdateKey } from './ApiKeysDialog.hooks.js';
 import { pluginDisplayName } from './api-keys.rules.js';
@@ -22,8 +22,8 @@ export function ApiKeysDialog(props: KeysHost & { close(): void; leave(): void }
       dialogAriaLabelledBy={dialog.titleId} labels={{ kicker: '' }}
       chromeExtra={<button type="button" className="jini-tabbed-dialog-chrome-btn" onClick={props.close} aria-label={t('Close API keys')} data-jini-autofocus><RemixIcon name="close-line" size={18} /></button>}
       tabs={[{ id: 'api-keys', label: t('API keys'), panel: <div className="om-keys-content">
-        {dialog.message && <p role="status">{t(dialog.message)}</p>}
-        {dialog.message === loadFailure && <RetryButton onRetry={dialog.reload} />}
+        {dialog.message === loadFailure ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t(loadFailure)} onRetry={dialog.reload} />
+          : dialog.message && <p role="status">{t(dialog.message)}</p>}
         <ul>
           {dialog.rows.map(renderRow.bind(null, { ...props, update: dialog.update }))}
           {dialog.failures.map(renderFailedRow)}
@@ -46,8 +46,7 @@ function FailedRow({ plugin, retry }: FailedKeysRow) {
   const t = useT();
   return <li>
     <h3>{pluginDisplayName({ plugin })}</h3>
-    <p role="status">{t('Credential status could not be loaded.')}</p>
-    <RetryButton onRetry={retry} />
+    <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Credential status could not be loaded.')} onRetry={retry} />
   </li>;
 }
 
