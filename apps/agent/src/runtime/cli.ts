@@ -193,7 +193,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   const force = changed ? true : input.force;
   // Jini queues its forced probes behind in-flight probes. Superseded snapshots must not win, but the
   // rows this probe fetched still belong to its caller. Each runtime settles on its own probe.
-  const pending = startCliDiscovery({ agentIds, detect: query => required.native.detectAgents(query,
+  const pending = startCliDiscovery({ agentIds, preferredRuntimeId, detect: query => required.native.detectAgents(query,
    { force, ...preferredProbe({ runtimeId: preferredRuntimeId }), ...configuredProbeEnv({ values: input.prepared.values }) }) });
   pending.all.then(value => {
    if (detecting === pending) { detected = value; discoveryFailed = false; }

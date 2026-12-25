@@ -472,6 +472,18 @@ it('honors Rescan requested during a passive cold discovery', async () => {
  } finally { first.resolve([]); forced.resolve([f.detection]); await f.close(); }
 });
 
+it('dispatches the selected probe first without reordering the inventory', async () => {
+ const f = await cliFixture({ adapter: 'structural', agentIds: ['codex', 'claude'] });
+ const detect = vi.fn<typeof f.native.detectAgents>(async query => [{ ...f.detection, id: query?.agentIds?.[0] ?? 'codex' }]);
+ f.native.detectAgents = detect;
+ try {
+  await f.cli.inventory({ providerEnv: {}, preferredRuntimeId: 'claude' });
+  expect(detect.mock.calls.map(([query]) => query?.agentIds)).toEqual([['claude'], ['codex']]);
+  await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true,
+   value: { runtimes: [{ runtimeId: 'codex', discoveryPending: false }, { runtimeId: 'claude', discoveryPending: false }] } }));
+ } finally { await f.close(); }
+});
+
 it('cold start: the selected CLI is ready and runs while a slower CLI is still probing', async () => {
  const f = await cliFixture({ adapter: 'structural', agentIds: ['codex', 'claude'] });
  const slow = Promise.withResolvers<void>();
