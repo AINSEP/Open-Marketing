@@ -231,7 +231,7 @@ importers:
         version: 0.7.50
       '@jini-ai/office':
         specifier: 0.7.50
-        version: 0.7.50(@fontsource-variable/dm-sans@5.3.1)(@fontsource-variable/space-grotesk@5.3.1)(@jini-ai/protocol@0.7.50)(@pdf-lib/fontkit@1.1.1)(better-sqlite3@13.0.3)(csv-parse@7.0.3)(csv-stringify@6.9.0)(exceljs@4.4.0)(jszip@3.10.2)(kysely@0.29.6)(parse5@8.1.1)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(playwright-core@1.61.1)(pptxgenjs@4.0.1)(tailwindcss@4.3.3)(yauzl@3.4.0)
+        version: 0.7.50(@fontsource-variable/dm-sans@5.3.1)(@fontsource-variable/space-grotesk@5.3.1)(@jini-ai/protocol@0.7.50)(@pdf-lib/fontkit@1.1.1)(better-sqlite3@13.0.3)(csv-parse@7.0.3)(csv-stringify@6.9.0)(exceljs@4.4.0)(jszip@3.10.2)(kysely@0.29.6)(parse5@8.1.1)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(playwright-core@1.61.1)(pptxgenjs@4.0.1)(tailwindcss@4.3.5)(yauzl@3.4.0)
       '@jini-ai/platform':
         specifier: 0.7.50
         version: 0.7.50(kysely@0.29.6)
@@ -374,8 +374,8 @@ importers:
         specifier: 0.35.5
         version: 0.35.5(@types/node@24.10.1)
       tailwindcss:
-        specifier: 4.3.3
-        version: 4.3.3
+        specifier: 4.3.5
+        version: 4.3.5
       unpdf:
         specifier: 1.9.1
         version: 1.9.1
@@ -5449,8 +5449,8 @@ packages:
   tailwind-merge@2.6.2:
     resolution: {integrity: sha512-o2TX9QB8K2cfaJYgMwv96uAUQK5SqpRJHD2vGDK5nyF/tk9PQTZFpwgsDsySQjlIbYdZ6ZDkk5W+bSuWSe92AA==}
 
-  tailwindcss@4.3.3:
-    resolution: {integrity: sha512-gOhV3P7ufE62QDGg1zVaTgCR+EtPv92k2nIhVcVKcLmxT1sUBsQGhnZj175j+MqRt4zLF7ic+sCYjfhxMxj7YQ==}
+  tailwindcss@4.3.5:
+    resolution: {integrity: sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ==}
 
   tapable@2.3.3:
     resolution: {integrity: sha512-uxc/zpqFg6x7C8vOE7lh6Lbda8eEL9zmVm/PLeTPBRhh1xCgdWaQ+J1CUieGpIfm2HdtsUpRv+HshiasBMcc6A==}
@@ -7608,7 +7608,7 @@ snapshots:
       oauth4webapi: 3.8.8
       openid-client: 6.8.8
 
-  '@jini-ai/office@0.7.50(@fontsource-variable/dm-sans@5.3.1)(@fontsource-variable/space-grotesk@5.3.1)(@jini-ai/protocol@0.7.50)(@pdf-lib/fontkit@1.1.1)(better-sqlite3@13.0.3)(csv-parse@7.0.3)(csv-stringify@6.9.0)(exceljs@4.4.0)(jszip@3.10.2)(kysely@0.29.6)(parse5@8.1.1)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(playwright-core@1.61.1)(pptxgenjs@4.0.1)(tailwindcss@4.3.3)(yauzl@3.4.0)':
+  '@jini-ai/office@0.7.50(@fontsource-variable/dm-sans@5.3.1)(@fontsource-variable/space-grotesk@5.3.1)(@jini-ai/protocol@0.7.50)(@pdf-lib/fontkit@1.1.1)(better-sqlite3@13.0.3)(csv-parse@7.0.3)(csv-stringify@6.9.0)(exceljs@4.4.0)(jszip@3.10.2)(kysely@0.29.6)(parse5@8.1.1)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(playwright-core@1.61.1)(pptxgenjs@4.0.1)(tailwindcss@4.3.5)(yauzl@3.4.0)':
     dependencies:
       '@jini-ai/core': 0.7.50
       linkedom: 0.18.15
@@ -7632,7 +7632,7 @@ snapshots:
       pdfjs-dist: 6.5.438
       playwright: playwright-core@1.61.1
       pptxgenjs: 4.0.1
-      tailwindcss: 4.3.3
+      tailwindcss: 4.3.5
       yauzl: 3.4.0
 
   '@jini-ai/platform@0.7.50(kysely@0.29.6)':
@@ -11428,7 +11428,7 @@ snapshots:
 
   tailwind-merge@2.6.2: {}
 
-  tailwindcss@4.3.3: {}
+  tailwindcss@4.3.5: {}
 
   tapable@2.3.3: {}
 
