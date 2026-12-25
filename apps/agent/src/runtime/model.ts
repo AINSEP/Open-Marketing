@@ -35,7 +35,7 @@ export interface CliTurnRunner {
 }
 export type ExternalDriverTurn = Pick<Parameters<CliTurnRunner['run']>[0], 'tools' | 'signal' | 'executeTool' | 'onText'>
  & { runId: string; system?: string; prompt: string };
-interface ModelDependencies { externalDriver?: (turn: ExternalDriverTurn) => Promise<void>; clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
+interface ModelDependencies { replyHomeDirectory?: string; externalDriver?: (turn: ExternalDriverTurn) => Promise<void>; clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
 
 function failure<T>(required: { code: AppError['code'] }): Outcome<T> {
     return { ok: false, error: { code: required.code, message: 'Model run unavailable', retryable: false } };
@@ -154,8 +154,10 @@ function providerEvent(required: { event: ProviderTurnEvent; state: ModelRun; de
  * server saves the same pieces. Exact values only: unknown key shapes are not detected here.
  * Every caller secret is known by its first piece of text, which creates the redactor.
  */
-function redactReply({ state, text, exactSecrets = [] }: { state: ModelRun; text: string; exactSecrets?: readonly string[] }): string {
-    state.redactor ??= createStreamingRedactor({ policy: 'exact-only', marker: '[redacted]', exactSecrets: [state.request.runBearer, ...exactSecrets] });
+function redactReply({ state, deps, text, exactSecrets = [] }: { state: ModelRun; deps: ModelDependencies; text: string; exactSecrets?: readonly string[] }): string {
+    const home = deps.replyHomeDirectory;
+    state.redactor ??= createStreamingRedactor({ policy: 'exact-only', marker: '[redacted]',
+        exactSecrets: [state.request.runBearer, ...exactSecrets, ...(home ? [home] : [])] });
     return state.redactor.push(text);
 }
 
