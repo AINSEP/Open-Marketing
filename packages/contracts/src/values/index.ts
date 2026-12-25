@@ -94,29 +94,10 @@ export type PageQuery = z.infer<typeof pageQuerySchema>;
 export interface Page<T> { readonly items: readonly T[]; readonly cursor: string | null }
 /** Explicit unavailable result. Never grants authority or performs effects. @example notImplemented({ operation: "jobs.enqueue" }) */
 export function notImplemented<T>(required: { operation: string }): Outcome<T> { return { ok: false, error: { code: "not_implemented", message: required.operation + " is not implemented", retryable: false } }; }
-// Zod messages and paths can contain input, including arbitrary record keys.
-const boundaryIssueMessage: Record<z.core.$ZodIssue["code"], string> = {
- invalid_type: "A required value is missing or has the wrong type",
- too_big: "An input value exceeds the allowed maximum",
- too_small: "An input value is below the required minimum",
- invalid_format: "An input value has the wrong format",
- not_multiple_of: "An input number is not a permitted multiple",
- unrecognized_keys: "Input contains unsupported fields",
- invalid_union: "Input does not match any supported variant",
- invalid_key: "Input contains an invalid key",
- invalid_element: "Input contains an invalid entry",
- invalid_value: "Input contains a value that is not allowed",
- custom: "Input violates a validation rule",
-};
-
 /** Schema parsing maps tainted boundary data to stable errors without leaking it. @complexity Schema-dependent bounded traversal. */
 export function parseBoundary<T>(required: { schema: z.ZodType<T>; input: unknown }): Outcome<T> {
  const parsed = required.schema.safeParse(required.input);
- if (!parsed.success) {
-  const issue = parsed.error.issues[0];
-  const message = issue && boundaryIssueMessage[issue.code];
-  return { ok: false, error: { code: "invalid_input", message: message ?? "Input does not satisfy the boundary requirements", retryable: false, cause: "ZodError" } };
- }
+ if (!parsed.success) return { ok: false, error: { code: "invalid_input", message: "Boundary validation failed", retryable: false } };
  return { ok: true, value: parsed.data };
 }
 
