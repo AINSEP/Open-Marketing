@@ -70,17 +70,17 @@ export function useReports(required: ReportsProps) {
     return () => { controller.abort(); active.current = null; };
   }, [api, runtime]);
 
-  async function load(input: { signal: AbortSignal }) {
-    setBusy(true); setError('');
+  async function load(input: { signal: AbortSignal; retry?: boolean }) {
+    setBusy(true); if (!input.retry) setError('');
     const page = await call({ api, runtime, name: 'om_reports_list', input: { limit: 50 }, schema: listSchema, signal: input.signal });
     if (input.signal.aborted) return;
     setBusy(false);
-    if (page) setItems(page.items); else setError(unlisted);
+    if (page) { setItems(page.items); setError(''); } else setError(unlisted);
   }
   /** Only a failed list read can be retried as is; a failed action is pressed again on its own card. */
-  function retry() {
+  async function retry() {
     const controller = active.current;
-    if (controller) void load({ signal: controller.signal });
+    if (controller && !busy) await load({ signal: controller.signal, retry: true });
   }
   async function act<T>(input: { name: ReportToolName; arguments: ToolInput; schema: z.ZodType<T> }): Promise<T | null> {
     const controller = active.current;

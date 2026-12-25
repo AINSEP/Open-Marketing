@@ -51,18 +51,18 @@ export function useLeads(required: LeadsProps) {
       const leads = await readInbox({ api, runtime, filters, ...input });
       if (input.signal.aborted) return false;
       if (leads === null) { setError(unread); return false; }
-      setItems(leads);
+      setError(''); setItems(leads);
       return true;
     } catch { if (!input.signal.aborted) setError(unread); return false; }
     finally { if (!input.signal.aborted) setBusy(false); }
   }
 
   /** Reads the inbox again with the filters as they are. */
-  function retry() {
+  async function retry() {
     const controller = active.current;
-    if (!controller) return;
-    setBusy(true); setError('');
-    void load({ signal: controller.signal });
+    if (!controller || busy) return;
+    setBusy(true);
+    await load({ signal: controller.signal });
   }
 
   /** Compare-and-set the displayed revision once; a conflict reloads authoritative rows. */
