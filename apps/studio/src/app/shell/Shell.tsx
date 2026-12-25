@@ -27,6 +27,7 @@ import { LocalAccessSettings } from './LocalAccessSettings.js';
 import { UsageSharingSettings } from './UsageSharingSettings.js';
 import { Events } from "./Events.js";
 import { AdSpendCapSettings, BudgetAlertSettings, FormsSettings } from '../../pages/workspace-settings/index.js';
+import { PrivacySettings } from '../../pages/workspace-settings/PrivacySettings.js';
 import { ObservabilityPage } from '../../pages/observability/index.js';
 import { AppearancePicker } from "./AppearancePicker.js";
 import { ChartProviderPicker } from './ChartProviderPicker.js';
@@ -136,6 +137,7 @@ function ShellSettings({ shell, host, chartPreference }: {
   const contributions: PageSection[] = [{
     id: 'local-access', label: t('Local access'), content: <LocalAccessSettings api={host.api} runtime={host.runtime} />,
   }];
+  contributions.push({ id: 'privacy', label: t('Privacy'), content: <PrivacySettings api={host.api} runtime={host.runtime} openPrompt={shell.openPrompt} /> });
   if (host.api.usageSharing) contributions.push({
     id: 'usage-sharing', label: t('Usage data'), content: <UsageSharingSettings api={host.api} runtime={host.runtime} />,
   });

@@ -1527,5 +1527,16 @@
   "Check my messages": "Check my messages",
   "The assistant checks this in your browser.": "The assistant checks this in your browser.",
   "Check my recent comments in the connected browser. Summarize them without posting a reply.": "Check my recent comments in the connected browser. Summarize them without posting a reply.",
-  "Check my recent messages in the connected browser. Summarize them without sending a reply.": "Check my recent messages in the connected browser. Summarize them without sending a reply."
+  "Check my recent messages in the connected browser. Summarize them without sending a reply.": "Check my recent messages in the connected browser. Summarize them without sending a reply.",
+  "Privacy": "Privacy",
+  "Planning": "Planning",
+  "Removing from connected accounts": "Removing from connected accounts",
+  "Deleting here": "Deleting here",
+  "Finishing up": "Finishing up",
+  "Could not finish": "Could not finish",
+  "Help me find a contact and prepare a request to erase their personal data for my review.": "Help me find a contact and prepare a request to erase their personal data for my review.",
+  "Request data erasure": "Request data erasure",
+  "Find the contact in chat and review the erasure request before it starts.": "Find the contact in chat and review the erasure request before it starts.",
+  "Erasure request ID": "Erasure request ID",
+  "Erasure status unavailable. Check the request ID and try again.": "Erasure status unavailable. Check the request ID and try again."
 }
