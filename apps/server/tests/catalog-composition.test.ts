@@ -855,6 +855,32 @@ describe('real feature catalog composition', () => {
             expect(value({ result: await media.list({ context: f.owner, query: { limit: 10 } }) }).items.map(({ record }) => record.id)).toEqual([assetId]);
         } finally { await f.close(); }
     });
+    it('projects current generation state and charge evidence independently of a past failed operation', async () => {
+        const f = await fixture({ render: failedRender });
+        try {
+            const generationId = 'updated-generation';
+            const input = { prompt: 'Fixture', surface: 'image', model: 'sandbox', rightsEvidenceId: 'fixture-rights', deadlineAt: f.clock.now({}) + 60000 };
+            await f.call({ name: 'om_creative_generate', operationId: generationId, input });
+            await f.workers.processOne();
+            const binding = f.services.creative!;
+            const saved = value({ result: await binding.service.refreshJob({ context: f.owner, generationId }) });
+            expect(saved.operation?.status).toBe('failed');
+            const statuses: GenerationStatus[] = [
+                { ...saved, state: 'cancelled' },
+                { ...saved, state: 'succeeded' },
+                { ...saved, operation: { ...saved.operation!, providerId: 'fixture' } },
+                { ...saved, actualCost: { currency: 'USD', minorUnits: 12 } },
+            ];
+            for (const status of statuses) {
+                binding.service = { ...binding.service, async refreshJob() { return { ok: true, value: status }; } };
+                const result = await f.call({ name: 'om_creative_status', input: { generationId } });
+                expect(result).toMatchObject({ output: { state: status.state, actualCost: status.actualCost } });
+                expect(result).not.toHaveProperty('output.reason');
+                if (status.state === 'failed') expect(result).not.toHaveProperty('output.chargeStatus');
+                else expect(result).toHaveProperty('output.chargeStatus', 'not_charged');
+            }
+        } finally { await f.close(); }
+    });
     it('reports a typed missing generation without looking up an external charge', async () => {
         const f = await fixture();
         try {

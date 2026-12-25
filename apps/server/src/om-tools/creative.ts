@@ -84,5 +84,5 @@ function sandboxStatus({ status }: { status: GenerationStatus }) {
     if (status.operation && status.operation.providerId !== sandboxImageProviderId) return {};
     if ((status.actualCost?.minorUnits ?? 0) !== 0 || status.costs.some(cost => cost.amount.minorUnits !== 0)) return {};
     return { ...sandboxPreview, quotedCost: status.quote.upperBound, chargeStatus: 'not_charged' as const,
-        ...(status.operation?.status === 'failed' ? { reason: 'render_failed' as const } : {}) };
+        ...(status.state === 'failed' && status.operation?.status === 'failed' ? { reason: 'render_failed' as const } : {}) };
 }
