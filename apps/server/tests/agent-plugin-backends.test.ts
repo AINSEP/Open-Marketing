@@ -2323,6 +2323,10 @@ it('accepts the direct deployment example and reports the supported objectives f
         const noLocation = { ...input, arguments: { plan: { ...plan, adset: { ...plan.adset, targeting: { age_min: 18, age_max: 65 } } } } };
         expect(deploy.parse({ input: noLocation })).toMatchObject({ ok: false, error: { code: 'invalid_input',
             message: 'adset.targeting: provide exactly one of countries, zips, custom_locations' } });
+        const { dailyBudgetMinor: _budget, ...adset } = plan.adset;
+        const noBudget = { ...input, arguments: { plan: { ...plan, adset } } };
+        expect(deploy.parse({ input: noBudget })).toMatchObject({ ok: false, error: { code: 'invalid_input',
+            message: 'adset: provide exactly one of dailyBudgetMinor, lifetimeBudgetMinor' } });
         expect(f.calls).toEqual([]);
     } finally { f.close(); }
 });
