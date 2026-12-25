@@ -1,6 +1,6 @@
 import { Button, Spinner } from '@jini-ai/ui-kit/react';
 import { useT } from '@jini-ai/ui';
-import { LoadFailure } from '../../../shared/ui/LoadFailure.js';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { MailProviderCard } from './IntegrationsPage.js';
 import { useMailProvider, type IntegrationsPageProps } from '../model/integrations.hooks.js';
 import type { MessageConnection } from '../model/message-composer.hooks.js';
@@ -25,7 +25,7 @@ export function MessagingSettings(props: IntegrationsPageProps) {
     <section className="settings-card messaging-card" aria-label={t('SMS and WhatsApp senders')}>
       <h2>{t('SMS and WhatsApp senders')}</h2>
       {messaging.loading && <Spinner label={t('Loading senders…')} />}
-      {messaging.error && <LoadFailure message={t('Could not load SMS and WhatsApp senders.')} onRetry={messaging.retry} />}
+      {messaging.error && <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load SMS and WhatsApp senders.')} onRetry={messaging.retry} />}
       {!messaging.loading && !messaging.error && !messaging.senders.length && <p>{t('No SMS or WhatsApp senders are connected.')}</p>}
       {messaging.senders.map(renderSender)}
     </section>

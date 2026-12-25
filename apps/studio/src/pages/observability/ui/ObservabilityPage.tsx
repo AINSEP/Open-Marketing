@@ -4,7 +4,7 @@ import { IconButton, Notice, Select, Spinner } from '@jini-ai/ui-kit/react';
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import { InfoTip } from '@jini-ai/ui/admin-widgets';
 import type { ObservabilityGroup, ObservabilitySummary, TraceDetail } from '@open-marketing/contracts';
-import { LoadFailure } from '../../../shared/ui/LoadFailure.js';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { PageTabs } from '../../../shared/ui/PageTabs.js';
 import { RetryButton } from '../../../shared/ui/RetryButton.js';
 import { useObservability, type ObservabilityHost, type ObservabilityModel } from '../model/observability.hooks.js';
@@ -68,7 +68,7 @@ function LoadState() {
   const t = useT();
   const { summary } = use(ModelContext)!;
   return <>
-    {summary.failed && <LoadFailure message={t('Could not load the timings.')} onRetry={summary.retry} />}
+    {summary.failed && <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load the timings.')} onRetry={summary.retry} />}
     {summary.loading && !summary.value && <Spinner label={t('Loading timings…')} />}
   </>;
 }

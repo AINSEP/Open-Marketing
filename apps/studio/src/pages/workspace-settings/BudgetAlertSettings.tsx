@@ -1,14 +1,14 @@
 import { Button, Checkbox, Notice, Spinner } from '@jini-ai/ui-kit/react';
 import { SecretInput } from '@jini-ai/ui/react-kit';
 import { useT } from '@jini-ai/ui';
-import { LoadFailure } from '../../shared/ui/LoadFailure.js';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { useBudgetAlertSettings } from './budget-alert-settings.hooks.js';
 import type { SettingsHost } from './forms-settings.hooks.js';
 
 export function BudgetAlertSettings(props: SettingsHost) {
   const t = useT();
   const form = useBudgetAlertSettings(props);
-  if (form.loadFailed) return <LoadFailure message={t('Could not load budget alert settings.')} onRetry={form.retry} />;
+  if (form.loadFailed) return <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load budget alert settings.')} onRetry={form.retry} />;
   if (!form.settings) return <Spinner label={t('Loading budget alert settings…')} />;
   return <section className="settings-card budget-alerts" aria-label={t('Pause campaigns on budget alerts')}>
     <Checkbox label={t('Pause campaigns on budget alerts')} checked={form.settings.pauseOnAlert} onCheckedChange={form.changeSwitch} />

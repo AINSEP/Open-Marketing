@@ -16,7 +16,7 @@ import { ReportsPage } from "../../pages/reports/index.js";
 import type { AddonNavigationTarget, StudioNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
 import { BrandMark, type PageSection } from "../../shared/ui/index.js";
-import { LoadFailure } from '../../shared/ui/LoadFailure.js';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { alertChatOpener, useOperationReview, useShell } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { TopBar } from "./TopBar.js";
@@ -63,7 +63,7 @@ export function Shell(props: ShellProps) {
       <div className="canvas-content">
         {shell.error && shell.snapshot && <p role="alert" className="error-notice">{shell.error}</p>}
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
-        {shell.error && !shell.snapshot && !worksWithoutWorkspace.has(shell.target) ? <LoadFailure message={shell.error} onRetry={shell.retry} />
+        {shell.error && !shell.snapshot && !worksWithoutWorkspace.has(shell.target) ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={shell.error} onRetry={shell.retry} />
           : <CanvasPage shell={shell} host={props} chartPreference={chartPreference} onSaveFailed={officeSaves.onSaveFailed} />}
       </div>
       {props.connectorSignIn && <aside className="connector-sign-in-notice" role="status">

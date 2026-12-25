@@ -12,7 +12,7 @@ import { ConversionGrants } from './ConversionGrants.js';
 import { DraftsAndReviews } from './DraftsAndReviews.js';
 import { MessageComposer } from './MessageComposer.js';
 import { PluginLogo } from '../../../shared/ui/index.js';
-import { LoadFailure } from '../../../shared/ui/LoadFailure.js';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import type { PluginLogoAsset } from '../../../shared/ui/plugin-logo.rules.js';
 
 /** Advanced tools and saved mail selection are composed into Agent Plugins. */
@@ -45,7 +45,7 @@ export function MailProviderCard({ mail, showEmpty, embedded }: { mail: ReturnTy
   if (!showEmpty && !mail.hasSavedSettings && !mail.settings?.candidates.length) return null;
   // Inside the Email sender card it is a plain group: no second card, and no heading repeating the field label.
   return <section className={embedded ? 'mail-provider-fields' : 'settings-card mail-provider-fields'} aria-label={t('Mail provider')} {...agentHandle({ handle: 'mail-provider' }, { label: t('Mail provider'), role: 'region' })}>{!embedded && <h2>{t('Mail provider')}</h2>}
-    {mail.loadFailed ? <LoadFailure message={t('Could not load the mail provider.')} onRetry={mail.refresh} /> : <MailProviderFields mail={mail} />}
+    {mail.loadFailed ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load the mail provider.')} onRetry={mail.refresh} /> : <MailProviderFields mail={mail} />}
   </section>;
 }
 function MailProviderFields({ mail }: { mail: ReturnType<typeof useMailProvider> }) {
