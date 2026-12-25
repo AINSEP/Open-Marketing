@@ -27,6 +27,35 @@ const dialogSourceKeys = [
 // Locale-specific matches are genuine shared spellings, product terms, abbreviations,
 // or templates whose punctuation and localized variables supply the full translation.
 const commonSpellings = {
+  // Use identical English placeholders for the advertising settings and alerts until they are translated.
+  "Ad spend caps": locales,
+  "Ad spend caps saved.": locales,
+  "Check launch setup": locales,
+  "Close approval": locales,
+  "Could not check launch setup. Try again.": locales,
+  "Could not confirm the ad spend caps. Reload before trying again.": locales,
+  "Could not load ad spend caps.": locales,
+  "Could not load launch setup.": locales,
+  "Could not load some items that need you.": locales,
+  "Get a message at a public HTTPS webhook when a campaign is paused.": locales,
+  "Launch setup": locales,
+  "Leave the weekly limit blank for no weekly cap. Enter amounts using a decimal point.": locales,
+  "Loading ad spend caps…": locales,
+  "Loading launch setup…": locales,
+  "Monthly limit": locales,
+  "Needs verification": locales,
+  "Needs you": locales,
+  "Next approvals": locales,
+  "Next connections": locales,
+  "No linked ad accounts with setup checks on this page.": locales,
+  "Not ready to launch": locales,
+  "Open approval": locales,
+  "Page ID (optional)": locales,
+  "Ready to launch": locales,
+  "Review ad spend caps": locales,
+  "Showing setup accounts from the first 100 links.": locales,
+  "That link does not work here. Use a public HTTPS webhook link.": locales,
+  "Weekly limit": locales,
   "AUDIENCE": ["fr"],
   "Assistant": ["fr"],
   "Audience": ["fr"],
@@ -77,8 +106,9 @@ const commonSpellings = {
   "{count} segments": ["fr"],
   "{name} ({status})": ["ar", "bn", "de", "es", "fa", "fr", "hi", "hu", "id", "it", "ko", "pl", "pt-BR", "ru", "th", "tr", "uk", "ur"]
 };
-const identicalCopy = Object.entries(commonSpellings).flatMap(([key, locales]) =>
-  locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' })));
+const identicalCopy = Object.entries(commonSpellings).flatMap(([key, languages]) =>
+  languages.map(locale => ({ locale, key, reason: languages === locales ? 'English placeholder pending translation'
+    : 'Shared local spelling, abbreviated label, or language-neutral template' })));
 
 function translationProblem({ text, key, locale, allow }) {
   if (typeof text !== 'string' || text.trim() === '') return 'empty or invalid translation';

@@ -58,6 +58,7 @@ import { bindAgentPluginBackends, bindAgentPluginJobs } from '../src/composition
 import { toolSideEffects, type OmToolDefinition } from '../src/om-tool-types.js';
 import { bindAccountTool } from '../src/composition/account-binding.js';
 import { adChoicesTool } from '../src/composition/ad-choices.js';
+import { setupCheckTool } from '../src/composition/setup-check.js';
 import { bindCampaignActivation } from '../src/composition/campaign-activation.js';
 import { createIntegrationConnectionCard } from '../src/integration-connection-card.js';
 import { siteGuideDefinition } from '../src/site-guide.js';
@@ -534,7 +535,9 @@ function bootOnlyDefinitions({ fixture: f }: { fixture: Awaited<ReturnType<typeo
     const connection = createIntegrationConnectionCard({ ids: f.ids, readCredentialCards: unavailable,
         integrations: { connect: unavailable, list: unavailable, setOAuthClient: unavailable, setPluginSecret: unavailable },
         addons: { setEnabled: unavailable }, frontend: { async surface() { throw new Error('Unexpected fixture surface'); } }, surfaceExchanges });
-    return [activation.definition, connection, adChoicesTool({ context: f.owner, ids: f.ids }), bindAccountTool({ ...f, context: f.owner, repo: f.services.accountBindings! as Parameters<typeof bindAccountTool>[0]['repo'] })];
+    return [activation.definition, connection, adChoicesTool({ context: f.owner, ids: f.ids }),
+        setupCheckTool({ repo: { listAccountBindings: unavailable } }),
+        bindAccountTool({ ...f, context: f.owner, repo: f.services.accountBindings! as Parameters<typeof bindAccountTool>[0]['repo'] })];
 }
 
 async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeof fixture>> }): Promise<{
