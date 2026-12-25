@@ -105,14 +105,14 @@ export function usePackages(required: PackagePageProps) {
     };
   }, [required.api, required.kind, required.runtime, required.reconnectVersion]);
   useEffect(() => {
+    // Keep the reconnect pending until any read or mutation in flight has settled.
+    if (required.online === true && (loading || busy || lock.current)) return;
     const recovered = lastConnection.current === false && required.online === true;
     lastConnection.current = required.online;
-    // A reconnect may carry the same revision even though the last catalog read failed.
-    if (!recovered || !readError || reading.current || lock.current) return;
-    const controller = required.runtime.abort();
-    void load({ cursor: pageCursor.current, signal: controller.signal, preserveOrder: true });
-    return () => controller.abort();
-  }, [required.online]);
+    if (!recovered || (!readError)) return;
+    // As with manual refresh, the read epoch guards against unmount and superseding loads.
+    void load({ cursor: pageCursor.current, preserveOrder: true });
+  }, [required.online, loading, busy, readError]);
   const mutate = async <T>(input: { run: () => Promise<Outcome<T>>; message: (input: { value: T }) => string }): Promise<void> => {
     if (lock.current || reading.current) return;
     lock.current = true; setBusy(true); setError(''); setNotice('');

@@ -165,13 +165,14 @@ export function useIntegrations(required: IntegrationsPageProps) {
   }, [required.api, required.runtime, required.reconnectVersion]);
 
   useEffect(() => {
+    // Keep the reconnect pending until any read or mutation in flight has settled.
+    if (required.online === true && (loading || busy || lock.current)) return;
     const recovered = lastConnection.current === false && required.online === true;
     lastConnection.current = required.online;
-    if (!recovered || !readError || loading || lock.current) return;
-    const controller = required.runtime.abort();
-    void load({ signal: controller.signal });
-    return () => controller.abort();
-  }, [required.online]);
+    if (!recovered || (!readError && !messagingError)) return;
+    // As with manual refresh, the read epoch guards against unmount and superseding loads.
+    void load();
+  }, [required.online, loading, busy, readError, messagingError]);
   const submitFor = (input: { pluginId: string; card: CredentialCard }) => async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     const form = readCardForm({ event, card: input.card });
     if (lock.current) return;
