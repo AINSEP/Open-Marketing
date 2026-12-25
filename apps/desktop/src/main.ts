@@ -1,4 +1,4 @@
-import { failureCause, type AppError } from "@open-marketing/contracts";
+import type { AppError } from "@open-marketing/contracts";
 /** Electron executable entry; all Node/Electron effects enter the sole composition root here. */
 import { app, BrowserWindow, dialog, Menu, screen, session, shell } from "electron";
 import { spawn, spawnSync } from "node:child_process";
@@ -21,6 +21,7 @@ import { spellCheckLabels } from "./spellcheck-labels.js";
 import { createDesktopUpdates } from "./updates.js";
 import { localPortCandidates, localPortFirst, localPortRangeLabel, pickLocalPort } from "./local-port.js";
 import { showBootFailure } from "./boot-failure.js";
+import { shellFailureCause } from "./failure-cause.js";
 import { createDesktopLog } from "./desktop-log.js";
 import { activateAction, quitsWhenLastWindowCloses } from "./lifecycle.js";
 import { markRun } from "./run-marker.js";
@@ -110,7 +111,7 @@ async function openSignInLink(): Promise<void> {
  }
  try { await shell.openExternal(result.value); }
  catch (error) {
-  log.error({ message: `sign-in [unavailable]: The default browser could not open the sign-in link (${failureCause({ error })})` });
+  log.error({ message: `sign-in [unavailable]: The default browser could not open the sign-in link (${shellFailureCause({ error })})` });
  }
 }
 

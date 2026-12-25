@@ -1,5 +1,6 @@
-import { failureCause, type Outcome } from "@open-marketing/contracts";
+import type { Outcome } from "@open-marketing/contracts";
 import { z } from "zod";
+import { shellFailureCause } from "./failure-cause.js";
 import type { ServerChannel } from "./ports.js";
 
 const replySchema = z.object({ om: z.literal("signin"), t: z.literal("link"), url: z.url().max(2048).startsWith("http://127.0.0.1:") });
@@ -24,7 +25,7 @@ export function requestSignInLink(required: { channel: ServerChannel }, optional
    } });
    required.channel.send({ message: { om: "signin", t: "new" } });
   } catch (error) {
-   finish({ ok: false, error: { code: "unavailable", message: "Could not request a sign-in link from the local server", retryable: true, cause: failureCause({ error }) } });
+   finish({ ok: false, error: { code: "unavailable", message: "Could not request a sign-in link from the local server", retryable: true, cause: shellFailureCause({ error }) } });
   }
  });
 }
