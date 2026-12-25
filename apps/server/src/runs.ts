@@ -335,7 +335,9 @@ async function startAssistantRun(required: StartInput): Promise<Receipt> {
 async function launchAcceptedRun(required: StartInput & { dispatch: LaunchInput }): Promise<Receipt> {
  const { dispatch } = required;
  required.deps.observeRun?.({ runId: dispatch.runId, status: 'started', ...(required.surface ? { surface: required.surface } : {}) });
- const receipt = await required.launch(dispatch);
+ let receipt: Receipt;
+ try { receipt = await required.launch(dispatch); }
+ catch { receipt = localFailure({ message: 'Run could not be started.' }); }
  void nameAcceptedConversation({ ...required, prompt: required.typed ?? required.prompt, conversationId: dispatch.conversationId }).catch(error => {
   try { required.deps.observer.observe({ operation: 'conversations.name', outcome: 'failed', correlationId: required.context.correlationId,
    traceId: required.context.traceId, runId: dispatch.runId, vendorMessage: failureCauseClass({ error }) }); }

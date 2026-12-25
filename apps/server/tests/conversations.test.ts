@@ -459,6 +459,19 @@ it('persists the redacted launch refusal on the accepted run', async () => {
    payload: { code: 'unavailable', detail } }]);
  } finally { f.close(); }
 });
+it('interrupts a saved turn when dispatch throws and reuses it on resend', async () => {
+ const f = await fixture();
+ const context = restartTurnContext;
+ const launch = vi.fn(async () => { throw new Error('dispatch failed'); });
+ const request = { context, prompt: 'question', launch };
+ try {
+  expect(await f.runs.start(request)).toMatchObject({ ok: false });
+  const { runId } = value({ result: await f.runs.start(request) });
+  expect(launch).toHaveBeenCalledOnce();
+  expect(value({ result: await f.runs.events({ context, runId, after: 0 }) }).status).toBe('interrupted');
+ } finally { f.close(); }
+});
+
 it('a run still runs past the old five minute limit and is interrupted at its one real deadline', async () => {
  const f = await fixture();
  try {
