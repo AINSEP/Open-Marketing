@@ -299,7 +299,8 @@ function assertCorrelatedSpans({ path, runId, ownerToken }: { path: string; runI
         const own = { ...traceIdentity, 'om.run_id': runId };
         const [answered, ...steps] = spans.map(row => JSON.parse(row.attributes));
         expect(answered).toMatchObject({ ...own, 'om.ai.model': 'gpt-5.2', 'om.ai.input_tokens': 30, 'om.ai.output_tokens': 3 });
-        const labelled = ['om_forms_publish', 'vendor_meta_ads_instagram_accounts', 'meta-ads instagram_accounts']
+        // The store keeps no text with a space, so a label is saved with a middle dot in its place.
+        const labelled = ['om_forms_publish', 'vendor_meta_ads_instagram_accounts', 'meta-ads\u00b7instagram_accounts']
             .map(label => ({ ...own, 'om.label': label, 'http.route': label }));
         expect(steps).toEqual([own, ...labelled]);
         const ingress = rows.find(row => row.span_id === spans[0].parent_span_id);

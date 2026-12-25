@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
 import { createNoopTracker } from '@jini-ai/observability';
-import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { admitTelemetryAttributes, createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { observabilitySummarySchema, traceDetailSchema } from '@open-marketing/contracts';
 import { createLogObserver } from '../src/composition/log-observer.js';
 import { otelSettings } from '../src/composition/otel-trace.js';
 import { handleObservabilityRequest } from '../src/inbound/observability.js';
 import { describeStatement, timeDatabase } from '../src/observability/database-timing.js';
+import { forLocalStore } from '../src/observability/local-store.js';
 import { createTraceReader, percentile } from '../src/observability/reader.js';
 import { routeLabel } from '../src/observability/route-label.js';
 import { createObservabilityService } from '../src/observability/service.js';
@@ -104,6 +105,28 @@ describe('reader', () => {
             .toEqual([expect.objectContaining({ detail: expect.stringContaining('om_spans_by_trace') })]);
         expect(reader.trace({ traceId }).spans).toHaveLength(100);
         reader.close();
+    });
+
+    it('keeps a label with a space through the local store and reads it back as written', async () => {
+        const trackOperation = vi.fn<ObservabilityPort['trackOperation']>();
+        const reportError = vi.fn<ObservabilityPort['reportError']>();
+        const port = forLocalStore({ port: { ...createNoopObservabilityPort({}), trackOperation, reportError } });
+        port.trackOperation({ name: 'db.query', attributes: { 'om.label': 'select campaigns', 'http.route': 'select campaigns', 'om.duration_ms': 7 } });
+        const saved = trackOperation.mock.calls[0]![0].attributes!;
+        // What the store itself keeps of them: nothing may be dropped.
+        expect(admitTelemetryAttributes(saved, { mask: text => text })).toEqual(saved);
+
+        const db = spans();
+        db.prepare("INSERT INTO spans VALUES (?,?,NULL,'operation','db.query',1000,1007,'ok',0,?)").run(traceId, 'a'.repeat(16), JSON.stringify(saved));
+        const reader = createTraceReader({ open: () => db, now: () => 2000 });
+        expect((await reader.summary({ window: '1h' })).groups).toContainEqual(expect.objectContaining({ name: 'db.query', label: 'select campaigns', count: 1 }));
+        expect(reader.trace({ traceId }).spans.find(span => span.spanId === 'a'.repeat(16))?.attributes)
+            .toEqual({ 'om.label': 'select campaigns', 'http.route': 'select campaigns', 'om.duration_ms': 7 });
+        reader.close();
+
+        // Already masked on the way in. Naming the keys again would blank the trace's later AI rows.
+        port.reportError({ error: new Error('masked'), context: { operation: 'om.fixture', exactSecrets: ['run-key'] } });
+        expect(reportError.mock.calls[0]![0].context).toEqual({ operation: 'om.fixture', exactSecrets: [] });
     });
 
     it('counts a folded row as all the calls it stands for, under the same label', async () => {

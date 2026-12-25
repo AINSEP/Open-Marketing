@@ -5,6 +5,7 @@ import { statSync } from 'node:fs';
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import type Database from 'better-sqlite3';
 import type { ObservabilityGroup, ObservabilitySummary, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
+import { isLabelName, shownLabel } from './local-store.js';
 
 const windows: Readonly<Record<ObservabilityWindow, number>> = { '1h': 3_600_000, '24h': 86_400_000, '7d': 604_800_000 };
 const pageSize = 5000;
@@ -22,11 +23,16 @@ function wasLeft({ outcome }: { outcome: string | null }): boolean {
     return outcome === 'aborted';
 }
 
+function savedText({ name, text }: { name: string; text: string }): string {
+    const kept = text.slice(0, 256);
+    return isLabelName({ name }) ? shownLabel({ label: kept }) : kept;
+}
+
 function attributesOf({ text }: { text: string }): TraceSpan['attributes'] {
     try {
         const value: unknown = JSON.parse(text);
         if (typeof value !== 'object' || value === null) return {};
-        return Object.fromEntries(Object.entries(value).flatMap(([key, item]): [string, string | number | boolean][] => typeof item === 'string' ? [[key, item.slice(0, 256)]]
+        return Object.fromEntries(Object.entries(value).flatMap(([key, item]): [string, string | number | boolean][] => typeof item === 'string' ? [[key, savedText({ name: key, text: item })]]
             : typeof item === 'number' || typeof item === 'boolean' ? [[key, item]] : []));
     } catch { return {}; }
 }
