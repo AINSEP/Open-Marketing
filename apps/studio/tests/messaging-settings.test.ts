@@ -88,3 +88,14 @@ it('hides the previous mail address immediately when the server changes', async 
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save mail provider' }).disabled).toBe(true);
   await screen.findByDisplayValue('next@example.test');
 });
+
+it('offers retry when the mail reader throws before returning a promise', async () => {
+  const { runtime } = testRuntime();
+  const sample = createSampleStudioApi({ runtime });
+  const api: StudioApiPort = { ...sample, addons: { ...sample.addons!,
+    mailProviderSettings() { throw new Error('offline'); },
+  } };
+  render(createElement(MessagingSettings, { api, runtime }));
+  const card = within(screen.getByRole('region', { name: 'Mail provider' }));
+  expect(await card.findByRole('button', { name: 'Try again' })).toBeTruthy();
+});
