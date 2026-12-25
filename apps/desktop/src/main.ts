@@ -1,4 +1,4 @@
-import type { AppError } from "@open-marketing/contracts";
+import { failureCause, type AppError } from "@open-marketing/contracts";
 /** Electron executable entry; all Node/Electron effects enter the sole composition root here. */
 import { app, BrowserWindow, dialog, Menu, screen, session, shell } from "electron";
 import { spawn, spawnSync } from "node:child_process";
@@ -97,6 +97,20 @@ function onStudioWindowCreated({ window }: { window: BrowserWindow }): void {
  };
  rememberWindowBounds({ window: tracked, store: boundsStore, key, schedule: ({ callback, delayMs }) => { const timer = setTimeout(callback, delayMs); return () => clearTimeout(timer); } });
  registerSpellCheckContextMenu({ labels: spellCheckLabels, webContents: window.webContents, menuBuilder: Menu });
+}
+
+async function openSignInLink(): Promise<void> {
+ const result = await desktop?.signInLink();
+ if (!result) { log.error({ message: "sign-in [unavailable]: The local server is still starting" }); return; }
+ if (!result.ok) {
+  const { code, message, cause } = result.error;
+  log.error({ message: `sign-in [${code}]: ${message}${cause ? ` (${cause})` : ""}` });
+  return;
+ }
+ try { await shell.openExternal(result.value); }
+ catch (error) {
+  log.error({ message: `sign-in [unavailable]: The default browser could not open the sign-in link (${failureCause({ error })})` });
+ }
 }
 
 function openSettings(): void {
@@ -252,9 +266,7 @@ async function start(): Promise<void> {
   openExternal: ({ url }) => { void shell.openExternal(url); },
   openLogsFolder: openLogFolder,
   ...(process.env.OM_MODE === "remote" ? {} : { openInBrowser: () => {
-   void desktop?.signInLink().then(url => url ? shell.openExternal(url) : undefined)
-    // The error may quote the link, so it is not logged.
-    .catch(() => log.error({ message: "could not open the sign-in link" }));
+   void openSignInLink();
   } }),
  } })));
  const env = app.isPackaged ? { ...process.env, ...packagedEnv({ resourcesPath: process.resourcesPath, home: app.getPath("home") }, { platform: process.platform }) } : process.env;

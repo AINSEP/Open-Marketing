@@ -51,8 +51,8 @@ type CrashReport = { kind: "renderer" | "child"; reason: string; exitCode: numbe
 export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?: string; attachBrowser?: AttachBrowser; onStartupCleanupFailure?: (error: AppError) => void } & (
  { mode?: "local-sandbox"; children: ChildSupervisorPort } | { mode: "remote"; children?: ChildSupervisorPort }
 )): { start(): Promise<Outcome<void>>; stop(): Promise<Outcome<void>>; reopen(): Promise<Outcome<void>>;
- /** A new single-use link for signing in from a browser. Undefined without an owned local server. */
- signInLink(): Promise<string | undefined>;
+ /** A new single-use link for signing in from a browser. Requires an active local server. */
+ signInLink(): Promise<Outcome<string>>;
  /** Hands a window or helper process crash to the owned local server, which keeps it. */
  reportCrash(required: CrashReport): void } {
  let starting: Promise<Outcome<void>> | undefined;
@@ -129,7 +129,10 @@ export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?:
   return closed;
  }
 
- const signInLink = async () => stopped || !channel ? undefined : requestSignInLink({ channel });
+ const signInLink = async (): Promise<Outcome<string>> => {
+  if (stopped || !channel) return { ok: false, error: { code: "unavailable", message: "An active local server is required to create a sign-in link", retryable: false } };
+  return requestSignInLink({ channel });
+ };
  const reportCrash = ({ kind, ...crash }: CrashReport) => { channel?.send({ message: { om: "crash", t: kind, ...crash } }); };
  return { start, stop, signInLink, reportCrash, reopen: () => stopped ? Promise.resolve(cancelled) : required.host.reopen() };
 }
