@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
 import type { ObservabilitySummary, ObservabilityWindow, Outcome, TraceDetail } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import type { SortKey } from './observability.rules.js';
@@ -11,21 +11,21 @@ type Read<T> = ((required: { signal: AbortSignal }) => Promise<Outcome<T>>) | un
 function useRead<T>(required: { runtime: StudioRuntime; key: string; read: Read<T> }): Loaded<T> {
   const { runtime, key, read } = required;
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<{ key: string; value?: T; failed: boolean; loading: boolean }>({ key: '', failed: false, loading: false });
+  // The read's identity includes its port and arguments, so renders alone never restart it.
+  const request = useMemo(() => ({ runtime, key, read, attempt }), [runtime, key, read, attempt]);
+  const [state, setState] = useState<{ request: typeof request; result: Outcome<T> }>();
   useEffect(() => {
-    if (!key || !read) return;
-    const active = runtime.abort();
-    setState(current => ({ key, value: current.key === key ? current.value : undefined, failed: false, loading: true }));
-    void read({ signal: active.signal }).then(result => {
-      if (active.signal.aborted) return;
-      setState({ key, value: result.ok ? result.value : undefined, failed: !result.ok, loading: false });
+    if (!request.key || !request.read) return;
+    const active = request.runtime.abort();
+    void request.read({ signal: active.signal }).then(result => {
+      if (!active.signal.aborted) setState({ request, result });
     });
     return () => active.abort();
-    // `read` is rebuilt on every render; `key` names what it reads.
-  }, [runtime, key, attempt]);
-  const current = state.key === key;
-  return { value: current ? state.value : undefined, failed: current && state.failed, loading: Boolean(key) && (!current || state.loading),
-    retry: () => setAttempt(count => count + 1) };
+  }, [request]);
+  const current = state?.request === request;
+  const sameRead = state?.request.read === read && state?.request.runtime === runtime && state?.request.key === key;
+  return { value: sameRead && state?.result.ok ? state.result.value : undefined, failed: current && !state.result.ok,
+    loading: Boolean(key) && !current, retry: () => setAttempt(count => count + 1) };
 }
 
 /** The clicked button's `data-value`; markup needs no handler per row. */
@@ -38,10 +38,10 @@ export function useObservability(host: ObservabilityHost) {
   const [traceId, setTraceId] = useState('');
   const [copied, setCopied] = useState(false);
   const api = host.api.observability;
-  const summary = useRead<ObservabilitySummary>({ runtime: host.runtime, key: window,
-    read: api && (({ signal }) => api.summary({ window, signal })) });
-  const trace = useRead<TraceDetail>({ runtime: host.runtime, key: traceId,
-    read: api && (({ signal }) => api.trace({ traceId, signal })) });
+  const readSummary = useCallback<NonNullable<Read<ObservabilitySummary>>>(({ signal }) => api!.summary({ window, signal }), [api, window]);
+  const readTrace = useCallback<NonNullable<Read<TraceDetail>>>(({ signal }) => api!.trace({ traceId, signal }), [api, traceId]);
+  const summary = useRead({ runtime: host.runtime, key: window, read: api && readSummary });
+  const trace = useRead({ runtime: host.runtime, key: traceId, read: api && readTrace });
   return { window, sort, group, traceId, copied, summary, trace,
     chooseWindow: ({ value }: { value: string }) => setWindow(value as ObservabilityWindow),
     chooseSort: (event: MouseEvent<HTMLElement>) => setSort(chosen(event) as SortKey),

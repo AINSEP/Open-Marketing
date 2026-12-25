@@ -59,6 +59,11 @@ jobs:
       - name: Lint
         if: env.FULL == 'true'
         run: /usr/bin/time -v pnpm om:lint 2>&1 | tee lint.log
+      - name: Check React hook warnings
+        if: ${{ !cancelled() && (env.FULL == 'true' || env.LINT_DIRS != '[]' || env.TOOLING == 'true') }}
+        env:
+          OM_HOOKS_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node development/scripts/react-hook-warnings.mjs
       - name: Source integrity and complexity
         if: ${{ !cancelled() && env.FULL != 'true' && env.SOURCE_CHECKS == 'true' }}
         # Reports peak memory ("Maximum resident set size") so the allocation can be lowered from evidence.

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement } from 'react';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { ObservabilityGroup, ObservabilitySummary } from '@open-marketing/contracts';
 import { ObservabilityPage } from '../src/pages/observability/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
@@ -93,4 +93,18 @@ it('opens and closes the same trace from the Slowest list', async () => {
   expect(expanded).toBe('true');
   expect(entry.getAttribute('aria-expanded')).toBe('false');
   expect(entry.hasAttribute('aria-pressed')).toBe(false);
+});
+
+
+it('reloads the same window when the observability port changes', async () => {
+  const { props } = testStudio();
+  const trace = async () => ({ ok: true as const, value: { traceId, truncated: false, spans: [] } });
+  const api = { ...props.api, observability: { trace, summary: async () => ({ ok: true as const, value: summary({ records: 3 }) }) } };
+  const view = render(createElement(ObservabilityPage, { api, runtime: props.runtime }));
+  await screen.findByText('Records kept 3');
+  const next = vi.fn(async () => ({ ok: true as const, value: summary({ records: 8 }) }));
+  view.rerender(createElement(ObservabilityPage, { api: { ...api, observability: { trace, summary: next } }, runtime: props.runtime }));
+  expect(screen.queryByText('Records kept 3')).toBeNull();
+  await screen.findByText('Records kept 8');
+  expect(next).toHaveBeenCalledOnce();
 });
