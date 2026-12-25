@@ -27,7 +27,8 @@ export function sheetFiles({ store }: { store: RevisionedStore<SheetRow, Workboo
         duplicate: ({ ref, expectedRevision, copy }: Change & { copy: WorkbookRef }) => store.transact(async tx => {
             const { row, revision } = liveSheet({ saved: await tx.read(ref) });
             if (revision !== expectedRevision) throw new OfficeError('stale-revision', 'The spreadsheet changed. Read the latest revision and try again.');
-            const title = row.title.slice(0, sheetTitle.maxLength! - copySuffix.length) + copySuffix;
+            const baseTitle = row.title.slice(0, sheetTitle.maxLength! - copySuffix.length).replace(/[\uD800-\uDBFF]$/, '');
+            const title = baseTitle + copySuffix;
             return reply({ saved: await tx.create(copy, { title, accepted: row.draft, draft: row.draft, pending: 0, canUndo: false, original: row.original }) });
         }),
         setTrash: ({ ref, expectedRevision, trashed }: Change & { trashed: boolean }) => store.transact(async tx => {
