@@ -33,7 +33,11 @@ function ports(required: { readings: CampaignPacingReading[]; paused?: boolean; 
         async read() { return { ok: true, value: required.readings[Math.min(seen.reads++, required.readings.length - 1)]! }; },
         async pause() { seen.pauses += 1; return required.paused ?? true; },
         async pauseSent() { return sent; },
-        async markPauseSent() { sent = true; },
+        async markPauseSent() {
+            if (sent) return false;
+            sent = true;
+            return true;
+        },
         async name() { return 'Autumn launch'; },
         async record({ candidate }) { seen.notices.push(candidate); return { ok: true, value: 1 }; },
         async notify({ text }) { seen.messages.push(text); if (required.notifyFails) throw new Error('send failed'); },
@@ -130,6 +134,18 @@ it('still says it paused the campaign when recording failed after the pause', as
     expect(fake.seen.pauses).toBe(1);
     expect(fake.seen.notices[0]).toMatchObject({ outcome: 'paused' });
     expect(fake.seen.messages[0]).toContain('Open Marketing paused "Autumn launch"');
+});
+
+it('does not resend a pause if recording failed and the campaign still reads active', async () => {
+    const fake = ports({ readings: [reading({})], paused: false });
+    const record = fake.value.record;
+    let failures = 1;
+    fake.value.record = async input => failures-- > 0
+        ? { ok: false, error: { code: 'unavailable', message: 'storage', retryable: true } } : record(input);
+    expect((await run(fake.value)).ok).toBe(false);
+    expect(await run(fake.value)).toEqual({ ok: true, value: undefined });
+    expect(fake.seen.pauses).toBe(1);
+    expect(fake.seen.notices[0]).toMatchObject({ outcome: 'not_paused', reason: 'pause_unconfirmed' });
 });
 
 it('runs a queued pause through the worker: decode, identity check, one pause', async () => {
