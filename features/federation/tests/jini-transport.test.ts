@@ -162,6 +162,50 @@ describe("Published Jini transport safety and lifecycle", () => {
     } finally { await port.dispose({ connectionId: "fixture" }); }
   });
 
+  it("preserves media and structured output while replacing oversized and unknown items in place", async () => {
+    const image = { type: "image", mimeType: "image/png", data: "aW1hZ2U=" };
+    const audio = { type: "audio", mimeType: "audio/wav", data: "YXVkaW8=" };
+    const resource = { type: "resource", resource: { uri: "fixture://report", mimeType: "text/plain", text: "Report" } };
+    const file = { type: "resource", resource: { uri: "fixture://file", mimeType: "application/octet-stream", blob: "ZmlsZQ==" } };
+    const link = { type: "resource_link", uri: "https://fixture.invalid/report", name: "Report" };
+    const first = { type: "text", text: "Ready" };
+    const last = { type: "text", text: "Done" };
+    const { port } = httpSystem({ respond: ({ request }) => {
+      if (request.message?.method === "tools/call") return { body: { jsonrpc: "2.0", id: request.message.id, result: {
+        structuredContent: { ready: true }, content: [first, { ...image, _meta: { private: "fixture" } }, audio, resource, file,
+          { ...image, data: "AAAA".repeat(262144) }, { type: "future_type", data: "unknown" }, link, last],
+      } } };
+      const reply = protocolReply({ request: request.message as Parameters<typeof protocolReply>[0]["request"] });
+      return reply === null ? { status: 202 } : { body: reply };
+    } });
+    try {
+      expect(await port.invoke(outbound({}))).toEqual({ ok: true, value: { operationId: "operation", status: "succeeded", content: [
+        first, image, audio, resource, file, { type: "text", text: "A result item was too large and was skipped." },
+        { type: "text", text: "A result item could not be read and was skipped." },
+        { type: "json", data: { ready: true } }, { type: "json", data: link }, last,
+      ] } });
+    } finally { await port.dispose({ connectionId: "fixture" }); }
+  });
+
+  it("keeps later small blocks when valid files fill the combined output budget", async () => {
+    const audio = { type: "audio", mimeType: "audio/wav", data: "AAAA".repeat(11000) };
+    const next = { ...audio, data: "AAAA".repeat(7500) };
+    const done = { type: "text", text: "Done" };
+    const { port } = httpSystem({ respond: ({ request }) => {
+      if (request.message?.method === "tools/call") return { body: { jsonrpc: "2.0", id: request.message.id,
+        result: { content: [audio, next, done] } } };
+      const reply = protocolReply({ request: request.message as Parameters<typeof protocolReply>[0]["request"] });
+      return reply === null ? { status: 202 } : { body: reply };
+    } });
+    try {
+      const result = await port.invoke(outbound({}));
+      expect(result).toEqual({ ok: true, value: { operationId: "operation", status: "succeeded", content: [
+        audio, { type: "text", text: "A result item was too large and was skipped." }, done,
+      ] } });
+      expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(64512);
+    } finally { await port.dispose({ connectionId: "fixture" }); }
+  });
+
   it.each([
     { name: "Image", uri: "file:///secret" },
     { name: "Image", uri: "https://user:password@fixture.invalid/image" },
