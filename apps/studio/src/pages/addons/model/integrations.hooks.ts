@@ -62,6 +62,13 @@ export function useMailProvider(required: IntegrationsPageProps) {
     finally { if (!signal?.aborted) { lock.current = false; setBusy(false); } }
   };
   useEffect(() => { const active = required.runtime.abort(); controller.current = active; lock.current = false; void perform({ work: load }); return () => active.abort(); }, [required.api, required.runtime]);
+  const previousOnline = useRef(required.online);
+  useEffect(() => {
+    if (required.online && (busy || lock.current)) return;
+    const recovered = previousOnline.current === false && required.online;
+    previousOnline.current = required.online;
+    if (recovered && loadFailed) void perform({ work: load });
+  }, [required.online, busy, loadFailed]);
   /** Native select ABI; values remain local until an explicit save. */
   const change = ({ value }: { value: string }): void => { setSelected(value); };
   /** Native email ABI; the shared API schema validates before any request. */
