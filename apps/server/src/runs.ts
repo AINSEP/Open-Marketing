@@ -39,7 +39,7 @@ type StartInput = { deps: Dependencies } & Parameters<AssistantRuns['start']>[0]
 type LaunchInput = { runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; ai?: RunAi };
 /** Extends the existing process controller; scope, grants and revocation stay with OM. */
 export interface AssistantRuns {
- start(required: { context: CallContext; prompt: string; typed?: string; attachments?: ChatAttachmentRef[]; conversationId?: string; surface?: AssistantRunSurface; launch(required: LaunchInput): Promise<Receipt> }): Promise<Receipt>;
+ start(required: { context: CallContext; prompt: string; typed?: string; attachments?: ChatAttachmentRef[]; conversationId?: string; surface?: AssistantRunSurface; beforeAccept?(): Outcome<void>; launch(required: LaunchInput): Promise<Receipt> }): Promise<Receipt>;
  record(required: { context: CallContext; event: RunEvent }): Promise<Outcome<void>>;
  events(required: { context: CallContext; runId: string; after: number }): ReturnType<OwnerRunPort['events']>;
  context(required: { grant: RunGrantMetadata }): Promise<Outcome<AssistantContext | { mode: 'local-sandbox' }>>;
@@ -327,6 +327,8 @@ async function acceptAssistantRun(required: StartInput & { deliveryId?: string }
   return { ok: true, value: { receipt: { runId: previous.run_id, conversationId: previous.conversation_id,
    mode: settings.mode, status: 'pending', expiresAt: previous.expires_at } } };
  }
+ const admission = required.beforeAccept?.();
+ if (admission && !admission.ok) return admission;
  const prepared = await prepareRun({ deps: required.deps, context: required.context }, { requestedConversationId: required.conversationId, attachmentCount: required.attachments?.length });
  if (!prepared.ok) return prepared;
  const accept = async (): Promise<Outcome<AcceptedStart>> => {

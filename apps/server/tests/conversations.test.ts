@@ -438,7 +438,9 @@ it('finds an accepted Studio delivery written before durable delivery keys', asy
   f.native.prepare("UPDATE ai_chat_messages SET id = ? WHERE role = 'user' AND conversation_id = ?")
    .run(context.correlationId + ':' + older.runId, older.conversationId);
   f.native.prepare('UPDATE om_assistant_runs SET context_json = ? WHERE run_id = ?').run(JSON.stringify(context), older.runId);
-  const repeated = value({ result: await f.runs.start({ ...request, context }) });
+  const beforeAccept = vi.fn(() => { throw new Error('Unexpected fresh admission'); });
+  const repeated = value({ result: await f.runs.start({ ...request, context, beforeAccept }) });
+  expect(beforeAccept).not.toHaveBeenCalled();
   expect(repeated).toMatchObject({ runId: older.runId, conversationId: older.conversationId });
   expect(launch).toHaveBeenCalledOnce();
  } finally { f.close(); }
