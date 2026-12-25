@@ -946,6 +946,28 @@ it('advertises only meta tools and stages catalog signatures before the executio
     } finally { await f.tools.dispose({}); }
 });
 
+it('limits named model requests to the named catalog path and keeps search on the full catalog', async () => {
+    const f = fixture({});
+    const definitions = vi.fn(async (_input: { name?: string }) => ({ ok: true as const, value: [f.definition] }));
+    const tools = createOmTools({ ...f, confirmations: f.services.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), definitions });
+    const context = { callContext: agent, operationId: f.call.operationId };
+    try {
+        expect(await tools.model.call({ ...context, name: META_TOOLS.search, input: { query: f.definition.name } }))
+            .toMatchObject({ content: [{ type: 'text', text: expect.stringContaining(f.definition.name) }] });
+        expect(definitions.mock.calls.map(([input]) => input.name)).toEqual([undefined]);
+        definitions.mockClear();
+        expect(await tools.model.call({ ...context, name: META_TOOLS.describe, input: { id: f.definition.name } }))
+            .toMatchObject({ content: [{ type: 'text', text: expect.stringContaining(f.definition.name) }] });
+        expect(definitions.mock.calls.map(([input]) => input.name)).toEqual([f.definition.name]);
+        definitions.mockClear();
+        expect(await tools.model.call({ ...context, name: META_TOOLS.execute, input: scriptedCall(f.call.name, { value: 7 }).input }))
+            .toMatchObject({ structuredContent: { status: 'pending', started: false } });
+        expect(definitions.mock.calls.map(([input]) => input.name)).toEqual([f.definition.name, f.definition.name]);
+        expect(f.effects).toEqual([]);
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
 it('uses Jini MCP search defaults, bounds and argument aliases', async () => {
     const f = fixture({});
     const definitions = Array.from({ length: 26 }, (_, index) => ({ ...f.definition, name: `fixture_${index}` }));
