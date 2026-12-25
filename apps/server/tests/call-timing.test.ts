@@ -1,6 +1,6 @@
 import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { HttpClientPort } from '@jini-ai/core/primitives';
-import { createTracker } from '@jini-ai/diagnostics/observability/node';
+import { createTracker } from '@jini-ai/observability/node';
 import type { JobRepoPort } from '@open-marketing/jobs';
 import { describe, expect, it, vi } from 'vitest';
 import { createOAuthHttp } from '../src/composition/serve.js';

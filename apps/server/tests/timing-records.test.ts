@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
-import { createNoopTracker } from '@jini-ai/diagnostics/observability';
+import { createNoopTracker } from '@jini-ai/observability';
 import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { observabilitySummarySchema, traceDetailSchema } from '@open-marketing/contracts';
 import { createLogObserver } from '../src/composition/log-observer.js';

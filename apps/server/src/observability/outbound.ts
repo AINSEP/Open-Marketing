@@ -1,7 +1,7 @@
 /** Outbound HTTP is wired before the trace store opens, so the port arrives later. */
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { HttpClientPort } from '@jini-ai/core/primitives';
-import { trackFetch, trackHttpClient } from '@jini-ai/diagnostics/observability';
+import { trackFetch, trackHttpClient } from '@jini-ai/observability';
 
 export function createOutboundTiming() {
     let port: ObservabilityPort | undefined;

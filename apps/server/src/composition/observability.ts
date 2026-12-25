@@ -2,7 +2,7 @@
 import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { createConsoleLogger } from '@jini-ai/core/primitives';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
-import { createTracker } from '@jini-ai/diagnostics/observability/node';
+import { createTracker } from '@jini-ai/observability/node';
 import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
 import { createTraceReader, storeBytes } from '../observability/reader.js';
 import { createTiming } from '../observability/timing.js';

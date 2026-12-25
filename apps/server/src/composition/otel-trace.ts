@@ -2,8 +2,8 @@
  * OTEL_* settings. Core names no service: any OTLP endpoint works. */
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { createConsoleLogger } from '@jini-ai/core/primitives';
-import { observabilityProviderContract } from '@jini-ai/diagnostics/observability';
-import { createAsyncLocalSpanScope } from '@jini-ai/diagnostics/observability/node';
+import { observabilityProviderContract } from '@jini-ai/observability';
+import { createAsyncLocalSpanScope } from '@jini-ai/observability/node';
 import { createPluginProviderHost } from '@jini-ai/plugins/host';
 import { z } from 'zod';
 import { serverFailureSecrets } from '../failure-detail.js';
