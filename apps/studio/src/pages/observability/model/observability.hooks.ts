@@ -31,8 +31,8 @@ function useRead<T>(required: { runtime: StudioRuntime; key: string; read: Read<
   }, [request]);
   const current = state?.request === request;
   const sameRead = state?.request.read === read && state?.request.runtime === runtime && state?.request.key === key;
-  return { value: sameRead && state?.result?.ok ? state.result.value : undefined, failed: current && !state?.result?.ok,
-    loading: Boolean(key) && !current, retry: () => setAttempt(count => count + 1) };
+  return { value: sameRead && state?.result?.ok ? state.result.value : undefined, failed: Boolean(key) && (!read || (current && !state?.result?.ok)),
+    loading: Boolean(key && read) && !current, retry: () => setAttempt(count => count + 1) };
 }
 
 /** The clicked button's `data-value`; markup needs no handler per row. */

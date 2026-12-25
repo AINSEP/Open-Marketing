@@ -121,3 +121,10 @@ it('allows a retry after a rejected summary read', async () => {
   await screen.findByText('Recording on');
   expect(observability.summary).toHaveBeenCalledTimes(2);
 });
+
+it('reports unavailable timings when the optional port is missing', () => {
+  const { props } = testStudio();
+  render(createElement(ObservabilityPage, { api: { ...props.api, observability: undefined }, runtime: props.runtime }));
+  expect(screen.getByText('Could not load the timings.')).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Diagnostics' }).getAttribute('aria-busy')).toBe('false');
+});
