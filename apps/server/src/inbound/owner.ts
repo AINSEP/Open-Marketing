@@ -386,7 +386,7 @@ async function workspaceLanguage(required: OwnerInput): Promise<HttpResponse> {
 async function usageSharing(required: OwnerInput): Promise<HttpResponse> {
     const { request, services: { usage } } = required;
     const schema = productUsageSettingsSchema;
-    if (!usage) return respond({ outcome: localFailure<never>({ message: 'Usage sharing setting unavailable' }), schema });
+    if (!usage) return respond({ outcome: localFailure<never>({ message: 'Usage setting unavailable' }), schema });
     if (request.method === 'GET') return respond({ outcome: { ok: true, value: usage.settings({}) }, schema });
     const body = await requestBody(required);
     const parsed = body.ok ? parseBoundary({ schema, input: body.value }) : body;

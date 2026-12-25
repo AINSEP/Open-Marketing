@@ -108,7 +108,7 @@ function usageSharingDefinitions({ services }: { services: OwnerServices }) {
     const usage = services.usage;
     if (!usage) return [];
     return [
-        { ...serviceDefinition({ name: 'om_usage_sharing_get', capability: `Show whether anonymous usage of the app is shared.
+        { ...serviceDefinition({ name: 'om_usage_sharing_get', capability: `Show whether anonymous usage of the app is recorded.
 Use when: The user asks whether the app records or sends how they use it.
 Don't use when: You mean visitor tracking on the user's public pages — use om_tracking_readiness instead.
 Arguments: None.
@@ -117,9 +117,9 @@ Side effects: None; read-only.
 Fails when: The setting cannot be read (unavailable)`, policy: 'read', schema: z.strictObject({}),
             outputSchema: productUsageSettingsSchema, invoke: async () => ({ ok: true as const, value: usage.settings({}) }) }),
             search: { keywords: ['anonymous usage', 'product analytics', 'telemetry'],
-                queries: ['Is my usage of this app being shared?', 'Do you send analytics about how I use Open Marketing?'] } },
-        { ...serviceDefinition({ name: 'om_usage_sharing_set', capability: `Turn sharing of anonymous app usage on or off.
-Use when: The user asks to stop or restart sharing how they use the app.
+                queries: ['Is my usage of this app being recorded or shared?', 'Do you send analytics about how I use Open Marketing?'] } },
+        { ...serviceDefinition({ name: 'om_usage_sharing_set', capability: `Turn recording of anonymous app usage on or off.
+Use when: The user asks to stop or restart recording or sharing how they use the app.
 Don't use when: You want to change visitor tracking on public pages — use Tracking setup instead.
 Arguments: enabled false stops it, true allows it.
 Returns: enabled, the saved choice.
@@ -128,7 +128,7 @@ Fails when: The setting cannot be saved (unavailable)`, policy: 'write', sideEff
             schema: productUsageSettingsSchema, outputSchema: productUsageSettingsSchema,
             invoke: async ({ value }) => ({ ok: true as const, value: await usage.setSettings(value) }) }),
             search: { keywords: ['anonymous usage', 'stop analytics', 'opt out'],
-                queries: ['Stop sharing my usage data.', 'Turn anonymous usage sharing back on.'] } },
+                queries: ['Stop recording how I use the app.', 'Turn anonymous usage recording back on.'] } },
     ];
 }
 

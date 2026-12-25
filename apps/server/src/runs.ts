@@ -11,7 +11,7 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import type { MediaLibrary } from '@open-marketing/media-library';
 import { addonZipExtension, chatDocumentMaxBytes, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
-import type { ChatAttachmentRef, AssistantContext, CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
+import type { AssistantRunSurface, ChatAttachmentRef, AssistantContext, CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation } from './conversations.js';
 import { conversationCliSessions, publicAssistantEvent } from './conversation-cli-sessions.js';
@@ -19,6 +19,7 @@ import { localFailure } from './composition/local-auth.js';
 import { readWorkspaceTime, type WorkspaceClock } from './composition/local-calendar.js';
 import { createRunFileReader, runFileResult, type ReadRunAttachmentFile } from './om-tools/run-attachments.js';
 import type { OwnerRunPort } from './ports.js';
+import type { ObservedRun } from './product-usage/capture.js';
 import { assistantEventLimit, runDeadlineMs } from './run-limits.js';
 import { failureCauseClass, redactFailureText } from './failure-detail.js';
 import { chatAttachmentLockKey, type ChatMedia } from './composition/catalog.js';
@@ -35,7 +36,7 @@ export interface RunAi { provider?: string; model?: string; cli?: string }
 type LaunchInput = { runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; ai?: RunAi };
 /** Extends the existing process controller; scope, grants and revocation stay with OM. */
 export interface AssistantRuns {
- start(required: { context: CallContext; prompt: string; typed?: string; attachments?: ChatAttachmentRef[]; conversationId?: string; launch(required: LaunchInput): Promise<Receipt> }): Promise<Receipt>;
+ start(required: { context: CallContext; prompt: string; typed?: string; attachments?: ChatAttachmentRef[]; conversationId?: string; surface?: AssistantRunSurface; launch(required: LaunchInput): Promise<Receipt> }): Promise<Receipt>;
  record(required: { context: CallContext; event: RunEvent }): Promise<Outcome<void>>;
  events(required: { context: CallContext; runId: string; after: number }): ReturnType<OwnerRunPort['events']>;
  context(required: { grant: RunGrantMetadata }): Promise<Outcome<AssistantContext | { mode: 'local-sandbox' }>>;
@@ -44,7 +45,7 @@ export interface AssistantRuns {
 }
 interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'readPublishedAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[]; workspaceClock?: WorkspaceClock;
  /** Told when a turn is accepted and when it settles. It must not throw. */
- observeRun?(required: { status: 'started' | 'completed' | 'cancelled' | 'interrupted' }): void }
+ observeRun?(required: ObservedRun): void }
 type RunRow = AssistantDatabase['om_assistant_runs'];
 type EventInput = { deps: Dependencies; context: CallContext; event: RunEvent };
 
@@ -280,7 +281,7 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
  const accepted = required.attachments?.length ? await withSha256Lock({ key: chatAttachmentLockKey(required.context), criticalSection: accept }) : await accept();
  if (!accepted.ok) return accepted;
  const dispatch = accepted.value;
- required.deps.observeRun?.({ status: 'started' });
+ required.deps.observeRun?.({ runId: dispatch.runId, status: 'started', ...(required.surface ? { surface: required.surface } : {}) });
  const receipt = await required.launch(dispatch);
  void nameAcceptedConversation({ ...required, prompt: required.typed ?? required.prompt, conversationId: dispatch.conversationId }).catch(error => {
   try { required.deps.observer.observe({ operation: 'conversations.name', outcome: 'failed', correlationId: required.context.correlationId,
@@ -509,7 +510,7 @@ async function projectMessage(required: { deps: Dependencies; context: CallConte
  const ref = { conversationId: required.row.conversation_id, messageId: required.row.message_id, runId: required.row.run_id };
  if (required.status !== 'running') {
   await required.deps.ledger.settle({ ...ref, content, events, status: required.status === 'completed' ? 'succeeded' : required.status === 'cancelled' ? 'canceled' : 'failed', endedAt: required.deps.clock.now({}) });
-  required.deps.observeRun?.({ status: required.status });
+  required.deps.observeRun?.({ runId: required.row.run_id, status: required.status });
   return;
  }
  await required.deps.ledger.unlessSettled({ run: ref, write: async () => {

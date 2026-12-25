@@ -31,12 +31,12 @@ afterEach(async () => {
 
 /** A run port with no model: each run stays running for `lasts` milliseconds, then reports `events`. */
 function fakeRuns(required: { lasts: number; events?: RunEvent[]; unreadable?: boolean }) {
-    const started: { runId: string; at: number; prompt: string }[] = [];
+    const started: { runId: string; at: number; prompt: string; automation?: boolean }[] = [];
     const cancelled: string[] = [];
     const port = {
-        async start({ prompt }: { prompt: string }) {
+        async start({ prompt }: { prompt: string }, options?: { automation?: boolean }) {
             const runId = 'run-' + String(started.length + 1);
-            started.push({ runId, at: Date.now(), prompt });
+            started.push({ runId, at: Date.now(), prompt, automation: options?.automation });
             return { ok: true, value: { runId, status: 'pending', conversationId: 'chat-' + runId } };
         },
         async events({ runId, after }: { runId: string; after: number }) {
@@ -226,6 +226,7 @@ it('skips a turn that comes due while the last run is still going', async () => 
     await vi.advanceTimersByTimeAsync(35 * 60_000);
     await routines.stop({});
     expect(runs.started.map(run => new Date(run.at).toISOString().slice(11, 16))).toEqual(['08:10', '08:30']);
+    expect(runs.started.map(run => run.automation)).toEqual([true, true]);
 });
 
 it('lets a scheduled run add a reminder but not another assistant run', async () => {
