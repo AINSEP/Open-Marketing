@@ -806,7 +806,8 @@ describe('owner-selected provider keys', () => {
    const f = await fixture(); const detect = vi.fn<typeof f.native.detectAgents>(async () => [f.detection]); f.native.detectAgents = detect;
    try {
     await f.cli.inventory({ providerEnv: {}, ...asked });
-    expect(detect.mock.calls[0]![1]?.preferredAgentIds).toEqual(sent);
+    const [call] = detect.mock.calls as unknown as [unknown, { preferredAgentIds?: string[] }][];
+    expect(call?.[1].preferredAgentIds).toEqual(sent);
    } finally { await f.close(); }
   }
  });

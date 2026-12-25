@@ -43,12 +43,12 @@ export function spanKey(required: { kind: string; name: string; attributes: Trac
     return { name: name.slice(0, 128), label: label.slice(0, 256) };
 }
 
-const total = (values: readonly number[]): number => values.reduce((sum, value) => sum + value, 0);
+const total = ({ values }: { values: readonly number[] }): number => values.reduce((sum, value) => sum + value, 0);
 
 /** Nearest-rank percentile of an ascending list; `calls` says how many calls each entry stands for. */
 export function percentile(required: { sorted: readonly number[]; rank: number }, optional: { calls?: readonly number[] } = {}): number {
     const calls = optional.calls ?? required.sorted.map(() => 1);
-    const target = Math.max(1, Math.ceil(required.rank / 100 * total(calls)));
+    const target = Math.max(1, Math.ceil(required.rank / 100 * total({ values: calls })));
     let seen = 0;
     const index = calls.findIndex(count => (seen += count) >= target);
     return required.sorted[index] ?? 0;
@@ -62,11 +62,11 @@ function group({ key, samples }: { key: { name: string; label: string }; samples
     const ascending = [...timed].sort((left, right) => left.durationMs - right.durationMs);
     const sorted = ascending.map(sample => sample.durationMs);
     const calls = ascending.map(sample => sample.calls);
-    const at = (rank: number): number => percentile({ sorted, rank }, { calls });
+    const at = ({ rank }: { rank: number }): number => percentile({ sorted, rank }, { calls });
     const slowest = [...timed].sort((left, right) => right.durationMs - left.durationMs).slice(0, 5);
-    return { ...key, count: total(samples.map(sample => sample.calls)),
-        failures: total(samples.filter(sample => sample.failed).map(sample => sample.calls)),
-        p50Ms: at(50), p90Ms: at(90), p95Ms: at(95), p99Ms: at(99),
+    return { ...key, count: total({ values: samples.map(sample => sample.calls) }),
+        failures: total({ values: samples.filter(sample => sample.failed).map(sample => sample.calls) }),
+        p50Ms: at({ rank: 50 }), p90Ms: at({ rank: 90 }), p95Ms: at({ rank: 95 }), p99Ms: at({ rank: 99 }),
         slowest: slowest.map(({ traceId, startedAt, durationMs, failed }) => ({ traceId, startedAt, durationMs, failed })) };
 }
 
