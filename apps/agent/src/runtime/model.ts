@@ -473,10 +473,11 @@ function providerCause({ state }: { state: ModelRun }): { detail?: string } {
  * @returns Existing runtime port plus disposal; typed rejection for invalid or full admission.
  * @complexity <=32 bounded event lists; polling scans one run, disposal aborts all owned work.
  */
-export function createModelRuntime(required: ModelDependencies): JiniRuntimePort & { dispose(required: Record<string, never>): Promise<void> } {
+export function createModelRuntime(required: ModelDependencies): JiniRuntimePort & { hasRun(required: { runId: string }): boolean; dispose(required: Record<string, never>): Promise<void> } {
     const runs = new Map<string, ModelRun>();
     let disposed = false;
     return {
+        hasRun: ({ runId }) => runs.has(runId),
         async startRun(input) {
             const parsed = parseBoundary({ schema: startRunSchema, input });
             if (!parsed.ok) return parsed;

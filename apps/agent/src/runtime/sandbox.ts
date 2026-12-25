@@ -93,10 +93,11 @@ async function recordFailure(required: { state: SandboxRun; ids: IdPort; client:
  * @example const runtime = createSandboxRuntime({ clock, ids, contextClient });
  * @complexity O(32*128) maximum retained space; subscriptions scan one capped event list.
  */
-export function createSandboxRuntime(required: { clock: ClockPort; ids: IdPort; contextClient: SandboxContextClient }, options: { observer?: ObserverPort } = {}): JiniRuntimePort & { dispose(required: Record<string, never>): Promise<void> } {
+export function createSandboxRuntime(required: { clock: ClockPort; ids: IdPort; contextClient: SandboxContextClient }, options: { observer?: ObserverPort } = {}): JiniRuntimePort & { hasRun(required: { runId: string }): boolean; dispose(required: Record<string, never>): Promise<void> } {
     const runs = new Map<string, SandboxRun>();
     let disposed = false;
     return {
+        hasRun: ({ runId }) => runs.has(runId),
         async startRun(run) {
             const parsed = parseBoundary({ schema: startRunSchema, input: run });
             if (!parsed.ok) return parsed;

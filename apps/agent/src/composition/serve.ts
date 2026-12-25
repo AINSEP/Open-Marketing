@@ -133,20 +133,20 @@ async function main(): Promise<void> {
         providerEnvSource,
         prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }) });
     const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, adapters: providerTurnAdapters, cli, externalDriver });
-    const runtimes = new Map<string, typeof sandbox | typeof model>();
+    const runtimeFor = (input: { runId: string }) => model.hasRun(input) ? model : sandbox;
     const runtime = {
         async startRun(run: StartRunRequest) {
             const selected = run.grant.capabilities.some(capability => capability === 'model' || capability === 'cli') ? model : sandbox;
-            const started = await selected.startRun(run);
-            if (started.ok) runtimes.set(run.runId, selected);
-            return started;
+            const other = selected === model ? sandbox : model;
+            if (other.hasRun(run)) return { ok: false as const, error: { code: 'conflict' as const, message: 'Run already exists', retryable: false } };
+            return selected.startRun(run);
         },
-        cancelRun(input: Parameters<typeof sandbox.cancelRun>[0]) { return (runtimes.get(input.runId) ?? sandbox).cancelRun(input); },
-        events(input: Parameters<typeof sandbox.events>[0]) { return (runtimes.get(input.runId) ?? sandbox).events(input); },
+        cancelRun(input: Parameters<typeof sandbox.cancelRun>[0]) { return runtimeFor(input).cancelRun(input); },
+        events(input: Parameters<typeof sandbox.events>[0]) { return runtimeFor(input).events(input); },
         async dispose(_input: Record<string, never>) { try { await Promise.all([sandbox.dispose({}), model.dispose({})]); }
             finally {
                 try { await executors.closeLiveChats({ shutdown: true }); }
-                finally { await native.dispose({}); runtimes.clear(); }
+                finally { await native.dispose({}); }
             } },
     };
     const listener = createAgentHttpListener({ createServer, token: config.value.OM_AGENT_CONTROL_TOKEN });
