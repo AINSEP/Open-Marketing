@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { scratch } from '../e2e/environment.mjs';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const { jobs } = parse(readFileSync(join(repo, '.github/workflows/e2e.yml'), 'utf8'));
@@ -28,6 +29,22 @@ it.each([
   const result = runInstall({ command: step.run, failures });
   expect(result.status, result.stderr).toBe(status);
   expect(result.calls).toEqual(Array.from({ length: attempts }, () => installCommand));
+});
+
+it.each(['OM_E2E_CHROMIUM', 'PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'])(
+  'passes an existing browser from %s to the isolated fixture',
+  async key => {
+    const isolated = await scratch({ host: { [key]: process.execPath } });
+    try {
+      expect(isolated.env.OM_E2E_CHROMIUM).toBe(process.execPath);
+    } finally { await isolated.remove(); }
+  },
+);
+
+it('rejects a relative browser override before starting the fixture', async () => {
+  const attempt = scratch({ host: { OM_E2E_CHROMIUM: './browser' } }).then(isolated => isolated.remove());
+  await expect(attempt)
+    .rejects.toThrow('Chromium override must be an absolute executable path');
 });
 
 function chromiumStep({ job }) {
