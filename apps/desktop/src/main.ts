@@ -257,6 +257,14 @@ function recordUncleanRuns(): void {
  app.on("quit", release);
 }
 
+/** False when the local server cannot start. The failure is shown unless the app is already quitting. */
+async function localPortReady(): Promise<boolean> {
+ const available = await checkLocalPort();
+ if (quitting || finished) return false;
+ if (!available.ok) showError(available.error);
+ return available.ok;
+}
+
 /** Resolve configured paths/environment after Electron readiness; no inherited server env. */
 async function start(): Promise<void> {
  await app.whenReady();
@@ -319,11 +327,7 @@ async function start(): Promise<void> {
   chromeVersion: process.versions.chrome,
  } });
  if (!composed.ok) { showError(composed.error); return; }
- if (env.OM_MODE !== "remote") {
-  const available = await checkLocalPort();
-  if (quitting || finished) return;
-  if (!available.ok) { showError(available.error); return; }
- }
+ if (env.OM_MODE !== "remote" && !await localPortReady()) return;
  if (quitting || finished) return;
  desktop = composed.value;
  const starting = announceStarting({ systemLocale: app.getLocale() }, { createWindow: createStartingWindow,
