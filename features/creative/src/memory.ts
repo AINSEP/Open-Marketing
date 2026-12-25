@@ -140,7 +140,7 @@ export function createMemoryCreativeJob(required: { repo?: CreativeRepoPort; rej
       if (input.operationId !== input.intent.request.operationId || input.argumentsDigest !== input.intent.request.argumentsDigest) return failure({ code: "conflict", message: "Outbox identity does not bind intent" });
       const existing = await required.repo.get({ context: input.context, generationId: input.intent.generationId });
       if (existing.ok) return duplicateJob({ previous: existing.value, next: input.intent, context: input.context });
-      if (existing.error.code !== "unavailable") return existing;
+      if (existing.error.reason !== "not_found") return existing;
       const saved = await required.repo.save({ context: input.context, status: input.intent, expectedRevision: -1 });
       if (!saved.ok) return concurrentJob({ repo: required.repo, context: input.context, intent: input.intent, outcome: saved });
       const key = scopedKey({ context: input.context, id: input.operationId });

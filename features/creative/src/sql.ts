@@ -57,7 +57,7 @@ async function saveSql(required: { session: CreativeSqlSession; context: CallCon
   return success({ value: status });
 }
 async function insertSql(required: { session: CreativeSqlSession; context: CallContext; status: GenerationStatus; expectedRevision?: number; existing: Outcome<GenerationStatus> }): Promise<Outcome<GenerationStatus>> {
-  if (!required.existing.ok && required.existing.error.code !== "unavailable") return required.existing;
+  if (!required.existing.ok && required.existing.error.reason !== "not_found") return required.existing;
   if (required.expectedRevision !== undefined && required.expectedRevision !== -1) return failure({ code: "conflict", message: "Generation does not exist at expected revision" });
   const status = { ...required.status, revision: 0 };
   const inserted = await required.session.query({ text: "INSERT INTO creative_generation_request (owner_id, workspace_id, generation_id, revision, status_json) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (owner_id, workspace_id, generation_id) DO NOTHING", values: [...scopeParameters(required), status.generationId, status.revision, JSON.stringify(status)] });
