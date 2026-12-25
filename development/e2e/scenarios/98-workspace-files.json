@@ -9,9 +9,9 @@
     {"do": "prompt", "text": "Remember that the sample launch is on January 10 and read it back.", "reply": "The sample launch is on January 10."},
     {"do": "prompt", "text": "Import this image into Media: \"{{localImage}}\".", "reply": "I imported the fixture image into Media."},
     {"do": "prompt", "text": "Import this video into Media: \"{{localVideo}}\".", "reply": "I imported the fixture video into Media."},
-    {"do": "api", "path": "/api/media?status=active", "expect": {"items": [{"id": "{{result.media_import_file.assetId}}", "contentType": "video/mp4"}]}},
     {"do": "click", "target": {"role": "link", "name": "Media"}},
-    {"do": "visible", "target": {"role": "button", "name": "View \"fixture-local-image\" larger"}}
+    {"do": "visible", "target": {"role": "button", "name": "View \"fixture-local-image\" larger"}},
+    {"do": "visible", "target": {"role": "heading", "name": "fixture-local-video"}}
   ],
   "modelTurns": [
     {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_memory_save", "input": {"name": "Sample launch", "fact": "Launch on January 10."}}}]},

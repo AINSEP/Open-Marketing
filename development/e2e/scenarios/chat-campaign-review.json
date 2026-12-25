@@ -9,11 +9,12 @@
     {"do": "prompt", "text": "Create a paused campaign named Spring fixture and open it.", "reply": "I opened the paused Spring fixture campaign.",
       "decisions": [{"choice": "allow", "card": {"arguments": {"tool": "om_campaign_save_local"}}}]},
     {"do": "visible", "target": {"text": "Spring fixture", "within": "[data-selected-campaign=\"true\"]"}},
+    {"do": "saveSelection", "target": {"css": "[data-selected-campaign=\"true\"]"}, "save": "selection"},
     {"do": "click", "target": {"role": "button", "name": "Edit campaign"}},
     {"do": "fill", "target": {"role": "textbox", "name": "Campaign name"}, "value": "Spring fixture revised"},
     {"do": "click", "target": {"role": "button", "name": "Save changes"}},
     {"do": "visible", "target": {"text": "Spring fixture revised", "within": "[data-selected-campaign=\"true\"]"}},
-    {"do": "api", "path": "/api/campaigns", "expect": {"items": [{"id": "{{result.om_campaign_save_local.campaignId}}", "title": "Spring fixture revised", "status": "paused"}]}},
+    {"do": "api", "path": "/api/campaigns", "expect": {"items": [{"id": "{{selection.campaignId}}", "title": "Spring fixture revised", "status": "paused"}]}},
     {"do": "prompt", "text": "Review a post with the new campaign name. Do not publish.", "reply": "The review was canceled.",
       "decisions": [{"choice": "cancel", "card": {"classification": "write", "arguments": {"tool": "om_post_guard", "input": {
         "origin": "https://social.example", "destination": "Fixture feed", "observedAccount": {"handle": "fixture", "label": "Fixture"},
