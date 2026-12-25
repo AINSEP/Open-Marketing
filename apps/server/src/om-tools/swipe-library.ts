@@ -1,3 +1,4 @@
+import { checkedDigest } from './dispatch-operation.js';
 import { swipeAddInput, swipeEntryLimit, swipeRemoveInput, swipeSearchInput } from '@open-marketing/workspaces';
 import type { SwipeLibrary } from '../composition/swipe-library.js';
 import { serviceDefinition } from './service-definition.js';
@@ -33,12 +34,13 @@ Fails when: The entry no longer exists or the owner does not approve.`,
             async prepareReview({ context, value, signal }) {
                 const result = await library.get({ context, id: value.id, signal });
                 if (!result.ok) return result;
-                return { ok: true, value: { reviewTitle: 'Remove', reviewFacts: [
+                return { ok: true, value: { entryDigest: checkedDigest({ value: result.value }), reviewTitle: 'Remove', reviewFacts: [
                     { label: 'Name', value: result.value.title },
                     { label: 'Source', value: new URL(result.value.sourceLink).hostname },
                 ] } };
             },
-            invoke: ({ context, value, signal }) => library.remove({ context, id: value.id, signal }) }),
+            invoke: ({ context, value, signal, reviewedArguments }) => library.remove({ context, id: value.id, signal,
+                entryDigest: reviewedArguments?.entryDigest }) }),
             search: { keywords: ['delete swipe entry', 'remove inspiration note'],
                 queries: ['Remove this entry from the swipe library.'] } },
     ];

@@ -1,3 +1,4 @@
+import { digestArguments } from '@open-marketing/safety';
 import type { OwnerSettingsAccess } from '@jini-ai/core/settings';
 import { createSqliteOwnerSettings } from '@jini-ai/core/settings/sqlite';
 import { idSchema, type CallContext, type ObserverPort, type Outcome, type UnitOfWork } from '@open-marketing/contracts';
@@ -52,11 +53,15 @@ export function createSwipeLibrary({ store, unit, observer }: { store: OwnerSett
                 return entry ? { ok: true, value: entry } : missingSwipeEntry();
             } });
         },
-        remove(input: Request & { id: string }) {
+        remove(input: Request & { id: string; entryDigest: unknown }) {
             return transact<{ id: string; deleted: true }>({ ...input, work: ({ entries, save }) => {
-                const rest = entries.filter(item => item.id !== input.id);
-                if (rest.length === entries.length) return missingSwipeEntry();
-                save({ entries: rest });
+                const entry = entries.find(item => item.id === input.id);
+                if (!entry) return missingSwipeEntry();
+                const digest = digestArguments({ arguments: entry });
+                if (!digest.ok) return digest;
+                if (digest.value !== input.entryDigest)
+                    return localFailure<never>({ code: 'conflict', message: 'Entry changed since review' });
+                save({ entries: entries.filter(item => item !== entry) });
                 return { ok: true, value: { id: input.id, deleted: true } };
             } });
         },

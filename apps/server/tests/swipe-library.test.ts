@@ -105,3 +105,26 @@ it('serializes adds at the entry limit and rejects oversized snapshots', async (
         expect(value({ result: await f.swipeLibrary.search({ context: second, value: {} }) }).items).toHaveLength(1);
     } finally { await f.close(); }
 });
+
+it('keeps a replacement with the same ID when an older removal is approved', async () => {
+    const f = fixture();
+    try {
+        const id = 'reused';
+        const add = { context: agent, operationId: id, value: input };
+        value({ result: await f.swipeLibrary.add(add) });
+        const operationId = 'old-review';
+        value({ result: await f.call({ name: 'om_swipe_remove', input: { id }, operationId }) });
+        const card = value({ result: await f.tools.card({ context: owner, operationId }) })!;
+        const entryDigest = (card.arguments as Record<string, unknown>).entryDigest;
+        value({ result: await f.swipeLibrary.remove({ context: owner, id, entryDigest }) });
+        const replacement = { ...input, note: 'Updated note' };
+        value({ result: await f.swipeLibrary.add({ ...add, value: replacement }) });
+        value({ result: await f.tools.answer({ context: owner, approver, response: {
+            cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',
+        } }) });
+        await expect.poll(() => f.tools.operation({ context: owner, operationId })).toMatchObject({
+            value: { error: { code: 'conflict' } },
+        });
+        expect(await f.swipeLibrary.get({ context: owner, id })).toMatchObject({ ok: true, value: replacement });
+    } finally { await f.close(); }
+});
