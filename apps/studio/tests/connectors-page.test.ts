@@ -34,7 +34,8 @@ afterEach(cleanup);
 
 function applyConnectorStyles() {
   const style = document.createElement('style');
-  style.textContent = readFileSync(new FileUrl('../src/pages/addons/connectors.css', import.meta.url), 'utf8');
+  style.textContent = ['connectors.css', 'connector-close.css'].map(file =>
+    readFileSync(new FileUrl('../src/pages/addons/' + file, import.meta.url), 'utf8')).join('\n');
   document.head.append(style);
   return style;
 }

@@ -3,6 +3,7 @@ import { useT } from '@jini-ai/ui';
 import { Dialog, Switch } from '@jini-ai/ui-kit/react';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { useWorkspaceConnectors } from './workspace-connectors.hooks.js';
+import '../connector-close.css';
 
 const connectorKit = { Dialog, Switch };
 

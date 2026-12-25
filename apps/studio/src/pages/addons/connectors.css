@@ -146,25 +146,3 @@
   border-radius: var(--jini-radius-md);
   color: var(--jini-panel-text);
 }
-
-/* Jini supplies the labelled button and owns modal dismissal and focus restoration. */
-.jini-connectors-dialog button.jini-dialog-close {
-  position: relative;
-  aspect-ratio: 1;
-  padding: 0;
-  font-size: 0;
-}
-
-.jini-connectors-dialog button.jini-dialog-close::before,
-.jini-connectors-dialog button.jini-dialog-close::after {
-  position: absolute;
-  inset: 50% auto auto 50%;
-  inline-size: 1rem;
-  border-block-start: 2px solid currentColor;
-  content: "";
-  transform: translate(-50%, -50%) rotate(45deg);
-}
-
-.jini-connectors-dialog button.jini-dialog-close::after {
-  transform: translate(-50%, -50%) rotate(-45deg);
-}
