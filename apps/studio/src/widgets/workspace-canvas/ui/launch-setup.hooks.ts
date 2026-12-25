@@ -7,6 +7,10 @@ import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js'
 export type LaunchSetupProps = { api: StudioApiPort; runtime: StudioRuntime };
 type Targets = z.infer<typeof setupCheckTargetsSchema>;
 type Report = z.infer<typeof setupCheckOutputSchema>;
+
+export function setupTargetKey({ pluginId, connectionId, accountId }: Targets['items'][number]): string {
+  return JSON.stringify([pluginId, connectionId, accountId]);
+}
 export type SetupCheck = Report['checks'][number];
 
 export function useSetupPanel(_input: Record<string, never>) {
@@ -17,7 +21,7 @@ export function useSetupPanel(_input: Record<string, never>) {
 export function useLaunchSetup(host: LaunchSetupProps) {
   const operation = useAddonOperation(host);
   const [targets, setTargets] = useState<Targets>({ items: [], hasMore: false });
-  const [selection, setSelection] = useState('0');
+  const [selection, setSelection] = useState('');
   const [pageId, setPageId] = useState('');
   const [report, setReport] = useState<Report>();
   const [status, setStatus] = useState('Loading launch setup…');
@@ -28,20 +32,22 @@ export function useLaunchSetup(host: LaunchSetupProps) {
     let active = true;
     setReport(undefined);
     setTargets({ items: [], hasMore: false });
-    setSelection('0');
+    setSelection('');
     setPageId('');
     setStatus('Loading launch setup…');
     void run.current({ name: 'om_campaign_setup_check', input: {}, schema: setupCheckTargetsSchema }).then(result => {
       if (!active) return;
       if (!result.ok) { setStatus('Could not load launch setup.'); return; }
       setTargets(result.value);
+      const first = result.value.items[0];
+      setSelection(first ? setupTargetKey(first) : '');
       setStatus(result.value.items.length ? '' : 'No linked ad accounts with setup checks on this page.');
     });
     return () => { active = false; };
   }, [host.api, host.runtime]);
 
   async function check() {
-    const target = targets.items[Number(selection)];
+    const target = targets.items.find(item => setupTargetKey(item) === selection);
     if (!target || operation.waiting) return;
     const { pluginId, connectionId, accountId } = target;
     setReport(undefined);

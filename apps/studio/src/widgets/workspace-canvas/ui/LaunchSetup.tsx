@@ -1,7 +1,7 @@
 import { useT } from '@jini-ai/ui';
 import { Button, TextField } from '@jini-ai/ui-kit/react';
 import type { LaunchSetupProps, SetupCheck } from './launch-setup.hooks.js';
-import { useLaunchSetup, useSetupPanel } from './launch-setup.hooks.js';
+import { setupTargetKey, useLaunchSetup, useSetupPanel } from './launch-setup.hooks.js';
 
 export function LaunchSetup(props: LaunchSetupProps) {
   const t = useT();
@@ -31,8 +31,9 @@ function SetupChecklist(props: LaunchSetupProps) {
   </div>;
 }
 
-function renderTarget(target: ReturnType<typeof useLaunchSetup>['targets'][number], index: number) {
-  return <option key={JSON.stringify([target.pluginId, target.connectionId, target.accountId])} value={String(index)}>
+function renderTarget(target: ReturnType<typeof useLaunchSetup>['targets'][number]) {
+  const key = setupTargetKey(target);
+  return <option key={key} value={key}>
     {target.label} · {target.accountId}
   </option>;
 }
