@@ -2,6 +2,7 @@
  * Vendor-neutral: overlay hints name the no-submit price flag, the job id/status paths and the media
  * credit. One exact spend card carries the quote; the approved call submits once, polls, then saves to Media.
  */
+import { setTimeout as waitFor } from 'node:timers/promises';
 import { z } from 'zod';
 import { isLoopbackHostname } from '@jini-ai/core/net';
 import { type CallContext, type ClockPort, type GenerationCostQuote, type IdPort, type ObserverPort, type Outcome } from '@open-marketing/contracts';
@@ -65,11 +66,9 @@ export function createFederationGenerationHost(required: { safetyRepo: SafetyRep
   return { safety, ledger, clock: required.clock, media: required.media, wait: optional?.wait ?? delay };
 }
 
-function delay(required: { ms: number; signal?: AbortSignal }): Promise<void> {
-  return new Promise(resolve => {
-    const timer = setTimeout(resolve, required.ms);
-    required.signal?.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
-  });
+async function delay({ ms, signal }: { ms: number; signal?: AbortSignal }): Promise<void> {
+  try { await waitFor(ms, undefined, { signal }); }
+  catch (error) { if (!signal?.aborted) throw error; }
 }
 
 function ledgerResolver(required: { ledger: GenerationLedger; clock: ClockPort }): VerifiedEffectResolverPort {
