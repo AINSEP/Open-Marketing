@@ -3,12 +3,20 @@
 export interface Clock {
     now(required: Record<string, never>): number;
 }
-/** Reject invalid epoch values. @complexity O(1) time/space.  */
-export function assertEpochMilliseconds({ value }: {
-    value: number;
-}): void {
+/** An invalid time or delta supplied to the clock. */
+export class ClockRangeError extends RangeError {
+    readonly code = 'invalid_input';
+
+    constructor({ message }: { message: string }) {
+        super(message);
+        this.name = 'ClockRangeError';
+    }
+}
+
+/** Reject invalid epoch values. @complexity O(1) time/space. */
+export function assertEpochMilliseconds({ value }: { value: number }): void {
     if (!Number.isSafeInteger(value) || value < 0)
-        throw new RangeError("Time must be nonnegative safe integer epoch milliseconds");
+        throw new ClockRangeError({ message: 'Time must be nonnegative safe integer epoch milliseconds' });
 }
 /** Controllable clock for deterministic tests; set may rewind explicitly. */
 export interface FakeClock extends Clock {
@@ -38,9 +46,11 @@ export function createFakeClock({ initial }: {
         advance({ milliseconds }: {
             milliseconds: number;
         }): void {
-            assertEpochMilliseconds({ value: milliseconds });
+            if (!Number.isSafeInteger(milliseconds) || milliseconds < 0)
+                throw new ClockRangeError({ message: 'Clock advance requires a nonnegative safe integer millisecond delta' });
             const next = current + milliseconds;
-            assertEpochMilliseconds({ value: next });
+            if (!Number.isSafeInteger(next))
+                throw new ClockRangeError({ message: 'Clock advance would exceed the maximum safe epoch milliseconds' });
             current = next;
         },
     });
