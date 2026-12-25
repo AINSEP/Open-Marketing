@@ -1,7 +1,8 @@
 /** Deterministic local fixture runtime. No model, tool, database or vendor execution. */
-import type { ClockPort, IdPort, ObserverPort, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
-import { parseBoundary, startRunSchema } from '@open-marketing/contracts';
+import type { AppError, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
+import { failureCause, parseBoundary, startRunSchema } from '@open-marketing/contracts';
 import type { JiniRuntimePort } from '../ports.js';
+import { redactCliDetail } from './cli-failure.js';
 
 /** Only two grant-scoped OM callbacks; tests replace these with a controllable in-memory double. */
 export interface SandboxContextClient {
@@ -43,47 +44,59 @@ async function emit(required: { state: SandboxRun; kind: RunEvent['kind']; paylo
     return required.client.publish({ run: state.request, event, signal: state.controller.signal });
 }
 
-/** Two bounded callback stages; cancellation/expiry suppresses all later success events. */
-async function performRun(required: { state: SandboxRun; clock: ClockPort; ids: IdPort; client: SandboxContextClient }): Promise<void> {
-    const { state } = required;
-    const started = await emit({ ...required, kind: 'started', payload: {} });
-    if (!started.ok) throw new Error('Callback unavailable');
-    const context = await required.client.load({ run: state.request, signal: state.controller.signal });
-    if (state.terminal) return;
-    if (!context.ok || !admitted({ run: state.request, clock: required.clock })) throw new Error('Context unavailable');
-    const message = await emit({ ...required, kind: 'delta', payload: { text: 'Sandbox response: OM agent subprocess is connected. No model or business action was executed.' } });
-    if (state.terminal) return;
-    if (!message.ok || !admitted({ run: state.request, clock: required.clock })) throw new Error('Callback unavailable');
-    // Polling can recover the locally retained end even if its publication acknowledgement is lost.
-    state.terminal = true;
-    await emit({ ...required, kind: 'ended', payload: {} });
+interface SandboxExecution {
+    state: SandboxRun; clock: ClockPort; ids: IdPort; client: SandboxContextClient;
+    observer?: ObserverPort;
 }
 
-/** A callback failure before the run ends leaves one local error for control polling. */
-async function execute(required: { state: SandboxRun; clock: ClockPort; ids: IdPort; client: SandboxContextClient; observer?: ObserverPort }): Promise<void> {
+/** Cancellation and expiry suppress later success events. */
+async function performRun(required: SandboxExecution): Promise<Outcome<void>> {
     const { state } = required;
-    try { await performRun(required);
-    } catch (cause) {
-        reportCause({ ...required, cause });
+    const started = await emit({ ...required, kind: 'started', payload: {} });
+    if (!started.ok) return started;
+    const context = await required.client.load({ run: state.request, signal: state.controller.signal });
+    if (state.terminal) return { ok: true, value: undefined };
+    if (!context.ok) return context;
+    if (!admitted({ run: state.request, clock: required.clock })) return failure({ code: 'expired', message: 'Sandbox grant expired while loading context' });
+    const message = await emit({ ...required, kind: 'delta', payload: { text: 'Sandbox response: OM agent subprocess is connected. No model or business action was executed.' } });
+    if (state.terminal || !message.ok) return message;
+    if (!admitted({ run: state.request, clock: required.clock })) return failure({ code: 'expired', message: 'Sandbox grant expired while publishing the response' });
+    // Polling can recover the locally retained end even if its publication acknowledgement is lost.
+    state.terminal = true;
+    return emit({ ...required, kind: 'ended', payload: {} });
+}
+
+async function execute(required: SandboxExecution): Promise<void> {
+    const { state } = required;
+    try {
+        const result = await performRun(required);
+        if (!result.ok) {
+            reportFailure({ ...required, error: result.error });
+            await recordFailure(required);
+        }
+    } catch (error) {
+        reportFailure({ ...required, error: { code: 'unavailable', message: 'Sandbox callback threw ' + failureCause({ error }) } });
         await recordFailure(required);
     } finally { state.terminal = true; state.settled = true; }
 }
 
-/** Only this file's fixed reasons and error class names are logged, never a foreign message. */
-function reportCause(required: { state: SandboxRun; cause: unknown; observer?: ObserverPort }): void {
-    const { cause, state: { request } } = required;
-    const known = cause instanceof Error && ['Callback unavailable', 'Context unavailable'].includes(cause.message);
-    const outcome = cause instanceof Error ? known ? cause.message : cause.name : 'non_error';
-    try { required.observer?.observe({ operation: 'agent.sandbox.run', outcome, runId: request.runId,
-        correlationId: request.context.correlationId, traceId: request.context.traceId }); }
+function reportFailure(required: SandboxExecution & { error: Pick<AppError, 'code' | 'message'> }): void {
+    const { error, state: { request } } = required;
+    const message = redactCliDetail({ text: error.message, exactSecrets: [request.runBearer, request.frontendBindToken] });
+    try { required.observer?.observe({ operation: 'agent.sandbox.run', outcome: error.code, vendorMessage: message,
+        runId: request.runId, correlationId: request.context.correlationId, traceId: request.context.traceId }); }
     catch { /* Diagnostics cannot change how the run ends. */ }
 }
 
-/** Retain an error for polling even when its callback publication fails. */
-async function recordFailure(required: { state: SandboxRun; ids: IdPort; client: SandboxContextClient }): Promise<void> {
+/** Retain the fixed wire error for polling and log a failed publication separately. */
+async function recordFailure(required: SandboxExecution): Promise<void> {
     if (required.state.terminal) return;
-    try { await emit({ ...required, kind: 'error', payload: { code: 'unavailable' } }); }
-    catch { /* The retained error remains observable through authenticated control polling. */ }
+    try {
+        const result = await emit({ ...required, kind: 'error', payload: { code: 'unavailable' } });
+        if (!result.ok) reportFailure({ ...required, error: result.error });
+    } catch (error) {
+        reportFailure({ ...required, error: { code: 'unavailable', message: 'Sandbox error publication threw ' + failureCause({ error }) } });
+    }
 }
 
 /** Inert, instance-owned fixture runtime with 32 retained runs and <=128 events/run.
@@ -110,7 +123,7 @@ export function createSandboxRuntime(required: { clock: ClockPort; ids: IdPort; 
             }
             const state: SandboxRun = { request: structuredClone({ ...run, prompt: '[sandbox prompt omitted]' }), events: [], controller: new AbortController(), terminal: false, settled: false };
             runs.set(run.runId, state);
-            state.work = execute({ state, clock: required.clock, ids: required.ids, client: required.contextClient, observer: options.observer });
+            state.work = execute({ state, clock: required.clock, ids: required.ids, client: required.contextClient, ...options });
             return { ok: true, value: { runId: run.runId, status: 'pending' } };
         },
         async cancelRun(input) {

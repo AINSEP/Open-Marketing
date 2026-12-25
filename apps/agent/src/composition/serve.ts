@@ -16,6 +16,7 @@ import { readLoginShellEnvironment } from '@jini-ai/platform/child-environment';
 import { installOwnedJsonAgent, startMcpHttpToolServer } from '@jini-ai/mcp';
 import { createExternalDriverTurn } from './external-driver.js';
 import { createCliExecutors, createCliRuntime } from '../runtime/cli.js';
+import { redactCliDetail } from '../runtime/cli-failure.js';
 import { prepareCliBridge } from '../runtime/cli-bridge.js';
 import { createCliStdioRegistration } from '../runtime/cli-stdio-registration.js';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
@@ -68,7 +69,10 @@ function createContextClient(required: { config: Configuration; fetch: typeof fe
             });
             const result = await readCallbackResponse({ response, schema: input.schema, maxResponseBytes: 16384, envelope: 'outcome' });
             outcome = result.ok ? 'ok' : result.error.code;
-            return result;
+            if (result.ok) return result;
+            const message = redactCliDetail({ text: result.error.message, exactSecrets: [authorization.slice(7),
+                required.config.OM_AGENT_GRANT_KEY, required.config.OM_AGENT_CONTROL_TOKEN] });
+            return { ok: false, error: { ...result.error, message: message ?? '' } };
         } catch (error) {
             cause = failureCause({ error });
             return { ok: false, error: { code: 'unavailable', message: 'Sandbox server callback unavailable', retryable: false } };
