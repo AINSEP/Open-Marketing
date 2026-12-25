@@ -13,18 +13,25 @@ function useRead<T>(required: { runtime: StudioRuntime; key: string; read: Read<
   const [attempt, setAttempt] = useState(0);
   // The read's identity includes its port and arguments, so renders alone never restart it.
   const request = useMemo(() => ({ runtime, key, read, attempt }), [runtime, key, read, attempt]);
-  const [state, setState] = useState<{ request: typeof request; result: Outcome<T> }>();
+  const [state, setState] = useState<{ request: typeof request; result?: Outcome<T> }>();
   useEffect(() => {
     if (!request.key || !request.read) return;
     const active = request.runtime.abort();
-    void request.read({ signal: active.signal }).then(result => {
+    const load = async () => {
+      let result: Outcome<T> | undefined;
+      try {
+        result = await request.read!({ signal: active.signal });
+      } catch {
+        // A rejected transport uses the same retry UI as a failed outcome.
+      }
       if (!active.signal.aborted) setState({ request, result });
-    });
+    };
+    void load();
     return () => active.abort();
   }, [request]);
   const current = state?.request === request;
   const sameRead = state?.request.read === read && state?.request.runtime === runtime && state?.request.key === key;
-  return { value: sameRead && state?.result.ok ? state.result.value : undefined, failed: current && !state.result.ok,
+  return { value: sameRead && state?.result?.ok ? state.result.value : undefined, failed: current && !state?.result?.ok,
     loading: Boolean(key) && !current, retry: () => setAttempt(count => count + 1) };
 }
 

@@ -108,3 +108,16 @@ it('reloads the same window when the observability port changes', async () => {
   await screen.findByText('Records kept 8');
   expect(next).toHaveBeenCalledOnce();
 });
+
+it('allows a retry after a rejected summary read', async () => {
+  const { props } = testStudio();
+  const observability = {
+    summary: vi.fn(async () => ({ ok: true as const, value: summary() })).mockRejectedValueOnce(new Error('offline')),
+    trace: async () => ({ ok: true as const, value: { traceId, truncated: false, spans: [] } }),
+  };
+  render(createElement(ObservabilityPage, { api: { ...props.api, observability }, runtime: props.runtime }));
+  await screen.findByText('Could not load the timings.');
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await screen.findByText('Recording on');
+  expect(observability.summary).toHaveBeenCalledTimes(2);
+});
