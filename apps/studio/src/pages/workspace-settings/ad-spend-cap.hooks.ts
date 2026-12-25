@@ -57,6 +57,7 @@ export function useAdSpendCap(host: SettingsHost) {
   const [attempt, setAttempt] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [message, setMessage] = useState('');
+  const generation = useRef(0);
   const run = useRef(operation.run);
   run.current = operation.run;
 
@@ -71,12 +72,12 @@ export function useAdSpendCap(host: SettingsHost) {
     setDraft(undefined);
     setLoadFailed(false);
     setMessage('');
-    void run.current({ name: 'om_ad_spend_cap_get', input: {}, schema: readReply }).then(result => {
+    void run.current({ name: 'om_ad_spend_cap_get', input: {}, schema: readReply }).catch(() => undefined).then(result => {
       if (!active) return;
-      if (result.ok) show(result.value);
+      if (result?.ok) show(result.value);
       else setLoadFailed(true);
     });
-    return () => { active = false; };
+    return () => { active = false; generation.current++; };
   }, [host.api, host.runtime, attempt]);
 
   const input = draft && capInput({ draft, revision: current?.revision ?? 0 });
@@ -85,8 +86,10 @@ export function useAdSpendCap(host: SettingsHost) {
   async function save() {
     if (!canSave || !input) return;
     setMessage('');
-    const result = await operation.run({ name: 'om_ad_spend_cap_set', input, schema: writeReply });
-    if (result.ok) { show({ cap: result.value }); setMessage('Ad spend caps saved.'); return; }
+    const started = generation.current;
+    const result = await operation.run({ name: 'om_ad_spend_cap_set', input, schema: writeReply }).catch(() => undefined);
+    if (started !== generation.current) return;
+    if (result?.ok) { show({ cap: result.value }); setMessage('Ad spend caps saved.'); return; }
     setMessage('Could not confirm the ad spend caps. Reload before trying again.');
   }
 
