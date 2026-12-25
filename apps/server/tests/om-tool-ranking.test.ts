@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ import type { CallContext } from '@open-marketing/contracts';
 import { expect, it } from 'vitest';
 import { bootServer } from '../src/composition/index.js';
 import { bindOmCommandSurface, type SurfaceCommand } from '../src/composition/om-command-surface.js';
-import { createNodeBootIo } from '../src/composition/serve.js';
+import { bundledCalendar, bundledOffice, bundledScheduler, createNodeBootIo } from '../src/composition/serve.js';
 
 import { readRunAttachmentToolName } from '../src/om-tools/run-attachments.js';
 
@@ -128,6 +128,21 @@ async function declaredExampleMisses({ surface, commands }: { surface: Surface; 
     return misses;
 }
 
+async function expectPlaybookTools({ names, projectRoot }: { names: ReadonlySet<string>; projectRoot: string }) {
+    const root = join(projectRoot, 'content/agent-plugins/om-playbook/skills/om-playbook/references');
+    const files = (await readdir(root, { recursive: true })).filter(file => file.endsWith('.json') && file !== 'index.json').sort();
+    for (const file of files) {
+        const reference = JSON.parse(await readFile(join(root, file), 'utf8')) as {
+            tools: string[]; status?: string; summary?: string; explanation?: string; approval?: string;
+        };
+        const prose = [reference.summary, reference.explanation, reference.approval].join(' ');
+        const mentioned = prose.match(/\b(?:om|addons|integrations|media|assistant)_[a-z0-9_]*[a-z0-9]\b/gu) ?? [];
+        const tools = [...new Set([...reference.tools, ...mentioned])];
+        expect.soft(tools.filter(tool => !names.has(tool)), file).toEqual([]);
+        if (reference.status === 'planned' || reference.status === 'placeholder') expect.soft(tools, file).toEqual([]);
+    }
+}
+
 /** Jini seals plugin snapshot directories. Make their contents removable before cleanup. */
 async function removeSealedRoot({ root }: { root: string }) {
     const entries = await readdir(root, { recursive: true, withFileTypes: true });
@@ -136,21 +151,42 @@ async function removeSealedRoot({ root }: { root: string }) {
     await rm(root, { recursive: true, force: true });
 }
 
-it('ranks the intended built-in commands in the top three of the boot catalog', async () => {
+type CatalogCheck = (input: { commands: readonly SurfaceCommand[]; names: ReadonlySet<string>; projectRoot: string }) => Promise<void>;
+async function withBootCatalog({ check, includeShipped }: { check: CatalogCheck; includeShipped?: boolean }) {
     const root = await mkdtemp(join(tmpdir(), 'om-command-ranking-'));
     const studioRoot = join(root, 'studio');
     const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
     await mkdir(studioRoot);
     await writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Ranking test</title>');
     const native = createNodeBootIo({ projectRoot, studioRoot, ready() {} });
+    const shipped = includeShipped ? {
+        calendar: await bundledCalendar({ projectRoot }), office: await bundledOffice({ projectRoot }),
+        routines: await bundledScheduler({ projectRoot }),
+    } : {};
     let commands: readonly SurfaceCommand[] = [];
+    let names: ReadonlySet<string> = new Set();
     const running = await bootServer({
-        io: { ...native, async catalogEvidence(evidence) { commands = evidence.commands; } },
+        io: { ...native, ...shipped, async catalogEvidence(evidence) {
+            commands = evidence.commands;
+            names = new Set(evidence.rows.map(row => row.name));
+        } },
         env: { OM_STATE_ROOT: join(root, 'state') },
         clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} },
     });
     try {
         if (!running.ok) throw new Error(running.error.message);
+        await check({ commands, names, projectRoot });
+    } finally {
+        if (running.ok) await running.value.stop({});
+        await removeSealedRoot({ root });
+    }
+}
+
+it('references only composed commands and keeps planned actions out of the playbook', () =>
+    withBootCatalog({ check: expectPlaybookTools, includeShipped: true }), 120000);
+
+it('ranks the intended built-in commands in the top three of the boot catalog', () =>
+    withBootCatalog({ async check({ commands }) {
         expect(commands.some(({ id }) => id.startsWith('vendor_'))).toBe(true);
         expect(commands.map(({ id }) => id)).toEqual(expect.arrayContaining(queries.map(([, id]) => id)));
         const surface = bindOmCommandSurface({
@@ -160,11 +196,7 @@ it('ranks the intended built-in commands in the top three of the boot catalog', 
         await expectIntendedInTopThree({ surface });
         expect.soft(commandsWithoutQueries({ commands })).toEqual([]);
         expect.soft(await declaredExampleMisses({ surface, commands })).toEqual([]);
-    } finally {
-        if (running.ok) await running.value.stop({});
-        await removeSealedRoot({ root });
-    }
-}, 120000);
+    } }), 120000);
 
 it('prefers the first-party tool for the same action before applying the search limit', async () => {
     const input = { type: 'object', properties: {} };

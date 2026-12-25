@@ -35,7 +35,7 @@ export interface CliTurnRunner {
 }
 export type ExternalDriverTurn = Pick<Parameters<CliTurnRunner['run']>[0], 'tools' | 'signal' | 'executeTool' | 'onText'>
  & { runId: string; system?: string; prompt: string };
-interface ModelDependencies { externalDriver?: (turn: ExternalDriverTurn) => Promise<void>; clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
+interface ModelDependencies { localHome?: string; externalDriver?: (turn: ExternalDriverTurn) => Promise<void>; clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
 
 function failure<T>(required: { code: AppError['code'] }): Outcome<T> {
     return { ok: false, error: { code: required.code, message: 'Model run unavailable', retryable: false } };
@@ -235,7 +235,7 @@ async function performTurn(required: { state: ModelRun; deps: ModelDependencies 
     if (!discovery.ok || !active(required)) throw new Error('Model discovery unavailable');
     const tools = toolDescriptorSchema.array().max(100).parse(discovery.value);
     state.tools = tools;
-    state.replyFilter = createReplyFilter({ tools: tools.map(tool => tool.name) });
+    state.replyFilter = createReplyFilter({ tools: tools.map(tool => tool.name), localHome: deps.localHome });
     state.replyLimit = createReplyLimit({ locale: parsed.value.locale });
     const turn = { ...required, context: parsed.value, documents };
     const cliSession = parsed.value.settings.mode === 'cli' ? await performCliTurn(turn) : await performModelTurn(turn);

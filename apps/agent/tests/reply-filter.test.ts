@@ -15,3 +15,11 @@ it('keeps website addresses that look like folders', () => {
  const report = 'Top pages: /home/pricing had 40 visits, /users/list had 12 and /root/about had 3.';
  expect(filter.push({ text: report }) + filter.flush()).toBe(report);
 });
+
+it('drops paths beneath the host home without hiding site routes', () => {
+ const localHome = '/home/fixture';
+ const filter = createReplyFilter({ tools: [], localHome });
+ const chunks = ['Created /ho', 'me/fixture/report.pdf. See /home/pricing.'];
+ const result = chunks.map(text => filter.push({ text })).join('') + filter.flush();
+ expect(result).toBe('Created  See /home/pricing.');
+});
