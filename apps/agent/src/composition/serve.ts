@@ -182,6 +182,7 @@ async function main(): Promise<void> {
             process.exitCode = 1;
         });
     }
+    process.on('SIGTERM', stop); process.on('SIGINT', stop);
     const started = await app.start({});
     if (!started.ok) { stop(); await stopping; process.exitCode = 1; return; }
     if (stopping) { await stopping; return; }
