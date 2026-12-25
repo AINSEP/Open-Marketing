@@ -26,12 +26,15 @@ export function createFakeClock({ initial }: {
     initial: number;
 }): FakeClock {
     assertEpochMilliseconds({ value: initial });
-    let current = initial;
+    let current = initial === 0 ? 0 : initial;
     return Object.freeze({
         now: () => current,
         set({ value }: {
             value: number;
-        }): void { assertEpochMilliseconds({ value: value }); current = value; },
+        }): void {
+            assertEpochMilliseconds({ value: value });
+            current = value === 0 ? 0 : value;
+        },
         advance({ milliseconds }: {
             milliseconds: number;
         }): void {

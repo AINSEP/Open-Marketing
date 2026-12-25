@@ -10,6 +10,15 @@ describe("Clock", () => {
         expect(clock.now({})).toBe(0);
         expect(other.now({})).toBe(10);
     });
+    it("returns canonical zero for signed-zero timestamps", () => {
+        const clock = createFakeClock({ initial: -0 });
+        expect(clock.now({})).toBe(0);
+        clock.set({ value: 10 });
+        clock.set({ value: -0 });
+        expect(clock.now({})).toBe(0);
+        clock.advance({ milliseconds: 0 });
+        expect(clock.now({})).toBe(0);
+    });
     it.each([-1, NaN, Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1])("rejects invalid time %s without mutation", (value: number) => {
         expect(() => createFakeClock({ initial: value })).toThrow(RangeError);
         const clock = createFakeClock({ initial: 10 });
