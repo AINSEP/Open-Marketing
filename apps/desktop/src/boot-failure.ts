@@ -18,7 +18,7 @@ export interface BootFailurePorts {
  createWindow(required: { width: number; height: number; title: string }): BootFailureWindow;
  openLogFolder(): void;
  quit(): void;
- log(required: Pick<AppError, "code" | "message">): void;
+ log(required: { message: string }): void;
 }
 
 const escapeHtml = ({ text }: { text: string }) => text.replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
