@@ -14,6 +14,6 @@ Studio batches recording during idle time and retains at most 500 queued spans, 
 
 ## Redact before storage and export
 
-Use structured fields with bounded values. Before local storage, mask known secrets and sensitive patterns in error messages and stacks. The export adapter currently limits error detail to the error type and strips the remote host from outbound call records. Keep this filtering at the sink boundary so new instrumentation uses it automatically. See [error redaction](../apps/server/src/observability/error-text.ts).
+Use structured fields with bounded values. Before local storage, mask known secrets and sensitive patterns in error messages and stacks. The provider records the error type on the error event. The export adapter also sends the masked message and stack as numbered attributes on a separate error span, with up to 24 parts of 256 characters per field. It strips the remote host from outbound call records. Keep this filtering at the sink boundary so new instrumentation uses it automatically. See [error redaction](../apps/server/src/observability/error-text.ts).
 
 Set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT` to enable remote export. The adapter also reads `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_SERVICE_NAME`. Without an endpoint, observability stays local. An exporter setup failure leaves the server running, and shutdown closes the reader and disposes both sinks. See [the OpenTelemetry adapter](../apps/server/src/composition/otel-trace.ts).
