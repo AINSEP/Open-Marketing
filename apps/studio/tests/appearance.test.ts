@@ -174,6 +174,22 @@ it.each(["light", "dark"] as const)("Modern keeps every %s accent AA on buttons,
   }
 });
 
+it.each(["light", "dark"] as const)("Modern keeps %s text and control boundaries readable", scheme => {
+  const theme = cssTokens({ file: "modernist", selector: `:root[data-admin-theme="modernist"][data-color-scheme="${scheme}"]` });
+  const palette = `--jini-theme-${scheme}-`;
+  const canvas = theme[palette + "bg"]!;
+  const panel = theme["--jini-panel-bg"]!.replace("var(--jini-bg)", canvas);
+  const control = theme["--jini-control-bg"]!.replace("var(--jini-bg)", canvas);
+  for (const background of [canvas, panel, theme[palette + "surface"]!, control]) {
+    for (const role of ["text", "muted"]) {
+      expect(contrast({ foreground: theme[palette + role]!, background }), role).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+  for (const background of new Set([canvas, panel, control])) {
+    expect(contrast({ foreground: theme["--jini-control-border"]!, background }), background).toBeGreaterThanOrEqual(3);
+  }
+});
+
 it.each(['graphite', 'daybreak'] as const)('ships %s with AA text in both schemes', id => {
   expect(THEMES.some(theme => String(theme.id) === id)).toBe(true);
   for (const scheme of ['light', 'dark'] as const) {

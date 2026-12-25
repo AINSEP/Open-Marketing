@@ -67,6 +67,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('deviceValue'), key: z.enum(['om.chat-display.v1', 'om.appearance.v1']), value: text }),
   z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.enum(['e2e-video.mp4', 'alternate-image', 'invalid-pdf', 'damaged-pdf', 'oversized-pdf', 'receipt-pdf']).optional() }),
   z.object({ do: z.literal('fixtureLocalImage') }),
+  z.object({ do: z.literal('fixtureLocalVideo') }),
   z.object({ do: z.literal('fixtureUpload'), save: text, name: text.optional(), alternate: z.boolean().optional(), fixture: z.literal('form-pdf').optional() }),
   z.object({ do: z.literal('api'), path: text, body: z.json().optional(), expect: z.json().optional(), save: text.optional() }),
   z.object({ do: z.literal('backgroundPrompt'), text, save: text }),
@@ -222,6 +223,12 @@ export async function perform({ ctx, step: raw }) {
       const path = join(ctx.state, 'fixture-local-image.png');
       await writeFile(path, png, { mode: 0o600 });
       ctx.values.localImage = path;
+      return;
+    }
+    case 'fixtureLocalVideo': {
+      const path = join(ctx.state, 'fixture-local-video.mp4');
+      await writeFile(path, await readFile(new URL('./fixtures/e2e-video.mp4', import.meta.url)), { mode: 0o600 });
+      ctx.values.localVideo = path;
       return;
     }
     case 'fixtureUpload': ctx.values[step.save] = await ctx.api({ path: '/api/attachments?name=' + encodeURIComponent(step.name ?? 'e2e-draft.png'), body: fixtureBytes({ step }) }); return;

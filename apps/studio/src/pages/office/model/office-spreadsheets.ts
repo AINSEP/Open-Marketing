@@ -3,7 +3,7 @@ import { boundedJsonSchema } from '@open-marketing/contracts';
 import type { SheetDocument, SheetEdit, SheetPatch } from '@jini-ai/office/spreadsheets';
 import type { mountSheetGrid } from '@jini-ai/office/spreadsheets/univer';
 import {
-    downloadOfficeFile, failure, importOfficePage, lastingSignal, officeAction, officeField, officeImport, officeLibraryPicker, listOfficeFiles,
+    downloadOfficeFile, failure, importOfficePage, lastingSignal, officeAction, officeImport, officeLibraryPicker, listOfficeFiles,
     openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool, type PieceAdapter, type PieceConnection, type PieceScope,
 } from './office-piece.js';
 import { sheetCharts } from './office-sheet-charts.js';
@@ -128,13 +128,15 @@ function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime'
     };
 }
 
-/** The row controls of the spreadsheet list. Creating stays in the toolbar above it. */
+/** The file commands provided to the shared office list. */
 function listActions(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal'>) {
     const run = ({ name, row, title }: { name: 'om_sheet_rename' | 'om_sheet_duplicate' | 'om_sheet_trash' | 'om_sheet_restore'; row: unknown; title?: string }) =>
         runOfficeTool({ ...connection, name, input: { ...listRow.parse(row), title } });
     // Jini's list passes the row, a new name when renaming, and then its own signal.
     const rowOnly = z.function({ input: z.tuple([z.unknown()], z.unknown()) });
     return {
+        create: z.function({ input: z.tuple([z.string()], z.unknown()) })
+            .implementAsync(async title => runOfficeTool({ ...connection, name: 'om_sheet_create', input: { title } })),
         rename: z.function({ input: z.tuple([z.unknown(), z.string()], z.unknown()) })
             .implementAsync(async (row, title) => run({ name: 'om_sheet_rename', row, title })),
         duplicate: rowOnly.implementAsync(async row => run({ name: 'om_sheet_duplicate', row })),
@@ -201,11 +203,10 @@ async function spreadsheetControls({ scope, connection }: { scope: PieceScope; c
         toolbar.append(officeAction({ root, label: t('All spreadsheets'), run: () => openOfficeRecord({ piece: 'spreadsheet' }) }));
         return toolbar;
     }
-    const title = officeField({ root, name: 'title', label: t('Spreadsheet title') }, { maxLength: 120 });
     const library = await officeLibraryPicker({ root, label: t('Spreadsheet from Library'), connection, kind: 'sheet' });
     const status = root.ownerDocument.createElement('p');
     status.setAttribute('role', 'status');
-    const open = ({ name, input }: { name: 'om_sheet_create' | 'om_sheet_import'; input: unknown }) => {
+    const open = ({ name, input }: { name: 'om_sheet_import'; input: unknown }) => {
         status.textContent = '';
         void runOfficeTool({ ...connection, signal, name, input }).then(value => {
             if (!signal.aborted) openOfficeRecord({ piece: 'spreadsheet', ref: record.parse(value).id });
@@ -213,9 +214,6 @@ async function spreadsheetControls({ scope, connection }: { scope: PieceScope; c
     };
     const importing = officeImport({ root, source: library, label: t('Open from Library'), run: () =>
         open({ name: 'om_sheet_import', input: { reference: library.select.value } }) });
-    const create = officeAction({ root, label: t('New spreadsheet'), run: () =>
-        open({ name: 'om_sheet_create', input: { title: title.input.value } }) });
-    create.className = 'primary-button';
-    toolbar.append(title.wrapper, create, ...importing, status);
+    toolbar.append(...importing, status);
     return toolbar;
 }

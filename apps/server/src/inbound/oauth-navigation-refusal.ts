@@ -12,5 +12,5 @@ export function oauthNavigationRefusal({ request, origin }: { request: HttpReque
     return { status: 403, contentType: 'text/html; charset=utf-8', headers: {
         'content-security-policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
-    }, body: '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Open Marketing</title><main><h1>Almost done</h1><p>For your safety, Open Marketing needs one more click to finish connecting this account.</p><p><a href="">Finish connecting</a></p></main>' };
+    }, body: '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Finish connecting</title><main><h1>Finish signing in</h1><p>The sign-in provider sent you back to this workspace. Select Finish connecting to confirm the return from this workspace.</p><p><a href="">Finish connecting</a></p></main>' };
 }

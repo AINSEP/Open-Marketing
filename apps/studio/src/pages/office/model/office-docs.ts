@@ -6,6 +6,7 @@ import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.j
 
 const listenerSchema = z.function({ input: [z.unknown()] });
 const id = z.object({ id: z.string() });
+const listCreate = z.object({ title: z.string() });
 const listChange = z.object({ id: z.string(), revision: z.number(), title: z.string().optional(), trashed: z.boolean().optional() });
 const documentSnapshot = z.object({ title: z.string(), revision: z.number() }).passthrough();
 const openDocument = z.function({ input: [z.string(), z.string(), z.object({ ref: z.string().optional() }).optional()] })
@@ -37,8 +38,7 @@ export async function connectDocs(connection: PieceConnection) {
             const ref = scope.route.params?.ref;
             const page = createDocsPage({
                 docs: { ...tools.docPort, edit },
-                // The toolbar above the list already creates.
-                tools: ['doc_rename', 'doc_duplicate', 'doc_trash'],
+                tools: ['doc_create', 'doc_rename', 'doc_duplicate', 'doc_trash'],
                 subscribe,
                 loadEditor: async () => {
                     await import('@jini-ai/office/docs/styles.css');
@@ -66,8 +66,9 @@ export async function connectDocs(connection: PieceConnection) {
 /** The list rows name the change. Jini sends no title for a copy, so the copy is named after the original. */
 async function listAction({ connection, name, input }: { connection: PieceConnection; name: string; input: unknown }) {
     if (name === 'doc_list') return listOfficeFiles({ connection, name: 'doc.list', query: input });
-    const { id, revision, title, trashed } = listChange.parse(input);
     const tools = docsTools(connection);
+    if (name === 'doc_create') return tools.run({ name: 'create', input: listCreate.parse(input) });
+    const { id, revision, title, trashed } = listChange.parse(input);
     if (name === 'doc_rename') return tools.run({ name: 'rename', input: { id, revision, title } });
     if (name === 'doc_duplicate') {
         const original = documentSnapshot.parse(await tools.open({ ref: id }));
@@ -145,9 +146,7 @@ async function documentControls({ scope, tools, connection, changed }: {
     } else {
         const source = await officeLibraryPicker({ root, label: t('Word file from Library'), connection, kind: 'word' });
         const importing = officeImport({ root, source, label: t('Import Word file'), run: submit({ name: 'import_files', input: () => ({ reference: source.select.value }) }) });
-        const create = officeAction({ root, label: t('New document'), run: submit({ name: 'create', input: () => ({ title: title.input.value }) }) });
-        create.className = 'primary-button';
-        toolbar.append(title.wrapper, create, ...importing);
+        toolbar.append(...importing);
     }
     toolbar.append(status);
     return toolbar;
