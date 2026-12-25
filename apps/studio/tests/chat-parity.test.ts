@@ -1288,6 +1288,33 @@ it('keeps reported token counts and leaves unreported ones absent', () => {
  expect(events[1]).toEqual({ kind: 'ext', name: 'om.usage-tokens', data: { count: 12 } });
 });
 
+it.each([false, true])('uses the saved stop-on-close preference while a reply is running (%s)', async stopOnClose => {
+  const host = serverUsageFixture({ usage: { kind: 'usage' }, cancelled: false });
+  const snapshot = status();
+  snapshot.settings.chatBehavior = { stopOnClose, alwaysOn: false, compactHistory: false };
+  host.props.api.settings = async () => ({ ok: true, value: snapshot });
+  const cancel = vi.fn(async ({ runId }: { runId: string }) => ({ ok: true as const, value: { runId, status: 'cancelled' as const } }));
+  host.props.api.cancel = cancel;
+  try {
+    await host.props.session.refresh();
+    const user = userEvent.setup();
+    const props = { ...host.props, sample: false, available: true, open: true, toggle() {} };
+    const view = render(createElement(OMChatPane, props));
+    openChatSettings();
+    await user.click(screen.getByRole('tab', { name: 'Agent behavior' }));
+    expect((screen.getByRole('switch', { name: 'Stop the AI when I close the chat' }) as HTMLInputElement).checked).toBe(stopOnClose);
+    expect((screen.getByRole('switch', { name: 'Always on' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('switch', { name: 'Compact chat history' }) as HTMLInputElement).checked).toBe(false);
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Report progress');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Server reply');
+    view.rerender(createElement(OMChatPane, { ...props, open: false }));
+    expect(cancel).toHaveBeenCalledTimes(stopOnClose ? 1 : 0);
+    if (stopOnClose) expect(cancel).toHaveBeenCalledWith(expect.objectContaining({ runId: 'server-run', reason: 'owner' }));
+  } finally { host.completion.resolve(); host.dispose(); }
+});
+
 it('keeps two pending operations distinct across redelivery and a fresh chat session', async () => {
   const host = testStudio(), reloaded = testStudio();
   const secondReady = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
@@ -1304,7 +1331,7 @@ it('keeps two pending operations distinct across redelivery and a fresh chat ses
   reloaded.props.api.approve = submit;
   host.props.api.settings = async () => ({ ok: true, value: status() });
   host.props.api.start = async () => ({ ok: true, value: { runId, conversationId, status: 'pending', expiresAt: 61000 } });
-  host.props.api.events = async function* () {
+  host.props.api.events = async function* (): ReturnType<typeof host.props.api.events> {
     const identity = { protocolVersion: 1 as const, runId, correlationId: 'correlation', traceId: 'trace' };
     yield { ok: true, value: { ...identity, eventId: 'first', sequence: 1, kind: 'tool_requested', payload: { type: 'confirmation', card: first } } };
     await secondReady.promise;

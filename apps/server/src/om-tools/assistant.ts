@@ -11,11 +11,11 @@ const conversationCursor = conversationCursorSchema.optional().describe('Continu
 
 export function assistantReadDefinitions({ services }: { services: OwnerServices }) {
     return [
-        { ...serviceDefinition({ name: 'om_assistant_settings_get', capability: `Show the selected assistant model and available runtimes.
+        { ...serviceDefinition({ name: 'om_assistant_settings_get', capability: `Show the selected assistant model, runtimes and saved chat behavior.
 Use when: You need to check which assistant is configured or see which runtimes are installed.
 Don't use when: You want to change the saved model — use om_assistant_settings_set instead.
 Arguments: Pass refresh: true to detect installed runtimes again.
-Returns: An object with settings, ready and status, and available choices when present.
+Returns: Saved settings and runtime choices. If omitted, stop-on-close defaults off and Always on, history compaction and multiple agents default on. Owner CLI permissions still apply.
 Side effects: None; read-only.
 Fails when: The assistant settings store or settings service cannot be read (unavailable)`, schema: z.strictObject({ refresh: z.boolean().optional().describe('Rediscover installed runtimes before returning settings.') }), policy: 'read', ownerRoute: 'assistantSettings', outputSchema: routes.assistantSettings.schema,
             invoke: async ({ context, value }) => services.conversations?.settings({ context, ...value }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
@@ -75,12 +75,12 @@ function launchEvidence({ outcome, runId, owner }: { outcome: Outcome<z.infer<ty
 }
 
 export function ownerSettingsDefinition(required: { services: OwnerServices }): OmToolDefinition {
-    return { ...serviceDefinition({ name: 'om_assistant_settings_set', capability: `Save the assistant model or runtime for the workspace.
-Use when: You have chosen a specific model or CLI runtime for later chats.
+    return { ...serviceDefinition({ name: 'om_assistant_settings_set', capability: `Save assistant selection and chat behavior for the workspace.
+Use when: The owner asks to change the assistant selection or a chat behavior preference.
 Don't use when: You are still checking which options exist — use om_assistant_settings_get instead.
-Arguments: Choose supported identifiers from om_assistant_settings_get. Pass ifUnset for first-time setup only.
+Arguments: Read om_assistant_settings_get first. Supply the selection and only the chatBehavior preferences to change. Omit owner-only CLI permission fields unless using the owner settings route. Pass ifUnset for first-time setup only.
 Returns: Saved settings, ready and status. Reload settings if the runtime or model inventory was omitted.
-Side effects: Updates the workspace selection and applicable CLI preferences. Existing chat history is retained.
+Side effects: Updates saved preferences. History compaction runs at the next server start. Subagent preferences are subject to the existing owner CLI permissions.
 Fails when: The selection is invalid (invalid_input) or a non-owner attempts to change restricted CLI permissions (forbidden)`,
         schema: assistantSettingsSchema.safeExtend({ ifUnset: z.boolean().optional().describe('Save only if the workspace has no previous selection.') }),
         policy: 'write', sideEffects: 'local-preference', ownerRoute: 'setAssistantSettings',

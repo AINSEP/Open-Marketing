@@ -1218,6 +1218,7 @@
   "Status: {status}": "Status: {status}",
   "Steps": "Schritte",
   "Still starting… Checking saved chat for your message.": "Start läuft noch … Deine Nachricht wird im gespeicherten Chat gesucht.",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "Alle Browser-Aktionen stoppen",
   "Stop request": "Stopp-Anfrage",
   "Stop run": "Lauf anhalten",

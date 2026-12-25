@@ -1217,6 +1217,7 @@
   "Status: {status}": "Állapot: {status}",
   "Steps": "Lépések",
   "Still starting… Checking saved chat for your message.": "Az indítás még tart… Keressük az üzeneted a mentett csevegésben.",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "Minden böngészőművelet leállítása",
   "Stop request": "Leállítási kérés",
   "Stop run": "Futás leállítása",

@@ -1215,6 +1215,7 @@
   "Status: {status}": "Status: {status}",
   "Steps": "Langkah",
   "Still starting… Checking saved chat for your message.": "Masih memulai… Memeriksa pesan Anda di obrolan tersimpan.",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "Hentikan semua tindakan peramban",
   "Stop request": "Permintaan penghentian",
   "Stop run": "Hentikan proses",

@@ -145,6 +145,7 @@ export function createConversations(required: Dependencies): Conversations {
   async function writeSettings(input: { context: CallContext; discovery: AgentPluginDiscovery; settings: AssistantSettings; stored?: Record<string, string[] | null>; patch?: Record<string, string[] | null>; ifUnset?: boolean; fallback: AssistantSettings }): Promise<void> {
    // Runtime switches and older clients omit permission preferences. Merge explicit changes atomically.
    const onConflict = input.ifUnset ? 'DO NOTHING' : `DO UPDATE SET settings_json=json_patch(excluded.settings_json,json_object(
+    'chatBehavior',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.chatBehavior','{}'),coalesce(excluded.settings_json -> '$.chatBehavior','{}')),'{}')),
     'fullCliAccess',json(coalesce(excluded.settings_json -> '$.fullCliAccess',om_assistant_settings.settings_json -> '$.fullCliAccess','null')),
     'cliCapabilities',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliCapabilities','{}'),coalesce(excluded.settings_json -> '$.cliCapabilities','{}')),'{}')),
     'nativeBrowserExtensions',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.nativeBrowserExtensions','{}'),coalesce(excluded.settings_json -> '$.nativeBrowserExtensions','{}')),'{}')),
@@ -279,6 +280,12 @@ async function readStoredSettings(required: { context: CallContext; db: Campaign
  const parsed = parseBoundary({ schema: assistantSettingsSchema, input: value === undefined ? defaults : JSON.parse(String(value)) });
  return parsed.ok ? { ok: true, value: { exists: value !== undefined, settings: parsed.value } } : parsed;
 }
+/** Load the saved setting at startup without discovering CLI runtimes or checking integrations. */
+export async function compactChatHistoryOnStartup(required: Parameters<typeof readStoredSettings>[0]): Promise<Outcome<boolean>> {
+ const settings = await readStoredSettings(required);
+ return settings.ok ? { ok: true, value: settings.value.settings.chatBehavior?.compactHistory !== false } : settings;
+}
+
 function canChangeCliPermissions(required: { principal: CallContext['principal']; settings: AssistantSettings }): boolean {
  if (required.principal.kind === 'owner') return true;
  const { fullCliAccess, cliCapabilities, cliProviderKeys } = required.settings;

@@ -1213,6 +1213,7 @@
   "Status: {status}": "状态：{status}",
   "Steps": "步骤",
   "Still starting… Checking saved chat for your message.": "仍在启动… 正在已保存的聊天中查找你的消息。",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "停止所有浏览器操作",
   "Stop request": "停止请求",
   "Stop run": "停止运行",

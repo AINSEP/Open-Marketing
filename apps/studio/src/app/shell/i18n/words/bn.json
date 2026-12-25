@@ -1222,6 +1222,7 @@
   "Status: {status}": "অবস্থা: {status}",
   "Steps": "ধাপ",
   "Still starting… Checking saved chat for your message.": "এখনও শুরু হচ্ছে… সংরক্ষিত চ্যাটে আপনার বার্তাটি খোঁজা হচ্ছে।",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "ব্রাউজারের সব কাজ থামান",
   "Stop request": "থামানোর অনুরোধ",
   "Stop run": "কাজ থামান",

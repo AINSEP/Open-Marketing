@@ -1219,6 +1219,7 @@
   "Status: {status}": "Статус: {status}",
   "Steps": "Кроки",
   "Still starting… Checking saved chat for your message.": "Запуск триває… Шукаємо повідомлення в збереженому чаті.",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "Зупинити всі дії в браузері",
   "Stop request": "Запит на зупинку",
   "Stop run": "Зупинити виконання",

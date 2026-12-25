@@ -20,21 +20,41 @@ import { assistantSettingsStatusSchema, boundedJsonSchema, modelProviderSchema }
 import { readCliRuntimes, selectedCli, selectedProviderEnv } from '../src/cli-runtimes.js';
 import type { CliInventory, AssistantSettings } from '@open-marketing/contracts';
 import { emptyUsage } from '../src/model-protocols.js';
-import { createConversations, nameConversation } from '../src/conversations.js';
+import { compactChatHistoryOnStartup, createConversations, nameConversation } from '../src/conversations.js';
 import { writeOwnerLanguage } from '../src/owner-language.js';
 import type { createAssistantRuns } from '../src/runs.js';
 import { assistantRunUsage } from '../src/product-usage/capture.js';
 import { runDeadlineMs } from '../src/run-limits.js';
-import { bindServerDatabase } from '../src/composition/database.js';
 import { bindModelCredentials, bootServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
-import { assistantReadDefinitions } from '../src/om-tools/assistant.js';
+import { assistantReadDefinitions, ownerSettingsDefinition } from '../src/om-tools/assistant.js';
 import { handleOwnerRequest, type OwnerServices } from '../src/inbound/owner.js';
 import type { ModelUpstream } from '../src/inbound/model.js';
 
 const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace' };
+
+it('merges chat behavior across assistant and older settings writes', async () => {
+ const f = await fixture({});
+ const agent: CallContext = { ...context, runId: 'fixture', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'fixture' } };
+ const services = { conversations: f.conversations } as OwnerServices;
+ const change = ownerSettingsDefinition({ services });
+ const get = assistantReadDefinitions({ services }).find(tool => tool.name === 'om_assistant_settings_get')!;
+ try {
+  const defaults = value({ result: await f.conversations.settings({ context }) }).settings;
+  expect(value({ result: await compactChatHistoryOnStartup({ context, db: f.sql }) })).toBe(true);
+  value({ result: await change.invoke({ context: agent, input: { ...defaults, chatBehavior: { alwaysOn: false, stopOnClose: true } } }) });
+  value({ result: await change.invoke({ context: agent, input: { ...defaults, chatBehavior: { compactHistory: false, multipleAgents: false } } }) });
+  value({ result: await f.conversations.setSettings({ context, settings: defaults }) });
+  expect(value({ result: await get.invoke({ context: agent, input: {} }) })).toMatchObject({
+   settings: { chatBehavior: { alwaysOn: false, stopOnClose: true, compactHistory: false, multipleAgents: false } },
+  });
+  expect(value({ result: await compactChatHistoryOnStartup({ context, db: f.sql }) })).toBe(false);
+  expect(await change.invoke({ context: agent, input: { ...defaults, cliCapabilities: { subagents: true } } }))
+   .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+ } finally { f.close(); }
+});
 
 it('reports a lost inventory response as retryable by Rescan without claiming discovery is running', async () => {
  const calls: (boolean | undefined)[] = [];

@@ -25,6 +25,7 @@ import type { ChatDisplay } from '../../shared/ui/chat-display.js';
 import { navigationText, skipUnavailableSettings, statusNotice, useDockDialogs, useDockFab, useRefreshAfterKeys, useWatchControls } from './dock-chrome.hooks.js';
 import type { InstalledAddons } from '../../shared/api/installed-addons.hooks.js';
 import { useDockAddons } from './dock-addons.hooks.js';
+import { useDockBehavior } from './dock-behavior.hooks.js';
 import { useDockReplyPreferences } from './dock-reply.hooks.js';
 import { useOMChatHistory } from './dock-history.hooks.js';
 import { savedMessages, useDockRegistry, type StudioChatBinding } from './dock-transcript.hooks.js';
@@ -43,6 +44,7 @@ export interface OMChatPaneModel {
   readonly composerCapabilities: ComposerCapabilityProjection;
   readonly refreshAddons: () => void;
   readonly reply: ReturnType<typeof useDockReplyPreferences>;
+  readonly behavior: ReturnType<typeof useDockBehavior>;
   readonly chooseAnother: () => void;
   readonly panelRef: RefObject<HTMLElement | null>;
   readonly fab: ReturnType<typeof useDockFab>;
@@ -202,12 +204,16 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       const panel = panelRef.current;
       if (panel && !panel.contains(panel.ownerDocument.activeElement)) panel.focus();
     }
-    if (wasOpen.current && !required.open) fab.ref.current?.focus();
+    if (wasOpen.current && !required.open) {
+      if (required.session.getSnapshot().settings?.settings.chatBehavior?.stopOnClose === true) draft.handle.current?.stopRun();
+      fab.ref.current?.focus();
+    }
     wasOpen.current = required.open;
-  }, [required.open]);
+  }, [required.open, required.session, draft.handle, fab.ref]);
   const running = ['starting', 'running', 'cancelling'].includes(state.status);
   const busy = state.settingsPending || running;
   const runtime = useOMChatRuntime({ ...required, state, busy: running, resolveName });
+  const behavior = useDockBehavior({ session: required.session, state, canDelegate: runtime.subagents, sample: required.sample });
   useLayoutEffect(() => { sendGate.current = { blocked: !runtime.ready && !runtime.checking, notice: runtime.notice }; }, [runtime.ready, runtime.checking, runtime.notice]);
   const history = useOMChatHistory({ state, session: required.session, busy, open: required.open, loading: required.available && !required.sample });
   const keyDown = (event: KeyboardEvent<HTMLElement>): void => {
@@ -243,7 +249,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   } satisfies ChatPaneProps;
-  return { hasOpened: opened, binding, voice: draft.voice, folderLimit, keys, keysCapture, state, busy, pane, runtime, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
+  return { hasOpened: opened, behavior, binding, voice: draft.voice, folderLimit, keys, keysCapture, state, busy, pane, runtime, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
     chooseAnother: () => panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click(),
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : previewError,
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: localizeChatRunNotice({ message: statusNotice({ state }), t }), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };

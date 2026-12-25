@@ -88,9 +88,11 @@ type ProviderSelection = { provider: AssistantProvider; model: string; effort?: 
 type RuntimeSelection = ProviderSelection
   | { provider?: never; model?: never; effort: string }
   | { provider?: never; model?: never; cliPermissions: Pick<AssistantSettings, 'fullCliAccess' | 'cliCapabilities'> }
+  | { provider?: never; model?: never; chatBehavior: NonNullable<AssistantSettings['chatBehavior']> }
   | { provider?: never; model?: never; nativeBrowserExtension: { runtimeId: string; enabled: boolean } };
 export function runtimeSelectionSettings({ status, selection }: { status: AssistantSettingsStatus; selection: RuntimeSelection }): AssistantSettings | null {
   const current = status.settings;
+  if ('chatBehavior' in selection) return { ...current, chatBehavior: selection.chatBehavior };
   if ('cliPermissions' in selection) return { ...current, ...selection.cliPermissions };
   if ('nativeBrowserExtension' in selection) {
     const { runtimeId, enabled } = selection.nativeBrowserExtension;
@@ -598,7 +600,8 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (disposed) return false;
     const { previous, settings } = input;
     settingsRevision++;
-    update({ settingsPending: true, settings: input.ifUnset ? previous : { ...previous, settings } });
+    const chatBehavior = settings.chatBehavior && { ...previous.settings.chatBehavior, ...settings.chatBehavior };
+    update({ settingsPending: true, settings: input.ifUnset ? previous : { ...previous, settings: { ...settings, chatBehavior } } });
     try {
       const result = await input.save({ settings, ifUnset: input.ifUnset });
       return finishRuntimeSave({ previous, result });
@@ -930,7 +933,8 @@ export function createChatSession(required: Dependencies): ChatSession {
     },
     /** Save the picker choices in order so a slow runtime write cannot swallow the next model. */
     async selectRuntime(input, { ifUnset } = {}) {
-      if (disposed || isActive({ status: state.status }) || !required.api.setSettings || !state.settings) return false;
+      if (disposed || !required.api.setSettings || !state.settings) return false;
+      if (isActive({ status: state.status }) && !('chatBehavior' in input)) return false;
       if (ifUnset && (runtimeSelectionAttempted || state.settings.settings.mode !== 'sandbox')) return false;
       runtimeSelectionAttempted = true;
       if (input.provider !== undefined) providerSelectionRevision++;

@@ -1216,6 +1216,7 @@
   "Status: {status}": "الحالة: {status}",
   "Steps": "الخطوات",
   "Still starting… Checking saved chat for your message.": "ما زال التشغيل جارياً… نبحث عن رسالتك في المحادثة المحفوظة.",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "إيقاف جميع إجراءات المتصفح",
   "Stop request": "طلب إيقاف",
   "Stop run": "إيقاف التشغيل",

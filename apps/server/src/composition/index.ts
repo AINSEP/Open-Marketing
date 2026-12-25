@@ -57,11 +57,11 @@ import type { AgentPluginEffects } from './agent-plugin-backends.js';
 import type { AddonFederationEffects } from './addon-federation.js';
 /** Sole server resource composition. Imports and factories are inert; boot is explicitly effectful. */
 import { createSqliteChatStore } from '@jini-ai/chat/store/sqlite';
-import { createChatRunLedger, createDurableRunStore } from '@jini-ai/chat/store/runtime';
+import { createChatMaintenanceForKernel, createChatRunLedger, createDurableRunStore } from '@jini-ai/chat/store/runtime';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { openSqliteConnection } from '@jini-ai/db/sqlite';
 import { createAssistantRuns, type AssistantDatabase, type AssistantRuns, type WorkspaceDocumentReader } from '../runs.js';
-import { createConversations } from '../conversations.js';
+import { compactChatHistoryOnStartup, createConversations } from '../conversations.js';
 import { bindLocalAccessSettings, localAccessSealFile, type LocalAccessSettings } from './local-access-settings.js';
 import { bindOwnerLanguage } from '../owner-language.js';
 import { bindBrowser } from './browser.js';
@@ -212,7 +212,7 @@ export interface BootedServer { readonly studioUrl: string;
     /** For the process that started the server only. Never log or store the returned link. */
     renewSignInLink(required: Record<string, never>): string;
     stop(required: Record<string, never>): Promise<Outcome<void>> }
-interface BootResources { usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
+interface BootResources { stopHistoryCompaction?: () => Promise<void>; usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string; cause?: { error: unknown } }): void {
@@ -231,6 +231,15 @@ async function recoverBootCreative(required: { creative: OmFeatureServices['crea
         const recovered = await required.creative.service.recover({ context: required.context });
         if (!recovered.ok) observeBoot({ ...required, operation: 'server.boot.creative', outcome: recovered.error.code });
     } catch (error) { observeBoot({ ...required, operation: 'server.boot.creative', outcome: 'unavailable', cause: { error } }); }
+}
+
+/** Compact finished history once per start using the saved workspace choice and Jini's bounded row reads. */
+function startHistoryCompaction(required: { kernel: KyselyKernel<AssistantDatabase>; context: CallContext; observer: ObserverPort }) {
+    const controller = new AbortController();
+    const maintenance = createChatMaintenanceForKernel({ kernel: required.kernel });
+    const pending = maintenance.compactFinishedRuns?.({}, { signal: controller.signal }).catch(error =>
+        observeBoot({ ...required, operation: 'server.boot.chat_history_compaction', outcome: 'unavailable', cause: { error } }));
+    return async () => { controller.abort(); await pending; };
 }
 
 /** Cleanup continues after an explicit/throwing port failure; no acquired service is skipped. */
@@ -268,6 +277,7 @@ async function closeResources(required: { resources: BootResources }): Promise<O
     required.resources.privacy?.participants.dispose({});
     required.resources.recentEvents?.dispose({});
     await required.resources.usage?.dispose({});
+    await required.resources.stopHistoryCompaction?.();
     await required.resources.trace?.dispose();
     try { if (required.resources.native?.open) required.resources.native.close(); }
     catch { return localFailure({ message: 'SQLite cleanup failed' }); }
@@ -592,6 +602,8 @@ export async function bootServer(required: {
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
+        const compaction = await compactChatHistoryOnStartup({ context, db: campaignDb });
+        if (compaction.ok && compaction.value) resources.stopHistoryCompaction = startHistoryCompaction({ kernel: chatKernel, context, observer: required.observer });
         const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch: required.io.outbound?.wrap({ fetch }) ?? fetch }) };
         const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: required.io.schedule },
             clock: { nowMs: () => required.clock.now({}) }, idGenerator: { newId: () => required.ids.next({}) }, defaultChannel: 'mcp-ui' }, { idleTtlMs: ownerQuestionMs, maxLifetimeMs: ownerQuestionMs });

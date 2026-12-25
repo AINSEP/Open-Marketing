@@ -1219,6 +1219,7 @@
   "Status: {status}": "حالت: {status}",
   "Steps": "مراحل",
   "Still starting… Checking saved chat for your message.": "آغاز ابھی جاری ہے… محفوظ چیٹ میں آپ کا پیغام دیکھ رہے ہیں۔",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "براؤزر کی تمام کارروائیاں روکیں",
   "Stop request": "روکنے کی درخواست",
   "Stop run": "عمل روکیں",

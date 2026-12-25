@@ -1224,6 +1224,7 @@
   "Status: {status}": "स्थिति: {status}",
   "Steps": "चरण",
   "Still starting… Checking saved chat for your message.": "अभी शुरू हो रहा है… सेव की गई चैट में आपका संदेश ढूँढ़ रहे हैं।",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "सभी ब्राउज़र कार्रवाइयाँ रोकें",
   "Stop request": "रोकने का अनुरोध",
   "Stop run": "रन रोकें",
