@@ -56,9 +56,11 @@ function check({ warnings }) {
   const previous = readBaseline({ base: process.env.OM_HOOKS_BASE_SHA || '0' });
   const grown = previous ? excess({ current: baseline, allowed: previous }) : [];
   const added = excess({ current: warnings, allowed: baseline });
+  const stale = excess({ current: baseline, allowed: warnings });
   for (const { key } of grown) console.error('React hook baseline grew:', key);
   for (const { location, message } of added) console.error(location, message);
-  if (grown.length || added.length) process.exitCode = 1;
+  if (stale.length) console.error('Remove obsolete hook warnings with node development/scripts/react-hook-warnings.mjs --snapshot > ' + path);
+  if (grown.length || added.length || stale.length) process.exitCode = 1;
   else console.log(`React hook warnings: ${warnings.length} current, ${baseline.length} in baseline, 0 new`);
 }
 
