@@ -4,7 +4,7 @@ import type { ApprovalQueueItem } from '../../../shared/api/types.js';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { credentialSetupHref } from '../../../shared/navigation/credential-setup.js';
 
-export type NeedsYouProps = { api: StudioApiPort; runtime: StudioRuntime; revision: number; onQueueFailure?: (failed: boolean) => void };
+export type NeedsYouProps = { api: StudioApiPort; runtime: StudioRuntime; revision: number; onQueueFailure?: (required: { failed: boolean }) => void };
 type ApprovalPage = { items: ApprovalQueueItem[]; cursor: string | null };
 type ConnectionPage = { items: IntegrationSummary[]; cursor: string | null };
 
@@ -60,7 +60,7 @@ export function useNeedsYou(host: NeedsYouProps) {
     if (input.signal.aborted) return;
     locking.current = false;
     setBusy(false);
-    if (cards !== undefined) host.onQueueFailure?.(cards === null);
+    if (cards !== undefined) host.onQueueFailure?.({ failed: cards === null });
     if (cards) setApprovals(cards);
     if (reconnects) setConnections(reconnects);
     if (cards === null || reconnects === null) setStatus('Could not load some items that need you.');

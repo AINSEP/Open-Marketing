@@ -15,7 +15,7 @@ export function AlertsFeed(props: AlertsFeedProps): ReactElement {
   return <section className="canvas-card alerts-feed" aria-label={t("Alerts")}>
     <div className="canvas-card-body">
       <div className="section-heading"><button type="button" onClick={feed.refresh} disabled={feed.busy}>{t("Refresh alerts")}</button></div>
-      <NeedsYou api={props.api} runtime={props.runtime} revision={feed.revision} onQueueFailure={feed.setQueueFailed} />
+      <NeedsYou api={props.api} runtime={props.runtime} revision={feed.revision} onQueueFailure={feed.reportQueueFailure} />
       {feed.rows.map(renderAlert)}
       {feed.loaded && feed.rows.length === 0 && <p>{t("No alerts")}</p>}
       {feed.busy && <p role="status">{t("Loading alerts…")}</p>}

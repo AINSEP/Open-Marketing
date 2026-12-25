@@ -314,19 +314,21 @@ async function sameDelivery(required: StartInput & { previous: RunRow; frozen: A
 
 type AcceptedStart = { dispatch: LaunchInput } | { receipt: Extract<Receipt, { ok: true }>['value'] };
 
+/** Return the accepted receipt. The event endpoint reports the current (possibly terminal) status. */
+async function replayAcceptedRun(required: StartInput & { previous: RunRow }): Promise<Outcome<AcceptedStart>> {
+ const { previous } = required;
+ if (required.conversationId && required.conversationId !== previous.conversation_id)
+  return localFailure({ code: 'conflict', message: 'Conversation unavailable in owner scope' });
+ const frozen = assistantContextSchema.parse(JSON.parse(previous.settings_json));
+ if (!await sameDelivery({ ...required, frozen }))
+  return localFailure({ code: 'conflict', message: 'Delivery already used for a different message.' });
+ return { ok: true, value: { receipt: { runId: previous.run_id, conversationId: previous.conversation_id,
+  mode: frozen.settings.mode, status: 'pending', expiresAt: previous.expires_at } } };
+}
+
 async function acceptAssistantRun(required: StartInput & { deliveryId?: string }): Promise<Outcome<AcceptedStart>> {
  const previous = required.deliveryId ? await findAcceptedDelivery({ ...required, runId: required.deliveryId }) : undefined;
- if (previous) {
-  if (required.conversationId && required.conversationId !== previous.conversation_id)
-   return localFailure({ code: 'conflict', message: 'Conversation unavailable in owner scope' });
-  const frozen = assistantContextSchema.parse(JSON.parse(previous.settings_json));
-  if (!await sameDelivery({ ...required, previous, frozen }))
-   return localFailure({ code: 'conflict', message: 'Delivery already used for a different message.' });
-  const { settings } = frozen;
-  // Return the accepted receipt. The event endpoint reports the current (possibly terminal) status.
-  return { ok: true, value: { receipt: { runId: previous.run_id, conversationId: previous.conversation_id,
-   mode: settings.mode, status: 'pending', expiresAt: previous.expires_at } } };
- }
+ if (previous) return replayAcceptedRun({ ...required, previous });
  const admission = required.beforeAccept?.();
  if (admission && !admission.ok) return admission;
  const prepared = await prepareRun({ deps: required.deps, context: required.context }, { requestedConversationId: required.conversationId, attachmentCount: required.attachments?.length });

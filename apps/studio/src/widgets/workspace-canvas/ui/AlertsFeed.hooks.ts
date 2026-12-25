@@ -176,6 +176,7 @@ export function useAlertsFeed(required: AlertsFeedProps) {
 
   const refresh = (): void => { setRevision(previous => previous + 1); void load({}); };
   const loadMore = (): void => { if (cursor) void load({ cursor }); };
+  const reportQueueFailure = ({ failed }: { failed: boolean }): void => { setQueueFailed(failed); };
   return { rows: items.filter(item => queueFailed || !(required.api.approvalQueue && required.api.approvalCard) || item.candidate.kind !== 'approval_waiting').map(item => ({ noticeId: item.noticeId, title: t(titles[item.candidate.kind]),
     createdAt: date.format(item.createdAt), acknowledged: item.acknowledgement !== null, busy,
     onAcknowledge: item.acknowledgement === null && required.api.acknowledgeAlert
@@ -185,7 +186,7 @@ export function useAlertsFeed(required: AlertsFeedProps) {
     reminder: item.candidate.kind === 'reminder' ? item.candidate : null,
     onOpenChat: chatOpener({ candidate: item.candidate, openChat: required.openChat }),
     weekly: item.candidate.kind === 'weekly_report' ? weeklyDisplay({ report: item.candidate.report, t, locale }) : null })),
-    busy, loaded, revision, setQueueFailed, status: status && t(status), hasMore: cursor !== null, refresh, loadMore };
+    busy, loaded, revision, reportQueueFailure, status: status && t(status), hasMore: cursor !== null, refresh, loadMore };
 }
 /** Row props are derived from the hook's display model. */
 export type AlertRowProps = ReturnType<typeof useAlertsFeed>['rows'][number];

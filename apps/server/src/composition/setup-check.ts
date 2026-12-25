@@ -24,10 +24,17 @@ async function listTargets({ repo, plugins, context, signal, cursor }: Dependenc
     if (supported.size === 0) return { ok: true as const, value: { items: [], hasMore: false } };
     const page = await repo.listAccountBindings({ context: scopedReadContext({ context }), query: { limit: 100, cursor } }, { signal });
     if (!page.ok) return page;
+    return { ok: true as const, value: fitTargets({ page: page.value, supported, cursor }) };
+}
+
+type BindingPage = Extract<Awaited<ReturnType<AccountBindingListPort['listAccountBindings']>>, { ok: true }>['value'];
+
+/** The answer must fit the tool output limit, so the cursor stops before the first target that does not. */
+function fitTargets({ page, supported, cursor }: { page: BindingPage; supported: ReadonlyMap<string, string>; cursor?: string }) {
     const items: z.infer<typeof setupCheckTargetsSchema>['items'] = [];
-    let next = page.value.cursor;
+    let next = page.cursor;
     let previous = cursor;
-    for (const { id, pluginId, connectionId, externalAccountId: accountId } of page.value.items) {
+    for (const { id, pluginId, connectionId, externalAccountId: accountId } of page.items) {
         const label = pluginId && supported.get(pluginId);
         if (pluginId && label) {
             items.push({ pluginId, connectionId, accountId, label });
@@ -39,7 +46,7 @@ async function listTargets({ repo, plugins, context, signal, cursor }: Dependenc
         }
         previous = id;
     }
-    return { ok: true as const, value: { items, hasMore: next !== null, ...(next ? { cursor: next } : {}) } };
+    return { items, hasMore: next !== null, ...(next ? { cursor: next } : {}) };
 }
 
 /** Discover bound setup targets locally. Invoke only the selected account's read capability. */
