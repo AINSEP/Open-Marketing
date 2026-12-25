@@ -67,7 +67,7 @@ it('refetches on a conflict and keeps the authoritative stage', async () => {
   const f = fixture({ conflict: true });
   render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
   fireEvent.change(await screen.findByLabelText('Stage for Form submission'), { target: { value: 'qualified' } });
-  await screen.findByText('This lead changed. The inbox has been refreshed.');
+  await screen.findByText('Changed (conflict) The inbox has been refreshed.');
   expect(f.tool).toHaveBeenCalledTimes(2);
   expect((screen.getByLabelText('Stage for Form submission') as HTMLSelectElement).value).toBe('won');
   expect(f.setLeadStage).toHaveBeenCalledOnce();
@@ -93,7 +93,7 @@ it('reads the inbox again on Try again, with the filter unchanged', async () => 
   const f = fixture({ items: [] });
   vi.mocked(f.tool).mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Fixture', retryable: true } });
   render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
-  await screen.findByText('Lead inbox unavailable.');
+  await screen.findByText('Fixture (unavailable)');
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   await screen.findByText('No leads yet.');
   expect(f.tool).toHaveBeenCalledTimes(2);
