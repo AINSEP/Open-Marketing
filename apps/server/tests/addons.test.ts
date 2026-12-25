@@ -581,7 +581,7 @@ function fixtureBrowser(input: { fixture: Awaited<ReturnType<typeof fixture>>; a
         jobs: bindAgentPluginJobs({ ...f.dependencies, ids }), egressLane: createEgressLane({ clock: f.dependencies.clock, wait: noIo }),
         subjectLane: createSubjectLane({ resolveSubject: noIo }), accountLocks: createMemoryAccountDispatchLock({ ids }),
     });
-    return bindBrowser({ ...f.dependencies, audit: { record: noIo }, media: { readImage: noIo, uploadImage: noIo }, ids, env: {}, plugins: backends });
+    return bindBrowser({ ...f.dependencies, audit: { record: noIo }, media: { uploadImage: noIo }, ids, env: {}, plugins: backends });
 }
 
 async function timedOwner(input: { services: OwnerServices; method: 'GET' | 'POST'; path: string; body?: unknown }) {

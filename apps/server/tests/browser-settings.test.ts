@@ -31,7 +31,7 @@ it('changes one saved account only after owner approval and verifies subsequent 
     const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
     const clock = { now: () => 1000 };
     const ids = { next: () => crypto.randomUUID() };
-    const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids, audit: { record: unavailable }, media: { uploadImage: unavailable, readImage: unavailable } });
+    const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids, audit: { record: unavailable }, media: { uploadImage: unavailable } });
     const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
     const tools = createOmTools({ clock, confirmations, observer: { observe() {} }, authorize: () => ({ ok: true, value: undefined }),
         definitions: async input => ({ ok: true, value: await browserToolDefinitions({ ...input, browser: browser.tools }) }) });
@@ -101,7 +101,7 @@ it('saves explicit backend settings offline, probes live switches, and only retu
     const probe = vi.fn(async () => connected ? { ok: true as const, value: { tabs: [] } } : unavailable());
     const create = vi.fn(() => ({ tabs: probe, capabilities() {}, stop: unavailable, look: unavailable, act: unavailable,
         handoff: unavailable, async dispose() {} }));
-    const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, audit: { record: unavailable }, media: { uploadImage: unavailable, readImage: unavailable },
+    const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, audit: { record: unavailable }, media: { uploadImage: unavailable },
         agentTask: () => ({ ok: true, value: 'fixture-conversation' }),
         plugins: { browserDriver: async input => input.pluginId === item.pluginId
             ? { ok: true, value: { descriptor, create, revision: 'fixture' } } : unavailable(),
@@ -144,7 +144,7 @@ it.each([
     const create = () => ({ tabs: async () => ({ ok: true, value: { tabs: [] } }), capabilities() {}, stop: unavailable,
         look: unavailable, act: unavailable, handoff: unavailable, async dispose() {} });
     const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, audit: { record: unavailable },
-        media: { uploadImage: unavailable, readImage: unavailable }, agentTask: () => ({ ok: true, value: 'conversation' }),
+        media: { uploadImage: unavailable }, agentTask: () => ({ ok: true, value: 'conversation' }),
         plugins: { browserDriver: async ({ pluginId }) => ({ ok: true, value: { revision: 'fixture', create,
             descriptor: { ...descriptor, settings: { fields: [] } },
             ...(pluginId === 'ainsep-browser' && { probe: () => installation }) } }) } });
@@ -172,7 +172,7 @@ it.each([
     const create = ({ companion }: { companion: boolean }) => () => ({ tabs: async () => { if (companion) started++; return { ok: true, value: { tabs: [] } }; },
         capabilities: () => declared({ companion }), stop: unavailable, look: unavailable, act: unavailable, handoff: unavailable, async dispose() {} });
     const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, audit: { record: unavailable },
-        media: { uploadImage: unavailable, readImage: unavailable }, agentTask: () => ({ ok: true, value: 'conversation' }),
+        media: { uploadImage: unavailable }, agentTask: () => ({ ok: true, value: 'conversation' }),
         plugins: { browserDriver: async ({ pluginId }) => ({ ok: true, value: { revision: 'fixture', create: create({ companion: pluginId === 'ainsep-browser' }),
             descriptor: { ...descriptor, settings: { fields: [] } },
             ...(pluginId === 'ainsep-browser' && { probe: () => installation }) } }) } });
@@ -191,7 +191,7 @@ it('shows the owner which browser the automatic choice uses', async () => {
     const create = () => ({ tabs: async () => ({ ok: true, value: { tabs: [] } }), capabilities() {}, stop: unavailable,
         look: unavailable, act: unavailable, handoff: unavailable, async dispose() {} });
     const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, audit: { record: unavailable },
-        media: { uploadImage: unavailable, readImage: unavailable },
+        media: { uploadImage: unavailable },
         plugins: { browserDriver: async ({ pluginId }) => ({ ok: true, value: { revision: 'fixture', create,
             descriptor: { ...descriptor, settings: { fields: [] } },
             ...(pluginId === 'ainsep-browser' && { probe: () => 'installed' }) } }) } });
@@ -214,7 +214,7 @@ it('uses Playwright within two seconds while AINSEP is installed but not connect
     const tabs = async () => { checks++; return connected ? { ok: true, value: { tabs: [] } } : new Promise<never>(() => {}); };
     const create = () => ({ tabs, capabilities() {}, stop: unavailable, look: unavailable, act: unavailable, handoff: unavailable, async dispose() {} });
     const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, clock: { now: () => time }, audit: { record: unavailable },
-        media: { uploadImage: unavailable, readImage: unavailable },
+        media: { uploadImage: unavailable },
         plugins: { browserDriver: async ({ pluginId }) => ({ ok: true, value: { revision: 'fixture', create,
             descriptor: { ...descriptor, settings: { fields: [] } },
             ...(pluginId === 'ainsep-browser' && { probe: () => 'installed' }) } }) } });
@@ -243,7 +243,7 @@ it('logs a repeated not-connected reason once, without the address in it', async
     let time = 0;
     const create = () => ({ tabs: unavailable, capabilities() {}, stop: unavailable, look: unavailable, act: unavailable, handoff: unavailable, async dispose() {} });
     const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, clock: { now: () => time }, audit: { record: unavailable },
-        media: { uploadImage: unavailable, readImage: unavailable },
+        media: { uploadImage: unavailable },
         plugins: { browserDriver: async ({ pluginId }) => ({ ok: true, value: { revision: 'fixture', create,
             descriptor: { ...descriptor, settings: { fields: [] } },
             ...(pluginId === 'ainsep-browser' && { probe: () => 'installed' }) } }) } });
@@ -260,7 +260,7 @@ it('rejects non-owner browser ingress as forbidden browser.owner_only', async ()
     const db = ownerSettingsDb();
     const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
     const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' },
-        audit: { record: unavailable }, media: { uploadImage: unavailable, readImage: unavailable } });
+        audit: { record: unavailable }, media: { uploadImage: unavailable } });
     const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'agent', agentInstanceId: 'instance', runId: 'run' }, correlationId: 'browser', traceId: 'browser' };
     try {
         expect(await browser.handleRequest({ context, request: { method: 'GET', path: '/api/browser/state' } }))
@@ -273,7 +273,7 @@ it('cold start: the Browser page state answers without waiting for browser plugi
     const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
     const never = new Promise<never>(() => {});
     const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' },
-        audit: { record: unavailable }, media: { uploadImage: unavailable, readImage: unavailable },
+        audit: { record: unavailable }, media: { uploadImage: unavailable },
         plugins: { browserDriver: () => never, browserDrivers: () => never } });
     const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'browser', traceId: 'browser' };
     try {
@@ -286,7 +286,7 @@ it('translates legacy controls to exact dispatcher calls using the request signa
     const db = ownerSettingsDb();
     const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
     const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'generated-id' },
-        audit: { record: unavailable }, media: { uploadImage: unavailable, readImage: unavailable } });
+        audit: { record: unavailable }, media: { uploadImage: unavailable } });
     const dispatch = vi.fn<OmTools['dispatch']>(async () => ({ ok: true, value: { status: 'completed', output: null } }));
     const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'browser', traceId: 'browser' };
     const signal = new AbortController().signal;

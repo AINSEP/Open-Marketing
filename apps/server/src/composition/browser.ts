@@ -3,7 +3,6 @@ import type { OmTools } from '../om-tools.js';
 /** Browser driver composition: om_owner_settings adapters, backend loading, audit/media adapters and owner routes.
  * Construction is inert: no backend is loaded and no child process starts until a browser tool or route runs. */
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { z } from 'zod';
@@ -24,6 +23,7 @@ import type { BrowserDriverModule } from './agent-plugin-backends.js';
 import { createDesktopBridge } from './desktop-bridge.js';
 import type { CdpRelayOpener, DesktopChannel } from './desktop-bridge.js';
 import { localFailure } from './local-auth.js';
+import type { StageBrowserUpload } from './catalog.js';
 import { backendSelectionInput, backendValues, browserSelectionKey, createOwnerBrowserSettings, createOwnerPostingAccounts, readSetting, saveBrowserSelection, valuesKey } from './browser-settings.js';
 
 export { backendValues, createOwnerBrowserSettings } from './browser-settings.js';
@@ -163,8 +163,10 @@ function auditPort(required: { audit: Pick<AuditService, 'record'> }): BrowserAu
     } };
 }
 
-/** Screenshots go to the media library; uploads copy a still image into a private per-call folder (the library has no path API). */
-function filesPort(required: { media: Pick<MediaLibrary, 'uploadImage' | 'readImage'>; ids: IdPort; uploadRoot: string }): BrowserFilesPort {
+type BrowserMedia = Pick<MediaLibrary, 'uploadImage'> & Partial<Pick<ReturnType<typeof createJiniLibraryFiles>, 'uploadBrowserFile'>>
+    & { stageBrowserUpload?: StageBrowserUpload };
+
+function filesPort(required: { media: BrowserMedia; uploadRoot: string }): BrowserFilesPort {
     return {
         async save(input, options) {
             const name = input.name + (input.mime === 'image/png' ? '.png' : '.jpg');
@@ -172,15 +174,9 @@ function filesPort(required: { media: Pick<MediaLibrary, 'uploadImage' | 'readIm
             return asset.ok ? ok({ value: { mediaId: String(asset.value.record.id) } }) : asset;
         },
         async localPath(input, options) {
-            const image = await required.media.readImage({ context: input.context, assetId: input.mediaId, maxBytes: 20 * 1024 * 1024 }, options);
-            if (!image.ok) return image;
-            const name = (image.value.asset.record.originalFilename ?? 'upload').replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '').slice(0, 120) || 'upload';
-            const folder = join(required.uploadRoot, required.ids.next({}));
-            try {
-                await mkdir(folder, { recursive: true, mode: 0o700 });
-                await writeFile(join(folder, name), image.value.bytes, { mode: 0o600 });
-                return ok({ value: join(folder, name) });
-            } catch { return localFailure({ message: 'Browser upload file unavailable' }); }
+            const stage = required.media.stageBrowserUpload;
+            return stage ? stage({ ...input, uploadRoot: required.uploadRoot }, options)
+                : localFailure({ message: 'Browser upload file unavailable' });
         },
     };
 }
@@ -203,7 +199,7 @@ async function body<T>(required: { request: HttpRequest; schema: z.ZodType<T> })
 
 /** Wire the browser service. `plugins` is the agent-plugin backend loader (absent when plugins are not bound: every call then asks to pick a browser).
  * @example const browser = bindBrowser({ db, audit, media, ids, stateRoot, env, plugins }); services.browser = browser.tools; */
-export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService, 'record'>; media: Pick<MediaLibrary, 'uploadImage' | 'readImage'> & Partial<Pick<ReturnType<typeof createJiniLibraryFiles>, 'uploadBrowserFile'>>; ids: IdPort; clock?: ClockPort;
+export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService, 'record'>; media: BrowserMedia; ids: IdPort; clock?: ClockPort;
     stateRoot: string; env: Readonly<Record<string, string | undefined>>; plugins?: { browserDriver: Loader; browserDrivers?: Lister }; desktop?: DesktopChannel;
     nativeBrowser?(input: { context: CallContext }): Promise<boolean>;
     agentTask?(input: { context: CallContext }): Outcome<string> }) {
@@ -293,7 +289,7 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
 
     const postingAccounts = createOwnerPostingAccounts({ db: required.db });
     const service = createBrowserService({ backends: backends.port, settings, postingAccounts, audit: auditPort(required), digest,
-        files: filesPort({ media: required.media, ids: required.ids, uploadRoot: join(required.stateRoot, 'browser-uploads') }),
+        files: filesPort({ media: required.media, uploadRoot: join(required.stateRoot, 'browser-uploads') }),
         // AINSEP's inventory already requires explicit owner sharing. Restored Chrome tabs carry no such grant.
         allowSharedTabs: ({ backendId }) => backendId === companionBackendId,
         effectiveBackend: async input => (await effectiveBackend(input)).backendPluginId,

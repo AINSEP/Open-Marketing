@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import type { McpStdioChannel } from "@jini-ai/mcp/federation";
 import type { AinsepChannelPort } from "../src/index.js";
 
@@ -16,7 +17,7 @@ const dialogTools = new Set(["browser_dialog", "browser_handoff", "browser_relea
 
 /** In-memory AINSEP 0.6.0 companion speaking newline JSON-RPC (mcp.mjs result shapes and error texts). A scripted user approves
  * every sidebar prompt. Grants belong to one connection: `drop()` closes it, and the next connection starts with no shared tabs. */
-export function createCompanionDouble(required: { pages: Record<string, DoublePage>; shared: readonly string[] }, optional: { browser?: "chrome" | "firefox" } = {}) {
+export function createCompanionDouble(required: { pages: Record<string, DoublePage>; shared: readonly string[] }, optional: { browser?: "chrome" | "firefox"; legacyUpload?: boolean } = {}) {
   const tabs = new Map<number, Tab>();
   const calls: { name: string; args: Args }[] = [];
   const launches: { command: string; args: readonly string[] }[] = [];
@@ -83,7 +84,9 @@ export function createCompanionDouble(required: { pages: Record<string, DoublePa
     browser_screenshot: ({ tabId }) => ({ tabId, regionsMasked: 1, width: 2, height: 2, screenshotId: "11111111-1111-4111-8111-111111111111", image: { mimeType: "image/jpeg", data: "/9j/4AAQ" } }),
     browser_upload({ args, tab, tabId }) {
       named({ tab, ref: args.ref });
-      if (!(args.fileIds as string[]).every(id => tab.staged.has(id))) throw new Error("Select files again in the side panel.");
+      if (args.paths !== undefined && args.fileIds !== undefined) throw new Error("Choose one upload source.");
+      if (Array.isArray(args.paths) && !optional.legacyUpload && args.paths.every(isAbsolute)) return { tabId, action: "upload", dispatched: true };
+      if (!Array.isArray(args.fileIds) || !args.fileIds.every(id => tab.staged.has(id))) throw new Error("Select files again in the side panel.");
       return { tabId, action: "upload", dispatched: true };
     },
     browser_download({ args, tab, tabId }) {
@@ -152,6 +155,12 @@ export function createCompanionDouble(required: { pages: Record<string, DoublePa
         const request = JSON.parse(message) as { id?: unknown; method: string; params: { protocolVersion?: string; name: string; arguments: Args } };
         if (request.id === undefined) return;
         if (request.method === "initialize") reply({ message: { id: request.id, result: { protocolVersion: request.params.protocolVersion ?? "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "ainsep-browser", version: "0.6.0" } } } });
+        else if (request.method === "tools/list") {
+          const list = { tools: [{ name: "browser_upload", inputSchema: { type: "object", properties: {
+            fileIds: { type: "array" }, ...(optional.legacyUpload ? {} : { paths: { type: "array" } }),
+          } } }] };
+          reply({ message: { id: request.id, result: list } });
+        }
         else if (request.method === "tools/call") reply({ message: { id: request.id, result: respond({ id: request.id, params: request.params }) } });
         else reply({ message: { id: request.id, error: { code: -32601, message: "Method not found." } } });
       },

@@ -15,6 +15,7 @@ export const browserCapabilitiesSchema = z.strictObject({
   label: z.string().min(1).max(80),                        // shown in Settings, never branched on
   missing: z.array(browserMandatorySchema).max(9),
   upload: z.enum(["host_files", "user_staged"]),           // OM media → local path, or the user stages files in the browser
+  stagedUploads: z.boolean().optional(),                  // host_files backends may also accept staged IDs in separate calls
   download: z.enum(["host_folder", "browser_downloads"]),  // OM ingests the file, or it lands in the browser's folder
   approvesActionsItself: z.boolean(),                      // backend shows its own per-action prompt
   optional: z.strictObject({ coordinates: z.boolean(), profiles: z.boolean(), script: z.boolean(), devtools: z.boolean(),

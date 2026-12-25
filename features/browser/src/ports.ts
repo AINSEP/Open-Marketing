@@ -23,8 +23,10 @@ export interface BrowserAuditPort {
 /** Screenshots land in the media library; uploads resolve media IDs to host paths. */
 export interface BrowserFilesPort {
   save(required: { context: CallContext; name: string; mime: string; bytes: Uint8Array }, optional?: CallOptions): Promise<Outcome<{ mediaId: string }>>;
-  localPath(required: { context: CallContext; mediaId: string }, optional?: CallOptions): Promise<Outcome<string>>;
+  localPath(required: { context: CallContext; mediaId: string }, optional?: CallOptions): Promise<Outcome<BrowserUploadFile>>;
 }
+
+export type BrowserUploadFile = { path: string; release(required: Record<string, never>): Promise<void> };
 
 /** Stable digest of a JSON-like value for audit records (e.g. sha256 of canonical JSON). */
 export type BrowserDigest = (required: { value: unknown }) => string;

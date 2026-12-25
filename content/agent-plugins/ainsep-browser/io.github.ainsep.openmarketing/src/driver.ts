@@ -26,11 +26,11 @@ const handoffReasons = { sign_in: "login", code: "verification", captcha: "verif
 const optionalNone = { coordinates: false, profiles: false, script: false, devtools: false, dragDrop: false, resize: false, recording: false, batch: false };
 
 /** Clicked popups are never shared with the session, so `popups` is missing everywhere; Firefox 0.6.0 also lacks screenshot,
- * dialog and hover. Uploads take only files the user staged; downloads land in the browser's Downloads folder. */
+ * dialog and hover. Uploads take local Media copies or files the user staged; downloads land in the browser's Downloads folder. */
 export function ainsepCapabilities(required: { browser: AinsepSettings["browser"] }): BrowserCapabilities {
   const chrome = required.browser !== "firefox";
   return { contract: 1, label: chrome ? "Your Chrome (AINSEP)" : "Your Firefox (AINSEP)",
-    missing: chrome ? ["popups"] : ["popups", "screenshot", "dialogs", "hover"], upload: "user_staged", download: "browser_downloads",
+    missing: chrome ? ["popups"] : ["popups", "screenshot", "dialogs", "hover"], upload: "host_files", stagedUploads: true, download: "browser_downloads",
     approvesActionsItself: true, optional: { ...optionalNone, coordinates: chrome, dragDrop: chrome } };
 }
 
@@ -284,12 +284,12 @@ export function createBrowserBackend(required: { openChannel: AinsepChannelPort;
     return ok({ value: toReceipt({ result: result.value }) });
   }
 
-  async function act(input: { tabId: string; action: Parameters<BrowserDriver["act"]>[0]["action"] }, options?: CallOptions): Promise<Outcome<BrowserActReceipt>> {
+  async function act(input: Parameters<BrowserDriver["act"]>[0], options?: CallOptions): Promise<Outcome<BrowserActReceipt>> {
     const native = tabIdOf({ tabId: input.tabId });
     if (native === undefined) return browserRefusal({ reason: "tab_gone" });
     if (dialogs.has(input.tabId) && input.action.kind !== "dialog") return browserRefusal({ reason: "dialog_open" });
     if (refsOf({ action: input.action }).some(ref => !known({ tabId: input.tabId, ref }))) return browserRefusal({ reason: "stale_ref" });
-    const planned = planAct({ action: input.action, context: { tabId: native, firefox } });
+    const planned = planAct({ action: input.action, localFiles: input.localFiles, context: { tabId: native, firefox } });
     if (!planned.ok) return planned;
     live.delete(input.tabId);
     if (planned.value.armDialog) await send({ call: { name: "browser_dialog", args: { tabId: native, action: "watch" } } }, options);

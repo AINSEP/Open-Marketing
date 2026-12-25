@@ -1,9 +1,13 @@
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { blobStoreFromObjectStore } from '@jini-ai/cms/media';
+import { join, resolve } from 'node:path';
+import { MEDIA_MAX_UPLOAD_BYTES, blobStoreFromObjectStore } from '@jini-ai/cms/media';
 import { createFfmpegVideoFrameExtractor } from '@jini-ai/cms/media/node';
 import { createLocalFsObjectStore } from '@jini-ai/platform/object-store';
+import { createGuardedFileReader, createNodeGuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
+import type { BrowserFilesPort } from '@open-marketing/browser';
+import type { CallOptions } from '@open-marketing/contracts';
+import { localFailure } from './local-auth.js';
 import type { LibraryFileEffects } from '@open-marketing/media-library';
 
 /** Same key layout as the CMS local blob store, with Jini's digest-verified staged writer. */
@@ -39,8 +43,37 @@ export function createCatalogMediaFiles(required: { root: string }) {
     readPoster: input => store.get({ key: posterKey(input) }),
   };
 
-  return { files, blobStore: { ...blobs, async remove(input: { storageKey: string }) {
+  return { files, stageBrowserUpload: bindBrowserUploadFiles({ root }), blobStore: { ...blobs, async remove(input: { storageKey: string }) {
     await blobs.remove(input);
     await store.delete({ key: posterKey(input) });
   } } };
+}
+
+/** Copy a bounded, digest-verified stream into a private per-call folder. */
+function bindBrowserUploadFiles({ root }: { root: string }) {
+  const reader = createGuardedFileReader({ rootPath: root, filesystem: createNodeGuardedReaderFilesystem({}),
+    denyRules: { segments: new Set(), filenamePatterns: [] },
+    limits: { maxFileBytes: MEDIA_MAX_UPLOAD_BYTES, binarySniffBytes: 4096, maxListedFiles: 1, maxWalkEntries: 1, maxWalkDepth: 1 },
+  }, { descriptorRead: { rejectGrowth: true } });
+  return async function stageBrowserUpload({ storageKey, sha256, filename, uploadRoot }: {
+    storageKey: string; sha256: string; filename: string; uploadRoot: string;
+  }, options?: CallOptions): ReturnType<BrowserFilesPort['localPath']> {
+    const name = filename.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '').slice(0, 120) || 'upload';
+    let folder: string | undefined;
+    try {
+      await mkdir(uploadRoot, { recursive: true, mode: 0o700 });
+      const staging = folder = await mkdtemp(resolve(uploadRoot, 'file-'));
+      const store = createLocalFsObjectStore({ rootDir: staging });
+      const write = await store.resolveStagedWriter?.({});
+      if (!write) throw new Error('Staged writer unavailable');
+      await reader.withGuardedBinaryStream({ relativePath: storageKey, maxBytes: MEDIA_MAX_UPLOAD_BYTES,
+        consume: ({ length, chunks }) => write({ key: name, byteLength: length, sha256, openChunks: () => chunks }, options),
+      }, options);
+      return { ok: true, value: { path: join(staging, name), release: () => rm(staging, { recursive: true, force: true }) } };
+    } catch {
+      if (folder) await rm(folder, { recursive: true, force: true });
+      return options?.signal?.aborted ? localFailure({ code: 'cancelled', message: 'Browser upload canceled.' })
+        : localFailure({ message: 'Could not prepare the file for browser upload.' });
+    }
+  };
 }
