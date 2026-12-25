@@ -55,6 +55,7 @@ const guestPreferences = (required: { session: Session }) => ({ session: require
  * @complexity O(tabs) state; one CDP command per server message. */
 export function createBrowserHost(required: BrowserHostEffects & { channel: ServerChannel; downloadsDir: string }): { close(): void } {
  const tabs = new Map<number, { contents: WebContents; opener?: number }>();
+ const ownedContents = new Set<WebContents>();
  let session: Session | undefined;
  let connected = false;
  let seq = 0;
@@ -93,9 +94,13 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
  /** Lifetime wiring for one guest page (top window or adopted popup). */
  function register({ contents, opener }: { contents: WebContents; opener?: number }): number {
   const tabId = contents.id;
+  ownedContents.add(contents);
   contents.debugger.on("message", (_event, method, params, sessionId) => send({ t: "cdp", tabId, method, params, sessionId: sessionId || undefined }));
   contents.debugger.on("detach", (_event, reason) => { tabs.delete(tabId); send({ t: "gone", tabId, reason }); });
-  contents.once("destroyed", () => { if (tabs.delete(tabId)) send({ t: "gone", tabId, reason: "destroyed" }); });
+  contents.once("destroyed", () => {
+   ownedContents.delete(contents);
+   if (tabs.delete(tabId)) send({ t: "gone", tabId, reason: "destroyed" });
+  });
   // DevTools and the debugger cannot share a page: the agent lets go while DevTools is open and takes the page back after.
   contents.on("devtools-opened", () => { if (contents.debugger.isAttached()) contents.debugger.detach(); });
   contents.on("devtools-closed", () => { if (!contents.isDestroyed()) attach({ contents, opener }); });
@@ -157,7 +162,8 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
    if (closed) return;
    closed = true;
    unsubscribe();
-   for (const { contents } of tabs.values()) { if (!contents.isDestroyed()) required.fromWebContents({ contents })?.destroy(); }
+   for (const contents of ownedContents) { if (!contents.isDestroyed()) required.fromWebContents({ contents })?.destroy(); }
+   ownedContents.clear();
    tabs.clear();
   },
  };
