@@ -1216,6 +1216,7 @@
   "Status: {status}": "상태: {status}",
   "Steps": "단계",
   "Still starting… Checking saved chat for your message.": "아직 시작 중… 저장된 채팅에서 메시지를 확인하고 있습니다.",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "모든 브라우저 작업 중지",
   "Stop request": "중지 요청",
   "Stop run": "실행 중지",

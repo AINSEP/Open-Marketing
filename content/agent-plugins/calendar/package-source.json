@@ -1,1 +1,12 @@
-{ "registryPackage": "@jini-ai/agent-plugins/calendar", "pages": ["ui"] }
+{
+  "registryPackage": "@jini-ai/agent-plugins/calendar",
+  "pages": [
+    "ui"
+  ],
+  "runtimePaths": [
+    "rpc.mjs",
+    "providers/remote",
+    "lib/timing.mjs",
+    "lib/validate.mjs"
+  ]
+}

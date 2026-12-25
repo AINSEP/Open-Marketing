@@ -1211,6 +1211,7 @@
   "Status: {status}": "สถานะ: {status}",
   "Steps": "ขั้นตอน",
   "Still starting… Checking saved chat for your message.": "ยังเริ่มต้นอยู่… กำลังตรวจหาข้อความในแชทที่บันทึกไว้",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "หยุดการทำงานของเบราว์เซอร์ทั้งหมด",
   "Stop request": "คำขอหยุด",
   "Stop run": "หยุดการทำงาน",

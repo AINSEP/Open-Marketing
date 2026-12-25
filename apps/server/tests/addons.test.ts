@@ -1408,6 +1408,42 @@ it('seeds a declared registry package unchanged and retains activation on restar
     } finally { await binding.dispose(); await f.dispose(); }
 });
 
+it.each([
+    ['calendar', ['rpc.mjs', 'providers/remote/tools.mjs', 'providers/remote/availability.mjs',
+        'providers/remote/events.mjs', 'providers/remote/http.mjs', 'providers/remote/time.mjs',
+        'lib/timing.mjs', 'lib/validate.mjs']],
+    ['higgsfield-media', ['server.mjs', 'rpc.mjs', 'http-session.mjs']],
+] as const)('replaces an older bundled %s snapshot with all its stdio files', async (pluginId, runtimeFiles) => {
+    const f = await fixture({});
+    const upstream = new URL('../node_modules/@jini-ai/agent-plugins/' + pluginId + '/', import.meta.url);
+    const source = new URL('../../../content/agent-plugins/' + pluginId + '/package-source.json', import.meta.url);
+    const dependencies = { ...f.dependencies, yamlReader: { read: readAddonYaml } };
+    const reload = vi.spyOn(dependencies.sessions, 'reload');
+    let binding = bindServerAddons(dependencies);
+    try {
+        const declaration = JSON.parse(await fs.readFile(source, 'utf8'));
+        const { runtimePaths: _runtimePaths, ...older } = declaration;
+        const sourcePath = 'content/agent-plugins/' + pluginId + '/package-source.json';
+        await writeBundledFixture({ root: f.root, pluginId, files: { 'package-source.json': JSON.stringify(older) } });
+        value({ result: await binding.start() });
+        const query = { kind: 'agent-plugin' as const, id: pluginId };
+        const previous = await binding.packageDirectory({ context, query });
+        await expect(fs.access(join(previous.rootDir, runtimeFiles[0]))).rejects.toMatchObject({ code: 'ENOENT' });
+        value({ result: await binding.dispose() });
+
+        await fs.writeFile(join(f.root, sourcePath), JSON.stringify(declaration));
+        binding = bindServerAddons(dependencies);
+        value({ result: await binding.start() });
+        const current = await binding.packageDirectory({ context, query });
+        const launch = reload.mock.calls.findLast(([{ connection }]) => connection.server.type === 'stdio')?.[0].connection.server;
+        expect(launch).toMatchObject({ args: [join(current.rootDir, runtimeFiles[0])],
+            env: { JINI_PLUGIN_MCP_MODULE: expect.stringMatching(/^file:/) } });
+        for (const path of ['plugin.json', 'mcp.json', ...runtimeFiles]) {
+            expect(await fs.readFile(join(current.rootDir, path))).toEqual(await fs.readFile(new URL(path, upstream)));
+        }
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
 it('trusts the bundled Calendar page without admitting an Open Marketing backend', async () => {
     const f = await fixture({});
     const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });

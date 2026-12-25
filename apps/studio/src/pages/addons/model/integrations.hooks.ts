@@ -15,7 +15,7 @@ import { copyToClipboard, useT } from '@jini-ai/ui';
 import { readMessageConnections } from './message-composer.hooks.js';
 import type { MessageConnection } from './message-composer.hooks.js';
 
-export interface IntegrationsPageProps { api: StudioApiPort; runtime: StudioRuntime; onOpenChat?: () => void; reconnectVersion?: number }
+export interface IntegrationsPageProps { api: StudioApiPort; runtime: StudioRuntime; onOpenChat?: () => void; online?: boolean; reconnectVersion?: number }
 /** Owner mail selection; server acknowledgements alone update saved state. No write retries.
  * @example useMailProvider({ api, runtime });
  * @complexity O(c) render time/space for c <=1000 candidates; one bounded request per action.
@@ -62,6 +62,13 @@ export function useMailProvider(required: IntegrationsPageProps) {
     finally { if (!signal?.aborted) { lock.current = false; setBusy(false); } }
   };
   useEffect(() => { const active = required.runtime.abort(); controller.current = active; lock.current = false; void perform({ work: load }); return () => active.abort(); }, [required.api, required.runtime]);
+  const previousOnline = useRef(required.online);
+  useEffect(() => {
+    if (required.online && (busy || lock.current)) return;
+    const recovered = previousOnline.current === false && required.online;
+    previousOnline.current = required.online;
+    if (recovered && loadFailed) void perform({ work: load });
+  }, [required.online, busy, loadFailed]);
   /** Native select ABI; values remain local until an explicit save. */
   const change = ({ value }: { value: string }): void => { setSelected(value); };
   /** Native email ABI; the shared API schema validates before any request. */
@@ -117,10 +124,12 @@ export function useIntegrations(required: IntegrationsPageProps) {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
   const [notice, setNotice] = useState('');
   const lock = useRef(false);
   const mounted = useRef(false);
   const readEpoch = useRef(0);
+  const lastConnection = useRef(required.online);
   const load = async (input: { cursor?: string; signal?: AbortSignal } = {}): Promise<void> => {
     const epoch = ++readEpoch.current;
     const currentEpoch = (): boolean => mounted.current && epoch === readEpoch.current;
@@ -128,7 +137,7 @@ export function useIntegrations(required: IntegrationsPageProps) {
     setLoading(true);
     try {
       const addons = required.api.addons;
-      if (!addons) { setPlugins([]); setError('Integrations are unavailable on this server.'); return; }
+      if (!addons) { setPlugins([]); setReadError('Integrations are unavailable on this server.'); return; }
       const [result, installed, messageConnections] = await Promise.all([
         addons.integrations({ query: { limit: 100, cursor: input.cursor }, signal: input.signal }),
         addons.list({ query: { kind: 'agent-plugin', limit: 100 }, signal: input.signal }).then(installed => {
@@ -142,8 +151,9 @@ export function useIntegrations(required: IntegrationsPageProps) {
       if (!current()) return;
       const view = messagingView({ outcome: messageConnections });
       setMessaging(view.items); setMessagingError(view.error);
-      if (!installed.ok) { setPlugins([]); setError(installed.error.message); return; }
-      if (!result.ok) { setError(result.error.message); return; }
+      if (!installed.ok) { setPlugins([]); setReadError(installed.error.message); return; }
+      if (!result.ok) { setReadError(result.error.message); return; }
+      setReadError('');
       setItems(result.value.items); setCursor(result.value.cursor);
       const connected = installed.value.items.filter(plugin => result.value.items.some(row => row.pluginId === plugin.id && row.status === 'saved'));
       const conversions = await Promise.all(connected.map(async plugin => {
@@ -151,15 +161,25 @@ export function useIntegrations(required: IntegrationsPageProps) {
         return settings?.ok && settings.value.declaration ? plugin.id : null;
       }));
       if (current()) setConversionPlugins(conversions.filter((id): id is string => id !== null));
-    } catch { if (current()) { setPlugins([]); setError('Integrations could not be loaded.'); } }
+    } catch { if (current()) { setPlugins([]); setReadError('Integrations could not be loaded.'); } }
     finally { if (currentEpoch()) setLoading(false); }
   };
   useEffect(() => {
     mounted.current = true;
     const controller = required.runtime.abort();
-    setError(''); void load({ signal: controller.signal });
+    void load({ signal: controller.signal });
     return () => { mounted.current = false; readEpoch.current++; controller.abort(); };
   }, [required.api, required.runtime, required.reconnectVersion]);
+
+  useEffect(() => {
+    // Keep the reconnect pending until any read or mutation in flight has settled.
+    if (required.online === true && (loading || busy || lock.current)) return;
+    const recovered = lastConnection.current === false && required.online === true;
+    lastConnection.current = required.online;
+    if (!recovered || (!readError && !messagingError)) return;
+    // As with manual refresh, the read epoch guards against unmount and superseding loads.
+    void load();
+  }, [required.online, loading, busy, readError, messagingError]);
   const submitFor = (input: { pluginId: string; card: CredentialCard }) => async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     const form = readCardForm({ event, card: input.card });
     if (lock.current) return;
@@ -190,7 +210,7 @@ export function useIntegrations(required: IntegrationsPageProps) {
   const refresh = (): void => { setError(''); void load(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
   const pluginRows = plugins.map(plugin => ({ ...required, pluginId: plugin.id, label: plugin.name, connections: items, submitFor, busy: busy || loading }));
-  return { operation, conversionPlugins, conversionRows: pluginRows.filter(row => conversionPlugins.includes(row.pluginId)), pluginRows, items, busy: busy || loading, updating: busy, loading, error: t(error), notice: t(notice), refresh, next, cursor, messaging,
+  return { operation, conversionPlugins, conversionRows: pluginRows.filter(row => conversionPlugins.includes(row.pluginId)), pluginRows, items, busy: busy || loading, updating: busy, loading, error: t(error || readError), notice: t(notice), refresh, next, cursor, messaging,
     messagingError: messagingError === null ? '' : t('Messaging connections could not be loaded: {reason}', { reason: t(messagingError) }),
     rows: items.map(connection => ({ connection, label: plugins.find(plugin => plugin.id === connection.pluginId)?.name ?? connection.pluginId, busy: busy || loading, disconnect,
       webhooks: messaging.filter(row => row.connectionId === connection.connectionId) })) };

@@ -1213,6 +1213,7 @@
   "Status: {status}": "État : {status}",
   "Steps": "Étapes",
   "Still starting… Checking saved chat for your message.": "Démarrage toujours en cours… Recherche de votre message dans la conversation enregistrée.",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "Arrêter toutes les actions du navigateur",
   "Stop request": "Demande d’arrêt",
   "Stop run": "Arrêter l’exécution",

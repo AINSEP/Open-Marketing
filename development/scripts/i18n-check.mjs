@@ -77,8 +77,12 @@ const commonSpellings = {
   "{count} segments": ["fr"],
   "{name} ({status})": ["ar", "bn", "de", "es", "fa", "fr", "hi", "hu", "id", "it", "ko", "pl", "pt-BR", "ru", "th", "tr", "uk", "ur"]
 };
-const identicalCopy = Object.entries(commonSpellings).flatMap(([key, locales]) =>
-  locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' })));
+const identicalCopy = [
+  ...Object.entries(commonSpellings).flatMap(([key, locales]) =>
+    locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' }))),
+  ...locales.map(locale => ({ locale, key: 'Stop the AI when I close the chat',
+    reason: 'English placeholder requested for each locale until reviewed translations are available' })),
+];
 
 function translationProblem({ text, key, locale, allow }) {
   if (typeof text !== 'string' || text.trim() === '') return 'empty or invalid translation';

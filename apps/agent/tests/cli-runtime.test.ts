@@ -1082,6 +1082,21 @@ describe('owner-selected provider keys', () => {
  });
 });
 
+it('explicitly opts out of live sessions when Always on is disabled', async () => {
+ const f = await cliFixture({ adapter: 'structural', runtimeId: 'claude' });
+ try {
+  const run = cliRequest({ runId: 'single', conversationId: 'chat' });
+  const context = { ...f.context, settings: { ...f.context.settings, chatBehavior: { alwaysOn: false } } };
+  const turn = f.cli.run({ run, context, tools: f.client.tools, signal: f.deadlineController.signal,
+   executeTool: async () => ({ content: 'ok' }), onText() {}, onTextBoundary() {}, onUsage() {} });
+  await vi.waitFor(() => expect(f.executorRuns).toHaveLength(1));
+  await f.lifecycle.emit({ runId: run.runId, input: { event: 'agent', data: { type: 'text_delta', delta: 'reply' } } });
+  await f.finish({ runId: run.runId });
+  await turn;
+  expect(f.executorRuns[0].liveChat).toBe(false);
+ } finally { await f.close(); }
+});
+
 it('routes owner turns through the same executor with stable, conversation-scoped live chat identity', async () => {
  const f = await cliFixture({ adapter: 'structural', runtimeId: 'claude' });
  try {

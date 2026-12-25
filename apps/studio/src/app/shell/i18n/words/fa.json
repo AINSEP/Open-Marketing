@@ -1218,6 +1218,7 @@
   "Status: {status}": "وضعیت: {status}",
   "Steps": "مراحل",
   "Still starting… Checking saved chat for your message.": "هنوز در حال شروع است… پیام شما را در گفت‌وگوی ذخیره‌شده بررسی می‌کنیم.",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "توقف همهٔ کارهای مرورگر",
   "Stop request": "درخواست توقف",
   "Stop run": "توقف اجرا",

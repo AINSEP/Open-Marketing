@@ -1213,6 +1213,7 @@
   "Status: {status}": "Durum: {status}",
   "Steps": "Adımlar",
   "Still starting… Checking saved chat for your message.": "Başlatma sürüyor… Kayıtlı sohbetten mesajınız kontrol ediliyor.",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "Tüm tarayıcı işlemlerini durdur",
   "Stop request": "Durdurma isteği",
   "Stop run": "Çalıştırmayı durdur",

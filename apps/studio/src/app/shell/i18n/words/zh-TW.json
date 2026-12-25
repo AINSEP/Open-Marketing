@@ -1211,6 +1211,7 @@
   "Status: {status}": "狀態：{status}",
   "Steps": "步驟",
   "Still starting… Checking saved chat for your message.": "仍在啟動… 正在已儲存的聊天中尋找你的訊息。",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "停止所有瀏覽器操作",
   "Stop request": "停止要求",
   "Stop run": "停止執行",

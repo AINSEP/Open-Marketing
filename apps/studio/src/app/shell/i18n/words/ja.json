@@ -1219,6 +1219,7 @@
   "Status: {status}": "ステータス：{status}",
   "Steps": "ステップ",
   "Still starting… Checking saved chat for your message.": "起動中です… 保存済みのチャットでメッセージを確認しています。",
+  "Stop the AI when I close the chat": "Stop the AI when I close the chat",
   "Stop all browser actions": "ブラウザー操作をすべて停止",
   "Stop request": "停止リクエスト",
   "Stop run": "処理を停止",

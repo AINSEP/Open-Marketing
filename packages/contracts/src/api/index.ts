@@ -261,6 +261,12 @@ export const assistantSettingsSchema = z.strictObject({ mode: z.enum(["sandbox",
  provider: assistantProviderSchema.optional().describe("Provider configured for the selected runtime."),
  effort: idSchema.optional().describe("Supported reasoning effort setting for the selected model."),
  fullCliAccess: z.boolean().optional().describe("Owner preference for full native CLI access."),
+ chatBehavior: z.strictObject({
+  stopOnClose: z.boolean().optional().describe('Stop the current reply when the chat dock closes. Default off.'),
+  alwaysOn: z.boolean().optional().describe('Keep supported CLI chat sessions available between replies. Default on.'),
+  compactHistory: z.boolean().optional().describe('Compact finished chat history at server startup. Default on.'),
+  multipleAgents: z.boolean().optional().describe('Use subagents when the runtime and owner permissions allow it. Default on.'),
+ }).optional(),
  cliCapabilities: nativeCliCapabilities.partial().optional().describe("Per-capability owner preferences for native CLI tools."),
  nativeBrowserExtensions: boundedJsonSchema.pipe(z.record(idSchema, z.boolean())).optional().describe("Saved native browser extension settings keyed by runtime."),
  cliProviderKeys: boundedJsonSchema.pipe(z.record(idSchema, z.array(cliProviderIdSchema).max(16))).optional().describe("Owner opt-ins listing provider names per runtime. Values are names only.") }).refine(value => value.mode !== 'cli' || Boolean(value.runtimeId && value.provider && value.connectionId === null), "CLI identity required");
