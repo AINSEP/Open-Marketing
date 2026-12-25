@@ -482,3 +482,20 @@ it.each([
   expect(await translateCampaign({ ...candidate, target: { ...target, options: { excludedAudienceIds: "555" } }, dependencies: { ...dependencies, fetch } })).toMatchObject(expected);
   expect(new URL(String(fetch.mock.calls[0][0])).pathname).toBe("/v26.0/555");
 });
+
+it("translates a native form selection without consulting a website pixel", async () => {
+  const nativeLeadForm = { formId: "789", pageId: "456", formName: "Request a quote" };
+  const calls: string[] = [];
+  const candidate = { ...liveInput, campaign: { ...campaign, objective: "leads" as const },
+    target: { ...target, nativeLeadForm }, dependencies: { ...dependencies, async fetch(url: Parameters<typeof fetch>[0]) {
+      const path = new URL(String(url)).pathname;
+      calls.push(path);
+      if (path.endsWith("/act_123")) return Response.json(activeAccount);
+      if (path.endsWith("/456")) return Response.json({ id: "456", instagram_business_account: { id: "567" } });
+      throw new Error("Unexpected read");
+    } } };
+  expect(await translateCampaign(candidate)).toMatchObject({ ok: true, value: { nativeLeadForm,
+    adset: { optimizationGoal: "LEAD_GENERATION" }, ad: { pageId: "456", callToAction: "SIGN_UP" },
+  }, review: { nativeLeadForm } });
+  expect(calls.map(path => path.split("/").at(-1))).toEqual(["act_123", "456"]);
+});

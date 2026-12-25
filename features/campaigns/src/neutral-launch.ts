@@ -1,8 +1,7 @@
 import { z } from "zod";
-import { idSchema, neutralCampaignLaunchSchema, neutralCampaignRecordSchema as draftRecord, saveNeutralCampaignSchema as saveDraft } from "@open-marketing/contracts";
+import { idSchema, neutralCampaignLaunchFields as launchFields, neutralCampaignLaunchSchema, neutralCampaignRecordSchema as draftRecord, saveNeutralCampaignSchema as saveDraft } from "@open-marketing/contracts";
 import { campaignAdsSchema, campaignDailySpendCapSchema, campaignImageIds, campaignOfferSchema, campaignRevisionSchema, campaignTargetCostPerLeadSchema } from "@open-marketing/campaign-wire";
 
-const launchFields = neutralCampaignLaunchSchema.out;
 /** Reuse the launch boundary's 64 KiB JSON check, not its completeness requirements. */
 export const localPlan = z.pipe(neutralCampaignLaunchSchema.in, launchFields.omit({ ads: true, creativeDigest: true, targets: true }).extend({
   ads: campaignAdsSchema.describe("Ads and their local assets and copy."), creativeDigest: launchFields.shape.creativeDigest.optional().describe("Current digest of the selected images, required when images are provided."),

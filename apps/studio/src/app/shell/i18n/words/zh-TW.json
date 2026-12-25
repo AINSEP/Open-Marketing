@@ -608,6 +608,7 @@
   "Launch approval unavailable · request a ready review and fresh exact card from the server.": "啟動核准無法取得 · 請向伺服器要求已就緒的審查與新的個別核准卡片。",
   "Launch outcomes": "啟動結果",
   "Lead email": "潛在客戶電子郵件",
+  "Lead form: {form} ({id})": "Lead form: {form} ({id})",
   "Lead inbox": "潛在客戶收件匣",
   "Lead inbox unavailable.": "潛在客戶收件匣無法使用。",
   "Lead name": "潛在客戶姓名",

@@ -107,3 +107,12 @@ it.each([
     const { dailyBudget: _daily, ...rest } = target;
     expect(neutralCampaignLaunchSchema.safeParse({ ...campaign, targets: [{ ...rest, ...budgets }] }).success).toBe(false);
 });
+
+it('requires the platform to echo the exact approved native form', () => {
+    const input = fixture({});
+    const nativeLeadForm = { formId: '789', pageId: '456', formName: 'Request a quote' };
+    const target = { ...input.target, nativeLeadForm };
+    const campaign = neutralCampaignLaunchSchema.parse({ ...input.campaign, objective: 'leads', targets: [target] });
+    expect(checkDestinationReview({ ...input, campaign, target })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    expect(checkDestinationReview({ ...input, campaign, target, review: { ...input.review, nativeLeadForm } })).toEqual({ ok: true, value: undefined });
+});

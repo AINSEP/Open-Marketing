@@ -15,7 +15,7 @@ import type { BrowserBackendList, BrowserCompanionInstallation } from '@open-mar
 import { createMailAdapterContext, createMailProviderRegistry } from '@jini-ai/platform/mail';
 import type { MailProviderModule, MailerSendResult } from '@jini-ai/platform/mail';
 import { fetchTextWithTimeout } from '@jini-ai/platform/fetch-with-timeout';
-import { appErrorSchema, campaignDeploymentReceiptSchema, pluginToolSchema, capabilityCatalog, pluginConfigurationSchema, pluginConnectionConfigurationSchema, capabilityIdSchema, capabilityEnvelopeSchema, effectiveCapabilityEffects, callContextSchema, addonToolEffectsSchema, boundedJsonSchema, generationCostQuoteSchema, moneySchema, dailyLimitRequirementSchema, haltStopRequestSchema, idSchema, mailManifestExtensionSchema, browserManifestExtensionSchema, moneyExposureSchema, parseBoundary, scopeSchema, toolDescriptorSchema, toolDisplayNameSchema, toolFailureDetails } from '@open-marketing/contracts';
+import { appErrorSchema, nativeLeadFormSchema, campaignDeploymentReceiptSchema, pluginToolSchema, capabilityCatalog, pluginConfigurationSchema, pluginConnectionConfigurationSchema, capabilityIdSchema, capabilityEnvelopeSchema, effectiveCapabilityEffects, callContextSchema, addonToolEffectsSchema, boundedJsonSchema, generationCostQuoteSchema, moneySchema, dailyLimitRequirementSchema, haltStopRequestSchema, idSchema, mailManifestExtensionSchema, browserManifestExtensionSchema, moneyExposureSchema, parseBoundary, scopeSchema, toolDescriptorSchema, toolDisplayNameSchema, toolFailureDetails } from '@open-marketing/contracts';
 import type { AppError, BrowserDriverDescriptor, Page, PageQuery, CampaignDeploymentRequired, CallableCapabilityId, CapabilityInput, CapabilityOutput, CapabilityEnvelope, PluginCapabilitiesFactory, PluginToolsFactory, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilityDependencies, PluginCapability, CallContext, CallOptions, ClockPort, HaltStopPermit, IdPort, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { digestArguments } from '@open-marketing/safety';
 import type { AccountDispatchLockPort, SafetyRepoPort, SafetyService } from '@open-marketing/safety';
@@ -1021,7 +1021,7 @@ function campaignMetadata(required: { dependencies: Dependencies; context: CallC
 // Mirrors the campaign contract's specialCategory values.
 const neutralSpecialCategory = z.enum(['housing', 'employment', 'financial_services', 'politics']).optional();
 const destinationReviewSchema = z.strictObject({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema.optional(), lifetimeBudget: moneySchema.optional(),
-    window: timeWindowSchema, ages: z.strictObject({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
+    window: timeWindowSchema, nativeLeadForm: nativeLeadFormSchema.optional(), ages: z.strictObject({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
     gender: z.enum(['female', 'male']).optional(), interests: z.array(z.string().min(1).max(200)).min(1).max(10).optional(),
     specialCategory: neutralSpecialCategory, geography: z.string().min(1).max(1400) });
 export type DestinationReview = z.infer<typeof destinationReviewSchema>;
@@ -1049,6 +1049,8 @@ export function checkDestinationReview(required: { campaign: NeutralCampaignLaun
     const reviewed = review && [review.dailyBudget ?? null, review.lifetimeBudget ?? null, review.window];
     if (reviewed && canonicalDigest({ value: reviewed }) !== canonicalDigest({ value: [target.dailyBudget ?? null, target.lifetimeBudget ?? null, window] }))
         return localFailure({ code: 'conflict', message: 'Prepared budget, currency or flight differs from the draft' });
+    if (canonicalDigest({ value: review?.nativeLeadForm ?? null }) !== canonicalDigest({ value: target.nativeLeadForm ?? null }))
+        return localFailure({ code: 'conflict', message: 'The destination cannot verify the requested native lead form' });
     const unmet = unmetTargeting({ audience: campaign.audience, specialCategory: campaign.specialCategory, review });
     if (unmet) return localFailure({ code: 'invalid_input', message: unmet });
     return exposureMatches({ target, window });

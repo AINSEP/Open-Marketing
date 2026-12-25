@@ -614,6 +614,7 @@
   "Launch approval unavailable · request a ready review and fresh exact card from the server.": "Startgenehmigung nicht verfügbar · eine prüfbereite Vorlage und eine neue Karte mit den genauen Angaben vom Server anfordern.",
   "Launch outcomes": "Startergebnisse",
   "Lead email": "E-Mail des Leads",
+  "Lead form: {form} ({id})": "Lead form: {form} ({id})",
   "Lead inbox": "Lead-Posteingang",
   "Lead inbox unavailable.": "Der Lead-Posteingang ist nicht verfügbar.",
   "Lead name": "Name des Leads",

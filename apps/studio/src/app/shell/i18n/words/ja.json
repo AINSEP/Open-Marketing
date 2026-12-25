@@ -613,6 +613,7 @@
   "Launch approval unavailable · request a ready review and fresh exact card from the server.": "開始の承認を利用できません · サーバーにレビュー可能な状態と新しい個別承認カードを要求してください。",
   "Launch outcomes": "開始結果",
   "Lead email": "リードのメールアドレス",
+  "Lead form: {form} ({id})": "Lead form: {form} ({id})",
   "Lead inbox": "リード受信箱",
   "Lead inbox unavailable.": "リード受信箱を利用できません。",
   "Lead name": "リードの名前",

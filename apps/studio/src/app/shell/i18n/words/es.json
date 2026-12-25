@@ -610,6 +610,7 @@
   "Launch approval unavailable · request a ready review and fresh exact card from the server.": "Aprobación de lanzamiento no disponible · solicita al servidor una revisión lista y una nueva tarjeta de aprobación exacta.",
   "Launch outcomes": "Resultados del lanzamiento",
   "Lead email": "Correo del lead",
+  "Lead form: {form} ({id})": "Lead form: {form} ({id})",
   "Lead inbox": "Bandeja de contactos",
   "Lead inbox unavailable.": "La bandeja de contactos no está disponible.",
   "Lead name": "Nombre del lead",

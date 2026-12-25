@@ -614,6 +614,7 @@
   "Launch approval unavailable · request a ready review and fresh exact card from the server.": "Zgoda na uruchomienie niedostępna · poproś serwer o gotowy przegląd i nową kartę konkretnej zgody.",
   "Launch outcomes": "Wyniki uruchomienia",
   "Lead email": "E-mail leada",
+  "Lead form: {form} ({id})": "Lead form: {form} ({id})",
   "Lead inbox": "Skrzynka leadów",
   "Lead inbox unavailable.": "Skrzynka leadów jest niedostępna.",
   "Lead name": "Nazwa leada",

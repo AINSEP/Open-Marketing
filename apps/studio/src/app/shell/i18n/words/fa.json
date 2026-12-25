@@ -612,6 +612,7 @@
   "Launch approval unavailable · request a ready review and fresh exact card from the server.": "تأیید راه‌اندازی در دسترس نیست · از سرور بازبینی آماده و کارت تأیید مشخص تازه‌ای بخواهید.",
   "Launch outcomes": "نتایج راه‌اندازی",
   "Lead email": "ایمیل مشتری بالقوه",
+  "Lead form: {form} ({id})": "Lead form: {form} ({id})",
   "Lead inbox": "صندوق ورودی سرنخ‌ها",
   "Lead inbox unavailable.": "صندوق ورودی سرنخ‌ها در دسترس نیست.",
   "Lead name": "نام مشتری بالقوه",

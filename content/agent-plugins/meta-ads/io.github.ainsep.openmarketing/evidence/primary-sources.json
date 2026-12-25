@@ -1,4 +1,12 @@
 {
+  "nativeLeadForm": {
+    "sources": [
+      "https://raw.githubusercontent.com/facebook/facebook-nodejs-business-sdk/83321d06ba8c38f7f2a16df5dbaa38cca846c551/src/objects/ad-set.js",
+      "https://raw.githubusercontent.com/facebook/facebook-nodejs-business-sdk/83321d06ba8c38f7f2a16df5dbaa38cca846c551/src/objects/ad-creative-link-data-call-to-action-value.js",
+      "https://raw.githubusercontent.com/facebook/facebook-nodejs-business-sdk/83321d06ba8c38f7f2a16df5dbaa38cca846c551/src/objects/leadgen-form.js"
+    ],
+    "fields": "The SDK declares ON_AD, LEAD_GENERATION, promoted_object, lead_gen_form_id and the form's page_id, name and status. The fixture checks a paused create and rejects a changed form or creative binding."
+  },
   "checkedOn": "2026-10-12",
   "sources": [
     {
