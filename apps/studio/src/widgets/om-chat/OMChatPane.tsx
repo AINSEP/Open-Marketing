@@ -1,11 +1,11 @@
+import { lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
-import { ChatSurfacesProvider, type ChatSurfaces } from '@jini-ai/chat/react';
+import { ChatSurfacesProvider, type ChatSurfaces, type McpUiHostProps } from '@jini-ai/chat/react';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { getAgentModelContext } from '@jini-ai/agentic/dom';
 import { useT } from '@jini-ai/ui';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import { DEFAULT_INTERACTIVE_UI_REGISTRY } from '@jini-ai/ui/interactive-ui';
-import { McpUiHost } from '@jini-ai/ui/mcp-ui';
 import '@jini-ai/ui/settings-dialog.css';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import '@jini-ai/admin/themes/default/chat.css';
@@ -21,8 +21,18 @@ import { StudioChatSurface } from './assistant-dock.js';
 /** Only same-origin content from this workspace's Media library can load in chat. */
 const mediaContentUrl = /^\/api\/media\/[A-Za-z0-9._~%-]{1,200}\/content$/;
 
+// Keep the embedded app runtime out of startup until a card needs it.
+const LazyMcpUiHost = lazy(async () => {
+  const { McpUiHost } = await import('@jini-ai/ui/mcp-ui');
+  return { default: McpUiHost };
+});
+
+function DeferredMcpUiHost(props: McpUiHostProps) {
+  return <Suspense fallback={null}><LazyMcpUiHost {...props} /></Suspense>;
+}
+
 export const chatSurfaces = {
-  mcpUi: { Host: McpUiHost },
+  mcpUi: { Host: DeferredMcpUiHost },
   interactiveUi: { defaultRegistry: DEFAULT_INTERACTIVE_UI_REGISTRY },
   a2ui: {
     catalogFromRegistry: buildA2uiCatalogFromRegistry,
