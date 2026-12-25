@@ -68,7 +68,7 @@
     "micromark-extension-gfm": "3.0.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "tailwind-merge": "2.6.1",
+    "tailwind-merge": "2.6.2",
     "vite": "7.3.8",
     "zod": "4.6.7"
   }
