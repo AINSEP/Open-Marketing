@@ -192,7 +192,7 @@ async function sendOnce({ session, url, text }: { session: Session; url: URL; te
       return { ok: true, value: undefined };
     }
     if (response.status === 404) {
-      void response.body?.cancel().catch(() => {});
+      void response.body?.cancel().catch(() => { /* The rejected status already determines the reply outcome. */ });
       return changedReview();
     }
     return reviewFailure({ response, url }) ?? invalidReview();

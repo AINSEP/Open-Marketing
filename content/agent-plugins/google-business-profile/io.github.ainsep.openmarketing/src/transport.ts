@@ -70,7 +70,7 @@ async function performGet(required: TransportDependencies & { binding: Binding; 
     const url = requestUrl(required);
     const response = await required.fetch(url, { method: "GET", redirect: "error", signal: required.signal, headers: { Authorization: `Bearer ${token.value.accessToken}`, Accept: "application/json" } });
     const rejected = responseFailure({ response, url });
-    if (rejected) { void response.body?.cancel().catch(() => {}); return rejected; }
+    if (rejected) { void response.body?.cancel().catch(() => { /* Preserve the HTTP refusal even if body release fails. */ }); return rejected; }
     return await readBody({ response, signal: required.signal });
   } catch {
     if (optional.signal?.aborted) return failure({ code: "cancelled", message: "GBP read cancelled" });
@@ -82,7 +82,7 @@ async function performGet(required: TransportDependencies & { binding: Binding; 
 export async function readBody({ response, signal }: { response: Response; signal: AbortSignal }): Promise<Outcome<unknown>> {
   if (!response.body) return failure({ code: "unavailable", message: "Empty GBP response" });
   // The reader checks the deadline before it takes the body, so an expired call releases it here.
-  if (signal.aborted) void response.body.cancel().catch(() => undefined);
+  if (signal.aborted) void response.body.cancel().catch(() => { /* The abort reason is the outcome. Body release is best effort. */ return undefined; });
   try {
     const { text } = await readFetchResponseText({ response, maxResponseBytes: 1048576, signal, result: "details" });
     signal.throwIfAborted();

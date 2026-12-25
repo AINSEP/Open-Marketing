@@ -39,7 +39,7 @@ export function createConnection(required: BrowserBackendInput,
       tab.refs.clear();
     });
     // beforeunload is decided by the desktop (it always leaves the page); anything else waits for the agent or the user.
-    input.page.on("dialog", dialog => { if (dialog.type() === "beforeunload") void dialog.accept().catch(() => undefined); else tab.dialog = dialog; });
+    input.page.on("dialog", dialog => { if (dialog.type() === "beforeunload") void dialog.accept().catch(() => { /* A concurrent navigation can dismiss the dialog before acceptance. */ return undefined; }); else tab.dialog = dialog; });
     input.page.on("close", () => { input.live.tabs.delete(tab.tabId); });
     return tab;
   }
@@ -100,7 +100,7 @@ export function createConnection(required: BrowserBackendInput,
       }
       const watch = (page: Page) => {
         page.on("download", download => {
-          void savedDownload({ download }).then(last => { downloads.last = last; downloads.count += 1; }).catch(() => undefined);
+          void savedDownload({ download }).then(last => { downloads.last = last; downloads.count += 1; }).catch(() => { /* Only a successfully saved download updates the tab receipt. */ return undefined; });
         });
       };
       context.pages().forEach(watch);
@@ -132,7 +132,7 @@ export function createConnection(required: BrowserBackendInput,
     async close(): Promise<void> {
       const outcome = await current;
       current = undefined;
-      if (outcome?.ok) await outcome.value.close().catch(() => undefined);
+      if (outcome?.ok) await outcome.value.close().catch(() => { /* A closing connection must not prevent the bridge from being released. */ return undefined; });
     },
   };
 }

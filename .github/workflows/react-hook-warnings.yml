@@ -1,0 +1,25 @@
+name: react-hook-warnings
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  react-hook-warnings:
+    if: github.event_name == 'push' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - env:
+          OM_HOOKS_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node development/scripts/react-hook-warnings.mjs

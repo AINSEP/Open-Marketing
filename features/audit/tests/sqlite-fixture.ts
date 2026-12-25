@@ -37,7 +37,7 @@ export function memorySqlHarness(required: {
         if (!(typeof result === "object" && result !== null && "ok" in result && result.ok === false)) committed.push(...current);
         return result;
       });
-      pending = task.catch(() => undefined);
+      pending = task.catch(() => { /* The caller observes the task result. The fixture queue still drains. */ return undefined; });
       return task;
     },
   };

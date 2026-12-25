@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement } from 'react';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { ObservabilityGroup, ObservabilitySummary } from '@open-marketing/contracts';
 import { ObservabilityPage } from '../src/pages/observability/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
@@ -93,4 +93,52 @@ it('opens and closes the same trace from the Slowest list', async () => {
   expect(expanded).toBe('true');
   expect(entry.getAttribute('aria-expanded')).toBe('false');
   expect(entry.hasAttribute('aria-pressed')).toBe(false);
+});
+
+
+it('reloads the same window when the observability port changes', async () => {
+  const { props } = testStudio();
+  const trace = async () => ({ ok: true as const, value: { traceId, truncated: false, spans: [] } });
+  const api = { ...props.api, observability: { trace, summary: async () => ({ ok: true as const, value: summary({ records: 3 }) }) } };
+  const view = render(createElement(ObservabilityPage, { api, runtime: props.runtime }));
+  await screen.findByText('Records kept 3');
+  const next = vi.fn(async () => ({ ok: true as const, value: summary({ records: 8 }) }));
+  view.rerender(createElement(ObservabilityPage, { api: { ...api, observability: { trace, summary: next } }, runtime: props.runtime }));
+  expect(screen.queryByText('Records kept 3')).toBeNull();
+  await screen.findByText('Records kept 8');
+  expect(next).toHaveBeenCalledOnce();
+});
+
+it('allows a retry after a rejected summary read', async () => {
+  const { props } = testStudio();
+  const observability = {
+    summary: vi.fn(async () => ({ ok: true as const, value: summary() })).mockRejectedValueOnce(new Error('offline')),
+    trace: async () => ({ ok: true as const, value: { traceId, truncated: false, spans: [] } }),
+  };
+  render(createElement(ObservabilityPage, { api: { ...props.api, observability }, runtime: props.runtime }));
+  await screen.findByText('Could not load the timings.');
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await screen.findByText('Recording on');
+  expect(observability.summary).toHaveBeenCalledTimes(2);
+});
+
+it('reports unavailable timings when the optional port is missing', () => {
+  const { props } = testStudio();
+  render(createElement(ObservabilityPage, { api: { ...props.api, observability: undefined }, runtime: props.runtime }));
+  expect(screen.getByText('Could not load the timings.')).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Diagnostics' }).getAttribute('aria-busy')).toBe('false');
+});
+
+it('does not submit the previous selection to a new trace reader', async () => {
+  const data = { ...summary(), groups: [group({ name: 'page.open', label: 'first-page' })] };
+  const view = open(data);
+  fireEvent.click(await screen.findByRole('button', { name: 'first-page' }));
+  fireEvent.click(screen.getByRole('button', { name: /0\.9 s/ }));
+  await screen.findByRole('heading', { name: 'Steps' });
+  const { props } = testStudio();
+  const trace = vi.fn(async () => ({ ok: true as const, value: { traceId, truncated: false, spans: [] } }));
+  const observability = { trace, summary: async () => ({ ok: true as const, value: data }) };
+  view.rerender(createElement(ObservabilityPage, { api: { ...props.api, observability }, runtime: props.runtime }));
+  expect((await screen.findByRole('button', { name: 'first-page' })).getAttribute('aria-expanded')).toBe('false');
+  expect(trace).not.toHaveBeenCalled();
 });

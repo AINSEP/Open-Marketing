@@ -11,7 +11,7 @@ import type { OmToolDefinition } from '../om-tool-types.js';
 export function serviceDefinition<T>(required: { name: string; capability: string; schema: z.ZodType<T>; policy: 'read' | 'write' | 'destructive';
     bindOperationId?: true; ownerRoute?: keyof typeof routes; ownerOnly?: true; delegatedOwnerApproval?: true; preservePrincipal?: true; outputSchema?: z.ZodType; sideEffects?: OmToolDefinition['sideEffects']; effects?: OmToolDefinition['effects'];
     prepareReview?(input: { context: CallContext; value: T; signal?: AbortSignal }): ReturnType<NonNullable<OmToolDefinition['prepareReview']>>;
-    invoke(input: { context: CallContext; value: T; operationId?: string; signal?: AbortSignal }): Promise<Outcome<unknown>> }): OmToolDefinition {
+    invoke(input: { context: CallContext; value: T; reviewedArguments?: Readonly<Record<string, unknown>>; operationId?: string; signal?: AbortSignal }): Promise<Outcome<unknown>> }): OmToolDefinition {
     const inputSchema = toolInputSchema({ schema: required.schema });
     return { name: required.name, capability: required.capability, description: required.capability + '.',
         effects: required.effects ?? [required.policy], policy: required.policy, revision: '1', ownerRoute: required.ownerRoute, bindOperationId: required.bindOperationId,
@@ -22,7 +22,8 @@ export function serviceDefinition<T>(required: { name: string; capability: strin
             const parsed = parseToolInput({ ...input, schema: required.schema, inputSchema });
             if (!parsed.ok) return parsed;
             const context = required.policy === 'read' && !required.preservePrincipal ? scopedReadContext(input) : input.context;
-            const result = await required.invoke({ context, value: parsed.value, operationId: input.operationId, signal: input.signal });
+            const result = await required.invoke({ context, value: parsed.value, operationId: input.operationId, signal: input.signal,
+                ...(input.reviewed && required.prepareReview ? { reviewedArguments: input.reviewed.arguments } : {}) });
             return result.ok && required.outputSchema ? parseBoundary({ schema: required.outputSchema, input: result.value }) : result;
         } };
 }

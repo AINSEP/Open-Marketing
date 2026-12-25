@@ -40,7 +40,7 @@ export function useAccountLink({ api, runtime, connection, accounts, accountChec
     if (!key) return;
     let live = true;
     const read = async () => {
-      const linked = await readLinked({ api, runtime, account: JSON.parse(key) as Account }).catch(() => null);
+      const linked = await readLinked({ api, runtime, account: JSON.parse(key) as Account }).catch(() => { /* An unavailable binding remains unconfirmed. */ return null; });
       if (!live || linked === null) return;
       setStored(prior => prior?.key === key && prior.status === 'done' ? prior : { key, status: linked ? 'linked' : 'unlinked' });
     };

@@ -1,5 +1,5 @@
 /** Secure owner form state. Tokens never enter snapshots, messages, or local storage. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent } from 'react';
 import { withRefreshHint } from '../../../shared/api/write-error.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
@@ -23,12 +23,16 @@ export interface IntegrationsPageProps { api: StudioApiPort; runtime: StudioRunt
 export function useMailProvider(required: IntegrationsPageProps) {
   const operation = useAddonOperation(required);
   const t = useT();
-  const [settings, setSettings] = useState<MailProviderSettings | null>(null);
+  const { api, runtime } = required;
+  const source = useMemo(() => ({ api, runtime }), [api, runtime]);
+  const [loaded, setLoaded] = useState<{ source: typeof source; settings: MailProviderSettings | null }>();
+  const current = loaded?.source === source;
+  const settings = current ? loaded.settings : null;
   const [selected, setSelected] = useState('');
   const [alertFrom, setAlertFrom] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const loadFailed = current && !settings;
   const lock = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const failure = 'Mail provider could not be confirmed. Refresh before resubmitting.';
@@ -36,11 +40,17 @@ export function useMailProvider(required: IntegrationsPageProps) {
   /** A failed refresh invalidates settings so saving requires a successful read. */
   const load = async (): Promise<boolean> => {
     const signal = controller.current?.signal;
-    const result = await required.api.addons?.mailProviderSettings({ signal }).catch(() => undefined);
+    let result: Outcome<MailProviderSettings> | undefined;
+    try {
+      result = await required.api.addons?.mailProviderSettings({ signal });
+    } catch {
+      // Both a synchronous adapter error and a rejected read expose the retry action.
+      result = undefined;
+    }
     if (signal?.aborted) return false;
-    setLoadFailed(!result?.ok);
-    if (!result?.ok) { setSettings(null); return false; }
-    setSettings(result.value); setSelected(result.value.selected ?? ''); setAlertFrom(result.value.alertFrom ?? '');
+    setLoaded({ source, settings: result?.ok ? result.value : null });
+    if (!result?.ok) return false;
+    setSelected(result.value.selected ?? ''); setAlertFrom(result.value.alertFrom ?? '');
     return true;
   };
   /** POST both settings once, then apply the ack or restore the last confirmed values. */
@@ -77,7 +87,8 @@ export function useMailProvider(required: IntegrationsPageProps) {
   const resetFrom = (): void => { setAlertFrom(''); };
   const save = (): void => { void perform({ work: saveSelection }); };
   const refresh = (): void => { void perform({ work: load }); };
-  return { operation, settings, loadFailed, selected, alertFrom, status: t(status), busy, canSave, change, changeFrom, resetFrom, save, refresh,
+  return { operation, settings, loadFailed, selected: settings ? selected : '', alertFrom: settings ? alertFrom : '',
+    status: current ? t(status) : '', busy: !current || busy, canSave, change, changeFrom, resetFrom, save, refresh,
     hasSavedSettings: !!(settings?.selected || settings?.alertFrom),
     options: mailOptions({ settings, t }) };
 }

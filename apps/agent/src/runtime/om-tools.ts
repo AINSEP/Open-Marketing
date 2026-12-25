@@ -44,7 +44,7 @@ async function publishToolRequest(required: ToolExecution & { target: ToolCall; 
     const { state, target, deps } = required;
     const label = required.delegated ? await deps.client.toolDisplayName?.({
         run: state.request, name: target.name, operationId: target.operationId, signal: state.signal,
-    }).catch(() => undefined) : undefined;
+    }).catch(() => { /* The display label is optional. The tool event still identifies the call. */ return undefined; }) : undefined;
     if (!required.isActive({})) throw new Error('Model run cancelled');
     const displayName = toolDisplayNameSchema.safeParse(label).data;
     required.emit({ kind: 'tool_requested', payload: { type: 'tool_requested', call: target, ...(displayName ? { displayName } : {}) } });

@@ -18,7 +18,7 @@ async function readProblems({ api, runtime, signal }: SyncNoticesProps & { signa
   const reply = await api.syncProblems?.({ signal });
   if (!reply?.ok || !reply.value.problems.length) return nothing;
   // The notice still shows, by connection id, when names cannot be read.
-  const ads = await readAdConnections({ api, runtime, signal }).catch(() => null);
+  const ads = await readAdConnections({ api, runtime, signal }).catch(() => { /* The caller falls back to the connection ID when names are unavailable. */ return null; });
   return { problems: reply.value.problems, names: connectionOptions({ connections: ads?.connections ?? [] }) };
 }
 

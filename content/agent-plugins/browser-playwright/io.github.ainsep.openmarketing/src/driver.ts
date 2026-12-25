@@ -82,7 +82,7 @@ export function createBrowserBackend(required: BrowserBackendInput,
     const visible = [...input.live.tabs.values()].filter(tab => !tab.released && !tab.page.isClosed());
     const idOf = new Map(visible.map(tab => [tab.page, tab.tabId]));
     const tabs: BrowserTab[] = await Promise.all(visible.map(async tab => {
-      const opener = await tab.page.opener().catch(() => null);
+      const opener = await tab.page.opener().catch(() => { /* The opener may have closed. The current tab is still valid. */ return null; });
       const openerTabId = opener ? idOf.get(opener) : undefined;
       if (openerTabId && input.live.tabs.get(openerTabId)?.protected) tab.protected = true;
       const title = tab.protected ? "" : await tab.page.title().catch(() => "");
@@ -121,7 +121,7 @@ export function createBrowserBackend(required: BrowserBackendInput,
       }
       case "history": {
         const moves = { back: () => tab.page.goBack(navigation), forward: () => tab.page.goForward(navigation), reload: () => tab.page.reload(navigation) };
-        await moves[request.direction]().catch(() => undefined);
+        await moves[request.direction]().catch(() => { /* End-of-history navigation can leave the page unchanged. Read back the current tab. */ return undefined; });
         break;
       }
     }
@@ -206,7 +206,7 @@ export function createBrowserBackend(required: BrowserBackendInput,
 
   function handoff(input: { tab: TabState; request: BrowserHandoffRequest }): Promise<Outcome<BrowserHandoffState>> {
     const { tab, request } = input;
-    if (request.op === "request") { tab.controller = "user"; stale({ tab }); void tab.page.bringToFront().catch(() => undefined); }
+    if (request.op === "request") { tab.controller = "user"; stale({ tab }); void tab.page.bringToFront().catch(() => { /* The handoff already grants the user control even if the host cannot raise the window. */ return undefined; }); }
     if (request.op === "resume") { tab.controller = "agent"; stale({ tab }); }
     const state = tab.controller === "user" ? "waiting_for_user" : request.op === "resume" ? "resumed" : "agent";
     return Promise.resolve(ok({ value: { tabId: tab.tabId, state } }));

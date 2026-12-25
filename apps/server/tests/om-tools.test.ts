@@ -1065,7 +1065,7 @@ it('saved results Load completes while external discovery is stalled', async () 
         expect(catalogSettled).toBe(false);
     } finally {
         release.resolve();
-        await catalog?.catch(() => undefined);
+        await catalog?.catch(() => { /* The interrupted catalog call is settled during fixture cleanup. */ return undefined; });
         await server?.stop({});
         await removeStateRoot({ path: directory });
     }
@@ -1158,7 +1158,7 @@ it('restores owner-disabled and owner-enabled states for a bundled agent plugin 
             const seededFile = join(stateRoot, 'addons', path, '..', filename);
             const sourceFile = join(projectRoot, 'content/agent-plugins', manifest.name, filename);
             // Skill-only bundled plugins (for example seo) have no capability metadata to carry through seeding.
-            if (!await fs.access(sourceFile).then(() => true, () => false)) { await expect(fs.access(seededFile)).rejects.toThrow(); continue; }
+            if (!await fs.access(sourceFile).then(() => true, () => { /* The assertion verifies that an absent source has no seeded copy. */ return false; })) { await expect(fs.access(seededFile)).rejects.toThrow(); continue; }
             expect(await fs.readFile(seededFile, 'utf8')).toBe(await fs.readFile(sourceFile, 'utf8'));
         }
         const readCounts = reads.map(read => read.mock.calls.length);

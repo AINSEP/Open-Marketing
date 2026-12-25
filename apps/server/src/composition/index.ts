@@ -145,6 +145,7 @@ import { handleMcpRequest, handleOmRequest, type RunGrantVerifierPort } from '..
 import { createNodeHttpListener, prepareStudioAssets, serveBuildIdentity, serveStudioAsset, type HttpEffects, type NodeHttpListener } from '../inbound/http.js';
 import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { createSqliteDataSchemaReader } from './data-schema.js';
+import { bindSwipeLibrary } from './swipe-library.js';
 import { createSqlCollectionsHost } from '../collections/sql.js';
 import type { StudioAssetSource } from './studio-dev.js';
 import { withRouteFaults } from './route-faults.js';
@@ -581,6 +582,7 @@ export async function bootServer(required: {
         const collections = createSqlCollectionsHost({ kernel: database.kernel, workspaceId: context!.scope.workspaceId, clock: required.clock, ids: required.ids });
         Object.assign(services, catalogScope, {
             collections,
+            swipeLibrary: bindSwipeLibrary({ db: resources.native, unit: database.unit, observer: required.observer }),
             media: sharing.media, mediaLibrary: sharing.media, mediaSharing: sharing.sharing,
             creative: bindSandboxCreative({ unit: database.unit, media, safetyRepo: services.safety, confirmations: resources.confirmations,
                 clock: required.clock, ids: required.ids, observer: required.observer, audit, render: required.io.renderSandboxImage }),
