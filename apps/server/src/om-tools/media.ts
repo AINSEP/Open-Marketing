@@ -48,7 +48,7 @@ Don't use when: The source is a web URL — use media_import_from_url.
 Arguments: Give the file path in this conversation’s working directory, or the exact path the person gave you. Export pages as PDF or Markdown before importing.
 Returns: The saved assetId and displayUrl. Use displayUrl for the chat link or image preview.
 Side effects: Saves a private copy to Media.
-Fails when: The file cannot be read, is outside your authority, or has an unsupported type.`,
+Fails when: The file exceeds 10,000,000 bytes, cannot be read, is outside your authority, or has an unsupported type.`,
         policy: 'write', schema: z.strictObject({ path: localImportPath }), async invoke({ context, value, signal }) {
             const loaded = await read({ context, ...value, maxBytes: 10_000_000 }, { signal });
             if (!loaded.ok) return loaded;
