@@ -24,7 +24,7 @@ import { createOmModelClient, readCallbackResponse } from '../om-client/index.js
 import { createServer } from 'node:http';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { cliHostEnvironmentSchema, parseBoundary } from '@open-marketing/contracts';
+import { cliHostEnvironmentSchema } from '@open-marketing/contracts';
 import type { ClockPort, ObserverPort, Outcome, StartRunRequest } from '@open-marketing/contracts';
 import { createAgentApp } from './index.js';
 import { takeProviderEnvironment } from './provider-env.js';
@@ -45,7 +45,11 @@ type Configuration = z.infer<typeof environmentSchema>;
  * @example parseAgentEnvironment({ env: childEnv });
  */
 export function parseAgentEnvironment(required: { env: Readonly<Record<string, string | undefined>> }): Outcome<Configuration> {
-    return parseBoundary({ schema: environmentSchema, input: Object.fromEntries(Object.keys(environmentSchema.shape).map(key => [key, required.env[key]])) });
+    const keys = Object.keys(environmentSchema.shape);
+    const parsed = environmentSchema.safeParse(Object.fromEntries(keys.map(key => [key, required.env[key]])));
+    if (parsed.success) return { ok: true, value: parsed.data };
+    const fields = keys.filter(key => parsed.error.issues.some(issue => issue.path[0] === key));
+    return { ok: false, error: { code: 'invalid_input', message: 'Check configuration fields: ' + fields.join(', '), retryable: false } };
 }
 
 /** Callback token is derived per server-issued grant, never serialized into events/receipts.
@@ -97,7 +101,7 @@ export function createNodeCliExecutorPorts(required: { hostEnv: NodeJS.ProcessEn
 /** Compose one sandbox instance, verify the assigned instance on every run, and reap on signals. */
 async function main(): Promise<void> {
     const config = parseAgentEnvironment({ env: process.env });
-    if (!config.ok) { process.stderr.write('Invalid sandbox agent environment\n'); process.exitCode = 1; return; }
+    if (!config.ok) { process.stderr.write(config.error.code + ': ' + config.error.message + '\n'); process.exitCode = 1; return; }
     const clock: ClockPort = { now: () => Date.now() };
     const observer: ObserverPort = { observe(event) { process.stderr.write(JSON.stringify({ service: 'om-agent', ...event }) + '\n'); } };
     const sandbox = createSandboxRuntime({ clock, ids: { next: () => randomUUID() }, contextClient: createContextClient({ config: config.value, fetch, observer }) }, { observer });
@@ -176,7 +180,7 @@ async function main(): Promise<void> {
     }
     process.on('SIGTERM', stop); process.on('SIGINT', stop);
     const started = await app.start({});
-    if (!started.ok) { stop(); await stopping; process.exitCode = 1; return; }
+    if (!started.ok) { process.stderr.write(started.error.code + ': ' + started.error.message + '\n'); stop(); await stopping; process.exitCode = 1; return; }
     if (stopping) { await stopping; return; }
     process.stdout.write('OM_AGENT_READY ' + JSON.stringify({ origin: listener.origin({}), pid: process.pid }) + '\n');
 }
