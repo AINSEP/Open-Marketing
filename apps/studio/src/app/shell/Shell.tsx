@@ -63,7 +63,7 @@ export function Shell(props: ShellProps) {
       <div className="canvas-content">
         {shell.error && shell.snapshot && <p role="alert" className="error-notice">{shell.error}</p>}
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
-        {shell.error && !shell.snapshot && !worksWithoutWorkspace.has(shell.target) ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={shell.error} onRetry={shell.retry} />
+        {shell.error && !shell.snapshot && !worksWithoutWorkspace.has(shell.target) ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={shell.error} retrying={shell.retrying} onRetry={shell.retry} />
           : <CanvasPage shell={shell} host={props} chartPreference={chartPreference} onSaveFailed={officeSaves.onSaveFailed} />}
       </div>
       {props.connectorSignIn && <aside className="connector-sign-in-notice" role="status">
