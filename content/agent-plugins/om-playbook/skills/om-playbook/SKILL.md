@@ -3,7 +3,7 @@ name: om-playbook
 description: Find the Open Marketing page, relevant tools, approval rules and current limitations.
 ---
 
-For a clear question about a page or workflow, call `site_guide` with `{"operation":"explain","topic":"<id>"}`, or read the one relevant Playbook reference. Do not do both. For a reference, search `om-playbook` and call its package through `execute_readonly_delegated_tool` with `{"skill":"om-playbook","file":"references/<route>.json"}`. Use the published route without its initial slash or item ID. For example, use `references/media-library.json` for Media or `references/measure.json` for Measure. Calendar, Audience and Reports are available pages with individual references. The `/connect` route opens the connector catalog, which links to Agent Plugins for ad or social account setup. Inbox and Automations are placeholders.
+For a clear question about a page or workflow, call `site_guide` with `{"operation":"explain","topic":"<id>"}`, or read the one relevant Playbook reference. Do not do both. For a reference, search `om-playbook` and call its package through `execute_readonly_delegated_tool` with `{"skill":"om-playbook","file":"references/<route>.json"}`. Use the published route without its initial slash or item ID. For example, use `references/media-library.json` for Media or `references/measure.json` for Measure. Calendar, Audience and Reports are available pages with individual references. The `/connect` route opens the connector catalog, which links to Agent Plugins for ad or social account setup. Inbox prepares a read-only browser check for comments or messages.
 
 Search for the actual action with a descriptive phrase. `search_tools` returns tool IDs and argument signatures. On `matched: false`, treat `nearest` as alternatives, not matches. If none fits, stop searching and tell the user the capability is unavailable here. Do not run a different action as a substitute. Use `describe_tool` for exact input schemas, then use the delegated gateway indicated by the command. Use `site_guide` with `{"operation":"overview"}` only when the relevant topic is unclear. The overview is also at `jini://site-guide`. Missing, unavailable and empty are different. Catalog membership is not proof of vendor readiness. Help never authorizes an action or answers a card. The human answers exact spend, post, send and delete cards.
 
@@ -25,7 +25,7 @@ For “remember this” or “save this for later”, store the business fact wi
 
 ## Calendar, forms, lead tags and Media
 
-To keep reusable wording, call `om_copy_save` with an ID, title and exact text. Use `om_copy_list` to find it and reuse its ID for edits.
+To keep reusable wording, call `om_copy_save` with an ID, title and exact text. Use `om_copy_list` to find it and reuse its ID for edits. The owner can save an assistant reply in chat or copy it from Creative → Saved text.
 
 To keep a caption or post for later, save it with `om_posts_draft_save`. It needs no connected account and never posts. Do this when no publisher is connected, and say the post can be scheduled for review once one is (the browser publisher counts). When scheduling a saved draft, pass its `draftId` to `om_posts_schedule`.
 

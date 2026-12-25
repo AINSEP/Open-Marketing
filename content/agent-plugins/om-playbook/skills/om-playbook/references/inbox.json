@@ -3,6 +3,10 @@
   "title": "Inbox",
   "status": "available",
   "explanation": "Inbox opens the Comments or Messages tab. Each tab prepares a read-only request for the connected browser. Use the selected account and ask the person if the account cannot be verified.",
-  "tools": [],
-  "approval": "Checking comments or messages is read-only. Sending or posting a reply still needs owner review."
+  "tools": [
+    "page.navigate",
+    "page.find_elements"
+  ],
+  "approval": "Checking comments or messages is read-only. Sending or posting a reply still needs owner review.",
+  "summary": "Check recent comments and messages through the connected browser."
 }
