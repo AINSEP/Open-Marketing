@@ -1304,6 +1304,8 @@ it('imports an owner-named CSV path and a generated image into the Media library
 it('imports a video named by the user and returns the Media entry it created', async () => {
     const f = await fixture({ localImportPrompt: ({ stateRoot }) => 'Save "' + join(stateRoot, 'chosen.mp4') + '" to Media' });
     try {
+        const workspaceId = createHash('sha256').update(JSON.stringify([f.agent.scope, 'fixture-conversation'])).digest('hex');
+        await mkdir(join(f.stateRoot, 'cli-workspaces', '.om-session-' + workspaceId), { recursive: true });
         const path = join(f.stateRoot, 'chosen.mp4');
         const unrelated = join(f.stateRoot, 'unrelated.mp4');
         const bytes = Buffer.from('000000186674797069736f6d0000000069736f6d6d703432', 'hex');
