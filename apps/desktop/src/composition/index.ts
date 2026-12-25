@@ -48,7 +48,7 @@ export function packagedEnv(required: { resourcesPath: string; home: string }, o
 type AttachBrowser = (required: { channel: ServerChannel }) => { close(): void };
 type CrashReport = { kind: "renderer" | "child"; reason: string; exitCode: number; process?: string };
 
-export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?: string; attachBrowser?: AttachBrowser } & (
+export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?: string; attachBrowser?: AttachBrowser; onStartupCleanupFailure?: (error: AppError) => void } & (
  { mode?: "local-sandbox"; children: ChildSupervisorPort } | { mode: "remote"; children?: ChildSupervisorPort }
 )): { start(): Promise<Outcome<void>>; stop(): Promise<Outcome<void>>; reopen(): Promise<Outcome<void>>;
  /** A new single-use link for signing in from a browser. Undefined without an owned local server. */
@@ -103,7 +103,7 @@ export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?:
 
  async function failStart(input: { failure: Outcome<void> }): Promise<Outcome<void>> {
   const cleaned = await cleanup();
-  if (!cleaned.ok) return cleaned;
+  if (!cleaned.ok) required.onStartupCleanupFailure?.(cleaned.error);
   return input.failure;
  }
 
@@ -146,7 +146,7 @@ function resolveRemote(required: { studioUrl?: string }): Outcome<string> {
  * @returns An inert desktop lifecycle, or a safe configuration failure.
  * @complexity O(1) bounded configuration and adapter construction.
  */
-export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: ServerEffects; electron: ElectronEffects; partition: string; showError: (required: AppError) => void }, optional: { studioDevUrl?: string; browser?: BrowserHostEffects } = {}): Outcome<ReturnType<typeof createDesktopApp>> {
+export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: ServerEffects; electron: ElectronEffects; partition: string; onStartupCleanupFailure?: (error: AppError) => void; showError: (required: AppError) => void }, optional: { studioDevUrl?: string; browser?: BrowserHostEffects } = {}): Outcome<ReturnType<typeof createDesktopApp>> {
  const mode = required.env.OM_MODE ?? "local-sandbox";
  let input: unknown;
  if (mode === "remote") input = { mode, studioUrl: required.env.OM_STUDIO_URL };
@@ -156,7 +156,7 @@ export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: Serve
  const devServer = devServerUrl.safeParse(optional.studioDevUrl);
  if (optional.studioDevUrl !== undefined && !devServer.success) return { ok: false, error: { code: "invalid_input", message: "OM_STUDIO_DEV_URL must be http://127.0.0.1:<port>/", retryable: false } };
  const host = createElectronHost({ ...required.electron, partition: required.partition }, { devServer: devServer.data, localFolders: parsed.data.mode === "local-sandbox" });
- if (parsed.data.mode === "remote") return { ok: true, value: createDesktopApp({ host, ...parsed.data }) };
+ if (parsed.data.mode === "remote") return { ok: true, value: createDesktopApp({ host, ...parsed.data, onStartupCleanupFailure: required.onStartupCleanupFailure }) };
  const supervisor = createServerSupervisor({ ...required.server, ...parsed.data });
  let closing = false;
  const children: ChildSupervisorPort = {
@@ -172,5 +172,5 @@ export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: Serve
  const effects = optional.browser;
  const downloadsDir = join(parsed.data.stateRoot, "browser-downloads");
  const attachBrowser: AttachBrowser | undefined = effects && (input => createBrowserHost({ ...effects, channel: input.channel, downloadsDir }));
- return { ok: true, value: createDesktopApp({ host, children, attachBrowser }) };
+ return { ok: true, value: createDesktopApp({ host, children, attachBrowser, onStartupCleanupFailure: required.onStartupCleanupFailure }) };
 }

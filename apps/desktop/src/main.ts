@@ -262,6 +262,7 @@ async function start(): Promise<void> {
   env,
   partition: "persist:om-desktop",
   showError,
+  onStartupCleanupFailure: error => log.error({ message: `startup cleanup failed [${error.code}]: ${error.message}` }),
   server: {
    platform: process.platform,
    spawn: required => spawn(required.nodeExecutable, serverDevLoader ? ["--import", serverDevLoader, required.serverEntry] : [required.serverEntry],
