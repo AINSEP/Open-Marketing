@@ -1,4 +1,4 @@
-import { idSchema, pageQuerySchema, digestSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { idSchema, localImportFailureText, pageQuerySchema, digestSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { DOCUMENT_CONTENT_TYPES, sniffContentType } from '@jini-ai/cms/media';
 import type { ChatMedia } from '../composition/catalog.js';
@@ -30,14 +30,14 @@ function storeLocalFile({ media, context, file }: { media: LocalMediaLibrary; co
     if (contentType.startsWith('image/')) return media.uploadImage(input, options);
     if (contentType.startsWith('video/')) {
         if (!media.uploadLibraryFile) return Promise.resolve({ ok: false, error: {
-            code: 'invalid_input', message: 'Video import is unavailable here.', retryable: false } });
+            code: 'invalid_input', message: localImportFailureText.videoUnavailable, retryable: false } });
         return media.uploadLibraryFile({ context, bytes: file.bytes, filename: file.name }, options);
     }
     const extension = file.name.toLowerCase().split('.').pop();
     if (media.uploadAttachment && extension && documentExtensions.has(extension)) {
         return media.uploadAttachment({ ...input, kind: 'document' }, options);
     }
-    return Promise.resolve({ ok: false, error: { code: 'invalid_input', message: `Save a supported ${localFileTypes(media)}, then try again.`, retryable: false } });
+    return Promise.resolve({ ok: false, error: { code: 'invalid_input', message: media.uploadLibraryFile ? localImportFailureText.video : localImportFailureText.document, retryable: false } });
 }
 
 function localMediaDefinitions({ media, read }: { media: LocalMediaLibrary; read?: ReadLocalImport }): OmToolDefinition[] {
