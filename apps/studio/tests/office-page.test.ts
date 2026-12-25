@@ -261,7 +261,7 @@ it('logs the server error code instead of showing it when the plugin is on but i
   const note = await screen.findByRole('note');
   expect(note.textContent).toContain('Your slides could not open.');
   expect(note.textContent).toBe('Your slides could not open.Try again');
-  expect(warn).toHaveBeenCalledWith('A plugin page did not open.', 'protocol_mismatch', 'Deck store unreadable');
+  await waitFor(() => expect(warn).toHaveBeenCalledWith('A plugin page did not open.', 'protocol_mismatch', 'Deck store unreadable'));
   expect(within(note).queryByRole('link')).toBeNull();
   expect(office.host.importModule).not.toHaveBeenCalled();
   warn.mockRestore();
@@ -273,7 +273,7 @@ it('names a plugin module that lacks its mount function instead of asking the ow
   render(createElement(OfficePage, { ...officeApi(), session: fakeChat().chat, host }));
   const note = await screen.findByRole('note');
   expect(note.textContent).toContain('Your slides could not open.');
-  expect(warn).toHaveBeenCalledWith('A plugin page did not open.', 'protocol_mismatch', 'The Office plugin module does not export mountOffice');
+  await waitFor(() => expect(warn).toHaveBeenCalledWith('A plugin page did not open.', 'protocol_mismatch', 'The Office plugin module does not export mountOffice'));
   warn.mockRestore();
 });
 
