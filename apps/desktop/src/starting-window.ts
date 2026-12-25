@@ -73,8 +73,14 @@ export function announceStarting(required: { systemLocale: string }, ports: Star
   const shown = ports.createWindow({ width: 420, height: 180, title: "Open Marketing" });
   window = shown;
   const url = `data:text/html;charset=utf-8,${encodeURIComponent(startingHtml({ locale: startingLocale(required) }))}`;
-  const show = () => { if (window === shown) shown.show(); };
-  void shown.loadUrl({ url }).then(show, show);
+  void shown.loadUrl({ url }).then(() => {
+   if (window === shown) shown.show();
+  }, () => {
+   // The startup sequence owns error reporting. A failed status page would be blank.
+   if (window !== shown) return;
+   window = undefined;
+   shown.destroy();
+  });
  } });
  return { dismiss: () => {
   cancel();

@@ -28,6 +28,18 @@ describe("starting window", () => {
   expect(fake.window.destroy).toHaveBeenCalled();
  });
 
+ it("discards the hidden window if the status page cannot load", async () => {
+  const fake = fixture();
+  fake.window.loadUrl.mockRejectedValueOnce(new Error("Page unavailable"));
+  const starting = announceStarting({ systemLocale: "en-US" }, fake.ports);
+  fake.elapse();
+  await Promise.resolve();
+  expect(fake.window.show).not.toHaveBeenCalled();
+  expect(fake.window.destroy).toHaveBeenCalledOnce();
+  starting.dismiss();
+  expect(fake.window.destroy).toHaveBeenCalledOnce();
+ });
+
  it("opens nothing when the app starts before the delay", () => {
   const fake = fixture();
   announceStarting({ systemLocale: "en-US" }, fake.ports).dismiss();
