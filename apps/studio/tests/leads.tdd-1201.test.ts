@@ -91,7 +91,7 @@ it('L4 clears a previous scope error when the replacement inbox loads', async ()
   const { host, api } = fixture();
   const denied = inboxTool({ output: { ok: false, error: { code: 'forbidden', message: 'Old scope', retryable: false } } });
   const view = render(createElement(LeadsPage, { api: { ...api, tool: denied }, runtime: host.runtime }));
-  expect((await screen.findByRole('alert')).textContent).toBe('Lead inbox unavailable.');
+  expect((await screen.findByRole('alert')).textContent).toBe('Old scope (forbidden)');
   view.rerender(createElement(LeadsPage, { api: { ...api, tool: inboxTool({ output: inbox({ items: [otherLead] }) }) }, runtime: host.runtime }));
   expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Stage for Manual lead' })).value).toBe('won');
   expect(screen.queryByRole('alert')).toBeNull();
@@ -177,7 +177,7 @@ it('L10 reports a failed conflict reread without replacing the stage or replayin
   render(createElement(LeadsPage, { api: { ...api, tool, setLeadStage }, runtime: host.runtime }));
   const select = await screen.findByRole('combobox', { name: 'Stage for Form submission' });
   await userEvent.setup().selectOptions(select, 'qualified');
-  expect((await screen.findByRole('alert')).textContent).toBe('Lead inbox unavailable.');
+  expect((await screen.findByRole('alert')).textContent).toBe('Reread unavailable (unavailable)');
   expect(stageField().value).toBe('new');
   expect(writes).toEqual([{ leadId: 'lead-1', to: 'qualified', expectedRevision: 1, changeId: 'test-2' }]);
 });
