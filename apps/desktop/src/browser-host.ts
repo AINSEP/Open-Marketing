@@ -2,6 +2,7 @@
  * Each tab's in-process debugger (webContents.debugger) carries raw CDP; nothing listens on a port.
  * Windows open only when the server asks. Ported from the S0 spike (ADS-memory/.local-artifacts/browser-driver-design-2026-12-02).
  */
+import { randomUUID } from "node:crypto";
 import type { BrowserWindow, BrowserWindowConstructorOptions, DownloadItem, Event, Session, WebContents } from "electron";
 import { z } from "zod";
 import type { ServerChannel } from "./ports.js";
@@ -64,7 +65,7 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
 
  function onDownload(item: DownloadItem, contents: WebContents | undefined): void {
   const name = safeName({ name: item.getFilename() });
-  const path = required.downloadsDir + "/" + Date.now().toString(36) + "-" + name;
+  const path = required.downloadsDir + "/" + randomUUID() + "-" + name;
   item.setSavePath(path);
   item.once("done", (_event, state) => send({ t: "download", tabId: contents?.id, name, path, bytes: item.getReceivedBytes(), state }));
  }
