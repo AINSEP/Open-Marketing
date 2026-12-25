@@ -8,7 +8,7 @@ export function useUsageSharingSettings({ api, runtime }: { api: StudioApiPort; 
   const [unavailable, setUnavailable] = useState(!sharing);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const retry = (): void => { setUnavailable(!sharing); setAttempt(value => value + 1); };
+  const retry = sharing ? () => setAttempt(value => value + 1) : undefined;
 
   useEffect(() => {
     if (!sharing) return;
@@ -33,5 +33,5 @@ export function useUsageSharingSettings({ api, runtime }: { api: StudioApiPort; 
     finally { setBusy(false); }
   }
 
-  return { enabled, busy, unavailable, failed, toggle, retry };
+  return { enabled, busy, unavailable: !sharing || unavailable, failed, toggle, retry };
 }

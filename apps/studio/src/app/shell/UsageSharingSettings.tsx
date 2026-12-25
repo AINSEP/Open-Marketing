@@ -8,7 +8,8 @@ export function UsageSharingSettings(props: { api: StudioApiPort; runtime: Studi
   const settings = useUsageSharingSettings(props);
   return <section className="settings-card" aria-labelledby="usage-sharing-title" aria-busy={settings.busy}>
     <h2 id="usage-sharing-title">{t('Usage sharing')}</h2>
-    {settings.unavailable ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Usage sharing could not be loaded')} onRetry={settings.retry} /> : <>
+    {settings.unavailable ? (settings.retry ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Usage sharing could not be loaded')} onRetry={settings.retry} />
+      : <p role="alert" className="error-notice">{t('Usage sharing could not be loaded')}</p>) : <>
       <label><input type="checkbox" checked={settings.enabled === true} disabled={settings.busy || settings.enabled === undefined} onChange={settings.toggle} />
         {t('Share anonymous usage')}</label>
       <p>{t('Counts which screens and actions you use, never what you type or who you are. Nothing is sent until you connect an analytics add-on.')}</p>
