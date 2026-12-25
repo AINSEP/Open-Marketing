@@ -30,7 +30,9 @@ export const duplicateCampaignSchema = z.strictObject({ campaignId: idSchema.des
 const patch = z.strictObject({ ...localCampaignFields, dailySpendCap: localCampaignFields.dailySpendCap.nullable().describe("New daily cap for a paused plan, or null to clear it."),
   targetCostPerLead: planExtras.targetCostPerLead.nullable().describe("New target cost per lead, or null to clear it. Omit to keep it."),
   offer: planExtras.offer.nullable().describe("New offer name, or null to clear it. Omit to keep it.") }).partial()
-  .refine(value => Object.keys(value).length > 0, "Change at least one setting").describe("Campaign settings to replace.");
+  .refine(value => Object.values(value).some(setting => setting !== undefined), "Change at least one setting")
+  .refine(value => Object.values(value).every(setting => setting !== undefined), "Omit unchanged settings instead of passing undefined")
+  .describe("Campaign settings to replace.");
 export const updateCampaignSchema = campaignRefSchema.extend({ patch });
 export const campaignEditReceiptSchema = z.strictObject({ campaignId: idSchema, revision: campaignRevisionSchema, localState });
 
