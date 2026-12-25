@@ -409,6 +409,20 @@ it('restores the user turn after a process kill at dispatch and deduplicates a r
  } finally { await removeStateRoot({ path: directory }); }
 }, 50000);
 
+it('rejects changed text and attachments sent with an accepted delivery ID', async () => {
+ const f = await fixture();
+ const launch = vi.fn(async (input: { runId: string }) => ({ ok: true as const, value: { ...input, status: 'pending' as const } }));
+ const request = { context: restartTurnContext, prompt: 'Full question', typed: 'Question', launch };
+ try {
+  value({ result: await f.runs.start(request) });
+  for (const change of [{ prompt: 'Changed' }, { typed: 'Changed' },
+   { attachments: [{ kind: 'file' as const, path: 'another', name: 'other.txt', size: 1 }] }]) {
+   expect(await f.runs.start({ ...request, ...change })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+  }
+  expect(launch).toHaveBeenCalledOnce();
+ } finally { f.close(); }
+});
+
 it('finds an accepted Studio delivery written before durable delivery keys', async () => {
  const f = await fixture();
  const context = restartTurnContext;

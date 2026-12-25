@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { AssistantEventReads } from './assistant-event-reads.js';
 import type { SqliteEventLogDatabase, SqliteEventLogWithReceipts } from './composition/assistant-event-log.js';
 /** Jini durable acceptance/transcripts plus OM-scoped event observation. No billed request is replayed. */
+import { redactUserText } from '@jini-ai/chat';
 import { createRunAcceptance } from '@jini-ai/chat/server/durable-runs';
 import type { DurableRunStore } from '@jini-ai/chat/server/durable-runs';
 import type { ChatRunLedger, ChatDatabase as JiniDatabase } from '@jini-ai/chat/store/runtime';
@@ -296,6 +297,21 @@ async function findAcceptedDelivery(required: { deps: Dependencies; context: Cal
   .orderBy('turn.position').limit(1).executeTakeFirst());
 }
 
+// Compare the same masked text the durable store records. Attachment names and sizes
+// may have been canonicalized at acceptance, so compare their ordered asset identities.
+async function sameDelivery(required: StartInput & { previous: RunRow; frozen: AssistantContext }): Promise<boolean> {
+ const refs = required.attachments ?? [];
+ const saved = required.frozen.attachments ?? [];
+ if (refs.length !== saved.length || refs.some((ref, index) => ref.path !== saved[index]?.path)) return false;
+ const attempt = await required.deps.kernel.run(db => db.selectFrom('assistant_run_attempts')
+  .select('accepted_json').where('message_id', '=', required.previous.message_id).executeTakeFirst());
+ if (!attempt) return false;
+ const request = z.object({ contextRef: z.string() }).parse(JSON.parse(attempt.accepted_json));
+ const turn = z.object({ userMessage: z.object({ content: z.string() }), prompt: z.string().optional() }).parse(JSON.parse(request.contextRef));
+ return turn.userMessage.content === redactUserText({ text: required.typed ?? required.prompt }).text
+  && (turn.prompt ?? turn.userMessage.content) === redactUserText({ text: required.prompt }).text;
+}
+
 type AcceptedStart = { dispatch: LaunchInput } | { receipt: Extract<Receipt, { ok: true }>['value'] };
 
 async function acceptAssistantRun(required: StartInput & { deliveryId?: string }): Promise<Outcome<AcceptedStart>> {
@@ -303,7 +319,10 @@ async function acceptAssistantRun(required: StartInput & { deliveryId?: string }
  if (previous) {
   if (required.conversationId && required.conversationId !== previous.conversation_id)
    return localFailure({ code: 'conflict', message: 'Conversation unavailable in owner scope' });
-  const { settings } = assistantContextSchema.parse(JSON.parse(previous.settings_json));
+  const frozen = assistantContextSchema.parse(JSON.parse(previous.settings_json));
+  if (!await sameDelivery({ ...required, previous, frozen }))
+   return localFailure({ code: 'conflict', message: 'Delivery already used for a different message.' });
+  const { settings } = frozen;
   // Return the accepted receipt. The event endpoint reports the current (possibly terminal) status.
   return { ok: true, value: { receipt: { runId: previous.run_id, conversationId: previous.conversation_id,
    mode: settings.mode, status: 'pending', expiresAt: previous.expires_at } } };
