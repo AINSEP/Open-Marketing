@@ -182,7 +182,7 @@ function oauthBindings(required: { bindings: Map<string, Binding>; pluginId: str
 async function probeOAuthBinding(required: DiscoveryInput & { signal: AbortSignal }): Promise<Outcome<void>> {
   let authRefused = false;
   const ready = await discover({ ...required, onAuthRefused: () => { authRefused = true; } })
-    .then(tools => discoveredDefinitions({ ...required, tools })).catch(error => {
+    .then(async tools => withPictures({ definitions: await discoveredDefinitions({ ...required, tools }) })).catch(error => {
       observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'tool.catalog.oauth-probe', error }, { classOnly: true });
       return [];
     });
@@ -246,10 +246,12 @@ const firstDiscoveryWaitMs = 2000;
 async function federationDefinitions(required: { dependencies: Dependencies; context: CallContext; bindings: Map<string, Binding> }): Promise<Outcome<readonly OmToolDefinition[]>> {
   if (!sameScope({ context: required.context, expected: required.dependencies.context })) return denied();
   const found = await Promise.all([...required.bindings.values()].map(binding => bindingDefinitions({ ...required, binding })));
-  return { ok: true, value: found.flat().map((definition): OmToolDefinition => ({
-    ...definition,
-    invoke: async input => convertPictureOutcome({ outcome: await definition.invoke(input) }),
-  })) };
+  return { ok: true, value: found.flat() };
+}
+/** Applied once, when a list enters the connection's cache. Internal sibling calls read the raw result. */
+function withPictures({ definitions }: { definitions: OmToolDefinition[] }): OmToolDefinition[] {
+  return definitions.map((definition): OmToolDefinition => ({ ...definition,
+    invoke: async input => convertPictureOutcome({ outcome: await definition.invoke(input) }) }));
 }
 /** One connection's descriptors; stale and disabled bindings are skipped. */
 async function bindingDefinitions(required: Parameters<typeof federationDefinitions>[0] & { binding: Binding }): Promise<OmToolDefinition[]> {
@@ -281,7 +283,7 @@ async function discoverDefinitions(required: Parameters<typeof bindingDefinition
   try {
     const tools = await discover(required);
     await admitHostedRoster({ ...required, tools });
-    const definitions = await discoveredDefinitions({ ...required, tools });
+    const definitions = withPictures({ definitions: await discoveredDefinitions({ ...required, tools }) });
     required.binding.failures = 0;
     return definitions;
   } catch (error) {
