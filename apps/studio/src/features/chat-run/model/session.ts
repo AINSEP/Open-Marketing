@@ -596,14 +596,23 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!settings) return runtimeSaveFailure({ previous });
     return persistRuntimeSelection({ ...input, previous, settings });
   }
-  async function persistRuntimeSelection(input: { save: NonNullable<StudioApiPort['setSettings']>; previous: AssistantSettingsStatus; settings: AssistantSettings; ifUnset?: boolean }): Promise<boolean> {
+  async function persistRuntimeSelection(input: { selection: RuntimeSelection; save: NonNullable<StudioApiPort['setSettings']>; previous: AssistantSettingsStatus; settings: AssistantSettings; ifUnset?: boolean }): Promise<boolean> {
     if (disposed) return false;
     const { previous, settings } = input;
     settingsRevision++;
-    const chatBehavior = settings.chatBehavior && { ...previous.settings.chatBehavior, ...settings.chatBehavior };
+    const chatBehavior = settings.chatBehavior
+      ? { ...previous.settings.chatBehavior, ...settings.chatBehavior } : previous.settings.chatBehavior;
     update({ settingsPending: true, settings: input.ifUnset ? previous : { ...previous, settings: { ...settings, chatBehavior } } });
     try {
-      const result = await input.save({ settings, ifUnset: input.ifUnset });
+      // Only send the preferences being edited. Other tabs may have changed the saved values.
+      const patch = { ...settings };
+      if ('chatBehavior' in input.selection) {
+        delete patch.fullCliAccess;
+        delete patch.cliCapabilities;
+        delete patch.nativeBrowserExtensions;
+        delete patch.cliProviderKeys;
+      } else delete patch.chatBehavior;
+      const result = await input.save({ settings: patch, ifUnset: input.ifUnset });
       return finishRuntimeSave({ previous, result });
     } catch { return runtimeSaveFailure({ previous }); }
   }
