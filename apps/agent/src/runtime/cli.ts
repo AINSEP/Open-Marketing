@@ -477,6 +477,11 @@ export function createCliExecutors(deps: ExecutorDependencies) {
    const usesStdio = deps.native.getAgentDef({ id: launch.runtimeId })?.externalMcpInjection === 'env-passthrough';
    const executor = usesStdio ? inherited : http;
    if (!executor) throw { code: 'unavailable', category: 'bridge_failed' };
+   if (attempt.input.context.settings.chatBehavior?.alwaysOn === false) {
+    const { conversationId: chatId, context: { scope: { ownerId: principalId } } } = attempt.input.run;
+    const idle = { chatId, principalId, idleOnly: true };
+    await Promise.all([http.closeLiveChats?.(idle), inherited?.closeLiveChats?.(idle)]);
+   }
    const bridgeEnv = usesStdio && stdio ? await inheritedEnvironment({ stdio, attempt }) : undefined;
    const started = await deps.lifecycle.get({ runId });
    if (!started) throw { code: 'unavailable', category: 'cli_failed', detail: 'The CLI run was gone before the CLI could start.' };
@@ -563,9 +568,8 @@ async function launchNative(required: NativeAttempt & { executor: AgentExecutor;
   maxBytes: def?.maxPromptArgBytes });
  try {
   await required.executor.run({ runId: required.runId, agentId: launch.runtimeId, prompt, cwd }, {
-   ...(input.context.settings.chatBehavior?.alwaysOn === false ? {} : {
-    liveChat: { chatId: input.run.conversationId, workspaceId, principalId: ownerId },
-   }),
+   liveChat: input.context.settings.chatBehavior?.alwaysOn === false
+    ? false : { chatId: input.run.conversationId, workspaceId, principalId: ownerId },
    ...(launch.nativeToolAccess ? {} : { filesystemRoot: cwd }), model: input.context.settings.model, reasoning: input.context.settings.effort,
    ...(required.resume ? { resumeSessionId: required.resume.sessionRef } : {}),
    imagePaths: required.attachments?.paths, imageContents: input.context.images, uploadRoot: required.attachments?.root,
