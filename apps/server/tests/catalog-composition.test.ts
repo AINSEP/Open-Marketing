@@ -879,6 +879,23 @@ describe('real feature catalog composition', () => {
             expect(f.fetched).toEqual([]);
         } finally { await f.close(); }
     });
+    it('keeps the render result when a status read overlaps dispatch', async () => {
+        const generationId = 'poll-during-render';
+        let poll: () => Promise<ToolResult>;
+        let observed: ToolResult | undefined;
+        const f = await fixture({ render: async () => {
+            observed = await poll();
+            return failedRender();
+        } });
+        try {
+            poll = () => f.call({ name: 'om_creative_status', input: { generationId } });
+            const input = { prompt: 'Fixture', surface: 'image', model: 'sandbox', rightsEvidenceId: 'fixture-rights', deadlineAt: f.clock.now({}) + 60000 };
+            await f.call({ name: 'om_creative_generate', operationId: generationId, input });
+            await f.workers.processOne();
+            expect(observed).toMatchObject({ output: { dispatchState: 'dispatching', state: 'pending' } });
+            expect(await poll()).toMatchObject({ output: { state: 'failed', reason: 'render_failed' } });
+        } finally { await f.close(); }
+    });
     it('reports a rejected sandbox render and its no-charge status without exposing renderer details', async () => {
         const f = await fixture({ render: async () => { throw new Error('fixture-private-renderer-detail'); } });
         try {
