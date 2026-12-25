@@ -55,7 +55,7 @@ jobs:
           for dir in "${dirs[@]}"; do
             if [[ -d "$dir" ]]; then existing+=("./$dir"); fi
           done
-          if (( ${#existing[@]} )); then pnpm lint:ox "${existing[@]}" 2>&1 | tee lint.log; fi
+          if (( ${#existing[@]} )); then pnpm lint:ox --no-error-on-unmatched-pattern "${existing[@]}" 2>&1 | tee lint.log; fi
       - name: Lint
         if: env.FULL == 'true'
         run: /usr/bin/time -v pnpm om:lint 2>&1 | tee lint.log
