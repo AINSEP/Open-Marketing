@@ -1082,6 +1082,7 @@ const bundledExtensionSchema = z.object({ capabilities: z.union([
  * They are copied like bindings, so a trusted verdict's packageRoot holds the bytes the page serves. */
 const packageSourceSchema = z.strictObject({ registryPackage: z.string().max(128).regex(/^@jini-ai\/agent-plugins\/[a-z0-9]+(?:-[a-z0-9]+)*$/),
     pages: z.array(z.string().min(1).max(128)).min(1).max(8).optional(),
+    includeMcp: z.boolean().optional(),
     stdioEntry: z.string().min(1).max(128).regex(/\/[^/]+\.cjs$/).optional() });
 const bundledArtifacts = new Set(['node_modules', 'dist', 'build', '.git', '.cache', '.turbo', '.vite', 'coverage']);
 // The packer counts directory depth from a root of zero, so 15 admits files 16 segments deep.
@@ -1167,7 +1168,7 @@ async function readBundledPackage(required: { effects: AddonEffects; lifecycle: 
         valid: !hasLocalManifest && declaration.isFile() }) : undefined;
     const sourceDir = registry?.sourceDir ?? localSource;
     const entries = registry?.entries ?? localEntries;
-    const { pages = [], stdioEntry } = registry ?? {};
+    const { pages = [], stdioEntry, includeMcp = true } = registry ?? {};
     const bytes = await required.effects.skillFilesystem.readFile({ path: join(sourceDir, 'plugin.json'), maxBytes: 65536 });
     const manifest = parseAgentPluginManifest({ value: boundedJsonSchema.parse(JSON.parse(Buffer.from(bytes).toString('utf8'))) },
         { identityNamespace: 'io.github.ainsep.openmarketing' });
@@ -1178,7 +1179,7 @@ async function readBundledPackage(required: { effects: AddonEffects; lifecycle: 
     const metadata = await bundledSourceEntries({ effects: required.effects, path: join(sourceDir, 'io.github.ainsep.openmarketing') });
     const runtime = await bundledSourceEntries({ effects: required.effects, path: join(sourceDir, 'io.github.ainsep.openmarketing/dist') });
     const paths = new Set([
-        ...entries.filter(entry => ['plugin.json', 'mcp.json', 'skills', 'LICENSE', 'NOTICE'].includes(entry.name)).map(entry => entry.name),
+        ...entries.filter(entry => ['plugin.json', 'skills', 'LICENSE', 'NOTICE'].includes(entry.name) || (includeMcp && entry.name === 'mcp.json')).map(entry => entry.name),
         ...Object.keys(cards.ok ? cards.value.credentialAssets : {}).filter(path => assets.some(entry => path === 'io.github.ainsep.openmarketing/assets/' + entry.name)),
         ...metadata.filter(entry => ['capabilities.json', 'oauth.json'].includes(entry.name)).map(entry => 'io.github.ainsep.openmarketing/' + entry.name),
         // The runtime folder, not just index.mjs: a bundle may read files shipped next to it at load time. Dotfiles (.gitkeep) stay out.
@@ -1203,7 +1204,7 @@ async function resolveRegistryBundle({ effects, path, valid }: { effects: AddonE
     z.literal('plugin.json').parse(basename(manifestPath));
     const sourceDir = dirname(await effects.filesystem.realpath(manifestPath));
     const entries = await effects.filesystem.readdir(sourceDir, { withFileTypes: true });
-    return { sourceDir, entries, pages, stdioEntry, stdioRuntime: stdioEntry ? { sourceDir, entry: stdioEntry } : undefined };
+    return { sourceDir, entries, pages, stdioEntry, includeMcp: source.includeMcp, stdioRuntime: stdioEntry ? { sourceDir, entry: stdioEntry } : undefined };
 }
 
 /** Only validated, package-relative binding paths are copied; caches cannot be declared back in. */
