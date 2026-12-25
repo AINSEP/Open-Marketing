@@ -80,7 +80,7 @@
     "csv-stringify": "6.9.0",
     "exceljs": "4.4.0",
     "jszip": "3.10.2",
-    "kysely": "0.29.6",
+    "kysely": "0.29.9",
     "papaparse": "5.7.1",
     "parse5": "8.1.1",
     "pdf-lib": "1.17.1",
