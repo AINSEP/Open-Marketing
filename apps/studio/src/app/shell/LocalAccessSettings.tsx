@@ -9,7 +9,7 @@ export function LocalAccessSettings(props: { api: StudioApiPort; runtime: Studio
   const disabled = settings.busy || settings.mode === undefined;
   return <section className="settings-card" aria-labelledby="local-access-title" aria-busy={settings.busy} data-agent-private>
     <h2 id="local-access-title">{t('Local access')}</h2>
-    {settings.unavailable ? (settings.retry ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Local access unavailable')} onRetry={settings.retry} /> : <p role="alert" className="error-notice">{t('Local access unavailable')}</p>) : <>
+    {settings.unavailable ? (settings.retry ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Local access unavailable')} retrying={settings.reading} onRetry={settings.retry} /> : <p role="alert" className="error-notice">{t('Local access unavailable')}</p>) : <>
       <div className="local-access-options" role="group" aria-labelledby="local-access-title">
         <label><input type="radio" name="local-access" checked={settings.mode === 'open'} disabled={disabled} onChange={settings.open} />
           {t('Open: apps on this computer can use Open Marketing')}</label>
