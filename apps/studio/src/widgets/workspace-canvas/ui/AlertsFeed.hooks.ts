@@ -128,6 +128,7 @@ export function useAlertsFeed(required: AlertsFeedProps) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [queueFailed, setQueueFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   const [status, setStatus] = useState('');
   const controller = useRef<AbortController | null>(null);
@@ -175,7 +176,7 @@ export function useAlertsFeed(required: AlertsFeedProps) {
 
   const refresh = (): void => { setRevision(previous => previous + 1); void load({}); };
   const loadMore = (): void => { if (cursor) void load({ cursor }); };
-  return { rows: items.filter(item => !(required.api.approvalQueue && required.api.approvalCard) || item.candidate.kind !== 'approval_waiting').map(item => ({ noticeId: item.noticeId, title: t(titles[item.candidate.kind]),
+  return { rows: items.filter(item => queueFailed || !(required.api.approvalQueue && required.api.approvalCard) || item.candidate.kind !== 'approval_waiting').map(item => ({ noticeId: item.noticeId, title: t(titles[item.candidate.kind]),
     createdAt: date.format(item.createdAt), acknowledged: item.acknowledgement !== null, busy,
     onAcknowledge: item.acknowledgement === null && required.api.acknowledgeAlert
       ? (): void => { void acknowledge({ noticeId: item.noticeId }); } : undefined,
@@ -184,7 +185,7 @@ export function useAlertsFeed(required: AlertsFeedProps) {
     reminder: item.candidate.kind === 'reminder' ? item.candidate : null,
     onOpenChat: chatOpener({ candidate: item.candidate, openChat: required.openChat }),
     weekly: item.candidate.kind === 'weekly_report' ? weeklyDisplay({ report: item.candidate.report, t, locale }) : null })),
-    busy, loaded, revision, status: status && t(status), hasMore: cursor !== null, refresh, loadMore };
+    busy, loaded, revision, setQueueFailed, status: status && t(status), hasMore: cursor !== null, refresh, loadMore };
 }
 /** Row props are derived from the hook's display model. */
 export type AlertRowProps = ReturnType<typeof useAlertsFeed>['rows'][number];

@@ -8,7 +8,7 @@ type Queue = ReturnType<typeof useNeedsYou>;
 export function NeedsYou(props: NeedsYouProps) {
   const t = useT();
   const queue = useNeedsYou(props);
-  if (!props.api.tool && !props.api.addons) return null;
+  if (!props.api.tool && !props.api.addons && !(props.api.approvalQueue && props.api.approvalCard)) return null;
   return <section aria-label={t('Needs you')}>
     <h2>{t('Needs you')}</h2>
     {queue.status && <p role="status">{t(queue.status)}</p>}
