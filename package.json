@@ -41,7 +41,7 @@
     "typescript": "5.9.3",
     "dependency-cruiser": "17.3.10",
     "csv-parse": "7.0.3",
-    "fflate": "0.8.3",
+    "fflate": "0.8.4",
     "fast-glob": "3.3.3",
     "yaml": "2.9.1",
     "vitest": "4.1.12",
