@@ -8,7 +8,8 @@ import type { SettingsHost } from './forms-settings.hooks.js';
 export function BudgetAlertSettings(props: SettingsHost) {
   const t = useT();
   const form = useBudgetAlertSettings(props);
-  if (form.loadFailed) return <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load budget alert settings.')} onRetry={form.retry} />;
+  if (!props.api.budgetAlerts) return <p role="alert" className="error-notice">{t('Could not load budget alert settings.')}</p>;
+  if (form.loadFailed) return <LoadFailureNotice retrying={form.reading} retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load budget alert settings.')} onRetry={form.retry} />;
   if (!form.settings) return <Spinner label={t('Loading budget alert settings…')} />;
   return <section className="settings-card budget-alerts" aria-label={t('Pause campaigns on budget alerts')}>
     <Checkbox label={t('Pause campaigns on budget alerts')} checked={form.settings.pauseOnAlert} onCheckedChange={form.changeSwitch} />
