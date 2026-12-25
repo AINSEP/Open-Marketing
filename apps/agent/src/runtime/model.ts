@@ -44,8 +44,10 @@ function failure<T>(required: { code: AppError['code'] }): Outcome<T> {
 /** The terminal wire code is fixed. Keep the callback's code and public message in its detail. */
 function callbackFailure({ state, error, operation }: { state: ModelRun; error: AppError; operation: string }): Error {
     const message = redactCliDetail({ text: error.message, exactSecrets: [state.request.runBearer, state.request.frontendBindToken] });
-    state.callbackDetail ??= (operation + ' (' + error.code + ')' + (message ? ': ' + message : '')).slice(0, assistantFailureDetailMaxChars);
-    return new Error(state.callbackDetail);
+    const detail = (operation + ' (' + error.code + ')' + (message ? ': ' + message : '')).slice(0, assistantFailureDetailMaxChars);
+    // A call cut off by the deadline or a cancel is that interruption, not a callback fault.
+    if (!state.signal.aborted) state.callbackDetail ??= detail;
+    return new Error(detail);
 }
 
 /** Admission binds every identity to the server-issued grant, in addition to wire parsing. */
@@ -136,8 +138,9 @@ async function publishEvent({ state, deps, event, tool, bytes }: {
         state.bytes += Buffer.byteLength(JSON.stringify(replacement)) - bytes;
         if ((await publish(replacement)).ok) return { content: JSON.stringify(error), isError: true };
     }
+    const failed = callbackFailure({ state, error: published.error, operation: 'Event publication failed' });
     state.controller.abort();
-    throw callbackFailure({ state, error: published.error, operation: 'Event publication failed' });
+    throw failed;
 }
 
 /** Provider callbacks are synchronous. Only text deltas are forwarded here; errors become fixed
