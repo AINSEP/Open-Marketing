@@ -92,12 +92,14 @@ export function useLaunchSummary(required: { card: unknown; compact?: boolean })
     callCount: numbers.format(calls?.length ?? campaign.targets.length), expires: expiryDate({ epoch: card.value.expiresAt, locale }),
     destinations: campaign.targets.map((target, index) => {
       const review = destinationReviews[index];
+      // The first owner card has the frozen intent. Platform preparation follows approval.
+      const audience = review ?? { ...campaign.audience, ages: campaign.audience.ageRange, specialCategory: campaign.specialCategory };
       return { key: String(index), vendor: humanizeSkillCategory(target.pluginId), account: t('Account {account}', { account: target.accountId }),
         connection: humanizeSkillCategory(target.connectionId),
         budgetText: budgetLabel({ review, target, locale, t }),
         state: t(review?.state === 'draft' ? 'Draft · non-serving' : review?.state === 'paused' ? 'Paused · non-serving' : 'Paused or draft · non-serving'),
-        ages: review?.ages ? t('Ages {ages}', { ages: numbers.format(review.ages.min) + '–' + numbers.format(review.ages.max) }) : undefined,
-        ...audienceLabels({ review, t }),
+        ages: audience.ages ? t('Ages {ages}', { ages: numbers.format(audience.ages.min) + '–' + numbers.format(audience.ages.max) }) : undefined,
+        ...audienceLabels({ review: audience, t }),
         geography: review?.geography ? t('Geography: {geography}', { geography: review.geography }) : undefined,
         validation: validationLabel({ evidence: validation[index], compact: required.compact, t }) };
     }),

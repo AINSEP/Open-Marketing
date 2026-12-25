@@ -70,6 +70,9 @@ type Review = { state: "paused"; window: TimeWindow; geography: string; dailyBud
   ages?: z.infer<typeof ageRange>; gender?: z.infer<typeof gender>; interests?: string[] };
 type Translation = Outcome<PinterestPausedPlan> & { review?: Review };
 
+// The host uses this declaration before passing a total budget to a translator.
+export const lifetimeBudgets = true;
+
 /** Pure translation; unsupported/unverified evidence returns a typed denial before any I/O.
  * @param required - Neutral traffic intent, selected budget, account/creative binding and manual bid.
  * @returns Exact PAUSED plan or invalid_input/conflict/not_implemented; never rounds money/time.
