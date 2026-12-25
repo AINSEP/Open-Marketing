@@ -4,8 +4,11 @@ import { savedTextPage } from './model.js';
 
 export function useSavedText({ api, runtime }: { api: StudioApiPort; runtime: StudioRuntime }) {
   const [request, setRequest] = useState<{ cursor?: string }>({});
-  const [page, setPage] = useState<ReturnType<typeof savedTextPage.parse>>();
-  const [state, setState] = useState<'loading' | 'failed' | 'ready'>('loading');
+  const [result, setResult] = useState<{ api: StudioApiPort; runtime: StudioRuntime; request: typeof request;
+    page?: ReturnType<typeof savedTextPage.parse> }>();
+  const current = result?.api === api && result.runtime === runtime && result.request === request ? result : undefined;
+  const page = current?.page;
+  const state = !current ? 'loading' : page ? 'ready' : 'failed';
 
   useEffect(() => {
     const controller = runtime.abort();
@@ -15,14 +18,11 @@ export function useSavedText({ api, runtime }: { api: StudioApiPort; runtime: St
         const result = await api.tool?.({ call: { name: 'om_copy_list', input: { limit: 20, ...request }, operationId: runtime.ids.next({}) }, signal });
         if (signal.aborted) return;
         const parsed = savedTextPage.safeParse(result?.ok && result.value.status === 'completed' ? result.value.output : undefined);
-        if (parsed.success) { setPage(parsed.data); setState('ready'); }
-        else setState('failed');
+        setResult({ api, runtime, request, page: parsed.data });
       } catch {
-        if (!signal.aborted) setState('failed');
+        if (!signal.aborted) setResult({ api, runtime, request });
       }
     }
-    setPage(undefined);
-    setState('loading');
     void load();
     return () => controller.abort();
   }, [api, runtime, request]);
