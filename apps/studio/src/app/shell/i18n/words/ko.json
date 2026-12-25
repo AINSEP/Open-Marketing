@@ -1512,5 +1512,13 @@
   "{period}; timezone: {timezone}": "{period}, 시간대: {timezone}",
   "{start} to {end} (end exclusive)": "{start}~{end}(종료일 제외)",
   "{status} · Review: {review}": "{status} · 검토: {review}",
-  "{title} preview": "{title} 미리보기"
+  "{title} preview": "{title} 미리보기",
+  "Delete this swipe entry?": "Delete this swipe entry?",
+  "Swipe entry": "Swipe entry",
+  "This swipe entry ID is already in use.": "This swipe entry ID is already in use.",
+  "The swipe library is full. Remove an entry before adding another.": "The swipe library is full. Remove an entry before adding another.",
+  "Swipe library request cancelled.": "Swipe library request cancelled.",
+  "The swipe library is unavailable.": "The swipe library is unavailable.",
+  "Swipe entry needs an operation ID.": "Swipe entry needs an operation ID.",
+  "No swipe entry with that ID in this workspace.": "No swipe entry with that ID in this workspace."
 }

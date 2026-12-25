@@ -1515,5 +1515,13 @@
   "{period}; timezone: {timezone}": "{period}、タイムゾーン：{timezone}",
   "{start} to {end} (end exclusive)": "{start} から {end} まで（終了日を除く）",
   "{status} · Review: {review}": "{status} · レビュー：{review}",
-  "{title} preview": "{title} のプレビュー"
+  "{title} preview": "{title} のプレビュー",
+  "Delete this swipe entry?": "Delete this swipe entry?",
+  "Swipe entry": "Swipe entry",
+  "This swipe entry ID is already in use.": "This swipe entry ID is already in use.",
+  "The swipe library is full. Remove an entry before adding another.": "The swipe library is full. Remove an entry before adding another.",
+  "Swipe library request cancelled.": "Swipe library request cancelled.",
+  "The swipe library is unavailable.": "The swipe library is unavailable.",
+  "Swipe entry needs an operation ID.": "Swipe entry needs an operation ID.",
+  "No swipe entry with that ID in this workspace.": "No swipe entry with that ID in this workspace."
 }

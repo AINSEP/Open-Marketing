@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { until } from '../environment.mjs';
 import { matches, query } from '../evidence.mjs';
 import { witnessedGateways } from './execute-evidence.mjs';
 
@@ -11,6 +12,7 @@ export async function copyToolCatalog({ ctx }) {
   const catalog = JSON.parse(await readFile(source, 'utf8'));
   ctx.coveredTools ??= [];
   await qualifyManualLead({ ctx });
+  await exerciseSwipeLibrary({ ctx });
   for (const { name, available } of catalog) {
     if (available && /^(?:vendor_.*_campaign_deploy_paused|vendor_linkedin_ads_(?:activate|set_budget)|vendor_tiktok_ads_tiktok_ads_activate_entity)$/.test(name))
       await checkVendorValidation({ ctx, name });
@@ -45,6 +47,38 @@ async function qualifyManualLead({ ctx }) {
   const rows = query({ db: ctx.files.db, sql: 'SELECT stage, revision FROM lead WHERE lead_id=?', params: [leadId] });
   assert.deepEqual(rows, [{ stage: 'qualified', revision: revision + 1 }]);
   ctx.coveredTools.push('om_leads_set_stage');
+}
+
+/** Exercise local records through the shared owner endpoint and exact destructive card. */
+async function exerciseSwipeLibrary({ ctx }) {
+  assert(!ctx.live, 'Swipe coverage uses a synthetic local record');
+  const call = ({ name, operationId = randomUUID(), input }) =>
+    ctx.api({ path: '/api/tools/call', body: { name, operationId, input } });
+  const entry = { title: 'Fixture heading', sourceLink: 'https://example.invalid/idea', note: 'Try a shorter heading.', tags: ['fixture'] };
+  const saved = await call({ name: 'om_swipe_add', input: entry });
+  assert.equal(saved.status, 'completed');
+  const { id } = saved.output;
+  assert.deepEqual(saved.output, { ...entry, id });
+  const search = () => call({ name: 'om_swipe_search', input: { query: entry.title, tag: 'fixture' } });
+  assert.deepEqual((await search()).output, { items: [saved.output] });
+  const operationId = randomUUID();
+  const requested = await call({ name: 'om_swipe_remove', operationId, input: { id } });
+  assert.equal(requested.status, 'pending');
+  const path = '/api/safety/approvals/' + encodeURIComponent(requested.cardId);
+  const card = await ctx.api({ path });
+  assert(matches({ value: card, expected: { operationId, classification: 'destructive',
+    arguments: { tool: 'om_swipe_remove', input: { id } } } }));
+  assert.deepEqual(card.allowedChoices, ['allow', 'cancel']);
+  assert.deepEqual((await search()).output, { items: [saved.output] });
+  await ctx.api({ path: path + '/answer', body: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
+  const receipt = await until({ label: 'swipe removal receipt', check: async () => {
+    const current = await ctx.api({ path: '/api/tools/operations/' + operationId });
+    return current.status !== 'pending' && current;
+  } });
+  assert.equal(receipt.status, 'completed');
+  assert.deepEqual(receipt.output, { id, deleted: true });
+  assert.deepEqual((await search()).output, { items: [] });
+  ctx.coveredTools.push('om_swipe_add', 'om_swipe_search', 'om_swipe_remove');
 }
 
 export function rememberToolEvidence({ ctx, expected }) {

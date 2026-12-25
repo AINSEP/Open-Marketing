@@ -1512,5 +1512,13 @@
   "{period}; timezone: {timezone}": "{period}; időzóna: {timezone}",
   "{start} to {end} (end exclusive)": "{start} – {end} (a zárónap nélkül)",
   "{status} · Review: {review}": "{status} · Ellenőrzés: {review}",
-  "{title} preview": "{title} előnézete"
+  "{title} preview": "{title} előnézete",
+  "Delete this swipe entry?": "Delete this swipe entry?",
+  "Swipe entry": "Swipe entry",
+  "This swipe entry ID is already in use.": "This swipe entry ID is already in use.",
+  "The swipe library is full. Remove an entry before adding another.": "The swipe library is full. Remove an entry before adding another.",
+  "Swipe library request cancelled.": "Swipe library request cancelled.",
+  "The swipe library is unavailable.": "The swipe library is unavailable.",
+  "Swipe entry needs an operation ID.": "Swipe entry needs an operation ID.",
+  "No swipe entry with that ID in this workspace.": "No swipe entry with that ID in this workspace."
 }
