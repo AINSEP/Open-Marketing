@@ -1,5 +1,9 @@
 /** Window and helper process crashes seen by the desktop app, sent over the private IPC channel. */
-import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { recordFinishedOperation, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { createNodeAtomicFilesystem, writeJsonFileAtomic } from '@jini-ai/platform/fs';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ClockPort } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { keepError } from '../observability/errors.js';
 import type { DesktopChannel } from './desktop-bridge.js';
@@ -19,4 +23,53 @@ export function keepDesktopCrashes({ channel, port }: { channel: DesktopChannel;
         keepError({ port, operation: 'desktop.crash', error }, { label: t,
             attributes: { 'om.code': reason, 'om.exit_code': exitCode, ...(helper ? { 'om.process': helper } : {}) } });
     } });
+}
+
+type CrashOrigin = NodeJS.UncaughtExceptionOrigin | 'startup_exception';
+type CrashListener = (error: Error, origin: NodeJS.UncaughtExceptionOrigin) => void;
+type CrashEvents = {
+    on(event: 'uncaughtExceptionMonitor', listener: CrashListener): unknown;
+    off(event: 'uncaughtExceptionMonitor', listener: CrashListener): unknown;
+};
+
+/** The fatal path can only count on synchronous I/O. Retain one small record of the latest crash.
+ * The exception itself is ignored because even its name and stack can carry private input. */
+export function installServerCrashRecorder({ events, stateRoot, clock, uptimeMs }: {
+    events: CrashEvents; stateRoot: string; clock: ClockPort; uptimeMs(): number;
+}) {
+    const fs = createNodeAtomicFilesystem({});
+    const filePath = join(stateRoot, 'server-crash.json');
+    function record({ origin }: { origin: CrashOrigin }): void {
+        try {
+            mkdirSync(stateRoot, { recursive: true, mode: 0o700 });
+            writeJsonFileAtomic({ fs, filePath, data: { at: clock.now({}), uptimeMs: uptimeMs(), origin } },
+                { mode: 0o600, refuseSymlink: true });
+        } catch { /* Fatal exit still belongs to Node even if the state directory is unavailable. */ }
+    }
+    // Node's monitor ABI observes a fatal exit without installing an exception recovery handler.
+    function crashed(_error: Error, origin: NodeJS.UncaughtExceptionOrigin): void { record({ origin }); }
+    events.on('uncaughtExceptionMonitor', crashed);
+    return { record, dispose: () => { events.off('uncaughtExceptionMonitor', crashed); } };
+}
+
+const startupWindowMs = 40_000;
+
+/** Retain one launch window with the process's own start time even when the sink opened later. */
+export function recordStartupWindow({ clock, port, startedAt, schedule }: {
+    clock: ClockPort; port: ObservabilityPort; startedAt: number;
+    schedule(input: { afterMs: number; run(): void }): () => void;
+}) {
+    let recorded = false;
+    function finish(): void {
+        if (recorded) return;
+        recorded = true;
+        const durationMs = Math.min(startupWindowMs, Math.max(0, clock.now({}) - startedAt));
+        try {
+            recordFinishedOperation({ port, operation: { kind: 'operation', name: 'server.startup',
+                startedAt, durationMs, outcome: durationMs === startupWindowMs ? 'complete' : 'stopped', failed: false } });
+        } catch { /* Startup timing is best effort. */ }
+    }
+    const afterMs = Math.max(0, startedAt + startupWindowMs - clock.now({}));
+    const cancel = schedule({ afterMs, run: finish });
+    return () => { cancel(); finish(); };
 }

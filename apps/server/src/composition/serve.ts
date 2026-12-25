@@ -29,10 +29,10 @@ import { loadBundledCalendar } from './calendar-package.js';
 import { loadBundledOffice } from './office-package.js';
 import { createWebReader } from './web-reader.js';
 import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
-import { keepDesktopCrashes } from './crash-channel.js';
+import { installServerCrashRecorder, keepDesktopCrashes, recordStartupWindow } from './crash-channel.js';
 import { processChannel } from './desktop-bridge.js';
 import { serveSignInLinks, stopWithLauncher } from './sign-in-channel.js';
-import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
+import { localFailure, localStateRoot, parseLocalEnvironment, readLocalFile, type LocalFilesystem } from './local-auth.js';
 import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
 /** The bundled Jini Calendar, loaded through this file's URL import; absent unless OM declares it. */
 export function bundledCalendar(required: { projectRoot: string }) {
@@ -189,8 +189,7 @@ async function createMaster(required: { fs: LocalFilesystem; configuration: Keyr
 /** Own process lifetime, installing signals before boot so shutdown during startup still cleans up.
  * Time/randomness/stdout/process access is limited to this executable composition boundary.
  */
-async function main(): Promise<void> {
-    const clock: ClockPort = { now: () => Date.now() };
+async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.ProcessEnv; startedAt: number }): Promise<void> {
     const ids = { next: () => randomUUID() };
     const outbound = createOutboundTiming();
     // The desktop app keeps stderr as its server log; everywhere else log services read stdout.
@@ -199,11 +198,13 @@ async function main(): Promise<void> {
     let stopping = false;
     let owned: BootedServer | undefined;
     let stopSignInLinks = () => {};
+    let stopStartupWindow = () => {};
     /** Node signal ABI; duplicate signals share the idempotent resource stop. */
     async function stop(): Promise<void> {
         stopping = true;
         if (!owned) return;
         stopSignInLinks();
+        stopStartupWindow();
         const result = await owned.stop({});
         if (!result.ok) { process.stderr.write(result.error.message + '\n'); process.exitCode = 1; }
         process.off('SIGTERM', onSignal);
@@ -223,8 +224,7 @@ async function main(): Promise<void> {
     const channel = processChannel({ process });
     // The browser launcher uses the channel for sign-in links only; it has no in-app browser to drive.
     const desktop = launcher ? undefined : channel;
-    const result = await bootServer({ env: { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
-        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), routines: await bundledScheduler({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
+    const result = await bootServer({ env, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), routines: await bundledScheduler({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
         { desktop });
     if (!result.ok) {
         process.off('SIGTERM', onSignal);
@@ -234,6 +234,12 @@ async function main(): Promise<void> {
         return;
     }
     owned = result.value;
+    stopStartupWindow = recordStartupWindow({ clock, port: owned.observability, startedAt,
+        schedule: ({ afterMs, run }) => {
+            const timer = setTimeout(run, afterMs);
+            timer.unref();
+            return () => clearTimeout(timer);
+        } });
     if (channel) {
         const stopLinks = serveSignInLinks({ channel, renew: () => result.value.renewSignInLink({}) });
         const stopWatching = stopWithLauncher({ events: process, launcher, stop: onSignal });
@@ -246,7 +252,18 @@ async function main(): Promise<void> {
 
 // Node 24.2's entry-point flag also works through the package's symlinked om bin.
 if (import.meta.main) {
-    void main().catch(() => { process.stderr.write('Local server executable failed\n'); process.exitCode = 1; });
+    const clock: ClockPort = { now: () => Date.now() };
+    const uptimeMs = () => Math.floor(process.uptime() * 1000);
+    const startedAt = clock.now({}) - uptimeMs();
+    const env = { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
+        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone };
+    const local = parseLocalEnvironment({ env });
+    const crash = local.ok ? installServerCrashRecorder({ clock, events: process, stateRoot: local.value.stateRoot, uptimeMs }) : undefined;
+    void main({ clock, env, startedAt }).catch(() => {
+        crash?.record({ origin: 'startup_exception' });
+        process.stderr.write('Local server executable failed\n');
+        process.exitCode = 1;
+    });
 }
 
 /** Safe bounded skill frontmatter parser. No custom tags, duplicate keys, or alias expansion.

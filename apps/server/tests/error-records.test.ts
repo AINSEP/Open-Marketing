@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,11 +8,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { createNoopTracker } from '@jini-ai/diagnostics/observability';
 import { createTracker } from '@jini-ai/diagnostics/observability/node';
+import * as serverLifetime from '../src/composition/crash-channel.js';
 import { keepDesktopCrashes } from '../src/composition/crash-channel.js';
 import { bindObservability } from '../src/composition/observability.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { maskedErrors } from '../src/observability/error-text.js';
 import { keepError, keepPageError } from '../src/observability/errors.js';
+import { createOutboundTiming } from '../src/observability/outbound.js';
 import { createTiming } from '../src/observability/timing.js';
 import { createRecentEvents } from '../src/recent-events.js';
 import type { HttpRequest } from '../src/ports.js';
@@ -84,20 +87,26 @@ it('writes error rows and memory samples into the local trace log', async () => 
     const directory = await mkdtemp(join(tmpdir(), 'om-error-records-'));
     const path = join(directory, 'observability.sqlite');
     const io = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)), studioRoot: directory, ready() {} });
+    const outbound = createOutboundTiming();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
         const observability = await bindObservability({ config: { path, scenario: 'default', commit: 'release', capture: 'metadata' },
-            openSqlite: io.openSqlite, loadModule: io.loadPluginModule, appDb: join(directory, 'app.sqlite'), projectRoot: directory,
+            outbound, openSqlite: io.openSqlite, loadModule: io.loadPluginModule, appDb: join(directory, 'app.sqlite'), projectRoot: directory,
             clock: { now: () => Date.now() }, env: {}, ownerToken: 'o'.repeat(32), sessionTokens: [] });
         await vi.advanceTimersByTimeAsync(30_000);
         vi.useRealTimers();
         keepError({ port: observability.port, operation: 'server.boot', error: new TypeError('no route to person@example.test') }, { label: 'add-ons' });
+        const refused = new TypeError('Network rejected person@example.test');
+        const fetch = outbound.wrap({ fetch: async () => { throw refused; } });
+        await expect(fetch('https://fixture.example')).rejects.toBe(refused);
         await observability.dispose();
         const db = new Database(path, { readonly: true });
         try {
             const rows = db.prepare('SELECT operation, label, message, stack FROM errors').all();
-            expect(rows).toEqual([{ operation: 'server.boot', label: 'add-ons', message: 'no route to [REDACTED:email]',
-                stack: expect.stringContaining('TypeError') }]);
+            expect(rows).toEqual([
+                { operation: 'server.boot', label: 'add-ons', message: 'no route to [REDACTED:email]', stack: expect.stringContaining('TypeError') },
+                { operation: 'outbound.call', label: null, message: 'Network rejected [REDACTED:email]', stack: expect.stringContaining('TypeError') },
+            ]);
             expect(JSON.stringify(rows)).not.toContain('person@example.test');
             expect(db.prepare('SELECT role FROM resource_samples').all()).toEqual([{ role: 'daemon' }]);
         } finally { db.close(); }
@@ -105,4 +114,37 @@ it('writes error rows and memory samples into the local trace log', async () => 
         vi.useRealTimers();
         await rm(directory, { recursive: true, force: true });
     }
+});
+
+it('keeps one redacted crash record for a fatal server exception', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'om-crash-record-'));
+    const processEvents = new EventEmitter();
+    try {
+        const recorder = serverLifetime.installServerCrashRecorder({ events: processEvents, stateRoot: directory,
+            clock: { now: () => 1000 }, uptimeMs: () => 125 });
+        processEvents.emit('uncaughtExceptionMonitor', new Error('private error payload'), 'uncaughtException');
+        processEvents.emit('uncaughtExceptionMonitor', new Error('second private payload'), 'unhandledRejection');
+        expect(processEvents.listenerCount('uncaughtException')).toBe(0);
+        expect(await readdir(directory)).toEqual(['server-crash.json']);
+        expect(JSON.parse(await readFile(join(directory, 'server-crash.json'), 'utf8'))).toEqual({
+            at: 1000, uptimeMs: 125, origin: 'unhandledRejection',
+        });
+        recorder.dispose();
+        expect(processEvents.listenerCount('uncaughtExceptionMonitor')).toBe(0);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('traces the first 40 seconds from process start, including the time before the sink opened', () => {
+    const recordFinished = vi.fn();
+    const port = { ...createNoopObservabilityPort({}), recordFinished };
+    let now = 11000;
+    const schedule = vi.fn<(input: { afterMs: number; run(): void }) => () => void>(() => () => {});
+    const stop = serverLifetime.recordStartupWindow({ clock: { now: () => now }, startedAt: 1000, port, schedule });
+    expect(schedule.mock.calls[0]?.[0].afterMs).toBe(30_000);
+    now = 41000;
+    schedule.mock.calls[0]?.[0].run();
+    stop();
+    expect(recordFinished).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        name: 'server.startup', startedAt: 1000, durationMs: 40_000, failed: false,
+    }));
 });
