@@ -1516,5 +1516,16 @@
   "{period}; timezone: {timezone}": "{period}、タイムゾーン：{timezone}",
   "{start} to {end} (end exclusive)": "{start} から {end} まで（終了日を除く）",
   "{status} · Review: {review}": "{status} · レビュー：{review}",
-  "{title} preview": "{title} のプレビュー"
+  "{title} preview": "{title} のプレビュー",
+  "Results": "Results",
+  "Results overview": "Results overview",
+  "Results dates in UTC": "Results dates in UTC",
+  "Choose a period of 1–366 days.": "Choose a period of 1–366 days.",
+  "Website visitors": "Website visitors",
+  "No website visits in this period.": "No website visits in this period.",
+  "New leads": "New leads",
+  "Some connected reports could not be shown.": "Some connected reports could not be shown.",
+  "This report has partial coverage.": "This report has partial coverage.",
+  "Net sales": "Net sales",
+  "Orders": "Orders"
 }

@@ -1514,5 +1514,16 @@
   "{period}; timezone: {timezone}": "{period}; часовой пояс: {timezone}",
   "{start} to {end} (end exclusive)": "С {start} по {end} (не включая последний день)",
   "{status} · Review: {review}": "{status} · Проверка: {review}",
-  "{title} preview": "Предпросмотр: {title}"
+  "{title} preview": "Предпросмотр: {title}",
+  "Results": "Results",
+  "Results overview": "Results overview",
+  "Results dates in UTC": "Results dates in UTC",
+  "Choose a period of 1–366 days.": "Choose a period of 1–366 days.",
+  "Website visitors": "Website visitors",
+  "No website visits in this period.": "No website visits in this period.",
+  "New leads": "New leads",
+  "Some connected reports could not be shown.": "Some connected reports could not be shown.",
+  "This report has partial coverage.": "This report has partial coverage.",
+  "Net sales": "Net sales",
+  "Orders": "Orders"
 }

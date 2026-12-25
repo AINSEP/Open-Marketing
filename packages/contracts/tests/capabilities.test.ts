@@ -31,6 +31,7 @@ it("types catalog-keyed factories without authority fields or reserved handlers"
 
 it("owns immutable effect-set floors and returns fresh unions without lowering any floor", () => {
   const floors = { "report.metrics.v1": ["read"], "campaign.status.v1": ["read"], "tracking.tag.v1": ["read"], "campaign.validate.v1": ["read"],
+    "traffic.summary.v1": ["read"], "sales.summary.v1": ["read"],
     "campaign.deploy": ["write", "ad_spend"], "campaign.activate-exact.v1": ["ad_spend"], "campaign.cut.v1": ["write"],
     "campaign.limit-readback.v1": ["read"], "campaign.activation-evidence.v1": ["read"], "campaign.halt-stop.v1": ["halt_stop"], "brand.extract.v1": ["read", "generation"],
     "organic.publish.v1": ["publish"], "audience.member.add.v1": ["write"],
@@ -51,6 +52,8 @@ it("owns immutable effect-set floors and returns fresh unions without lowering a
 });
 it("types halt handlers separately from the catalog read map", () => {
   const reads: { [K in CallableCapabilityId]: PluginCapability<K> } = {
+    "traffic.summary.v1": async () => ({ ok: true, value: { observedAt: 1, complete: true, timezone: "UTC", totals: { visitors: 0 }, rows: [] } }),
+    "sales.summary.v1": async () => ({ ok: true, value: { observedAt: 1, complete: true, timezone: "UTC", totals: [] } }),
     "report.metrics.v1": async () => ({ ok: false, error: { code: "unavailable", message: "No fixture report", retryable: false } }),
     "campaign.status.v1": async () => ({ ok: true, value: { observedAt: 1, complete: true, campaigns: [] } }),
     "campaign.validate.v1": async () => ({ ok: true, value: { status: "validated" } }),
@@ -187,4 +190,33 @@ it("keeps activation evidence private and requires the exact complete ID selecti
   // @ts-expect-error Only the private activation workflow may invoke this read.
   const readId: CallableCapabilityId = "campaign.activation-evidence.v1";
   expect(readId).toBe("campaign.activation-evidence.v1");
+});
+
+it("bounds traffic summaries and keeps distinct visitor totals independent of channels", () => {
+  expect(capabilityIdSchema.safeParse("traffic.summary.v1").success).toBe(true);
+  const { input, output, requiredEffects } = capabilityCatalog["traffic.summary.v1"];
+  const window = { start: 0, end: 86400000 };
+  expect(requiredEffects).toEqual(["read"]);
+  expect(input.safeParse({ window, limit: 50 }).success).toBe(true);
+  expect(input.safeParse({ window, limit: 51 }).success).toBe(false);
+  expect(input.safeParse({ window: { ...window, end: 367 * 86400000 } }).success).toBe(false);
+  const row = { channel: "Direct", visitors: 8 };
+  const summary = {
+    complete: true, timezone: "UTC", observedAt: 0, totals: { visitors: 10 },
+    rows: [row, { channel: "Referral", visitors: 6 }],
+  };
+  expect(output.safeParse(summary).success).toBe(true);
+  expect(output.safeParse({ ...summary, rows: [row, row] }).success).toBe(false);
+  expect(output.safeParse({ ...summary, rows: [...summary.rows].reverse() }).success).toBe(false);
+});
+
+it("validates signed net sales per unique currency", () => {
+  expect(capabilityIdSchema.safeParse("sales.summary.v1").success).toBe(true);
+  const { output, requiredEffects } = capabilityCatalog["sales.summary.v1"];
+  const total = { currency: "USD", grossMicros: "1000000", refundsMicros: "2000000", netMicros: "-1000000", orders: 1 };
+  const summary = { complete: true, timezone: "UTC", observedAt: 0, totals: [total] };
+  expect(requiredEffects).toEqual(["read"]);
+  expect(output.safeParse(summary).success).toBe(true);
+  expect(output.safeParse({ ...summary, totals: [total, total] }).success).toBe(false);
+  expect(output.safeParse({ ...summary, totals: [{ ...total, netMicros: "1000000" }] }).success).toBe(false);
 });

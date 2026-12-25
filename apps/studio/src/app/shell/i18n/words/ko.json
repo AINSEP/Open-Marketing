@@ -1513,5 +1513,16 @@
   "{period}; timezone: {timezone}": "{period}, 시간대: {timezone}",
   "{start} to {end} (end exclusive)": "{start}~{end}(종료일 제외)",
   "{status} · Review: {review}": "{status} · 검토: {review}",
-  "{title} preview": "{title} 미리보기"
+  "{title} preview": "{title} 미리보기",
+  "Results": "Results",
+  "Results overview": "Results overview",
+  "Results dates in UTC": "Results dates in UTC",
+  "Choose a period of 1–366 days.": "Choose a period of 1–366 days.",
+  "Website visitors": "Website visitors",
+  "No website visits in this period.": "No website visits in this period.",
+  "New leads": "New leads",
+  "Some connected reports could not be shown.": "Some connected reports could not be shown.",
+  "This report has partial coverage.": "This report has partial coverage.",
+  "Net sales": "Net sales",
+  "Orders": "Orders"
 }

@@ -1509,5 +1509,16 @@
   "{period}; timezone: {timezone}": "{period}; saat dilimi: {timezone}",
   "{start} to {end} (end exclusive)": "{start} – {end} (bitiş günü hariç)",
   "{status} · Review: {review}": "{status} · İnceleme: {review}",
-  "{title} preview": "{title} önizlemesi"
+  "{title} preview": "{title} önizlemesi",
+  "Results": "Results",
+  "Results overview": "Results overview",
+  "Results dates in UTC": "Results dates in UTC",
+  "Choose a period of 1–366 days.": "Choose a period of 1–366 days.",
+  "Website visitors": "Website visitors",
+  "No website visits in this period.": "No website visits in this period.",
+  "New leads": "New leads",
+  "Some connected reports could not be shown.": "Some connected reports could not be shown.",
+  "This report has partial coverage.": "This report has partial coverage.",
+  "Net sales": "Net sales",
+  "Orders": "Orders"
 }
