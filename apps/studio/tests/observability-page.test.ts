@@ -128,3 +128,17 @@ it('reports unavailable timings when the optional port is missing', () => {
   expect(screen.getByText('Could not load the timings.')).toBeTruthy();
   expect(screen.getByRole('region', { name: 'Diagnostics' }).getAttribute('aria-busy')).toBe('false');
 });
+
+it('does not submit the previous selection to a new trace reader', async () => {
+  const data = { ...summary(), groups: [group({ name: 'page.open', label: 'first-page' })] };
+  const view = open(data);
+  fireEvent.click(await screen.findByRole('button', { name: 'first-page' }));
+  fireEvent.click(screen.getByRole('button', { name: /0\.9 s/ }));
+  await screen.findByRole('heading', { name: 'Steps' });
+  const { props } = testStudio();
+  const trace = vi.fn(async () => ({ ok: true as const, value: { traceId, truncated: false, spans: [] } }));
+  const observability = { trace, summary: async () => ({ ok: true as const, value: data }) };
+  view.rerender(createElement(ObservabilityPage, { api: { ...props.api, observability }, runtime: props.runtime }));
+  expect((await screen.findByRole('button', { name: 'first-page' })).getAttribute('aria-expanded')).toBe('false');
+  expect(trace).not.toHaveBeenCalled();
+});

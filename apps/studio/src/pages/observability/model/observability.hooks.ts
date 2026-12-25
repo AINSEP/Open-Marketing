@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
 import type { ObservabilitySummary, ObservabilityWindow, Outcome, TraceDetail } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
-import type { SortKey } from './observability.rules.js';
+import { groupKey, type SortKey } from './observability.rules.js';
 
 export type ObservabilityHost = { api: StudioApiPort; runtime: StudioRuntime };
 export interface Loaded<T> { readonly value?: T; readonly failed: boolean; readonly loading: boolean; retry(): void }
@@ -41,19 +41,24 @@ function chosen(event: MouseEvent<HTMLElement>): string { return event.currentTa
 export function useObservability(host: ObservabilityHost) {
   const [window, setWindow] = useState<ObservabilityWindow>('24h');
   const [sort, setSort] = useState<SortKey>('p95Ms');
-  const [group, setGroup] = useState('');
-  const [traceId, setTraceId] = useState('');
-  const [copied, setCopied] = useState(false);
   const api = host.api.observability;
+  const runtime = host.runtime;
+  const scope = useMemo(() => ({ api, runtime, window }), [api, runtime, window]);
+  const [selection, setSelection] = useState<{ scope: typeof scope; group: string; traceId: string }>();
+  const [copiedSelection, setCopiedSelection] = useState<typeof selection>();
+  const group = selection?.scope === scope ? selection.group : '';
   const readSummary = useCallback<NonNullable<Read<ObservabilitySummary>>>(({ signal }) => api!.summary({ window, signal }), [api, window]);
+  const summary = useRead({ runtime, key: window, read: api && readSummary });
+  const selected = summary.value?.groups.find(item => groupKey({ group: item }) === group);
+  const traceId = selection && selected?.slowest.some(entry => entry.traceId === selection.traceId) ? selection.traceId : '';
   const readTrace = useCallback<NonNullable<Read<TraceDetail>>>(({ signal }) => api!.trace({ traceId, signal }), [api, traceId]);
-  const summary = useRead({ runtime: host.runtime, key: window, read: api && readSummary });
-  const trace = useRead({ runtime: host.runtime, key: traceId, read: api && readTrace });
+  const trace = useRead({ runtime, key: traceId, read: api && readTrace });
+  const copied = Boolean(traceId) && copiedSelection === selection;
   return { window, sort, group, traceId, copied, summary, trace,
     chooseWindow: ({ value }: { value: string }) => setWindow(value as ObservabilityWindow),
     chooseSort: (event: MouseEvent<HTMLElement>) => setSort(chosen(event) as SortKey),
-    chooseGroup: (event: MouseEvent<HTMLElement>) => { const next = chosen(event); setGroup(current => current === next ? '' : next); setTraceId(''); },
-    chooseTrace: (event: MouseEvent<HTMLElement>) => { const next = chosen(event); setTraceId(current => current === next ? '' : next); setCopied(false); },
-    copyTraceId: () => { void globalThis.navigator.clipboard?.writeText(traceId).then(() => setCopied(true), () => setCopied(false)); } };
+    chooseGroup: (event: MouseEvent<HTMLElement>) => { const next = chosen(event); setSelection({ scope, group: group === next ? '' : next, traceId: '' }); },
+    chooseTrace: (event: MouseEvent<HTMLElement>) => { const next = chosen(event); setSelection({ scope, group, traceId: traceId === next ? '' : next }); },
+    copyTraceId: () => { void globalThis.navigator.clipboard?.writeText(traceId).then(() => setCopiedSelection(selection), () => setCopiedSelection(current => current === selection ? undefined : current)); } };
 }
 export type ObservabilityModel = ReturnType<typeof useObservability>;
