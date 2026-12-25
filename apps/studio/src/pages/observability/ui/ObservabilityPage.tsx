@@ -67,8 +67,8 @@ function LoadState() {
   const t = useT();
   const { summary } = use(ModelContext)!;
   return <>
-    {summary.failed && <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load the timings.')} onRetry={summary.retry} />}
-    {summary.loading && !summary.value && <Spinner label={t('Loading timings…')} />}
+    {summary.failed && <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load the timings.')} retrying={summary.loading} onRetry={summary.retry} />}
+    {summary.loading && !summary.failed && !summary.value && <Spinner label={t('Loading timings…')} />}
   </>;
 }
 
@@ -181,7 +181,7 @@ function SlowestEntry({ entry }: { entry: ObservabilityGroup['slowest'][number] 
 function Trace() {
   const t = useT();
   const { trace, copied, copyTraceId } = use(ModelContext)!;
-  if (trace.failed) return <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load this trace.')} onRetry={trace.retry} />;
+  if (trace.failed) return <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load this trace.')} retrying={trace.loading} onRetry={trace.retry} />;
   if (!trace.value) return <Spinner label={t('Loading trace…')} />;
   return <div aria-busy={trace.loading}>
     <div className="observability-toolbar">

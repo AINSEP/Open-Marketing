@@ -15,10 +15,12 @@ function useRead<T>(required: { runtime: StudioRuntime; key: string; read: Read<
   useEffect(() => {
     if (!key || !read) return;
     const active = runtime.abort();
-    setState(current => ({ key, value: current.key === key ? current.value : undefined, failed: false, loading: true }));
+    setState(current => ({ key, value: current.key === key ? current.value : undefined, failed: current.key === key && current.failed, loading: true }));
     void read({ signal: active.signal }).then(result => {
       if (active.signal.aborted) return;
       setState({ key, value: result.ok ? result.value : undefined, failed: !result.ok, loading: false });
+    }, () => {
+      if (!active.signal.aborted) setState({ key, failed: true, loading: false });
     });
     return () => active.abort();
     // `read` is rebuilt on every render; `key` names what it reads.
