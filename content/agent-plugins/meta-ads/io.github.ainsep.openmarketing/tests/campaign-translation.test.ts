@@ -486,8 +486,8 @@ it.each([
 it("translates a native form selection without consulting a website pixel", async () => {
   const nativeLeadForm = { formId: "789", pageId: "456", formName: "Request a quote" };
   const calls: string[] = [];
-  const candidate = { ...liveInput, campaign: { ...campaign, objective: "leads" as const },
-    target: { ...target, nativeLeadForm }, dependencies: { ...dependencies, async fetch(url: Parameters<typeof fetch>[0]) {
+  const candidate: CampaignTranslationInput = { ...liveInput, campaign: { ...campaign, objective: "leads" },
+    target: { ...target, nativeLeadForm }, dependencies: { ...dependencies, async fetch(url) {
       const path = new URL(String(url)).pathname;
       calls.push(path);
       if (path.endsWith("/act_123")) return Response.json(activeAccount);
