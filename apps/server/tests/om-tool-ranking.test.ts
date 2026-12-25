@@ -107,11 +107,10 @@ async function expectIntendedInTopThree({ surface }: { surface: Surface }) {
     console.info(`Top three: ${passed}/${queries.length}`);
 }
 
-/** Scope coverage to first-party commands while ranking every declared example. */
+/** Every composed command must provide a non-empty example query. */
 function commandsWithoutQueries({ commands }: { commands: readonly SurfaceCommand[] }): string[] {
     return commands
-        .filter(({ id, metadata }) => /^(om_|assistant_)/u.test(id)
-            && !(metadata as ToolMetadata | undefined)?.search?.queries?.some(query => query.trim()))
+        .filter(({ metadata }) => !(metadata as ToolMetadata | undefined)?.search?.queries?.some(query => query.trim()))
         .map(({ id }) => id)
         .sort();
 }
@@ -186,7 +185,7 @@ it('references only composed commands and keeps planned actions out of the playb
     withBootCatalog({ check: expectPlaybookTools, includeShipped: true }), 120000);
 
 it('ranks the intended built-in commands in the top three of the boot catalog', () =>
-    withBootCatalog({ async check({ commands }) {
+    withBootCatalog({ includeShipped: true, async check({ commands }) {
         expect(commands.some(({ id }) => id.startsWith('vendor_'))).toBe(true);
         expect(commands.map(({ id }) => id)).toEqual(expect.arrayContaining(queries.map(([, id]) => id)));
         const surface = bindOmCommandSurface({
