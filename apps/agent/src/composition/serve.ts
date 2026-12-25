@@ -169,12 +169,19 @@ async function main(): Promise<void> {
         stopping ??= (async () => {
             try { await runtime.dispose({}); }
             finally {
-                process.off('SIGTERM', stop); process.off('SIGINT', stop);
-                await app.stop({});
+                process.off('SIGTERM', stop);
+                process.off('SIGINT', stop);
+                const stopped = await app.stop({});
+                if (!stopped.ok) {
+                    process.stderr.write(stopped.error.message + '\n');
+                    process.exitCode = 1;
+                }
             }
-        })();
+        })().catch((error: unknown) => {
+            process.stderr.write(bootFailureLine({ label: 'Sandbox agent shutdown failed', error }));
+            process.exitCode = 1;
+        });
     }
-    process.on('SIGTERM', stop); process.on('SIGINT', stop);
     const started = await app.start({});
     if (!started.ok) { stop(); await stopping; process.exitCode = 1; return; }
     if (stopping) { await stopping; return; }
