@@ -1,8 +1,8 @@
 {
   "id": "inbox",
   "title": "Inbox",
-  "status": "placeholder",
-  "explanation": "Inbox opens a placeholder. Only offer a connected provider’s available read or send tool. Sending still requires owner review.",
+  "status": "available",
+  "explanation": "Inbox opens the Comments or Messages tab. Each tab prepares a read-only request for the connected browser. Use the selected account and ask the person if the account cannot be verified.",
   "tools": [],
-  "approval": "There are no actions on this page. Existing tools elsewhere retain their own server policy."
+  "approval": "Checking comments or messages is read-only. Sending or posting a reply still needs owner review."
 }

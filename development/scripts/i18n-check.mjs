@@ -80,8 +80,28 @@ const commonSpellings = {
 const identicalCopy = [
   ...Object.entries(commonSpellings).flatMap(([key, locales]) =>
     locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' }))),
-  ...locales.map(locale => ({ locale, key: 'Stop the AI when I close the chat',
-    reason: 'English placeholder requested for each locale until reviewed translations are available' })),
+  ...[
+    'Stop the AI when I close the chat',
+    'Results',
+    'Results overview',
+    'Results dates in UTC',
+    'Choose a period of 1–366 days.',
+    'Website visitors',
+    'No website visits in this period.',
+    'New leads',
+    'Some connected reports could not be shown.',
+    'This report has partial coverage.',
+    'Net sales',
+    'Orders',
+    'Comments',
+    'Messages',
+    'Check my comments',
+    'Check my messages',
+    'The assistant checks this in your browser.',
+    'Check my recent comments in the connected browser. Summarize them without posting a reply.',
+    'Check my recent messages in the connected browser. Summarize them without sending a reply.',
+  ].flatMap(key => locales.map(locale => ({ locale, key,
+    reason: 'English placeholder requested for each locale until reviewed translations are available' }))),
 ];
 
 function translationProblem({ text, key, locale, allow }) {

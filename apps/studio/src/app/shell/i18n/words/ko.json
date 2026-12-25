@@ -1524,5 +1524,12 @@
   "Some connected reports could not be shown.": "Some connected reports could not be shown.",
   "This report has partial coverage.": "This report has partial coverage.",
   "Net sales": "Net sales",
-  "Orders": "Orders"
+  "Orders": "Orders",
+  "Comments": "Comments",
+  "Messages": "Messages",
+  "Check my comments": "Check my comments",
+  "Check my messages": "Check my messages",
+  "The assistant checks this in your browser.": "The assistant checks this in your browser.",
+  "Check my recent comments in the connected browser. Summarize them without posting a reply.": "Check my recent comments in the connected browser. Summarize them without posting a reply.",
+  "Check my recent messages in the connected browser. Summarize them without sending a reply.": "Check my recent messages in the connected browser. Summarize them without sending a reply."
 }

@@ -11,6 +11,7 @@ import { PlannedPage } from "../../pages/planned/index.js";
 import { CalendarPage } from "../../pages/calendar/index.js";
 import { AutomationsPage } from "../../pages/automations/index.js";
 import { OfficePage, useOfficeSaveNotice } from "../../pages/office/index.js";
+import { InboxPage } from "../../pages/inbox/InboxPage.js";
 import { AudiencePage } from "../../pages/audience/index.js";
 import { ReportsPage } from "../../pages/reports/index.js";
 import type { AddonNavigationTarget, StudioNavigationTarget } from "@open-marketing/contracts";
@@ -96,6 +97,7 @@ function CanvasPage({ shell, host, chartPreference, onSaveFailed }: {
     {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={host.api} runtime={host.runtime} />} alerts={shell.snapshot && <AlertsFeed api={host.api} runtime={host.runtime}
       openChat={alertChatOpener({ session: host.session, focus: shell.focusAssistant })} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />} />}
     {shell.marketplaceTarget && <MarketplacePage target={shell.marketplaceTarget} />}
+    {shell.target === "/inbox" && <InboxPage openPrompt={shell.openPrompt} />}
     {shell.plannedTarget && <PlannedPage target={shell.plannedTarget} />}
     {shell.target === "/audience" && <AudiencePage api={host.api} runtime={host.runtime} />}
     {shell.target === "/reports" && <ReportsPage api={host.api} runtime={host.runtime} charts={host.charts} siteProvider={chartPreference.provider} />}
