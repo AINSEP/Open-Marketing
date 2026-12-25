@@ -1,6 +1,6 @@
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
-import type { Outcome } from "@open-marketing/contracts";
+import type { AppError, Outcome } from "@open-marketing/contracts";
 import type { ElectronHostPort, ChildSupervisorPort, ServerChannel } from "../ports.js";
 import { createServerSupervisor, type ServerEffects } from "../om-server.js";
 import { createElectronHost, type ElectronEffects } from "../electron-host.js";
@@ -146,7 +146,7 @@ function resolveRemote(required: { studioUrl?: string }): Outcome<string> {
  * @returns An inert desktop lifecycle, or a safe configuration failure.
  * @complexity O(1) bounded configuration and adapter construction.
  */
-export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: ServerEffects; electron: ElectronEffects; partition: string; showError: (required: { message: string }) => void }, optional: { studioDevUrl?: string; browser?: BrowserHostEffects } = {}): Outcome<ReturnType<typeof createDesktopApp>> {
+export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: ServerEffects; electron: ElectronEffects; partition: string; showError: (required: AppError) => void }, optional: { studioDevUrl?: string; browser?: BrowserHostEffects } = {}): Outcome<ReturnType<typeof createDesktopApp>> {
  const mode = required.env.OM_MODE ?? "local-sandbox";
  let input: unknown;
  if (mode === "remote") input = { mode, studioUrl: required.env.OM_STUDIO_URL };
@@ -163,7 +163,7 @@ export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: Serve
   async start(input) {
    const result = await supervisor.start(input);
    if (result.ok) result.value.onExit({ listener: outcome => {
-    if (!closing && !outcome.ok) required.showError({ message: outcome.error.message });
+    if (!closing && !outcome.ok) required.showError(outcome.error);
    } });
    return result;
   },

@@ -1,3 +1,4 @@
+import type { AppError } from "@open-marketing/contracts";
 /** Electron executable entry; all Node/Electron effects enter the sole composition root here. */
 import { app, BrowserWindow, dialog, Menu, screen, session, shell } from "electron";
 import { spawn, spawnSync } from "node:child_process";
@@ -62,7 +63,7 @@ const serverLog = createDesktopLog(logTarget, { name: "server" });
 const openLogFolder = () => { void shell.openPath(app.getPath("logs")); };
 
 /** Plain-language failure window with Open log folder and Quit; the message is logged first. */
-function showError(required: { message: string }): void {
+function showError(required: AppError): void {
  showBootFailure(required, {
   log: ({ message }) => log.error({ message }),
   openLogFolder,
@@ -109,7 +110,7 @@ function openSettings(): void {
 /** Native quit waits for bounded owned-child cleanup; cleanup errors are shown explicitly. */
 async function quit(): Promise<void> {
  const result = await desktop?.stop();
- if (result && !result.ok) showError({ message: result.error.message });
+ if (result && !result.ok) showError(result.error);
  finished = true;
  app.quit();
 }
@@ -298,10 +299,10 @@ async function start(): Promise<void> {
   makeDirectory: async required => { await mkdir(required.path, { recursive: true, mode: 0o700 }); },
   chromeVersion: process.versions.chrome,
  } });
- if (!composed.ok) { showError({ message: composed.error.message }); requestQuit(); return; }
+ if (!composed.ok) { showError(composed.error); requestQuit(); return; }
  if (env.OM_MODE !== "remote") {
   const available = await checkLocalPort();
-  if (!available.ok) { showError({ message: available.error.message }); requestQuit(); return; }
+  if (!available.ok) { showError(available.error); requestQuit(); return; }
  }
  if (quitting || finished) return;
  desktop = composed.value;
@@ -309,7 +310,7 @@ async function start(): Promise<void> {
   schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); } });
  const result = await desktop.start();
  // A failure window opens first: closing the last window would quit before it appears.
- if (!result.ok) { showError({ message: result.error.message }); starting.dismiss(); requestQuit(); return; }
+ if (!result.ok) { showError(result.error); starting.dismiss(); requestQuit(); return; }
  starting.dismiss();
  updates.updater.startInBackground();
 }
@@ -330,7 +331,7 @@ function createStartingWindow(required: { width: number; height: number; title: 
 function onActivate(): void {
  const action = activateAction({ platform: process.platform, hasWindow: !!primaryWindow && !primaryWindow.isDestroyed(), running: desktop !== undefined && !quitting && !finished });
  if (action === "focus") focusPrimaryWindow();
- else if (action === "reopen") void desktop?.reopen().then(result => { if (!result.ok) log.error({ message: `reopen failed: ${result.error.message}` }); });
+ else if (action === "reopen") void desktop?.reopen().then(result => { if (!result.ok) log.error({ message: `reopen failed [${result.error.code}]: ${result.error.message}` }); });
 }
 
 // Electron event wrappers retain the foreign event ABI; lifecycle logic stays above.
