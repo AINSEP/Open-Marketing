@@ -48,9 +48,9 @@ function sameEntry({ left, right }: { left: SwipeEntry; right: SwipeEntry }): bo
 export function appendSwipeEntry({ entries, entry }: { entries: SwipeEntry[]; entry: SwipeEntry }): Outcome<SwipeEntry[]> {
   const prior = entries.find(item => item.id === entry.id);
   if (prior) return sameEntry({ left: prior, right: entry }) ? { ok: true, value: entries }
-    : { ok: false, error: { code: 'conflict', message: 'This swipe entry ID is already in use.', retryable: false } };
+    : { ok: false, error: { code: 'conflict', message: 'Operation identity has different arguments or run scope', retryable: false } };
   const next = [entry, ...entries];
   if (next.length > swipeEntryLimit || new TextEncoder().encode(JSON.stringify(next)).length > libraryBytes)
-    return { ok: false, error: { code: 'limit_exceeded', message: 'The swipe library is full. Remove an entry before adding another.', retryable: false } };
+    return { ok: false, error: { code: 'limit_exceeded', message: 'Storage limit reached', retryable: false } };
   return { ok: true, value: next };
 }

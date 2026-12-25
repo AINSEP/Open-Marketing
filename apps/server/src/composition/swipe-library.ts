@@ -21,20 +21,20 @@ export function createSwipeLibrary({ store, unit, observer }: { store: OwnerSett
         const scope = { ...context.scope, key };
         try {
             return await unit.transaction({ work: async () => {
-                if (signal?.aborted) return localFailure({ code: 'cancelled', message: 'Swipe library request cancelled.' });
+                if (signal?.aborted) return localFailure({ code: 'cancelled', message: 'Request cancelled.' });
                 const raw = store.get(scope);
                 const entries = raw === undefined ? [] : swipeEntries.parse(raw);
                 return work({ entries, save: ({ entries }) => store.set({ ...scope, value: entries }) });
             } });
         } catch (error) {
             observeFailureCause({ observer, context, operation: 'server.swipe-library', error }, { classOnly: true });
-            return localFailure({ message: 'The swipe library is unavailable.' });
+            return localFailure({ message: 'Operation unavailable.' });
         }
     }
     return {
         add(input: Request & { value: SwipeAddInput; operationId?: string }) {
             const id = idSchema.safeParse(input.operationId);
-            if (!id.success) return Promise.resolve(localFailure({ code: 'invalid_input', message: 'Swipe entry needs an operation ID.' }));
+            if (!id.success) return Promise.resolve(localFailure({ code: 'invalid_input', message: 'Invalid operation ID' }));
             const entry = { ...input.value, id: id.data };
             return transact({ ...input, work: ({ entries, save }) => {
                 const next = appendSwipeEntry({ entries, entry });
@@ -64,7 +64,7 @@ export function createSwipeLibrary({ store, unit, observer }: { store: OwnerSett
 }
 
 function missingSwipeEntry() {
-    return localFailure<never>({ code: 'unavailable', message: 'No swipe entry with that ID in this workspace.' });
+    return localFailure<never>({ code: 'unavailable', message: 'Entry not found in this workspace' });
 }
 
 export type SwipeLibrary = ReturnType<typeof createSwipeLibrary>;

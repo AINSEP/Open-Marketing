@@ -1,6 +1,6 @@
 import { swipeAddInput, swipeEntryLimit, swipeRemoveInput, swipeSearchInput } from '@open-marketing/workspaces';
 import type { SwipeLibrary } from '../composition/swipe-library.js';
-import { serviceDefinition, workspaceItemReview } from './service-definition.js';
+import { serviceDefinition } from './service-definition.js';
 
 export function swipeLibraryDefinitions({ library }: { library?: SwipeLibrary }) {
     if (!library) return [];
@@ -32,7 +32,11 @@ Side effects: Removes the saved entry from the current workspace.
 Fails when: The entry no longer exists or the owner does not approve.`,
             async prepareReview({ context, value, signal }) {
                 const result = await library.get({ context, id: value.id, signal });
-                return result.ok ? workspaceItemReview({ title: 'Delete this swipe entry?', name: result.value.title, kind: 'Swipe entry' }) : result;
+                if (!result.ok) return result;
+                return { ok: true, value: { reviewTitle: 'Remove', reviewFacts: [
+                    { label: 'Name', value: result.value.title },
+                    { label: 'Source', value: new URL(result.value.sourceLink).hostname },
+                ] } };
             },
             invoke: ({ context, value, signal }) => library.remove({ context, id: value.id, signal }) }),
             search: { keywords: ['delete swipe entry', 'remove inspiration note'],

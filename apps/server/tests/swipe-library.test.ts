@@ -71,7 +71,7 @@ it('waits for an exact owner card before removing an entry', async () => {
         expect(await f.call(call)).toMatchObject({ value: { status: 'pending' } });
         const card = value({ result: await f.tools.card({ context: owner, operationId }) })!;
         expect(card).toMatchObject({ arguments: { tool: call.name, input: call.input }, allowedChoices: ['allow', 'cancel'],
-            reviewFacts: [{ label: 'Name', value: input.title }, { label: 'Kind', value: 'Swipe entry' }, expect.any(Object)] });
+            reviewTitle: 'Remove', reviewFacts: [{ label: 'Name', value: input.title }, { label: 'Source', value: 'example.invalid' }] });
         expect(await f.swipeLibrary.get({ context: owner, id: 'entry' })).toMatchObject({ ok: true });
         value({ result: await f.tools.answer({ context: owner, approver, response: {
             cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',

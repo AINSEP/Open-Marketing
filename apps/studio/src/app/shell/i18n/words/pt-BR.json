@@ -1508,13 +1508,5 @@
   "{period}; timezone: {timezone}": "{period}; fuso horário: {timezone}",
   "{start} to {end} (end exclusive)": "De {start} até {end} (data final não incluída)",
   "{status} · Review: {review}": "{status} · Revisão: {review}",
-  "{title} preview": "Prévia de {title}",
-  "Delete this swipe entry?": "Delete this swipe entry?",
-  "Swipe entry": "Swipe entry",
-  "This swipe entry ID is already in use.": "This swipe entry ID is already in use.",
-  "The swipe library is full. Remove an entry before adding another.": "The swipe library is full. Remove an entry before adding another.",
-  "Swipe library request cancelled.": "Swipe library request cancelled.",
-  "The swipe library is unavailable.": "The swipe library is unavailable.",
-  "Swipe entry needs an operation ID.": "Swipe entry needs an operation ID.",
-  "No swipe entry with that ID in this workspace.": "No swipe entry with that ID in this workspace."
+  "{title} preview": "Prévia de {title}"
 }
