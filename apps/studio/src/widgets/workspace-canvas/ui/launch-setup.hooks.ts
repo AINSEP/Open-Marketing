@@ -25,6 +25,7 @@ export function useLaunchSetup(host: LaunchSetupProps) {
   const [pageId, setPageId] = useState('');
   const [report, setReport] = useState<Report>();
   const [status, setStatus] = useState('Loading launch setup…');
+  const generation = useRef(0);
   const run = useRef(operation.run);
   run.current = operation.run;
 
@@ -35,15 +36,15 @@ export function useLaunchSetup(host: LaunchSetupProps) {
     setSelection('');
     setPageId('');
     setStatus('Loading launch setup…');
-    void run.current({ name: 'om_campaign_setup_check', input: {}, schema: setupCheckTargetsSchema }).then(result => {
+    void run.current({ name: 'om_campaign_setup_check', input: {}, schema: setupCheckTargetsSchema }).catch(() => undefined).then(result => {
       if (!active) return;
-      if (!result.ok) { setStatus('Could not load launch setup.'); return; }
+      if (!result?.ok) { setStatus('Could not load launch setup.'); return; }
       setTargets(result.value);
       const first = result.value.items[0];
       setSelection(first ? setupTargetKey(first) : '');
       setStatus(result.value.items.length ? '' : 'No linked ad accounts with setup checks on this page.');
     });
-    return () => { active = false; };
+    return () => { active = false; generation.current++; };
   }, [host.api, host.runtime]);
 
   async function check() {
@@ -52,10 +53,12 @@ export function useLaunchSetup(host: LaunchSetupProps) {
     const { pluginId, connectionId, accountId } = target;
     setReport(undefined);
     setStatus('');
-    const result = await operation.run({ name: 'om_campaign_setup_check', input: {
+    const started = generation.current;
+    const result = await operation.run({ name: 'om_campaign_setup_check', target: JSON.stringify([selection, pageId.trim()]), input: {
       pluginId, connectionId, accountId, ...(pageId.trim() ? { pageId: pageId.trim() } : {}),
-    }, schema: setupCheckOutputSchema });
-    if (result.ok) setReport(result.value);
+    }, schema: setupCheckOutputSchema }).catch(() => undefined);
+    if (started !== generation.current) return;
+    if (result?.ok) setReport(result.value);
     else setStatus('Could not check launch setup. Try again.');
   }
 
