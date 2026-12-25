@@ -224,6 +224,12 @@ export async function perform({ ctx, step: raw }) {
       ctx.values.localImage = path;
       return;
     }
+    case 'fixtureLocalVideo': {
+      const path = join(ctx.state, 'fixture-local-video.mp4');
+      await writeFile(path, await readFile(new URL('./fixtures/e2e-video.mp4', import.meta.url)), { mode: 0o600 });
+      ctx.values.localVideo = path;
+      return;
+    }
     case 'fixtureUpload': ctx.values[step.save] = await ctx.api({ path: '/api/attachments?name=' + encodeURIComponent(step.name ?? 'e2e-draft.png'), body: fixtureBytes({ step }) }); return;
     case 'api': return apiStep({ ctx, step });
     case 'backgroundPrompt': return startBackgroundPrompt({ ctx, step });
