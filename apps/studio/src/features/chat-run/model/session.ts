@@ -577,10 +577,15 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!disposed) update({ settings: previous, notice: 'Assistant selection could not be saved.' });
     return false;
   }
-  function finishRuntimeSave(input: { previous: AssistantSettingsStatus; result: Outcome<AssistantSettingsStatus> }): boolean {
+  function finishRuntimeSave(input: { selection: RuntimeSelection; previous: AssistantSettingsStatus; result: Outcome<AssistantSettingsStatus> }): boolean {
     if (disposed) return false;
     const parsed = input.result.ok && assistantSettingsStatusSchema.safeParse(input.result.value);
     if (!parsed || !parsed.success) return runtimeSaveFailure(input);
+    if ('chatBehavior' in input.selection) {
+      // The run may have settled while the preference write was in flight.
+      update({ settings: parsed.data });
+      return true;
+    }
     update({ settings: parsed.data, turnOutcome: undefined, notice: parsed.data.ready ? 'Assistant selection saved.' : 'Selected runtime is unavailable. Review its reason in the picker.' });
     return true;
   }
@@ -613,7 +618,7 @@ export function createChatSession(required: Dependencies): ChatSession {
         delete patch.cliProviderKeys;
       } else delete patch.chatBehavior;
       const result = await input.save({ settings: patch, ifUnset: input.ifUnset });
-      return finishRuntimeSave({ previous, result });
+      return finishRuntimeSave({ selection: input.selection, previous, result });
     } catch { return runtimeSaveFailure({ previous }); }
   }
   function sendBlocked(input: { signal?: AbortSignal }): boolean {
