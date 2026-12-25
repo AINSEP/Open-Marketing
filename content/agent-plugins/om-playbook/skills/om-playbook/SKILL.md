@@ -169,9 +169,11 @@ Wait for the one public-link approval and the completed URL, then give the owner
 - [content-repurposing](../content-repurposing/SKILL.md) — Use when turning one transcript, article or set of notes into several social posts and an optional article.
 - [creative-fatigue-review](../creative-fatigue-review/SKILL.md) — Use when reviewing possible creative fatigue using comparable performance and exposure evidence, checking competing explanations, and recommending a controlled refresh.
 - [creative-test-plan](../creative-test-plan/SKILL.md) — Use when planning a single-variable creative experiment with a control, hypothesis, primary metric, product-computed sizing, and predefined winner, kill, and inconclusive rules.
+- [email-writer](../email-writer/SKILL.md) — Use when writing or answering one email in the owner's voice, from follow-ups and support answers to declines and chasers.
 - [engagement-lead-research](../engagement-lead-research/SKILL.md) — Use when turning post engagers or a supplied list into a deduplicated lead list with a source for every detail.
 - [inbound-reply-triage](../inbound-reply-triage/SKILL.md) — Use when sorting replies into reply, hand to the owner or ignore, and drafting answers only within the owner's offer and limits.
 - [landing-page-cro](../landing-page-cro/SKILL.md) — Use when reviewing a landing page for conversion friction, message match, clarity, proof, forms, mobile usability, accessibility, and measurement.
+- [seo-article](../seo-article/SKILL.md) — Use when turning a topic or customer question into a plan for one page meant to be found in search.
 - [strategy-and-brief](../strategy-and-brief/SKILL.md) — Use when drafting a concise marketing strategy or campaign brief from the objective, audience, offer, evidence, constraints, and success measure.
 - [youtube-launch-kit](../youtube-launch-kit/SKILL.md) — Use when turning a video transcript into the titles, description, chapters, tags, thumbnail phrases and pinned comment for YouTube.
 
