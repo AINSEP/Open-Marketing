@@ -41,3 +41,16 @@ it('accepts another-origin HTTPS sign-in endpoints and still refuses plain HTTP 
     expect(check({ registration_endpoint: 'http://login.example.org/oauth2/register' })).toThrow(unsafe);
     expect(check({ issuer: 'https://login.example.org' })).toThrow('issuer does not equal the requested issuer');
 });
+
+it('says the target changed, not that the person declined, when the approved card no longer matches', async () => {
+    const connect = vi.fn();
+    const hosted = { installer: { connect, list: vi.fn(), disconnect: vi.fn() } };
+    const definitions = connectorCatalogDefinitions({ hosted: hosted as never,
+        catalog: { list: async () => ({ listings: [listing], dropped: 0, nextCursor: null, stale: false }), find: async () => listing } });
+    const tool = definitions.find(entry => entry.name === 'connect_connector')!;
+    const review = await tool.prepareReview!({ context, input: { id: listing.id } });
+    if (!review.ok) throw new Error(review.error.message);
+    const result = await tool.invoke({ context, input: { id: listing.id }, reviewed: { arguments: { ...review.value, reviewFacts: [] } } as never });
+    expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('CONNECTOR_APPROVAL_STALE') } });
+    expect(connect).not.toHaveBeenCalled();
+});
