@@ -274,7 +274,9 @@ async function acceptRun(required: { deps: Dependencies; context: CallContext; p
 function studioDeliveryId({ context }: Pick<StartInput, 'context'>): string | undefined {
  const { correlationId, principal, scope } = context;
  if (principal.kind !== 'owner' || !correlationId.startsWith('om-chat-send-')) return;
- return 'turn-' + createHash('sha256').update(JSON.stringify([scope.ownerId, scope.workspaceId, correlationId])).digest('hex');
+ // Keep the UUID-length budget of the original run ID in the prefixed history message ID.
+ const digest = createHash('sha256').update(JSON.stringify([scope.ownerId, scope.workspaceId, correlationId])).digest('base64url');
+ return 'run-' + digest.slice(0, 32);
 }
 
 /** Older Studio deliveries used a random run ID. Seek the indexed user message prefix and verify

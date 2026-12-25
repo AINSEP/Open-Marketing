@@ -1418,6 +1418,7 @@ it.each([
     const upstream = new URL('../node_modules/@jini-ai/agent-plugins/' + pluginId + '/', import.meta.url);
     const source = new URL('../../../content/agent-plugins/' + pluginId + '/package-source.json', import.meta.url);
     const dependencies = { ...f.dependencies, yamlReader: { read: readAddonYaml } };
+    const reload = vi.spyOn(dependencies.sessions, 'reload');
     let binding = bindServerAddons(dependencies);
     try {
         const declaration = JSON.parse(await fs.readFile(source, 'utf8'));
@@ -1434,6 +1435,9 @@ it.each([
         binding = bindServerAddons(dependencies);
         value({ result: await binding.start() });
         const current = await binding.packageDirectory({ context, query });
+        const launch = reload.mock.calls.findLast(([{ connection }]) => connection.server.type === 'stdio')?.[0].connection.server;
+        expect(launch).toMatchObject({ args: [join(current.rootDir, runtimeFiles[0])],
+            env: { JINI_PLUGIN_MCP_MODULE: expect.stringMatching(/^file:/) } });
         for (const path of ['plugin.json', 'mcp.json', ...runtimeFiles]) {
             expect(await fs.readFile(join(current.rootDir, path))).toEqual(await fs.readFile(new URL(path, upstream)));
         }

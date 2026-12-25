@@ -667,7 +667,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         };
         const command = await resolve({ value: server.command });
         const args = server.args && await Promise.all(server.args.map(value => resolve({ value })));
-        return { ...connection, server: { ...server, command, args } };
+        // Detached bundled launchers need the host's public runtime URL to resolve the SDK.
+        const bundled = bundledDefaults.get(plugin.pluginId)?.archiveDigest === plugin.archiveDigest;
+        const runtime = bundled ? { env: { JINI_PLUGIN_MCP_MODULE: import.meta.resolve('@jini-ai/mcp'), ...server.env } } : {};
+        return { ...connection, server: { ...server, command, args, ...runtime } };
     }
 
     async function installedRoster(input: { plugin: InstalledAgentPlugin }): Promise<ExternalMcpConnection[]> {

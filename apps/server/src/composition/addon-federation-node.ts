@@ -37,9 +37,6 @@ export function createNodeFederationEffects(required: { fetch: typeof fetch; std
  * catalog is far below it). One value for HTTP bodies and stdio lines. */
 const maxResponseBytes = 32 * 1024 * 1024;
 
-// Detached Jini launchers need the host's public MCP runtime URL to resolve their SDK.
-const pluginMcpModule = import.meta.resolve('@jini-ai/mcp');
-
 /** Adapt the installed SDK's async transport to Jini's narrow channel ABI. No shell or stderr log.
  * Abort closes the child; opaque SDK errors become fixed close reasons, never credential output.
  */
@@ -48,7 +45,7 @@ async function openStdio(required: Parameters<AddonFederationEffects['openStdio'
 }): ReturnType<AddonFederationEffects['openStdio']> {
   required.signal?.throwIfAborted();
   const transport = required.stdio({ command: required.server.command, args: [...required.server.args ?? []],
-    env: { ...required.server.env, JINI_PLUGIN_MCP_MODULE: pluginMcpModule }, cwd: required.server.cwd, stderr: 'ignore', maxBufferSize: maxResponseBytes });
+    env: { ...required.server.env }, cwd: required.server.cwd, stderr: 'ignore', maxBufferSize: maxResponseBytes });
   let receive: (input: { message: string }) => void = () => undefined;
   let closed: (input: { reason: string }) => void = () => undefined;
   const close = (): void => { void transport.close().catch(() => closed({ reason: 'MCP channel close failed' })); };
