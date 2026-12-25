@@ -57,7 +57,10 @@ characters. To change it, take `draftId` and `revision` from
 `om_email_drafts_list` and pass them as `edit`. Saving sends nothing. The owner
 can read saved drafts in Agent Plugins → Advanced → Email drafts.
 
-Open Marketing has no built-in tool that sends a single email.
+If a connected mailbox plugin offers draft tools, read the thread and prepare the
+reply there, following that plugin's own review and approval steps.
+
+Otherwise, Open Marketing has no built-in tool that sends a single email.
 `om_message_send` is for phone messaging, and `om_email_schedule_review` only
 sets a time to review a draft. The owner can send the text from their own mail
 app. If they ask you to send it from their webmail in the browser, read the page
