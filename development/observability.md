@@ -1,6 +1,6 @@
 # Observability
 
-Use the Jini `ObservabilityPort` as the instrumentation boundary. In Open Marketing, the server composition root binds the local SQLite recorder and, when configured, an OpenTelemetry exporter. Application code uses the same port for either sink. See [server composition](../apps/server/src/composition/observability.ts).
+Use the Jini `ObservabilityPort` as the instrumentation boundary. In Open Marketing, the server composition root binds the local SQLite recorder and, when configured, an OpenTelemetry exporter. Request and job spans go to the configured sinks. Browser spans and boot timings use the local recorder only. Setting `OM_TRACE=off` disables local recording while leaving configured remote export enabled. See [server composition](../apps/server/src/composition/observability.ts).
 
 ## Trace a request and its work
 
