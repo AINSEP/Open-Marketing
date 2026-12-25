@@ -1,2 +1,0 @@
-.load-failure { display:grid; justify-items:start; gap:var(--jini-space-3) }
-.load-failure > .error-notice { justify-self:stretch; margin:0 }
