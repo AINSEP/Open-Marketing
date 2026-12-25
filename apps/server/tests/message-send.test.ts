@@ -1,3 +1,5 @@
+import { messagingFetch } from '../../../development/e2e/fake-services/messaging.mjs';
+import * as twilio from '../../../content/agent-plugins/twilio-sms/io.github.ainsep.openmarketing/src/index.js';
 import { createEgressLane } from '../src/composition/egress-lane.js';
 /** Written-only regressions: actual SQLite identity, policy, allowances and jobs; fixture plugin I/O. */
 import { readFileSync } from 'node:fs';
@@ -31,7 +33,9 @@ function value<T>(required: { result: Outcome<T> }): T {
 }
 
 /** The fake module exercises authority without vendor codecs; storage/policy are the real adapters. */
-async function fixture(required: { consent?: boolean; mode?: 'production' | 'read_only' | 'paused_campaigns'; amount?: number; outcome?: 'accepted' | 'refused' | 'unknown' } = {}) {
+async function fixture(required: { consent?: boolean; mode?: 'production' | 'read_only' | 'paused_campaigns'; amount?: number; outcome?: 'accepted' | 'refused' | 'unknown'; transport?: { module: object; token: string; fetch: typeof fetch; accountId: string } } = {}) {
+    const { transport } = required;
+    const sendRequest = transport ? { ...request, accountId: transport.accountId } : request;
     const native = new Database(':memory:');
     native.pragma('foreign_keys = ON');
     for (const entry of migrationManifest) native.exec(readFileSync(new URL('../../../' + entry.path, import.meta.url), 'utf8'));
@@ -65,10 +69,16 @@ async function fixture(required: { consent?: boolean; mode?: 'production' | 'rea
         unit: database.unit, policyForTransaction: ({ unit }) => identity.forTransaction({ unit }).policy,
         addons: { async list() { return { ok: true, value: { items: [], cursor: null } }; } },
         state: async () => ({ enabled: true, admitted: true, bundled: false, revision: 'a'.repeat(64), entryUrl: 'file:///fixture-message/index.mjs', metadata: {} }),
-        moduleDigest: async () => 'b'.repeat(64), loadModule: async () => ({ messageChannel: 'sms', sendMessage }),
-        integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-secret' } }; } },
+        moduleDigest: async () => 'b'.repeat(64), loadModule: async () => transport?.module ?? { messageChannel: 'sms', sendMessage },
+        integrations: { async access() { return { ok: true, value: { accessToken: transport?.token ?? 'fixture-secret' } }; } },
         accounts: { async find({ externalAccountId }) { return { ok: true, value: { id: 'binding', scope: context.scope, connectionId: request.connectionId, externalAccountId } }; } },
-        fetch: async () => { throw new Error('Unexpected native egress'); }, wait: async () => ({ ok: true, value: undefined }),
+        fetch: transport?.fetch ?? (async () => { throw new Error('Unexpected native egress'); }),
+        // The fixture settles the injected deadline only when the host cancels it.
+        wait: (_input, options) => new Promise(resolve => {
+            options?.signal?.addEventListener('abort', () => resolve({ ok: false, error: {
+                code: 'cancelled', message: 'Fixture deadline cancelled', retryable: false,
+            } }), { once: true });
+        }),
         safetyRepo: createMemorySafetyRepo({ clock, ids, ownerTimezone: 'UTC' }), accountLocks: createMemoryAccountDispatchLock({ ids }), subjectLane,
         jobs: bindAgentPluginJobs({ unit: database.unit, clock, ids, observer }), messaging: { contacts: identity.contacts, policy: identity.policy, paidSending: allowances } });
     const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
@@ -77,7 +87,7 @@ async function fixture(required: { consent?: boolean; mode?: 'production' | 'rea
     const definition = value({ result: await backends.definitions({ context }) }).find(tool => tool.name === 'om_message_send')!;
     expect(definition).toBeDefined();
     async function card() {
-        expect(await tools.dispatch({ context: agent, call: { name: definition.name, operationId: request.operationId, input: request } })).toMatchObject({ value: { status: 'pending' } });
+        expect(await tools.dispatch({ context: agent, call: { name: definition.name, operationId: request.operationId, input: sendRequest } })).toMatchObject({ value: { status: 'pending' } });
         const card = value({ result: await tools.card({ context, operationId: request.operationId }) });
         expect(card).not.toBeNull();
         return card!;
@@ -111,6 +121,32 @@ it('uses the same exact approval and paid-send reservation on the local host', a
         expect(f.execute).toHaveBeenCalledOnce();
     } finally { await f.close(); }
 });
+it('sends the exact approved SMS through the installed adapter and paid-send reservation', async () => {
+    const accountSid = 'AC' + '1'.repeat(32);
+    const messageSid = 'SM' + '2'.repeat(32);
+    const fetch = vi.fn(messagingFetch({ accountSid, recipient, messageSid }));
+    const token = JSON.stringify({ accountSid, apiKeySid: 'SK' + '3'.repeat(32), apiKeySecret: 'fixture-only',
+        messagingServiceSid: 'MG' + '4'.repeat(32), tollfreeVerificationSid: 'HH' + '5'.repeat(32) });
+    const f = await fixture({ transport: { module: twilio, token, fetch, accountId: accountSid } });
+    try {
+        const card = await f.card();
+        expect(card.arguments).toEqual({ tool: 'om_message_send', input: { ...request, accountId: accountSid } });
+        expect(fetch).not.toHaveBeenCalled();
+        value({ result: await f.tools.answer({ context, approver, response: {
+            cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',
+        } }) });
+        expect(await f.tools.operation({ context, operationId: card.operationId })).toMatchObject({
+            value: { status: 'completed', output: { status: 'accepted', providerMessageId: messageSid } },
+        });
+        expect(fetch.mock.calls.map(([, options]) => options?.method)).toEqual(['GET', 'GET', 'POST']);
+        const payload = new URLSearchParams(String(fetch.mock.calls[2]?.[1]?.body));
+        expect(payload.get('To')).toBe(recipient);
+        expect(payload.get('Body')).toBe(request.message.content);
+        expect(f.reserve).toHaveBeenCalledOnce();
+        expect(f.job()).toMatchObject({ state: 'succeeded' });
+    } finally { await f.close(); }
+});
+
 it('rechecks STOP suppression appended after the card and refuses without calling the plugin or reserving', async () => {
     const f = await fixture();
     try {
