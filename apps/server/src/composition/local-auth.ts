@@ -6,7 +6,7 @@ import type * as filesystem from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import type { ApproverRef, AppError, ClockPort, IdPort, Outcome } from '@open-marketing/contracts';
+import { failedWithCause, type ApproverRef, type AppError, type ClockPort, type IdPort, type Outcome } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 
 /** Native filesystem ABI, supplied by executable composition or a temporary-file test. */
@@ -133,7 +133,10 @@ export async function readLocalEndpoint(required: { fs: LocalFilesystem; stateRo
     try {
         const bytes = await readLocalFile({ fs: required.fs, path: join(required.stateRoot, 'server.json'), maxBytes: 4096, private: true });
         return { ok: true, value: endpointSchema.parse(JSON.parse(bytes.toString('utf8'))).serverUrl };
-    } catch { return localFailure({ message: 'Local server discovery is unavailable; start om:serve or set OM_SERVER_URL' }); }
+    } catch (error) {
+        const outcome = localFailure<string>({ message: 'Local server discovery is unavailable. Start the local server or set its URL.' });
+        return failedWithCause({ outcome, error });
+    }
 }
 
 /** Share one default state-root decision between launchers. Boot validates the resolved absolute path. */
