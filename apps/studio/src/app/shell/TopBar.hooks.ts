@@ -38,7 +38,9 @@ function useMenu() {
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if ((event.target as Element).closest('dialog')) return;
-    if (!isHeaderMenuDismissKey(event.key)) return moveMenuFocus(event);
+    // Reverse tabbing lands on the trigger inside the same container, so blur alone cannot dismiss it.
+    const backToTrigger = event.key === 'Tab' && event.shiftKey;
+    if (!backToTrigger && !isHeaderMenuDismissKey(event.key)) return moveMenuFocus(event);
     event.preventDefault();
     close();
     ref.current?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.focus();

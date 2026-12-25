@@ -169,6 +169,46 @@ it.skipIf(!existsSync(executablePath))('wraps long media titles above the Share 
   } }) });
 }, 60_000);
 
+it.skipIf(!existsSync(executablePath))('wraps a long runtime name and its connection link inside the row', async () => {
+  const name = 'W'.repeat(80);
+  const snapshot = sampleSnapshot({ clock: testRuntime().runtime.clock });
+  await withStudio({ async verify({ page }) {
+    await page.setViewportSize({ width: 800, height: 850 });
+    await page.getByRole('link', { name: 'AI Agents', exact: true }).click();
+    await page.getByRole('tab', { name: 'Server models' }).click();
+    const link = page.getByRole('link', { name: 'Connect ' + name });
+    await link.waitFor({ timeout: 8000 });
+    for (const width of [800, 1280]) {
+      await page.setViewportSize({ width, height: 850 });
+      const widths = await link.evaluate(element => {
+        const row = element.closest('li')!;
+        return { available: row.parentElement!.clientWidth, content: Math.max(row.offsetWidth, row.scrollWidth) };
+      });
+      expect(widths.content).toBeLessThanOrEqual(widths.available);
+    }
+  } }, { async setup(input) {
+    await input.page.addInitScript(() => {
+      const fetchHttp = window.fetch.bind(window);
+      window.fetch = (resource, init) => {
+        if (typeof resource !== 'string' || !resource.startsWith('/api/frontend-sessions/stream?')) return fetchHttp(resource, init);
+        const frame = JSON.stringify({ type: 'attached', sessionId: 'fixture', bindToken: 'fixture' });
+        const stream = new ReadableStream({
+          start(controller) { controller.enqueue(new TextEncoder().encode('data: ' + frame + '\n\n')); },
+        });
+        return Promise.resolve(new Response(stream, { headers: { 'content-type': 'text/event-stream' } }));
+      };
+    });
+    await setupHttpFixture(input, { responses: {
+      '/api/studio/snapshot': { ok: true, value: { ...snapshot, mode: 'connected' } },
+      '/api/assistant/settings': { ok: true, value: {
+        settings: { mode: 'sandbox', model: 'fixture', connectionId: null },
+        ready: false, status: 'disconnected',
+        runtimes: [{ id: 'fixture', name, mode: 'model', available: false, authStatus: 'missing', models: [], reasoningOptions: [] }],
+      } },
+    } });
+  } });
+}, 60_000);
+
 it.skipIf(!existsSync(executablePath))('keeps inactive Marketplace tab text at the theme’s muted contrast', async () => {
   await withStudio({ async verify({ page }) {
     await page.getByRole('link', { name: 'Creators', exact: true }).click();
