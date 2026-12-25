@@ -47,7 +47,7 @@ it('puts calls made while a page opens into the page trace', async () => {
   expect(api.parentSpanId).toBe(opened.traceparent.split('-')[2]);
 });
 
-it('sends one batch at a time while the page stays, reading each answer and without keepalive', async () => {
+it('sends one batch at a time while the page stays, settling each answer and without keepalive', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   vi.stubGlobal('requestIdleCallback', undefined);
   let answer: (value: Response) => void = () => undefined;
@@ -64,6 +64,21 @@ it('sends one batch at a time while the page stays, reading each answer and with
   answer(first);
   await vi.advanceTimersByTimeAsync(1000);
   expect(first.bodyUsed).toBe(true);
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it('cancels an unused telemetry response instead of waiting for its body', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.stubGlobal('requestIdleCallback', undefined);
+  const cancel = vi.fn();
+  const send = vi.fn(async () => new Response(new ReadableStream({ cancel })));
+  const observability = createStudioObservability({ host: window, send, url: 'http://localhost/spans' });
+  const track = () => observability.trackOutboundCall({ method: 'GET', url: 'http://localhost/api/item' }).end({ statusCode: 200 });
+  track();
+  await vi.advanceTimersByTimeAsync(1000);
+  track();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(cancel).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenCalledTimes(2);
 });
 

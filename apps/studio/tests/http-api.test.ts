@@ -1,10 +1,33 @@
 /** Written-only adapter contract and hostile wire tests. No live server/vendor network. */
 import { describe, expect, it } from 'vitest';
 import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { chatDocumentMaxBytes } from '@open-marketing/contracts';
 import type { ApprovalResponse, Outcome, ObserverEvent, ToolCall } from '@open-marketing/contracts';
 import { createHttpStudioApi, createSampleStudioApi, instrumentStudioApi, parseStudioSnapshot } from '../src/shared/api/index.js';
 import type { StudioSnapshot, StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
+
+it('bounds raw attachment reads without requiring Content-Length', async () => {
+    const { runtime } = testRuntime();
+    const chunk = new Uint8Array(1024 * 1024);
+    let bytes = 0;
+    let cancelled = false;
+    const stream = new ReadableStream({
+        pull(controller) {
+            if (bytes > chatDocumentMaxBytes + chunk.byteLength) { controller.close(); return; }
+            controller.enqueue(chunk);
+            bytes += chunk.byteLength;
+        },
+        cancel() { cancelled = true; },
+    });
+    const original = Uint8Array.of(0xef, 0xbb, 0xbf, 0x00, 0xff);
+    const api = createHttpStudioApi({ runtime, baseUrl: 'http://fixture.test', observer: { observe() {} },
+        async fetch(url) { return new Response(String(url).includes('/oversized/') ? stream : original); } });
+    const good = await api.media!.content!({ id: 'bytes' });
+    expect(good).toEqual({ ok: true, value: original.buffer });
+    expect(await api.media!.content!({ id: 'oversized' })).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
+    expect(cancelled).toBe(true);
+});
 
 it('sends one catalog stage change, validates its response, and keeps sample leads unavailable', async () => {
     const host = testRuntime();

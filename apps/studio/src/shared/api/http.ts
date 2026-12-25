@@ -1,3 +1,4 @@
+import { chatDocumentMaxBytes } from '@open-marketing/contracts';
 import { conversationMoveSchema } from '@open-marketing/contracts';
 import { observabilitySummaryPath, observabilitySummarySchema, observabilityTracesPath, observabilityWindowSchema, traceDetailSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
@@ -76,9 +77,35 @@ async function readJson(required: { response: Response; maxBytes: number }): Pro
         const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: required.maxBytes, strictUtf8: true, result: 'details' });
         return { ok: true, value: JSON.parse(text) as unknown };
     } catch (error) {
-        if (error instanceof ResponseLimitExceededError) return failure({ code: 'limit_exceeded', message: 'Server response exceeds ' + String(required.maxBytes / 1024) + ' KiB' });
+        if (error instanceof ResponseLimitExceededError) return responseLimit(required);
         return unreadable({ detail: 'Malformed or interrupted server response' });
     }
+}
+
+/** A restored attachment needs its original bytes, including invalid UTF-8 or a BOM.
+ * Jini's capped fetch reader returns decoded text. Keep the server's document limit here until
+ * Jini exports a browser-compatible capped byte reader.
+ */
+async function readMediaContent({ response }: { response: Response }): Promise<Outcome<ArrayBuffer>> {
+    if (!response.body) return { ok: true, value: new ArrayBuffer(0) };
+    let bytes = 0;
+    const bounded = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+            bytes += chunk.byteLength;
+            if (bytes > chatDocumentMaxBytes) throw new ResponseLimitExceededError({ limitBytes: chatDocumentMaxBytes });
+            controller.enqueue(chunk);
+        },
+    }));
+    try {
+        return { ok: true, value: await new Response(bounded).arrayBuffer() };
+    } catch (error) {
+        if (error instanceof ResponseLimitExceededError) return responseLimit({ maxBytes: chatDocumentMaxBytes });
+        throw error;
+    }
+}
+
+function responseLimit({ maxBytes }: { maxBytes: number }): Outcome<never> {
+    return failure({ code: 'limit_exceeded', message: 'Server response exceeds ' + String(maxBytes / 1024) + ' KiB' });
 }
 
 /** Reads a successful non-JSON body, such as saved file bytes. Failures still arrive as envelopes. */
@@ -364,7 +391,7 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
             contentUrl: input => '/api/media/' + encodeURIComponent(input.id) + '/content',
             content: ({ id, signal }) => request({ dependencies: required, origin, method: 'GET', signal, path: '/api/media/' + encodeURIComponent(id) + '/content',
                 parse: () => failure({ code: 'protocol_mismatch', message: 'Expected file bytes' }),
-                read: async ({ response }) => ({ ok: true, value: await response.arrayBuffer() }) }),
+                read: readMediaContent }),
             saveDetails: input => action({ ...input, name: 'om_media_update_details', input: { assetId: input.id, details: input.details }, schema: mediaItemSchema.refine(item => item.id === input.id) }),
             restore: input => action({ ...input, name: 'om_media_restore', input: { assetId: input.id }, schema: mediaItemSchema.refine(item => item.id === input.id && item.status === 'active') }),
             purge: input => action({ ...input, name: 'om_media_purge', input: { assetId: input.id }, schema: mediaPurgedSchema }),
