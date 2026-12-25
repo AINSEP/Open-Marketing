@@ -1,3 +1,4 @@
+import { errorCodeOf } from '@jini-ai/core/primitives/errors';
 import { observeFailureCause } from '../failure-detail.js';
 import { realpath } from 'node:fs/promises';
 import { readPluginPackageFiles } from '@jini-ai/plugins/host/node';
@@ -462,10 +463,14 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     async function resolveCatalogPackage<T extends PackageIdentity>(input: CatalogPackageLookup & { index(required: { pluginId: string; archiveDigest: string }): Promise<T> }): Promise<T> {
         const row = input.catalog ?? await repo.readAgentPlugin({ context: required.context, pluginId: input.pluginId });
         if (!row || !isAgentPluginName({ value: row.id })) throw new Error('Credential package unavailable');
-        const installed = (await Promise.all(packageDigests({ row }).map(archiveDigest =>
-            input.index({ pluginId: row.id, archiveDigest }).catch(error =>
-                observeFailureCause({ observer: required.observer, context: required.context, operation: 'addons.catalog.package-revision', error }, { classOnly: true }))))).filter(plugin => plugin !== undefined);
+        const revisions = await Promise.allSettled(packageDigests({ row }).map(archiveDigest => input.index({ pluginId: row.id, archiveDigest })));
+        const installed = revisions.flatMap(revision => revision.status === 'fulfilled' ? [revision.value] : []);
+        const failures = revisions.filter(revision => revision.status === 'rejected');
+        const fault = failures.find(({ reason }) => errorCodeOf({ error: reason }) !== 'ENOENT');
         const plugin = findCredentialPackage({ row, installed });
+        const reported = fault ?? (installed.length === 0 ? failures[0] : undefined);
+        if (reported) observeFailureCause({ observer: required.observer, context: required.context,
+            operation: 'addons.catalog.package-revision', error: reported.reason }, { classOnly: true });
         if (!plugin) throw new Error('Credential package unavailable');
         return plugin;
     }

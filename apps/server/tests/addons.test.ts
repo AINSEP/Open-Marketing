@@ -1627,3 +1627,35 @@ it('restarts an unchanged enabled Agent Plugin without switching it on again', a
         expect(value({ result: await restarted.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true });
     } finally { await restarted.dispose(); await f.dispose(); }
 });
+
+it('reports package revision lookup faults once and skips expected digest misses', async () => {
+    const f = await fixture({});
+    const operation = 'addons.catalog.package-revision';
+    try {
+        await writeBundledFixture({ root: f.root, files: agentFiles({}) });
+        value({ result: await f.binding.start() });
+        const snapshot = await bundledSnapshot({ root: f.root });
+        const other = createHash('sha256').update(Buffer.from(basename(snapshot), 'hex')).digest('hex');
+        const read = () => f.binding.readCredentialCards({ context, pluginId: 'fixture-agent' });
+        const reports = () => f.events.filter(event => (event as { operation: string }).operation === operation);
+        f.events.length = 0;
+        expect(await read()).toMatchObject({ ok: true });
+        expect(reports()).toHaveLength(0);
+
+        const filesystem = { ...f.dependencies.effects.filesystem };
+        vi.spyOn(filesystem, 'lstat').mockImplementation((path, options) => {
+            if (basename(String(path)) === other) return Promise.reject(Object.assign(new Error('Fixture I/O fault'), { code: 'EIO' }));
+            return f.dependencies.effects.filesystem.lstat(path, options);
+        });
+        const faulty = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, filesystem } });
+        try {
+            expect(await faulty.readCredentialCards({ context, pluginId: 'fixture-agent' })).toMatchObject({ ok: true });
+            expect(reports()).toEqual([expect.objectContaining({ vendorMessage: 'Error EIO' })]);
+        } finally { await faulty.dispose(); }
+
+        f.events.length = 0;
+        await removeStateRoot({ path: snapshot });
+        expect(await read()).toMatchObject({ ok: false });
+        expect(reports()).toEqual([expect.objectContaining({ vendorMessage: 'Error ENOENT' })]);
+    } finally { await f.dispose(); }
+});
