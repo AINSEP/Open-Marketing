@@ -1,5 +1,5 @@
 import type { SqlSession } from '@open-marketing/contracts';
-import type { PluginJobReads } from '../composition/plugin-job-store.js';
+import type { PluginJobReads } from '../composition/plugin-job-read-port.js';
 
 export function createPluginJobReads({ session }: { session: SqlSession }): PluginJobReads {
     return {

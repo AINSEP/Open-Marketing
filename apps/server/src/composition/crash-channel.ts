@@ -26,16 +26,21 @@ export function keepDesktopCrashes({ channel, port }: { channel: DesktopChannel;
 }
 
 type CrashOrigin = NodeJS.UncaughtExceptionOrigin | 'startup_exception';
-type CrashListener = (error: Error, origin: NodeJS.UncaughtExceptionOrigin) => void;
-type CrashEvents = {
-    on(event: 'uncaughtExceptionMonitor', listener: CrashListener): unknown;
-    off(event: 'uncaughtExceptionMonitor', listener: CrashListener): unknown;
-};
+type MonitorCrashes = (input: { listener(input: { origin: NodeJS.UncaughtExceptionOrigin }): void }) => () => void;
+
+/** Node's monitor ABI observes a fatal exit without installing an exception recovery handler. */
+export function nodeCrashMonitor({ process }: { process: NodeJS.Process }): MonitorCrashes {
+    return ({ listener }) => {
+        const crashed: NodeJS.UncaughtExceptionListener = (_error, origin) => listener({ origin });
+        process.on('uncaughtExceptionMonitor', crashed);
+        return () => { process.off('uncaughtExceptionMonitor', crashed); };
+    };
+}
 
 /** The fatal path can only count on synchronous I/O. Retain one small record of the latest crash.
  * The exception itself is ignored because even its name and stack can carry private input. */
-export function installServerCrashRecorder({ events, stateRoot, clock, uptimeMs }: {
-    events: CrashEvents; stateRoot: string; clock: ClockPort; uptimeMs(): number;
+export function installServerCrashRecorder({ monitor, stateRoot, clock, uptimeMs }: {
+    monitor: MonitorCrashes; stateRoot: string; clock: ClockPort; uptimeMs(): number;
 }) {
     const fs = createNodeAtomicFilesystem({});
     const filePath = join(stateRoot, 'server-crash.json');
@@ -46,10 +51,8 @@ export function installServerCrashRecorder({ events, stateRoot, clock, uptimeMs 
                 { mode: 0o600, refuseSymlink: true });
         } catch { /* Fatal exit still belongs to Node even if the state directory is unavailable. */ }
     }
-    // Node's monitor ABI observes a fatal exit without installing an exception recovery handler.
-    function crashed(_error: Error, origin: NodeJS.UncaughtExceptionOrigin): void { record({ origin }); }
-    events.on('uncaughtExceptionMonitor', crashed);
-    return { record, dispose: () => { events.off('uncaughtExceptionMonitor', crashed); } };
+    const dispose = monitor({ listener: record });
+    return { record, dispose };
 }
 
 const startupWindowMs = 40_000;

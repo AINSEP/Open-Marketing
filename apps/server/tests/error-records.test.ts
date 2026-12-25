@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,8 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { createNoopTracker } from '@jini-ai/diagnostics/observability';
 import { createTracker } from '@jini-ai/diagnostics/observability/node';
-import * as serverLifetime from '../src/composition/crash-channel.js';
-import { keepDesktopCrashes } from '../src/composition/crash-channel.js';
+import { installServerCrashRecorder, keepDesktopCrashes, recordStartupWindow } from '../src/composition/crash-channel.js';
 import { bindObservability } from '../src/composition/observability.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { maskedErrors } from '../src/observability/error-text.js';
@@ -118,19 +116,19 @@ it('writes error rows and memory samples into the local trace log', async () => 
 
 it('keeps one redacted crash record for a fatal server exception', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'om-crash-record-'));
-    const processEvents = new EventEmitter();
+    let emit: Parameters<Parameters<typeof installServerCrashRecorder>[0]['monitor']>[0]['listener'] = () => {};
+    const dispose = vi.fn();
     try {
-        const recorder = serverLifetime.installServerCrashRecorder({ events: processEvents, stateRoot: directory,
-            clock: { now: () => 1000 }, uptimeMs: () => 125 });
-        processEvents.emit('uncaughtExceptionMonitor', new Error('private error payload'), 'uncaughtException');
-        processEvents.emit('uncaughtExceptionMonitor', new Error('second private payload'), 'unhandledRejection');
-        expect(processEvents.listenerCount('uncaughtException')).toBe(0);
+        const recorder = installServerCrashRecorder({ monitor: ({ listener }) => { emit = listener; return dispose; },
+            stateRoot: directory, clock: { now: () => 1000 }, uptimeMs: () => 125 });
+        emit({ origin: 'uncaughtException' });
+        emit({ origin: 'unhandledRejection' });
         expect(await readdir(directory)).toEqual(['server-crash.json']);
         expect(JSON.parse(await readFile(join(directory, 'server-crash.json'), 'utf8'))).toEqual({
             at: 1000, uptimeMs: 125, origin: 'unhandledRejection',
         });
         recorder.dispose();
-        expect(processEvents.listenerCount('uncaughtExceptionMonitor')).toBe(0);
+        expect(dispose).toHaveBeenCalledOnce();
     } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -139,7 +137,7 @@ it('traces the first 40 seconds from process start, including the time before th
     const port = { ...createNoopObservabilityPort({}), recordFinished };
     let now = 11000;
     const schedule = vi.fn<(input: { afterMs: number; run(): void }) => () => void>(() => () => {});
-    const stop = serverLifetime.recordStartupWindow({ clock: { now: () => now }, startedAt: 1000, port, schedule });
+    const stop = recordStartupWindow({ clock: { now: () => now }, startedAt: 1000, port, schedule });
     expect(schedule.mock.calls[0]?.[0].afterMs).toBe(30_000);
     now = 41000;
     schedule.mock.calls[0]?.[0].run();

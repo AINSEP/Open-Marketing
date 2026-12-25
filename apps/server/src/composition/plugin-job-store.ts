@@ -8,14 +8,6 @@ import { pluginOperationKey } from './campaign-activation-jobs.js';
 import { localFailure } from './local-auth.js';
 import { createPluginJobReads } from '../storage/plugin-job-reads.js';
 
-export type PluginJobReads = {
-    findInvocation(required: { tenantId: string; operationKey: string }): ReturnType<SqlSession['query']>;
-    findDeployments(required: { tenantId: string; drafts: readonly { campaignId: string; draftOperationId: string }[] }): ReturnType<SqlSession['query']>;
-    findStopTargets(required: { tenantId: string; campaignId: string | null }): ReturnType<SqlSession['query']>;
-    readEvidence(required: { jobId: string; tenantId: string; limit: number }): ReturnType<SqlSession['query']>;
-    findActiveJobs(required: { tenantId: string }): ReturnType<SqlSession['query']>;
-};
-
 export const deploymentReferencesSchema = z.record(idSchema, idSchema).refine(refs => Object.keys(refs).length <= 500);
 export const campaignJobPayloadSchema = z.object({ operationId: idSchema,
     payload: z.object({ pluginId: z.literal('om-campaigns'), input: z.object({ operationId: idSchema,

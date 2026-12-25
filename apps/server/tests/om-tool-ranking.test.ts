@@ -151,17 +151,17 @@ async function removeSealedRoot({ root }: { root: string }) {
 }
 
 type CatalogCheck = (input: { commands: readonly SurfaceCommand[]; names: ReadonlySet<string>; projectRoot: string }) => Promise<void>;
-async function withBootCatalog({ check, includeShipped }: { check: CatalogCheck; includeShipped?: boolean }) {
+async function withBootCatalog({ check }: { check: CatalogCheck }) {
     const root = await mkdtemp(join(tmpdir(), 'om-command-ranking-'));
     const studioRoot = join(root, 'studio');
     const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
     await mkdir(studioRoot);
     await writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Ranking test</title>');
     const native = createNodeBootIo({ projectRoot, studioRoot, ready() {} });
-    const shipped = includeShipped ? {
+    const shipped = {
         calendar: await bundledCalendar({ projectRoot }), office: await bundledOffice({ projectRoot }),
         routines: await bundledScheduler({ projectRoot }),
-    } : {};
+    };
     let commands: readonly SurfaceCommand[] = [];
     let names: ReadonlySet<string> = new Set();
     const running = await bootServer({
@@ -182,10 +182,10 @@ async function withBootCatalog({ check, includeShipped }: { check: CatalogCheck;
 }
 
 it('references only composed commands and keeps planned actions out of the playbook', () =>
-    withBootCatalog({ check: expectPlaybookTools, includeShipped: true }), 120000);
+    withBootCatalog({ check: expectPlaybookTools }), 120000);
 
 it('ranks the intended built-in commands in the top three of the boot catalog', () =>
-    withBootCatalog({ includeShipped: true, async check({ commands }) {
+    withBootCatalog({ async check({ commands }) {
         expect(commands.some(({ id }) => id.startsWith('vendor_'))).toBe(true);
         expect(commands.map(({ id }) => id)).toEqual(expect.arrayContaining(queries.map(([, id]) => id)));
         const surface = bindOmCommandSurface({

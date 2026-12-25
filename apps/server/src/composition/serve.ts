@@ -29,7 +29,7 @@ import { loadBundledCalendar } from './calendar-package.js';
 import { loadBundledOffice } from './office-package.js';
 import { createWebReader } from './web-reader.js';
 import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
-import { installServerCrashRecorder, keepDesktopCrashes, recordStartupWindow } from './crash-channel.js';
+import { installServerCrashRecorder, keepDesktopCrashes, nodeCrashMonitor, recordStartupWindow } from './crash-channel.js';
 import { processChannel } from './desktop-bridge.js';
 import { serveSignInLinks, stopWithLauncher } from './sign-in-channel.js';
 import { localFailure, localStateRoot, parseLocalEnvironment, readLocalFile, type LocalFilesystem } from './local-auth.js';
@@ -258,7 +258,7 @@ if (import.meta.main) {
     const env = { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
         OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone };
     const local = parseLocalEnvironment({ env });
-    const crash = local.ok ? installServerCrashRecorder({ clock, events: process, stateRoot: local.value.stateRoot, uptimeMs }) : undefined;
+    const crash = local.ok ? installServerCrashRecorder({ clock, monitor: nodeCrashMonitor({ process }), stateRoot: local.value.stateRoot, uptimeMs }) : undefined;
     void main({ clock, env, startedAt }).catch(() => {
         crash?.record({ origin: 'startup_exception' });
         process.stderr.write('Local server executable failed\n');
