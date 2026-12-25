@@ -34,20 +34,28 @@
   display: none;
 }
 
-.jini-connectors-page__header .jini-connectors-page__settings {
+.jini-connectors-page__header .jini-connectors-page__settings,
+.jini-connectors-card__actions a.jini-connectors-card__action,
+.jini-connectors-page__url-status > a[target="_blank"] {
   display: inline-flex;
   align-items: center;
   min-height: var(--jini-control-height, 35px);
-  margin-inline-start: auto;
   padding-inline: var(--jini-space-3);
   border: var(--jini-border-width) solid var(--jini-control-border);
   border-radius: var(--jini-radius-sm);
   background: var(--jini-control-bg);
   color: var(--jini-text);
   box-shadow: var(--jini-control-shadow);
+  text-decoration: none;
 }
 
-.jini-connectors-page__header .jini-connectors-page__settings:hover {
+.jini-connectors-page__header .jini-connectors-page__settings {
+  margin-inline-start: auto;
+}
+
+.jini-connectors-page__header .jini-connectors-page__settings:hover,
+.jini-connectors-card__actions a.jini-connectors-card__action:hover,
+.jini-connectors-page__url-status > a[target="_blank"]:hover {
   background: var(--jini-surface);
 }
 
@@ -137,4 +145,26 @@
   border: var(--jini-border-width) solid var(--jini-panel-border);
   border-radius: var(--jini-radius-md);
   color: var(--jini-panel-text);
+}
+
+/* Jini supplies the labelled button and owns modal dismissal and focus restoration. */
+.jini-connectors-dialog button.jini-dialog-close {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  font-size: 0;
+}
+
+.jini-connectors-dialog button.jini-dialog-close::before,
+.jini-connectors-dialog button.jini-dialog-close::after {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  inline-size: 1rem;
+  border-block-start: 2px solid currentColor;
+  content: "";
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.jini-connectors-dialog button.jini-dialog-close::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
 }
