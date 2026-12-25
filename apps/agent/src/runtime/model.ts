@@ -464,7 +464,7 @@ async function finishStoppedRun(required: { state: ModelRun; deps: ModelDependen
 }
 
 /** Only our closed CLI failure envelope crosses the process boundary. */
-function runtimeFailure(required: { error: unknown; state: ModelRun }) {
+function runtimeFailure(required: { error: unknown; state: ModelRun }): { code: string; category?: string; detail?: string } {
  const limit: Record<string, string> = required.state.limitReached ? { detail: required.state.limitReached } : {};
  const { serviceFailure: category } = required.state;
  if (!required.state.request.grant.capabilities.includes('cli')) return { code: 'unavailable', ...(category ? { category } : {}), ...providerCause(required) };

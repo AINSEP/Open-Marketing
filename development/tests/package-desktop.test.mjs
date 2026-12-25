@@ -52,11 +52,11 @@ it('imports at run time only what the packaged shell carries', async () => {
  const { shellRuntimePackages } = await import('../scripts/package-desktop.mjs');
  const src = fileURLToPath(new URL('../../apps/desktop/src', import.meta.url));
  const runtimeImport = /(?:^(?:import|export)\s+(?!type\b)(?:[^'"`;=]*?\sfrom\s+)?|\b(?:import|require)\()['"]([^'"]+)['"]/gm;
- const carried = name => name.startsWith('.') || name.startsWith('node:') || name === 'electron'
+ const carried = ({ name }) => name.startsWith('.') || name.startsWith('node:') || name === 'electron'
   || shellRuntimePackages.some(pkg => name === pkg || name.startsWith(pkg + '/'));
  const missing = readdirSync(src, { recursive: true }).filter(file => /\.c?ts$/.test(file))
   .flatMap(file => [...readFileSync(join(src, file), 'utf8').matchAll(runtimeImport)].map(match => match[1]))
-  .filter(name => !carried(name));
+  .filter(name => !carried({ name }));
  expect(missing).toEqual([]);
 });
 

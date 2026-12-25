@@ -115,6 +115,12 @@ async function openSignInLink(): Promise<void> {
  }
 }
 
+/** One sign-in link at a time, so repeated clicks open one browser tab. */
+function openSignInOnce(): void {
+ if (browserSignIn) return;
+ browserSignIn = openSignInLink().finally(() => { browserSignIn = undefined; });
+}
+
 function openSettings(): void {
  if (!primaryWindow || primaryWindow.isDestroyed()) return;
  focusPrimaryWindow();
@@ -267,10 +273,7 @@ async function start(): Promise<void> {
   checkForUpdates: () => { void updates?.checkNow(); },
   openExternal: ({ url }) => { void shell.openExternal(url); },
   openLogsFolder: openLogFolder,
-  ...(process.env.OM_MODE === "remote" ? {} : { openInBrowser: () => {
-   if (browserSignIn) return;
-   browserSignIn = openSignInLink().finally(() => { browserSignIn = undefined; });
-  } }),
+  ...(process.env.OM_MODE === "remote" ? {} : { openInBrowser: openSignInOnce }),
  } })));
  const env = app.isPackaged ? { ...process.env, ...packagedEnv({ resourcesPath: process.resourcesPath, home: app.getPath("home") }, { platform: process.platform }) } : process.env;
  const composed = composeDesktop({

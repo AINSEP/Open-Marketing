@@ -88,7 +88,7 @@ async function openOffice(input: OpenInput): Promise<Outcome<MountedOffice>> {
     const page = await api.officePage({ signal });
     signal.throwIfAborted();
     if (!page.ok) return page;
-    const loadStylesheet = async (path: string) => {
+    const loadStylesheet = async ({ path }: { path: string }) => {
         const remove = await host.loadStylesheet({ path, signal });
         if (signal.aborted) remove();
         else input.release.push(remove);
@@ -96,7 +96,7 @@ async function openOffice(input: OpenInput): Promise<Outcome<MountedOffice>> {
     };
     if (input.piece) {
         const stylesheet = page.value.assets.find(path => path.endsWith('/ui/styles.css'));
-        if (stylesheet) await loadStylesheet(stylesheet);
+        if (stylesheet) await loadStylesheet({ path: stylesheet });
         signal.throwIfAborted();
         const root = host.render({ container: input.container, html: page.value.html });
         if (!root) return officeBroken({ message: 'The Office fragment has no Office section' });
@@ -107,7 +107,7 @@ async function openOffice(input: OpenInput): Promise<Outcome<MountedOffice>> {
     const entry = officePageAsset({ assets, module: 'ui/office' });
     const slides = officePageAsset({ assets, module: 'slides/page' });
     if (!entry || !slides) return officeBroken({ message: 'The Office page declares no Slides page' });
-    for (const path of assets.filter(asset => asset.endsWith('.css'))) await loadStylesheet(path);
+    for (const path of assets.filter(asset => asset.endsWith('.css'))) await loadStylesheet({ path });
     signal.throwIfAborted();
     const root = host.render({ container: input.container, html });
     if (!root) return officeBroken({ message: 'The Office fragment has no Office section' });

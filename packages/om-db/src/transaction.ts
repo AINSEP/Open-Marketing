@@ -195,8 +195,8 @@ const foundationCodes = new Set([
     'kernel_failed', 'release_after_failure', 'release_after_commit',
 ]);
 
-/** Closed class names and known codes only. Messages and driver inputs stay inside the boundary. */
-function errorClass(required: { cause: unknown }): string {
+/** Follow at most six causes, keeping the deepest known foundation code seen on the way. */
+function deepestCause(required: { cause: unknown }): { cause: unknown; foundationCode: string | undefined } {
     let cause = required.cause;
     let foundationCode: string | undefined;
     for (let depth = 0; depth <= 6 && cause instanceof Error; depth += 1) {
@@ -205,6 +205,12 @@ function errorClass(required: { cause: unknown }): string {
         if (depth === 6 || !cause.cause) break;
         cause = cause.cause;
     }
+    return { cause, foundationCode };
+}
+
+/** Closed class names and known codes only. Messages and driver inputs stay inside the boundary. */
+function errorClass(required: { cause: unknown }): string {
+    const { cause, foundationCode } = deepestCause(required);
     if (!(cause instanceof Error)) return foundationCode ? `PgFoundationError.${foundationCode}` : 'UnknownError';
     const name = ['SqliteError', 'TypeError', 'RangeError', 'PgFoundationError', 'Error'].includes(cause.name) ? cause.name : 'UnknownError';
     const code = 'code' in cause && typeof cause.code === 'string' && /^SQLITE_[A-Z_]+$/.test(cause.code) ? cause.code : undefined;

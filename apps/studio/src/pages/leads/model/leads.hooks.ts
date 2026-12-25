@@ -44,7 +44,7 @@ export function useLeads(required: LeadsProps) {
   const [readFailed, setReadFailed] = useState(false);
   const active = useRef<AbortController | null>(null);
   const pending = useRef(true);
-  function setPending(value: boolean) {
+  function setPending({ value }: { value: boolean }) {
     pending.current = value;
     setBusy(value);
   }
@@ -71,14 +71,14 @@ export function useLeads(required: LeadsProps) {
       setItems(leads.value);
       return true;
     } catch { if (!input.signal.aborted) { setReadFailed(true); setError(unread); } return false; }
-    finally { if (!input.signal.aborted) setPending(false); }
+    finally { if (!input.signal.aborted) setPending({ value: false }); }
   }
 
   /** Reads the inbox again with the filters as they are. */
   function retry() {
     const controller = active.current;
     if (pending.current || !controller) return;
-    setPending(true); setError('');
+    setPending({ value: true }); setError('');
     void load({ signal: controller.signal });
   }
 
@@ -89,16 +89,16 @@ export function useLeads(required: LeadsProps) {
     const request = leadStageRequestSchema.safeParse({ leadId: input.lead.leadId, to: input.to,
       expectedRevision: input.lead.revision, changeId: runtime.ids.next({}) });
     if (!request.success) return;
-    setPending(true); setError('');
+    setPending({ value: true }); setError('');
     const result = await api.setLeadStage?.({ request: request.data, signal: controller.signal }).catch(() => { /* The visible failure path handles a rejected stage change. */ return null; });
     if (controller.signal.aborted) return;
-    if (result?.ok) { setPending(false); setItems(current => current.map(lead => lead.leadId === result.value.leadId ? { ...lead, ...result.value } : lead)); return; }
+    if (result?.ok) { setPending({ value: false }); setItems(current => current.map(lead => lead.leadId === result.value.leadId ? { ...lead, ...result.value } : lead)); return; }
     if (result && result.error.code === 'conflict') {
       const refreshed = await load({ signal: controller.signal });
       if (refreshed) setError(`${result.error.message} (${result.error.code}) ${t('The inbox has been refreshed.')}`);
       return;
     }
-    setPending(false);
+    setPending({ value: false });
     setError(result ? `${result.error.message} (${result.error.code})` : 'Could not change the lead stage. Refresh before trying again.');
   }
   async function add(event: FormEvent<HTMLFormElement>) {
@@ -109,11 +109,11 @@ export function useLeads(required: LeadsProps) {
     const parsed = readLeadEntry({ form });
     const failure = 'Could not add lead. Check the details and try again.';
     if (!parsed.success) { setError(failure); return; }
-    setPending(true); setError('');
+    setPending({ value: true }); setError('');
     const result = await api.tool?.({ call: { name: 'om_leads_add', operationId: runtime.ids.next({}), input: parsed.data },
       signal: controller.signal }).catch(() => { /* The tool failure path handles a rejected request. */ return null; });
     if (controller.signal.aborted) return;
-    if (!result?.ok || result.value.status !== 'completed') { setError(result?.ok === false ? `${result.error.message} (${result.error.code})` : failure); setPending(false); return; }
+    if (!result?.ok || result.value.status !== 'completed') { setError(result?.ok === false ? `${result.error.message} (${result.error.code})` : failure); setPending({ value: false }); return; }
     form.reset();
     await load({ signal: controller.signal });
   }
