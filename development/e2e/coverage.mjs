@@ -72,7 +72,7 @@ const tabChecks = {
   // Each Diagnostics view settles on its table or its empty note.
   timings: ({ scope }) => scope.getByRole('table').or(exact({ scope, text: 'Nothing has been timed in this range yet.' })).first().waitFor(),
   localAccess: ({ scope }) => scope.getByRole('radio', { name: /^Open:/, checked: true }).waitFor(),
-  usageSharing: ({ scope }) => scope.getByRole('checkbox', { name: 'Share anonymous usage', exact: true }).waitFor(),
+  usageSharing: ({ scope }) => scope.getByRole('checkbox', { name: 'Record anonymous usage', exact: true }).waitFor(),
   chartRenderer: ({ scope }) => scope.getByRole('combobox', { name: 'Chart renderer', exact: true }).waitFor(),
   budgetAlerts: ({ scope }) => scope.getByRole('region', { name: 'Pause campaigns on budget alerts', exact: true }).waitFor(),
   allowance: ({ scope }) => scope.getByRole('heading', { name: 'Paid sending', exact: true }).waitFor(),

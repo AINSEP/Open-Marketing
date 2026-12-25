@@ -134,7 +134,7 @@ function ShellSettings({ shell, host, chartPreference }: {
     id: 'local-access', label: t('Local access'), content: <LocalAccessSettings api={host.api} runtime={host.runtime} />,
   }];
   if (host.api.usageSharing) contributions.push({
-    id: 'usage-sharing', label: t('Usage sharing'), content: <UsageSharingSettings api={host.api} runtime={host.runtime} />,
+    id: 'usage-sharing', label: t('Usage data'), content: <UsageSharingSettings api={host.api} runtime={host.runtime} />,
   });
   if (host.charts) contributions.push({
     id: 'chart-renderer', label: t('Chart renderer'), content: <ChartProviderPicker charts={host.charts} preference={chartPreference} />,

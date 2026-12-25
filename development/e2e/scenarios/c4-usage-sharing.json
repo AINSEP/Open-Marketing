@@ -1,6 +1,6 @@
 {
   "id": "97-usage",
-  "why": "Read the PostHog guidance, then check and turn off anonymous usage sharing from chat.",
+  "why": "Read the PostHog guidance, then check and turn off anonymous usage recording from chat, then see the same choice in Settings and in storage.",
   "guards": "Scripted model. No analytics account is connected, so no usage event leaves the app.",
   "surfaces": ["web"],
   "live": false,
@@ -13,10 +13,13 @@
     },
     {
       "do": "prompt",
-      "text": "Is my use of this app being shared? If it is, turn that off.",
-      "reply": "Usage sharing is now off."
+      "text": "Is my use of this app being recorded? If it is, turn that off.",
+      "reply": "Usage recording is off."
     },
-    {"do": "api", "path": "/api/workspace/usage-sharing", "expect": {"enabled": false}}
+    {"do": "api", "path": "/api/workspace/usage-sharing", "expect": {"enabled": false}},
+    {"do": "navigate", "route": "settings"},
+    {"do": "click", "target": {"role": "tab", "name": "Usage data"}},
+    {"do": "visible", "target": {"css": "section[aria-labelledby=\"usage-sharing-title\"][aria-busy=\"false\"] input[type=\"checkbox\"]:not(:checked):not(:disabled)"}}
   ],
   "modelTurns": [
     {
@@ -41,7 +44,7 @@
         {"name": "execute_delegated_tool", "input": {"toolId": "om_usage_sharing_set", "input": {"enabled": false}}}
       ]
     },
-    {"after": "om_usage_sharing_set", "text": ["Usage sharing is now off."]}
+    {"after": "om_usage_sharing_set", "text": ["Usage recording is off."]}
   ],
   "expect": {
     "calls": [
@@ -62,6 +65,7 @@
       }
     ],
     "cards": 0,
+    "db": [{"sql": "SELECT json_extract(value_json,'$.enabled') AS enabled FROM om_owner_settings WHERE key='usage.sharing'", "rows": [{"enabled": 0}]}],
     "guidance": ["posthog"]
   }
 }

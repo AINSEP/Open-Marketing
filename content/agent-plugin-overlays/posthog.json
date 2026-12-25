@@ -18,5 +18,5 @@
     }
   },
   "toolUnavailable": {},
-  "guidance": "In Open Marketing, connecting is all there is to do: open the PostHog connection card. Once the key is saved, anonymous usage events are sent while usage sharing is on in Settings. There is no site to choose, nothing else to turn on and no restart."
+  "guidance": "In Open Marketing, connecting is all there is to do: open the PostHog connection card. Once the key is saved, anonymous usage events are sent while Record anonymous usage is on in Settings. There is no site to choose, nothing else to turn on and no restart."
 }
