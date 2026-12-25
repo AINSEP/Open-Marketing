@@ -1,5 +1,4 @@
-import { chatDocumentMaxBytes } from '@open-marketing/contracts';
-import { conversationMoveSchema } from '@open-marketing/contracts';
+import { chatDocumentMaxBytes, conversationMoveSchema } from '@open-marketing/contracts';
 import { observabilitySummaryPath, observabilitySummarySchema, observabilityTracesPath, observabilityWindowSchema, traceDetailSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccessStatusSchema, memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';

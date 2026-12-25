@@ -398,6 +398,23 @@ it('restores the user turn after a process kill at dispatch and deduplicates a r
  } finally { await removeStateRoot({ path: directory }); }
 }, 20000);
 
+it('finds an accepted Studio delivery written before durable delivery keys', async () => {
+ const f = await fixture();
+ const context = restartTurnContext;
+ const launch = vi.fn(async (input: { runId: string; conversationId: string }) => ({ ok: true as const, value: { ...input, status: 'pending' as const } }));
+ try {
+  const request = { prompt: 'Existing question', launch };
+  const older = value({ result: await f.runs.start({ ...request, context: { ...context, correlationId: 'legacy' } }) });
+  // Prior Studio rows used a random run ID and prefixed the user message with the delivery correlation.
+  f.native.prepare("UPDATE ai_chat_messages SET id = ? WHERE role = 'user' AND conversation_id = ?")
+   .run(context.correlationId + ':' + older.runId, older.conversationId);
+  f.native.prepare('UPDATE om_assistant_runs SET context_json = ? WHERE run_id = ?').run(JSON.stringify(context), older.runId);
+  const repeated = value({ result: await f.runs.start({ ...request, context }) });
+  expect(repeated).toMatchObject({ runId: older.runId, conversationId: older.conversationId });
+  expect(launch).toHaveBeenCalledOnce();
+ } finally { f.close(); }
+});
+
 it('commits the new chat and typed message to disk before dispatch', async () => {
  const directory = await mkdtemp(join(tmpdir(), 'om-chat-acceptance-'));
  const filename = join(directory, 'chat.sqlite');

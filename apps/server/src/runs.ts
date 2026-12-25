@@ -240,7 +240,7 @@ function runAi({ settings }: Pick<AssistantContext, 'settings'>): RunAi | undefi
  * records dispatch identity here; effects run after this function commits.
  */
 async function acceptRun(required: { deps: Dependencies; context: CallContext; prompt: string; typed?: string; conversationId: string; modelContext: AssistantContext; deliveryId?: string }): Promise<LaunchInput> {
- const { deps, context, prompt, conversationId, modelContext } = required;
+ const { deps, context, conversationId, modelContext } = required;
    const runId = required.deliveryId ?? deps.ids.next({});
    // Keep the delivery prefix visible so Studio can recover a lost POST response from history.
    const historyId = idSchema.safeParse(context.correlationId + ':' + runId);
@@ -277,10 +277,27 @@ function studioDeliveryId({ context }: Pick<StartInput, 'context'>): string | un
  return 'turn-' + createHash('sha256').update(JSON.stringify([scope.ownerId, scope.workspaceId, correlationId])).digest('hex');
 }
 
+/** Older Studio deliveries used a random run ID. Seek the indexed user message prefix and verify
+ * the saved run's exact correlation and owner scope before returning its receipt. */
+async function findAcceptedDelivery(required: { deps: Dependencies; context: CallContext; runId: string }): Promise<RunRow | undefined> {
+ const stored = await ownedRun(required);
+ if (stored) return stored;
+ const { correlationId, scope } = required.context;
+ return required.deps.kernel.run(db => db.selectFrom('ai_chat_messages as turn')
+  .innerJoin('om_assistant_runs as run', join => join
+   .on('run.run_id', '=', sql<string>`substr(turn.id, length(${correlationId}) + 2)`)
+   .onRef('run.conversation_id', '=', 'turn.conversation_id'))
+  .selectAll('run').where('turn.role', '=', 'user')
+  .where('turn.id', '>=', correlationId + ':').where('turn.id', '<', correlationId + ';')
+  .where('run.owner_id', '=', scope.ownerId).where('run.workspace_id', '=', scope.workspaceId)
+  .where(sql<string>`json_extract(run.context_json, '$.correlationId')`, '=', correlationId)
+  .orderBy('turn.position').limit(1).executeTakeFirst());
+}
+
 type AcceptedStart = { dispatch: LaunchInput } | { receipt: Extract<Receipt, { ok: true }>['value'] };
 
 async function acceptAssistantRun(required: StartInput & { deliveryId?: string }): Promise<Outcome<AcceptedStart>> {
- const previous = required.deliveryId ? await ownedRun({ ...required, runId: required.deliveryId }) : undefined;
+ const previous = required.deliveryId ? await findAcceptedDelivery({ ...required, runId: required.deliveryId }) : undefined;
  if (previous) {
   if (required.conversationId && required.conversationId !== previous.conversation_id)
    return localFailure({ code: 'conflict', message: 'Conversation unavailable in owner scope' });

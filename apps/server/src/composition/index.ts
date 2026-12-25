@@ -233,13 +233,20 @@ async function recoverBootCreative(required: { creative: OmFeatureServices['crea
     } catch (error) { observeBoot({ ...required, operation: 'server.boot.creative', outcome: 'unavailable', cause: { error } }); }
 }
 
-/** Compact finished history once per start using the saved workspace choice and Jini's bounded row reads. */
-function startHistoryCompaction(required: { kernel: KyselyKernel<AssistantDatabase>; context: CallContext; observer: ObserverPort }) {
-    const controller = new AbortController();
-    const maintenance = createChatMaintenanceForKernel({ kernel: required.kernel });
-    const pending = maintenance.compactFinishedRuns?.({}, { signal: controller.signal }).catch(error =>
-        observeBoot({ ...required, operation: 'server.boot.chat_history_compaction', outcome: 'unavailable', cause: { error } }));
-    return async () => { controller.abort(); await pending; };
+/** Use Jini's finished-row compactor and stop it before closing the borrowed database. */
+async function bootHistoryCompaction(required: { kernel: KyselyKernel<AssistantDatabase>; context: CallContext; observer: ObserverPort;
+    db: Parameters<typeof compactChatHistoryOnStartup>[0]['db'] }): Promise<BootResources['stopHistoryCompaction']> {
+    const unavailable = ({ error }: { error: unknown }) =>
+        observeBoot({ ...required, operation: 'server.boot.chat_history_compaction', outcome: 'unavailable', cause: { error } });
+    try {
+        const enabled = await compactChatHistoryOnStartup(required);
+        if (!enabled.ok) { unavailable(enabled); return; }
+        if (!enabled.value) return;
+        const controller = new AbortController();
+        const maintenance = createChatMaintenanceForKernel({ kernel: required.kernel });
+        const pending = maintenance.compactFinishedRuns?.({}, { signal: controller.signal }).catch(error => unavailable({ error }));
+        return async () => { controller.abort(); await pending; };
+    } catch (error) { unavailable({ error }); }
 }
 
 /** Cleanup continues after an explicit/throwing port failure; no acquired service is skipped. */
@@ -602,8 +609,7 @@ export async function bootServer(required: {
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
-        const compaction = await compactChatHistoryOnStartup({ context, db: campaignDb });
-        if (compaction.ok && compaction.value) resources.stopHistoryCompaction = startHistoryCompaction({ kernel: chatKernel, context, observer: required.observer });
+        resources.stopHistoryCompaction = await bootHistoryCompaction({ kernel: chatKernel, context, observer: required.observer, db: campaignDb });
         const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch: required.io.outbound?.wrap({ fetch }) ?? fetch }) };
         const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: required.io.schedule },
             clock: { nowMs: () => required.clock.now({}) }, idGenerator: { newId: () => required.ids.next({}) }, defaultChannel: 'mcp-ui' }, { idleTtlMs: ownerQuestionMs, maxLifetimeMs: ownerQuestionMs });

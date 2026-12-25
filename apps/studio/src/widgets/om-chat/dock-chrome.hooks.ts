@@ -37,6 +37,7 @@ const chatProductCopy: Record<string, string> = {
   'Folders added to the message: {paths}. Active file root: {path}.': 'Folders added to the message: {paths}.',
   'The assistant can now read {path}, replacing the previous folder.': 'Folder added to the message: {path}.',
   'The assistant can now read {path}.': 'Folder added to the message: {path}.',
+  'Stop AI chat when you exit chat assistant': 'Stop the AI when I close the chat',
   Retried: 'Resolved',
 };
 

@@ -1305,6 +1305,7 @@ it.each([false, true])('uses the saved stop-on-close preference while a reply is
     expect((screen.getByRole('switch', { name: 'Stop the AI when I close the chat' }) as HTMLInputElement).checked).toBe(stopOnClose);
     expect((screen.getByRole('switch', { name: 'Always on' }) as HTMLInputElement).checked).toBe(false);
     expect((screen.getByRole('switch', { name: 'Compact chat history' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('switch', { name: 'Use multiple agents' }) as HTMLInputElement).checked).toBe(true);
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
     await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Report progress');
     await user.click(screen.getByRole('button', { name: 'Send' }));

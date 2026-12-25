@@ -6,8 +6,8 @@ type Behavior = NonNullable<AssistantSettings['chatBehavior']>;
 const defaults = { stopOnClose: false, alwaysOn: true, compactHistory: true, multipleAgents: true } satisfies Required<Behavior>;
 
 /** Bind Jini's switches to the same workspace settings write used by the assistant and CLI. */
-export function useDockBehavior({ session, state, canDelegate, sample }: {
-  session: ChatSession; state: ChatState; canDelegate: boolean; sample: boolean;
+export function useDockBehavior({ session, state, sample }: {
+  session: ChatSession; state: ChatState; sample: boolean;
 }) {
   const { t } = useDockChatI18n();
   const settings = state.settings?.settings;
@@ -19,10 +19,10 @@ export function useDockBehavior({ session, state, canDelegate, sample }: {
     onChange({ on }: { on: boolean }) { void session.selectRuntime({ chatBehavior: { [key]: on } }); },
   });
   return {
-    t: (key: string) => t(key === 'Stop AI chat when you exit chat assistant' ? 'Stop the AI when I close the chat' : key),
+    t,
     stopOnExit: port({ key: 'stopOnClose' }),
     alwaysOn: port({ key: 'alwaysOn' }),
     historyCompaction: port({ key: 'compactHistory' }),
-    multipleAgents: canDelegate ? port({ key: 'multipleAgents' }) : undefined,
+    multipleAgents: port({ key: 'multipleAgents' }),
   };
 }

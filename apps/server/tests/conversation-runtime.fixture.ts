@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createSqliteChatStore } from '@jini-ai/chat/store/sqlite';
 import { createDurableRunStore, createChatRunLedger } from '@jini-ai/chat/store/runtime';
+import { openSqliteConnection } from '@jini-ai/db/sqlite';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import type { CallContext } from '@open-marketing/contracts';
 import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
@@ -39,7 +40,9 @@ export async function conversationRuntime(required: {
  beforeChatUpgrade?(required: { native: Database.Database }): void;
 }) {
  const { context, addons, closeLiveChat, cliInventory } = required;
- const native = new Database(required.filename ?? ':memory:');
+ const native = required.filename
+  ? openSqliteConnection({ filePath: required.filename, open: ({ filePath }) => new Database(filePath) })
+  : new Database(':memory:');
  native.pragma('foreign_keys = ON');
  if (!required.reopen) await prepareDatabase({ ...required, native });
  let now = 1000;
