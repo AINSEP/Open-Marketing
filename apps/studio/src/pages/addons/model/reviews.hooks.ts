@@ -91,6 +91,8 @@ export function useDraftsAndReviews(props: Props) {
       if (!value) { setStatus('Change could not be confirmed. Refresh before trying again.'); return; }
       setDrafts(rows => rows.map(row => row.draftId === value.draftId ? value : row));
       setStatus(notice);
+      // Supersede any list read that began before this write was acknowledged.
+      void load({ signal });
     } finally {
       writing.current = false;
       if (!signal?.aborted) setBusy(false);
