@@ -131,12 +131,12 @@ export function infra({ message, cause }) {
 
 // OM installs add-on packages read-only; make the scratch tree writable before deleting it.
 async function removeTree({ path }) {
-  const entries = await readdir(path, { recursive: true }).catch(() => []);
+  const entries = await readdir(path, { recursive: true }).catch(() => { /* A missing output directory has no entries to harden. */ return []; });
   await Promise.all([path, ...entries.map(entry => join(path, entry))].map(item => allowRemoval({ path: item })));
   await rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
 async function allowRemoval({ path }) {
-  const info = await lstat(path).catch(() => undefined);
-  if (info?.isDirectory()) await chmod(path, 0o700).catch(() => undefined);
+  const info = await lstat(path).catch(() => { /* The child may disappear during cleanup. */ return undefined; });
+  if (info?.isDirectory()) await chmod(path, 0o700).catch(() => { /* A directory may disappear before cleanup reaches chmod. */ return undefined; });
 }

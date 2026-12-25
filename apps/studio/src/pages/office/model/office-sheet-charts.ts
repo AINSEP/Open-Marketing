@@ -11,7 +11,7 @@ type Registry = Extract<Awaited<ReturnType<typeof loadStudioChartProviders>>, { 
 export function sheetCharts({ source, signal, translate }: { source: SheetChartSource; signal: AbortSignal; translate: OfficeTranslation }) {
     let pending: Promise<Registry | undefined> | undefined;
     return (chart: SheetChart) => {
-        pending ??= chartRegistry({ host: source.host, signal }).catch(() => undefined);
+        pending ??= chartRegistry({ host: source.host, signal }).catch(() => { /* The sheet remains readable without optional chart providers. */ return undefined; });
         return drawSheetChart({ chart, registry: pending, siteProvider: source.siteProvider, translate });
     };
 }
@@ -50,7 +50,7 @@ function mountSheetChart({ chart, registry, siteProvider, translate, numbers }: 
         categoryKey: name, series: [{ key: value, label: value }] };
     try {
         const mounted = mountChart({ element, spec, registry }, { siteProvider });
-        void mounted.ready.catch(() => {});
+        void mounted.ready.catch(() => { /* The chart mount owns its error display; this observer can be discarded. */ });
         numbers.remove();
         return () => mounted.destroy({});
     } catch {

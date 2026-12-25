@@ -116,7 +116,7 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
   const window = required.createWindow({ show: false, width: 1200, height: 860, title: "Open Marketing browser", webPreferences: guestPreferences({ session: guestSession() }) });
   window.showInactive();
   const tabId = register({ contents: window.webContents });
-  window.loadURL(url).catch(() => undefined);
+  window.loadURL(url).catch(() => { /* This command returns a tab ID immediately. Page-load failures arrive through the attached CDP events. */ return undefined; });
   return tabId;
  }
 

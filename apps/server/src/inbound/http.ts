@@ -269,7 +269,7 @@ function acceptsBrotli({ request }: { request: HttpRequest }): boolean {
 /** A hashed file, as the copy the build compressed (development/scripts/compress-assets.mjs) when there is one and the browser takes it. */
 async function hashedFile({ request, fs, file }: { request: HttpRequest; fs: LocalFilesystem; file: string }): Promise<Pick<HttpResponse, 'body' | 'headers'>> {
     const packed = acceptsBrotli({ request })
-        ? await readLocalFile({ fs, path: file + '.br', maxBytes: largestAssetBytes }).catch(() => undefined) : undefined;
+        ? await readLocalFile({ fs, path: file + '.br', maxBytes: largestAssetBytes }).catch(() => { /* The compressed sidecar is optional. The plain asset remains available. */ return undefined; }) : undefined;
     if (packed) return { body: packed, headers: { ...keepForever, 'content-encoding': 'br' } };
     return { body: await readLocalFile({ fs, path: file, maxBytes: largestAssetBytes }), headers: keepForever };
 }

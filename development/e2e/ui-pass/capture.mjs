@@ -19,7 +19,7 @@ async function failurePhoto({ session, unit, out }) {
   session.failed ??= new Set();
   if (session.failed.has(file)) return {};
   session.failed.add(file);
-  return session.page.screenshot({ path: join(out, file), type: 'jpeg', quality: 70 }).then(() => ({ file }), () => ({}));
+  return session.page.screenshot({ path: join(out, file), type: 'jpeg', quality: 70 }).then(() => ({ file }), () => { /* A failed screenshot does not supply an evidence path. */ return {}; });
 }
 
 async function photograph({ session, unit, view, out }) {

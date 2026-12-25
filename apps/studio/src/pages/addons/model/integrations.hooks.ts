@@ -36,7 +36,7 @@ export function useMailProvider(required: IntegrationsPageProps) {
   /** A failed refresh invalidates settings so saving requires a successful read. */
   const load = async (): Promise<boolean> => {
     const signal = controller.current?.signal;
-    const result = await required.api.addons?.mailProviderSettings({ signal }).catch(() => undefined);
+    const result = await required.api.addons?.mailProviderSettings({ signal }).catch(() => { /* The settings surface displays its existing load failure for a missing result. */ return undefined; });
     if (signal?.aborted) return false;
     setLoadFailed(!result?.ok);
     if (!result?.ok) { setSettings(null); return false; }

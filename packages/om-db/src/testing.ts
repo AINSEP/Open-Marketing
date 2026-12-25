@@ -50,7 +50,7 @@ export function createSqliteFixture(required: { migrations: readonly string[] },
                 const result = tail.then(() => pool.transaction({
                     work: ({ session }) => input.work({ session: observeSession({ session, beforeQuery: optional.beforeQuery }) }),
                 }));
-                tail = result.catch(() => undefined);
+                tail = result.catch(() => { /* The transaction caller receives the original rejection. Later fixture transactions may proceed. */ return undefined; });
                 return result;
             },
             query: input => database.transaction({ work: ({ session }) => session.query(input) }),

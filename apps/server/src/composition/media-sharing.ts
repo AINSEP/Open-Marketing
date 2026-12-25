@@ -68,7 +68,7 @@ async function configuredClient(input: { path: string; read(input: { path: strin
 }
 async function providerJson({ response, acceptedStatus, signal }: { response: Response; acceptedStatus?: number; signal?: AbortSignal }): Promise<unknown> {
     if (!response.ok && response.status !== acceptedStatus) {
-        void response.body?.cancel().catch(() => undefined);
+        void response.body?.cancel().catch(() => { /* Preserve the HTTP failure while releasing its unused body. */ return undefined; });
         throw new Error('Sharing provider refused the request');
     }
     const { text } = await readFetchResponseText({ response, maxResponseBytes: 65_536, strictUtf8: true, result: "details", signal });

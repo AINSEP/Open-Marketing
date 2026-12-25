@@ -104,7 +104,7 @@ function append(required: { state: ModelRun; deps: ModelDependencies; kind: RunE
     const publication = state.publications.then(() => publishEvent({ state, deps, event, tool, bytes }))
         .finally(() => { state.replaceableEvents.delete(event.sequence); });
     state.publications = publication.then(() => undefined);
-    void state.publications.catch(() => undefined);
+    void state.publications.catch(() => { /* The caller still receives the original rejection from publication. */ return undefined; });
     return publication;
 }
 
@@ -440,14 +440,14 @@ async function finishStoppedRun(required: { state: ModelRun; deps: ModelDependen
         const truncated = state.replyLimit?.truncated();
         flushStoppedReply(required);
         if (truncated && !state.limitReached && !state.signal.aborted) {
-            await finishReply(required).catch(() => undefined);
+            await finishReply(required).catch(() => { /* Local terminal evidence survives a failed publication and is available through control polling. */ return undefined; });
             return;
         }
         state.terminal = true;
         const payload = { ...runtimeFailure(required), ...runReport(required) };
         append({ ...required, kind: 'error', payload, terminal: true });
     }
-    await state.publications.catch(() => undefined);
+    await state.publications.catch(() => { /* Publication failure must leave the terminal event readable through control polling. */ return undefined; });
     state.controller.abort();
 }
 

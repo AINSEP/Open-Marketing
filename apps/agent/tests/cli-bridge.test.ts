@@ -110,7 +110,7 @@ for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP 
  it('stop during approval refuses a late authoritative output', async () => {
   const f = await bridgeFixture({ adapter, pending: true });
   try {
-   const work = f.invoke({ toolId: 'business-spend', input: f.card.arguments }).catch(() => null);
+   const work = f.invoke({ toolId: 'business-spend', input: f.card.arguments }).catch(() => { /* The assertion checks that the cancelled invocation emitted no authoritative output. */ return null; });
    await f.waiting; f.controller.abort(); f.answer.resolve(); await work;
    expect(JSON.stringify(f.events)).not.toContain('authoritative-OM');
   } finally { await f.close(); }

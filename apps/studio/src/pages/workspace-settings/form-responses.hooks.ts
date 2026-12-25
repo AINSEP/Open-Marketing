@@ -12,7 +12,7 @@ type Call = { name: 'om_forms_preview'; input: { slug: string } }
   | { name: 'om_forms_submissions'; input: { publicationId: string; allVersions: true; page: { limit: number; cursor?: string } } };
 
 export async function read<T>({ host, call, schema }: { host: SettingsHost; call: Call; schema: z.ZodType<T> }): Promise<T | null> {
-  const result = await host.api.tool?.({ call: { ...call, operationId: host.runtime.ids.next({}) } }).catch(() => null);
+  const result = await host.api.tool?.({ call: { ...call, operationId: host.runtime.ids.next({}) } }).catch(() => { /* The caller displays its failure state for an unavailable result. */ return null; });
   if (!result?.ok || result.value.status !== 'completed') return null;
   const parsed = schema.safeParse(result.value.output);
   return parsed.success ? parsed.data : null;

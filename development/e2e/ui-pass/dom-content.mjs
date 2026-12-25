@@ -258,7 +258,7 @@ export function greyRule({ m, r }) {
   try {
     if (m.all.some(e => e.matches(r.selectorText)))
       add({ m, key: 'fixedGrey', value: r.selectorText.slice(0, 60) + ' { ' + bad + ': ' + r.style.getPropertyValue(bad) + ' }' });
-  } catch {}
+  } catch { /* A selector rejected by matches() does not prevent inspecting other CSS rules. */ }
 }
 
 export function greyRules({ m, rules }) {
@@ -269,7 +269,7 @@ export function greyRules({ m, rules }) {
 }
 
 export function greySheet({ m, sheet }) {
-  try { greyRules({ m, rules: sheet.cssRules }); } catch {}
+  try { greyRules({ m, rules: sheet.cssRules }); } catch { /* Cross-origin CSSOM is unreadable. Continue with the other style sheets. */ }
 }
 
 /** @param {{ m: Measure }} required */

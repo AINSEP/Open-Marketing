@@ -73,7 +73,7 @@ async function publish({ dependencies, call }: { dependencies: PluginCapabilityD
 async function readPublication({ response, url, accountId, signal }: { response: Response; url: URL; accountId: string; signal: AbortSignal }): Promise<Outcome<Publication>> {
   const rejected = responseFailure({ response, url });
   if (rejected) {
-    void response.body?.cancel().catch(() => {});
+    void response.body?.cancel().catch(() => { /* Cleanup must preserve the classified HTTP response. */ });
     if (response.status >= 500) return { ok: true, value: { status: "unknown" } };
     if (response.status === 400) return failure({ code: "invalid_input", message: "GBP rejected the Update" });
     return rejected;

@@ -106,7 +106,7 @@ async function controlRequest({ input, init }) {
 const result = await bootServer({ env, clock, ids, io, observer: {
   observe({ ...input }) {
     if (!/^server\.agent\.(start|run|event)$/.test(input.operation)) return;
-    void appendFile(join(state, 'observer.jsonl'), JSON.stringify(input) + '\n', { mode: 0o600 }).catch(() => undefined);
+    void appendFile(join(state, 'observer.jsonl'), JSON.stringify(input) + '\n', { mode: 0o600 }).catch(() => { /* Optional diagnostic output must not block the fixture observer. */ return undefined; });
   },
 } }, { desktop: processChannel({ process }) });
 assert(result.ok, result.ok ? '' : JSON.stringify(result.error));

@@ -145,7 +145,7 @@ export function pdfPageCounts({ inspect, counted, signal, known = new Map() }: {
 }) {
     const tried = new Set<string>();
     const count = async ({ id }: { id: string }) => {
-        const result = pageCount.safeParse(await inspect({ id }).catch(() => undefined));
+        const result = pageCount.safeParse(await inspect({ id }).catch(() => { /* A failed inspection leaves page count unknown. */ return undefined; }));
         if (result.success) known.set(id, result.data.pageCount);
         return result.success;
     };

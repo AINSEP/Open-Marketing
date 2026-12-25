@@ -82,7 +82,7 @@ function openedSince({ db, since }) {
 async function usable({ page, db, since }) {
   const until = Date.now() + usableTimeoutMs;
   while (Date.now() < until) {
-    await page.evaluate(() => dispatchEvent(new Event('pagehide'))).catch(() => {});
+    await page.evaluate(() => dispatchEvent(new Event('pagehide'))).catch(() => { /* The page may already be closing when its last timings are flushed. */ });
     const span = openedSince({ db: db(), since });
     if (span) return span;
     await sleep(100);

@@ -202,7 +202,7 @@ async function guardBundledStdio({ io, stateRoot, fault }) {
   io.addonFederation.openStdio = async ({ server, signal }) => {
     if (server.command !== 'node' || server.args?.length !== 1 || server.env)
       throw fault({ message: 'External MCP subprocess refused in the fixture lane' });
-    const path = await realpath(server.args[0]).catch(() => undefined);
+    const path = await realpath(server.args[0]).catch(() => { /* A command need not be a filesystem path. Resolve only real paths. */ return undefined; });
     if (path !== registryEntry && (!path || !/^[a-z0-9.-]+\/agent-plugins\/ws\/[a-z0-9.-]+\/spreadsheets\/package\/sha256\/[a-f0-9]{64}\/runtime\/server\.cjs$/.test(relative(addons, path).replaceAll('\\', '/'))))
       throw fault({ message: 'External MCP subprocess refused in the fixture lane' });
     const actual = await readFile(path);
