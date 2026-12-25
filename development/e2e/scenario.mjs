@@ -67,6 +67,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('deviceValue'), key: z.enum(['om.chat-display.v1', 'om.appearance.v1']), value: text }),
   z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.enum(['e2e-video.mp4', 'alternate-image', 'invalid-pdf', 'damaged-pdf', 'oversized-pdf', 'receipt-pdf']).optional() }),
   z.object({ do: z.literal('fixtureLocalImage') }),
+  z.object({ do: z.literal('fixtureLocalVideo') }),
   z.object({ do: z.literal('fixtureUpload'), save: text, name: text.optional(), alternate: z.boolean().optional(), fixture: z.literal('form-pdf').optional() }),
   z.object({ do: z.literal('api'), path: text, body: z.json().optional(), expect: z.json().optional(), save: text.optional() }),
   z.object({ do: z.literal('backgroundPrompt'), text, save: text }),
