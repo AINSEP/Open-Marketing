@@ -3,10 +3,10 @@ import { addonZipExtension } from '@open-marketing/contracts';
 import { runProviderToolTurn } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { createStreamingRedactor, type StreamingRedactor } from '@jini-ai/core/redaction';
 import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
-import { agentPluginUsageLimit, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
+import { agentPluginUsageLimit, assistantFailureDetailMaxChars, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
 import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliRunReport, CliSession, ClockPort, IdPort, ReportedUsage, ServiceFailure, Outcome, RunEvent, StartRunRequest, ToolDescriptor, ToolResultPayload } from '@open-marketing/contracts';
 import { executeOmTool } from './om-tools.js';
-import { errorEventDetail, errorEventFailure } from './cli-failure.js';
+import { errorEventDetail, errorEventFailure, redactCliDetail } from './cli-failure.js';
 import { replyGuidance } from './reply-language.js';
 import { savedToolRequest, savedToolResult } from './saved-tool-result.js';
 import { createReplyFilter } from './reply-filter.js';
@@ -25,7 +25,7 @@ interface ModelRun {
     usage?: ReportedUsage;
     cliRun?: CliRunReport;
     replaceableEvents: Set<number>;
-    terminal: boolean; settled: boolean; bytes: number; savedToolBytes: number; savedInputBytes: number; limitReached?: string; serviceDetail?: string; serviceFailure?: ServiceFailure; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
+    terminal: boolean; settled: boolean; bytes: number; savedToolBytes: number; savedInputBytes: number; limitReached?: string; callbackDetail?: string; serviceDetail?: string; serviceFailure?: ServiceFailure; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }
 /** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
 export interface CliTurnRunner {
@@ -39,6 +39,13 @@ interface ModelDependencies { externalDriver?: (turn: ExternalDriverTurn) => Pro
 
 function failure<T>(required: { code: AppError['code'] }): Outcome<T> {
     return { ok: false, error: { code: required.code, message: 'Model run unavailable', retryable: false } };
+}
+
+/** The terminal wire code is fixed. Keep the callback's code and public message in its detail. */
+function callbackFailure({ state, error, operation }: { state: ModelRun; error: AppError; operation: string }): Error {
+    const message = redactCliDetail({ text: error.message, exactSecrets: [state.request.runBearer, state.request.frontendBindToken] });
+    state.callbackDetail ??= (operation + ' (' + error.code + ')' + (message ? ': ' + message : '')).slice(0, assistantFailureDetailMaxChars);
+    return new Error(state.callbackDetail);
 }
 
 /** Admission binds every identity to the server-issued grant, in addition to wire parsing. */
@@ -130,7 +137,7 @@ async function publishEvent({ state, deps, event, tool, bytes }: {
         if ((await publish(replacement)).ok) return { content: JSON.stringify(error), isError: true };
     }
     state.controller.abort();
-    throw new Error('Model event publication unavailable');
+    throw callbackFailure({ state, error: published.error, operation: 'Event publication failed' });
 }
 
 /** Provider callbacks are synchronous. Only text deltas are forwarded here; errors become fixed
@@ -227,12 +234,14 @@ async function performTurn(required: { state: ModelRun; deps: ModelDependencies 
     publishPlugins(required);
     await state.publications;
     const context = await deps.client.load({ run: state.request, signal: state.signal });
-    if (!context.ok || !active(required)) throw new Error('Model context unavailable');
+    if (!context.ok) throw callbackFailure({ state, error: context.error, operation: 'Context load failed' });
+    if (!active(required)) throw new Error('Model run interrupted');
     const { documents, ...snapshot } = context.value;
     const parsed = parseBoundary({ schema: assistantContextSchema, input: snapshot });
     if (!parsed.ok || !validContext({ context: parsed.value, run: state.request })) throw new Error('Model context unavailable');
     const discovery = deps.client.loadTools ? await deps.client.loadTools({ run: state.request, signal: state.signal }) : { ok: true as const, value: deps.client.tools };
-    if (!discovery.ok || !active(required)) throw new Error('Model discovery unavailable');
+    if (!discovery.ok) throw callbackFailure({ state, error: discovery.error, operation: 'Tool discovery failed' });
+    if (!active(required)) throw new Error('Model run interrupted');
     const tools = toolDescriptorSchema.array().max(100).parse(discovery.value);
     state.tools = tools;
     state.replyFilter = createReplyFilter({ tools: tools.map(tool => tool.name) });
@@ -456,6 +465,7 @@ function runtimeFailure(required: { error: unknown; state: ModelRun }) {
  const limit: Record<string, string> = required.state.limitReached ? { detail: required.state.limitReached } : {};
  const { serviceFailure: category } = required.state;
  if (!required.state.request.grant.capabilities.includes('cli')) return { code: 'unavailable', ...(category ? { category } : {}), ...providerCause(required) };
+ if (required.state.callbackDetail) return { code: 'unavailable', category: 'cli_failed', detail: required.state.callbackDetail };
  if (required.state.signal.aborted) return { code: 'unavailable', category: 'timeout' };
  const parsed = cliFailureSchema.safeParse(required.error);
  return { ...(parsed.success ? parsed.data : { code: 'unavailable', category: 'cli_failed' }), ...limit };
@@ -463,7 +473,7 @@ function runtimeFailure(required: { error: unknown; state: ModelRun }) {
 
 /** A server-model failure carries the limit it hit, else what the service said. */
 function providerCause({ state }: { state: ModelRun }): { detail?: string } {
- const detail = state.limitReached ?? state.serviceDetail;
+ const detail = state.limitReached ?? state.callbackDetail ?? state.serviceDetail;
  return detail ? { detail } : {};
 }
 
