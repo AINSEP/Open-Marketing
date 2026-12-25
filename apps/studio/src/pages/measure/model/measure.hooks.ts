@@ -96,6 +96,7 @@ export function useMeasure(required: MeasureProps) {
       const ads = await readAdConnections({ api, runtime, signal: input.signal });
       if (input.signal.aborted) return;
       if (ads.failed) throw new Error('Integrations unavailable');
+      setError(''); setRetryLoad(undefined);
       setConnections(ads.connections);
       const saved = readReceipt({ storage, connections: ads.connections });
       setDefaultAccount(ads.account);
@@ -110,7 +111,8 @@ export function useMeasure(required: MeasureProps) {
   }
   useEffect(() => {
     const active = runtime.abort(); controller.current = active; pending.current = true; setBusy(true);
-    setConnections(null); setDefaultAccount(null); setReport(null); setError(''); setStatus(''); setFollowUp(null); setCard(null); setRetryLoad(undefined);
+    setConnections(null); setDefaultAccount(null); setReport(null); setStatus(''); setFollowUp(null); setCard(null);
+    if (!attempt) { setError(''); setRetryLoad(undefined); }
     void initialize({ signal: active.signal });
     return () => controller.current?.abort();
   }, [api, runtime, storage, attempt]);

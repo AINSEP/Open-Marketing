@@ -32,7 +32,7 @@ export function MeasurePage(props: MeasureProps) {
     {measure.disconnected && <p className="measure-notice measure-warning"><InlineCopy template={t("Connection disconnected. {link}")} values={{ "{link}": <AgentPluginsLink /> }} /></p>}
     {measure.busy && <p className="measure-notice" role="status">{t("Loading…")}</p>}
     {measure.status && <p className="measure-notice" role="status">{measure.status}</p>}
-    {measure.error && (measure.retryLoad ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={measure.error} onRetry={measure.retryLoad} /> : <p role="alert" className="error-notice">{measure.error}</p>)}
+    {measure.error && (measure.retryLoad ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={measure.error} retrying={measure.busy} onRetry={measure.retryLoad} /> : <p role="alert" className="error-notice">{measure.error}</p>)}
     {measure.display && <Results display={measure.display} />}
   </section>;
 }

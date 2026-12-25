@@ -25,7 +25,7 @@ export function MessagingSettings(props: IntegrationsPageProps) {
     <section className="settings-card messaging-card" aria-label={t('SMS and WhatsApp senders')}>
       <h2>{t('SMS and WhatsApp senders')}</h2>
       {messaging.loading && <Spinner label={t('Loading senders…')} />}
-      {messaging.error && <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load SMS and WhatsApp senders.')} onRetry={messaging.retry} />}
+      {messaging.error && <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load SMS and WhatsApp senders.')} retrying={messaging.reading} onRetry={messaging.retry} />}
       {!messaging.loading && !messaging.error && !messaging.senders.length && <p>{t('No SMS or WhatsApp senders are connected.')}</p>}
       {messaging.senders.map(renderSender)}
     </section>
