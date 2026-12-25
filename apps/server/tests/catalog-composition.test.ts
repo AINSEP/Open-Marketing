@@ -855,6 +855,30 @@ describe('real feature catalog composition', () => {
             expect(value({ result: await media.list({ context: f.owner, query: { limit: 10 } }) }).items.map(({ record }) => record.id)).toEqual([assetId]);
         } finally { await f.close(); }
     });
+    it('reports a typed missing generation without looking up an external charge', async () => {
+        const f = await fixture();
+        try {
+            expect(await f.tools.dispatch({ context: f.agent, call: { name: 'om_creative_status', operationId: 'status-read',
+                input: { generationId: 'missing-generation' } } }))
+                .toMatchObject({ ok: false, error: { code: 'unavailable', reason: 'not_found', retryable: false } });
+            expect(f.fetched).toEqual([]);
+        } finally { await f.close(); }
+    });
+    it('reports a failed sandbox render and its no-charge status without exposing renderer details', async () => {
+        const f = await fixture({ render: async () => ({
+            ok: false, error: { code: 'unavailable', retryable: false, message: 'fixture-private-renderer-detail' },
+        }) });
+        try {
+            const generationId = 'failed-sandbox-render';
+            const input = { prompt: 'Fixture', surface: 'image', model: 'sandbox', rightsEvidenceId: 'fixture-rights', deadlineAt: f.clock.now({}) + 60000 };
+            expect(await f.call({ name: 'om_creative_generate', operationId: generationId, input })).toMatchObject({ output: { generationId } });
+            await f.workers.processOne();
+            const result = await f.call({ name: 'om_creative_status', input: { generationId } });
+            expect(result).toMatchObject({ status: 'completed', output: { state: 'failed', reason: 'render_failed', chargeStatus: 'not_charged', assetIds: [] } });
+            expect(JSON.stringify(result)).not.toContain('fixture-private-renderer-detail');
+            expect(f.fetched).toEqual([]);
+        } finally { await f.close(); }
+    });
     it('queues zero-cost creative intent without a card and respects cancellation before dispatch', async () => {
         const f = await fixture();
         try {

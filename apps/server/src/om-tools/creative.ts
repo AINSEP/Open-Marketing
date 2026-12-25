@@ -1,4 +1,4 @@
-import { idSchema, parseBoundary, type Outcome } from '@open-marketing/contracts';
+import { idSchema, parseBoundary, toolFailureDetails, type Outcome } from '@open-marketing/contracts';
 import { toolInputSchema } from '../om-tool-schema.js';
 import { z } from 'zod';
 import { localFailure } from '../composition/local-auth.js';
@@ -39,9 +39,9 @@ Fails when: The operation ID is missing or the generation input is invalid (inva
 Use when: You want to see whether a generated preview finished or find its library image ID.
 Don't use when: You need to stop a generation that is still pending — use om_creative_cancel instead.
 Arguments: Use generationId from the creation receipt.
-Returns: Generation state, dispatchState and assetIds. Use assetIds to locate finished media.
+Returns: Generation state, dispatchState and assetIds. Sandbox status confirms no charge and gives a reason if rendering failed. Use assetIds to locate finished media.
 Side effects: May update the local job, record observations and import verified output. This call does not start a new generation.
-Fails when: The generation cannot be found (unavailable) or its provider status does not match the original intent (protocol_mismatch)`, policy: 'read', schema: generationId,
+Fails when: The generation cannot be found (not_found) or its provider status does not match the original intent (protocol_mismatch)`, policy: 'read', schema: generationId,
             invoke: async ({ context, value, signal }) => creativeStatusOutput({ outcome: await binding.service.refreshJob({ context, ...value }, { signal }) }) }),
             search: { keywords: ['image progress', 'generation status', 'generated asset'],
                 queries: ['Is my image ready yet?', 'Where is the sandbox picture?'] } },
@@ -66,9 +66,21 @@ function sandboxReceipt(required: { value: unknown }): Outcome<unknown> {
 
 /** Deliberately project lifecycle metadata; remote operation errors and state never enter chat. */
 function creativeStatusOutput(required: { outcome: Outcome<GenerationStatus> }): Outcome<unknown> {
-    if (!required.outcome.ok) return redactAddonOutcome(required);
+    if (!required.outcome.ok) {
+        const { error } = required.outcome;
+        if (error.reason === 'not_found') {
+            return { ok: false, error: { code: error.code, reason: error.reason, retryable: error.retryable, message: toolFailureDetails.not_found } };
+        }
+        return redactAddonOutcome(required);
+    }
     const status = required.outcome.value;
     return { ok: true, value: { generationId: status.generationId, state: status.state, dispatchState: status.dispatchState,
-        ...(status.quote.pluginId === sandboxImageProviderId ? { ...sandboxPreview, quotedCost: status.quote.upperBound } : {}),
+        ...sandboxStatus({ status }),
         asyncOperationId: status.asyncOperationId, assetIds: status.assetIds, actualCost: status.actualCost } };
+}
+
+function sandboxStatus({ status }: { status: GenerationStatus }) {
+    if (status.quote.pluginId !== sandboxImageProviderId) return {};
+    return { ...sandboxPreview, quotedCost: status.quote.upperBound, chargeStatus: 'not_charged' as const,
+        ...(status.operation?.status === 'failed' ? { reason: 'render_failed' as const } : {}) };
 }
