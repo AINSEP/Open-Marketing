@@ -6,6 +6,9 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   react-hook-warnings:
     if: github.event_name == 'push' || !github.event.pull_request.draft
