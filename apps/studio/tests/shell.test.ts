@@ -149,6 +149,34 @@ it("renders the connected allowance and activity rows without optional page data
   } finally { host.dispose(); }
 });
 
+it('retries a failed open add-on read after reconnecting with the same server revision', async () => {
+  const host = testStudio();
+  const fixture = await host.props.api.snapshot({});
+  if (!fixture.ok) throw new Error('Expected snapshot fixture');
+  const addonApi = host.props.api.addons!;
+  let offline = false;
+  const list: typeof addonApi.list = async input => offline
+    ? { ok: false, error: { code: 'unavailable', message: 'Server response unavailable', retryable: true } }
+    : addonApi.list(input);
+  const props = { ...host.props, api: { ...host.props.api, addons: { ...addonApi, list },
+    snapshot: async () => ({ ok: true as const, value: { ...fixture.value, mode: 'connected' as const } }) } };
+  try {
+    const view = render(createElement(Shell, { ...props, online: true }));
+    act(() => props.navigation.select({ target: '/addons/agent-plugins' }));
+    await screen.findByRole('listitem', { name: 'Sample key service' });
+    offline = true;
+    view.rerender(createElement(Shell, { ...props, online: false }));
+    expect(screen.getByText('Reconnecting to server')).toBeDefined();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByText('Server response unavailable');
+    offline = false;
+    view.rerender(createElement(Shell, { ...props, online: true }));
+    expect(screen.queryByText('Reconnecting to server')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('Server response unavailable')).toBeNull());
+    expect(screen.getByRole('listitem', { name: 'Sample key service' })).toBeDefined();
+  } finally { host.dispose(); }
+});
+
 it("refreshes the open add-on view on reattachment and preserves the search and hydrated chat", async () => {
   const host = testStudio();
   const original = await host.props.api.snapshot({});
