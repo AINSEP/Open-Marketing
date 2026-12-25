@@ -373,9 +373,20 @@ it('restores the user turn after a process kill at dispatch and deduplicates a r
  const filename = join(directory, 'chat.sqlite');
  try {
   const child = fork(fileURLToPath(new URL('./conversation-crash.fixture.ts', import.meta.url)), [filename], {
-   execArgv: ['--import', 'tsx'], timeout: 15000,
+   execArgv: ['--import', 'tsx'], timeout: 45000,
   });
-  expect(await once(child, 'exit')).toEqual([null, 'SIGKILL']);
+  const exited = once(child, 'exit');
+  try {
+   const [ready] = await Promise.race([once(child, 'message'), exited]);
+   expect(ready).toBe('ready');
+   // Start the dispatch deadline only after the child has loaded code and opened its database.
+   const crashed = once(child, 'exit', { signal: AbortSignal.timeout(15000) });
+   child.send('send');
+   expect(await crashed).toEqual([null, 'SIGKILL']);
+  } finally {
+   child.kill();
+   await exited;
+  }
   const f = await fixture({ filename, reopen: true });
   try {
    const context = restartTurnContext;
@@ -396,7 +407,7 @@ it('restores the user turn after a process kill at dispatch and deduplicates a r
    expect(await read()).toEqual(saved);
   } finally { f.close(); }
  } finally { await removeStateRoot({ path: directory }); }
-}, 20000);
+}, 50000);
 
 it('finds an accepted Studio delivery written before durable delivery keys', async () => {
  const f = await fixture();
