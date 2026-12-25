@@ -104,6 +104,7 @@ export function useBrowserPage(required: BrowserPageProps) {
     const next = await api.browserState?.({ signal: input.signal }).catch(() => undefined);
     if (input.signal.aborted || read !== stateRead.current) return;
     if (!next?.ok) { setError(unread); return; }
+    setError(current => current === unread ? '' : current);
     setState(next.value);
     if (input.pick) void choose({ pluginId: next.value.settings.backendPluginId ?? '', signal: input.signal });
   }
@@ -111,7 +112,7 @@ export function useBrowserPage(required: BrowserPageProps) {
   async function reload() {
     const controller = active.current;
     if (!controller || busy) return;
-    setBusy(true); setError('');
+    setBusy(true);
     await refresh({ signal: controller.signal, pick: true });
     if (!controller.signal.aborted) setBusy(false);
   }
@@ -168,7 +169,7 @@ export function useBrowserPage(required: BrowserPageProps) {
       onValueChange, onChange: (event: ChangeEvent<HTMLInputElement>) => onValueChange({ value: event.currentTarget.value }) };
   });
   return {
-    busy, error: error && t(error), retry: error === unread ? () => { void reload(); } : undefined, ready, stopped, backend, backends, tabs, sites, postingAccounts,
+    busy, error: error && t(error), retry: error === unread ? reload : undefined, ready, stopped, backend, backends, tabs, sites, postingAccounts,
     onStop: () => { void command({ command: { kind: 'stop' } }); }, onResume: () => { void command({ command: { kind: 'resume' } }); },
     siteForm: { url: site.url, mode: site.mode, onSubmit: addSite, options: [{ value: 'read', label: t('Read only') }, { value: 'block', label: t('Blocked') }],
       onUrl: (event: ChangeEvent<HTMLInputElement>) => { const url = event.target.value; setSite(current => ({ ...current, url })); },
