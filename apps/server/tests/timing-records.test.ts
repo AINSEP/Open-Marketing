@@ -138,7 +138,7 @@ describe('reader', () => {
         const reader = createTraceReader({ open: () => db, now: () => 2000 });
         expect((await reader.summary({ window: '1h' })).groups).toEqual([
             expect.objectContaining({ name: 'http', label: 'GET /api/status', count: 1000, failures: 2, p50Ms: 10, p99Ms: 90 }),
-            expect.objectContaining({ name: 'job.run', label: 'report', count: 3, p50Ms: 10, p99Ms: 10 }),
+            expect.objectContaining({ name: 'job.run', label: 'report', count: 3, p50Ms: 10, p99Ms: 10, slowest: [expect.objectContaining({ durationMs: 20 })] }),
         ]);
         reader.close();
     });
