@@ -29,14 +29,14 @@ type ReviewTool = DraftWriteTool | 'om_email_drafts_list' | 'om_posts_list';
 async function call<T>({ api, runtime, name, input, schema, signal }: Props & {
   name: ReviewTool; input: ToolCall['input']; schema: z.ZodType<T>; signal?: AbortSignal;
 }) {
-  const result = await api.tool?.({ call: { name, input, operationId: runtime.ids.next({}) }, signal }).catch(() => undefined);
+  const result = await api.tool?.({ call: { name, input, operationId: runtime.ids.next({}) }, signal }).catch(() => { /* The review tool boundary surfaces the unavailable result. */ return undefined; });
   const value = schema.safeParse(result?.ok && result.value.status === 'completed' ? result.value.output : null);
   return value.success ? value.data : null;
 }
 
 async function readCard({ api, post, signal }: Props & { post: PostReview; signal?: AbortSignal }) {
   if (!post.cardId || post.state !== 'awaiting_approval') return null;
-  const result = await api.approvalCard?.({ cardId: post.cardId, signal }).catch(() => undefined);
+  const result = await api.approvalCard?.({ cardId: post.cardId, signal }).catch(() => { /* An unreadable card leaves the outgoing reply unapproved. */ return undefined; });
   const card = confirmationCardSchema.safeParse(result?.ok ? result.value : null);
   return card.success && card.data.cardId === post.cardId && card.data.operationId === post.reviewOperationId ? card.data : null;
 }
@@ -113,11 +113,6 @@ export function useDraftsAndReviews(props: Props) {
     select: (event: MouseEvent<HTMLButtonElement>) => { setSelected(event.currentTarget.value); setStatus(''); },
     candidate: props.mail.settings?.candidates.find(row => row.status === 'not_connected'),
   };
-}
-
-/** Opt into the existing private credential control only when the link identifies this exact plugin. */
-export function credentialSetupHref({ pluginId }: { pluginId: string }) {
-  return '#/addons/agent-plugins?tab=installed&setup=' + encodeURIComponent(pluginId);
 }
 
 export function findReviewCard({ cards, id }: { cards: readonly ConfirmationCard[]; id?: string }) {

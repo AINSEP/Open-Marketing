@@ -117,7 +117,7 @@ async function startStudioDev() {
         { cwd: join(root, 'apps/studio'), stdio: 'inherit' });
     for (let attempt = 0; attempt < 120; attempt++) {
         if (vite.exitCode !== null) break;
-        if (await fetch(studioDevUrl).then(response => response.ok, () => false)) return vite;
+        if (await fetch(studioDevUrl).then(response => response.ok, () => { /* Connection refusals are expected until the dev server starts. */ return false; })) return vite;
         await new Promise(resolve => setTimeout(resolve, 500));
     }
     vite.kill();

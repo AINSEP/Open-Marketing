@@ -85,7 +85,7 @@ function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOp
     async function install({ slot, entry }: { slot: string; entry: Entry }): Promise<void> {
         const prior = drivers.get(slot);
         drivers.set(slot, entry);
-        if (prior && prior !== entry) await prior.driver.dispose({}).catch(() => undefined);
+        if (prior && prior !== entry) await prior.driver.dispose({}).catch(() => { /* The old driver is already detached from selection. */ return undefined; });
     }
 
     async function resolve(input: Backend): Promise<Outcome<BrowserDriver>> {
@@ -115,14 +115,14 @@ function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOp
             if (saved.ok) await install({ slot, entry });
             return saved;
         } finally {
-            if (entry !== drivers.get(slot)) await entry.driver.dispose({}).catch(() => undefined);
+            if (entry !== drivers.get(slot)) await entry.driver.dispose({}).catch(() => { /* Best-effort disposal must preserve the readiness or save result. */ return undefined; });
         }
     }
 
     async function dispose(): Promise<void> {
         const all = [...drivers.values()];
         drivers.clear();
-        await Promise.all(all.map(entry => entry.driver.dispose({}).catch(() => undefined)));
+        await Promise.all(all.map(entry => entry.driver.dispose({}).catch(() => { /* A failed driver close must not interrupt shutdown of the other drivers. */ return undefined; })));
     }
     const port: BrowserBackendsPort = { resolve: input => resolve(input).catch(() => localFailure({ message: 'Browser backend unavailable' })) };
     return { port, dispose, select };

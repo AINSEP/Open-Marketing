@@ -34,7 +34,7 @@ async function elementAction(required: { tab: TabState; action: BrowserAction })
     case "press": return ok({ value: { run: () => locator.press(action.key, options) } });
     case "hover": return ok({ value: { run: () => locator.hover(options) } });
     case "download": return ok({ value: { run: () => locator.click(options), download: true,
-      downloadUrl: await locator.evaluate(element => element instanceof HTMLAnchorElement ? element.href : undefined, undefined, options).catch(() => undefined) } });
+      downloadUrl: await locator.evaluate(element => element instanceof HTMLAnchorElement ? element.href : undefined, undefined, options).catch(() => { /* Only anchors expose a source URL. The download intent can continue without this hint. */ return undefined; }) } });
     default: return undefined;
   }
 }
@@ -160,7 +160,7 @@ function watchDownload({ dispatch, live, tab }: { dispatch: Dispatch; live: Live
   const save = live.savedDownload;
   if (!url || !save || !sameOrigin({ url, pageUrl: tab.page.url() })) return undefined;
   return tab.page.waitForEvent('download', { timeout: downloadWaitMs, predicate: event => event.url() === url })
-    .then(download => save({ download })).catch(() => undefined);
+    .then(download => save({ download })).catch(() => { /* Only a saved file is evidence of a download. Leave the observation absent otherwise. */ return undefined; });
 }
 
 /** Runs one dispatch and reports what was observed. `sent` only: a backend never confirms by itself. Errors mid-action are `unknown`. */

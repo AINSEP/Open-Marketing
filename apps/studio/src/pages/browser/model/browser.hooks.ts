@@ -92,7 +92,7 @@ export function useBrowserPage(required: BrowserPageProps) {
     setForm(null);
     setValues({});
     setFormLoading(Boolean(input.pluginId));
-    const next = await readForm({ api, runtime, pluginId: input.pluginId, signal }).catch(() => null);
+    const next = await readForm({ api, runtime, pluginId: input.pluginId, signal }).catch(() => { /* A missing form leaves the browser setup unavailable. */ return null; });
     if (signal.aborted) return;
     setForm(next);
     setValues(next?.values ?? {});
@@ -101,7 +101,7 @@ export function useBrowserPage(required: BrowserPageProps) {
   /** A handoff can arrive during an owner command. Apply only the latest state read. */
   async function refresh(input: { signal: AbortSignal; pick: boolean }) {
     const read = ++stateRead.current;
-    const next = await api.browserState?.({ signal: input.signal }).catch(() => undefined);
+    const next = await api.browserState?.({ signal: input.signal }).catch(() => { /* A failed refresh does not replace the last browser state. */ return undefined; });
     if (input.signal.aborted || read !== stateRead.current) return;
     if (!next?.ok) { setError(unread); return; }
     setState(next.value);
@@ -129,7 +129,7 @@ export function useBrowserPage(required: BrowserPageProps) {
     if (!controller || (!stop && (busy || working.current))) return false;
     if (!stop) { working.current = true; setBusy(true); }
     setError('');
-    const completed = await invokeCommand({ ...input, signal: controller.signal }).catch(() => false);
+    const completed = await invokeCommand({ ...input, signal: controller.signal }).catch(() => { /* The failed-command branch keeps the existing user-facing recovery. */ return false; });
     if (controller.signal.aborted) return false;
     if (!completed) setError(failureText(input));
     await refresh({ signal: controller.signal, pick: false });

@@ -188,12 +188,29 @@ it('refuses links the sender does not support and never returns a saved link', a
         async hostSecret(): Promise<Outcome<string | null>> { return { ok: true, value: saved }; },
         async setHostSecret({ value }: { value: string | null }): Promise<Outcome<void>> { saved = value; return { ok: true, value: undefined }; },
     } } as unknown as BudgetPauseDependencies);
-    const refused = await budget.setLink({ context, notificationLink: 'https://example.test/hook/secret-token' });
+    const refused = await budget.setLink({ context, notificationLink: 'http://example.com/hook/secret-token' });
     expect(refused).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     expect(JSON.stringify(refused)).not.toContain('secret-token');
     expect(saved).toBeNull();
     const accepted = await budget.setLink({ context, notificationLink: 'https://hooks.slack.com/services/T000/B000/fixture' });
     expect(accepted).toEqual({ ok: true, value: { pauseOnAlert: true, linkConfigured: true } });
+    expect(await budget.setLink({ context, notificationLink: 'https://127.0.0.1/hook' }))
+        .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    expect(await budget.setLink({ context, notificationLink: 'https://example.com/hook?token=fixture' }))
+        .toEqual({ ok: true, value: { pauseOnAlert: true, linkConfigured: true } });
+    expect(saved).toBe('https://example.com/hook?token=fixture');
     expect(await budget.setLink({ context, notificationLink: null })).toEqual({ ok: true, value: { pauseOnAlert: true, linkConfigured: false } });
+    f.native.close();
+});
+
+it('records weekly pacing as a notice without enqueueing a spend or pause job', async () => {
+    const f = fixture({});
+    const candidates = alertCandidates({ now, pendingCards: [], statuses: [], pacing: [], weeklyPacing: {
+        weekStart: '2026-09-28', timezone: 'UTC', elapsedDays: 5, currency: 'USD', spendMicros: '90000000', capMicros: '100000000',
+    } });
+    expect(candidates).toMatchObject({ ok: true, value: [{ kind: 'weekly_pacing' }] });
+    if (!candidates.ok) throw new Error(candidates.error.code);
+    expect(await appendAlerts({ ...f, context, candidates: candidates.value })).toEqual({ ok: true, value: 1 });
+    expect(f.native.prepare('SELECT COUNT(*) AS count FROM job').get()).toEqual({ count: 0 });
     f.native.close();
 });

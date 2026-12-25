@@ -1,3 +1,4 @@
+import { swipeLibraryDefinitions } from './swipe-library.js';
 import { workspaceMemoryDefinitions } from './workspace-memory.js';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
 import type { z } from 'zod';
@@ -74,6 +75,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...runDefinitions(required),
         ...attachments,
         ...workspaceMemoryDefinitions({ memory: services.workspaceMemory }),
+        ...swipeLibraryDefinitions({ library: services.swipeLibrary }),
         ...mediaDefinitions({ media: services.media, readLocalImport: services.readLocalImport }),
         ...mediaBatchDefinitions({ media: services.media }),
         ...mediaShareDefinitions({ sharing: services.mediaSharing }),

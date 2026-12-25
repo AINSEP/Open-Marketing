@@ -437,18 +437,21 @@ export function createLocalAgent(required: {
 
     const owner: OwnerRunPort = {
         async start({ context, prompt }, options: OwnerRunOptions = {}) {
-            if (!available || !client) return failure({ code: 'unavailable', message: 'OM agent unavailable' });
-            // A stale attachment is retryable only while no durable turn exists.
-            const attachment = required.frontend?.checkAttachment({ context, ...options });
-            if (attachment && !attachment.ok) return attachment;
-            const capacity = releaseFinishedRun({ runs, tokens });
-            if (!capacity.ok) return capacity;
+            // Recovering a receipt does not consume capacity or require a live agent or attachment.
+            const beforeAccept = (): Outcome<void> => {
+                if (!available || !client) return failure({ code: 'unavailable', message: 'OM agent unavailable' });
+                const attachment = required.frontend?.checkAttachment({ context, ...options });
+                if (attachment && !attachment.ok) return attachment;
+                return releaseFinishedRun({ runs, tokens });
+            };
             if (required.persistence) {
                 const { frontendSessionId, frontendBindToken, watch, screen, replyLength } = options;
                 const excludedAgentPluginIds = options.excludedAgentPluginIds?.slice();
-                return required.persistence.start({ context, prompt, typed: options.typed, conversationId: options.conversationId, attachments: options.attachments, surface: runSurface(options),
+                return required.persistence.start({ beforeAccept, context, prompt, typed: options.typed, conversationId: options.conversationId, attachments: options.attachments, surface: runSurface(options),
                     launch: input => begin({ ...input, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds, watch, screen, replyLength }) });
             }
+            const admission = beforeAccept();
+            if (!admission.ok) return admission;
             if (options.attachments?.length) return failure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send attachments.' });
             return begin({ context, prompt, ...options, mode: 'sandbox', runId: required.ids.next({}), conversationId: options.conversationId ?? required.ids.next({}), expiresAt: required.clock.now({}) + runDeadlineMs });
         },

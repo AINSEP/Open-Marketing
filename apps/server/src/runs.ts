@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import type { AssistantEventReads } from './assistant-event-reads.js';
 import type { SqliteEventLogDatabase, SqliteEventLogWithReceipts } from './composition/assistant-event-log.js';
 /** Jini durable acceptance/transcripts plus OM-scoped event observation. No billed request is replayed. */
+import { redactUserText } from '@jini-ai/chat';
 import { createRunAcceptance } from '@jini-ai/chat/server/durable-runs';
 import type { DurableRunStore } from '@jini-ai/chat/server/durable-runs';
 import type { ChatRunLedger, ChatDatabase as JiniDatabase } from '@jini-ai/chat/store/runtime';
@@ -33,10 +35,11 @@ export type AssistantDatabase = JiniDatabase & SqliteEventLogDatabase & {
 type Receipt = Awaited<ReturnType<OwnerRunPort['start']>>;
 /** Which AI a run was admitted with. A CLI left on its default model names none here. */
 export interface RunAi { provider?: string; model?: string; cli?: string }
+type StartInput = { deps: Dependencies } & Parameters<AssistantRuns['start']>[0];
 type LaunchInput = { runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; ai?: RunAi };
 /** Extends the existing process controller; scope, grants and revocation stay with OM. */
 export interface AssistantRuns {
- start(required: { context: CallContext; prompt: string; typed?: string; attachments?: ChatAttachmentRef[]; conversationId?: string; surface?: AssistantRunSurface; launch(required: LaunchInput): Promise<Receipt> }): Promise<Receipt>;
+ start(required: { context: CallContext; prompt: string; typed?: string; attachments?: ChatAttachmentRef[]; conversationId?: string; surface?: AssistantRunSurface; beforeAccept?(): Outcome<void>; launch(required: LaunchInput): Promise<Receipt> }): Promise<Receipt>;
  record(required: { context: CallContext; event: RunEvent }): Promise<Outcome<void>>;
  events(required: { context: CallContext; runId: string; after: number }): ReturnType<OwnerRunPort['events']>;
  context(required: { grant: RunGrantMetadata }): Promise<Outcome<AssistantContext | { mode: 'local-sandbox' }>>;
@@ -237,10 +240,10 @@ function runAi({ settings }: Pick<AssistantContext, 'settings'>): RunAi | undefi
 /** Acceptance and OM cursor metadata share one kernel transaction. The Jini launch callback only
  * records dispatch identity here; effects run after this function commits.
  */
-async function acceptRun(required: { deps: Dependencies; context: CallContext; prompt: string; typed?: string; conversationId: string; modelContext: AssistantContext }): Promise<LaunchInput> {
- const { deps, context, prompt, conversationId, modelContext } = required;
-   const runId = deps.ids.next({});
-   // Keep the server-minted identity unique. The Studio trace only makes this turn findable in history.
+async function acceptRun(required: { deps: Dependencies; context: CallContext; prompt: string; typed?: string; conversationId: string; modelContext: AssistantContext; deliveryId?: string }): Promise<LaunchInput> {
+ const { deps, context, conversationId, modelContext } = required;
+   const runId = required.deliveryId ?? deps.ids.next({});
+   // Keep the delivery prefix visible so Studio can recover a lost POST response from history.
    const historyId = idSchema.safeParse(context.correlationId + ':' + runId);
    const userMessageId = context.correlationId.startsWith('om-chat-send-') && historyId.success ? historyId.data : deps.ids.next({});
    let dispatch: LaunchInput | undefined;
@@ -267,22 +270,97 @@ async function acceptRun(required: { deps: Dependencies; context: CallContext; p
    });
    return dispatch!;
 }
-async function startAssistantRun(required: { deps: Dependencies } & Parameters<AssistantRuns['start']>[0]): Promise<Receipt> {
+/** The Studio correlation is stable across retries. Scope it before reusing the run table's primary
+ * key so the receipt survives a restart and follows existing run retention. Other callers mint IDs. */
+function studioDeliveryId({ context }: Pick<StartInput, 'context'>): string | undefined {
+ const { correlationId, principal, scope } = context;
+ if (principal.kind !== 'owner' || !correlationId.startsWith('om-chat-send-')) return;
+ // Keep the UUID-length budget of the original run ID in the prefixed history message ID.
+ const digest = createHash('sha256').update(JSON.stringify([scope.ownerId, scope.workspaceId, correlationId])).digest('base64url');
+ return 'run-' + digest.slice(0, 32);
+}
+
+/** Older Studio deliveries used a random run ID. Seek the indexed user message prefix and verify
+ * the saved run's exact correlation and owner scope before returning its receipt. */
+async function findAcceptedDelivery(required: { deps: Dependencies; context: CallContext; runId: string }): Promise<RunRow | undefined> {
+ const stored = await ownedRun(required);
+ if (stored) return stored;
+ const { correlationId, scope } = required.context;
+ return required.deps.kernel.run(db => db.selectFrom('ai_chat_messages as turn')
+  .innerJoin('om_assistant_runs as run', join => join
+   .on('run.run_id', '=', sql<string>`substr(turn.id, length(${correlationId}) + 2)`)
+   .onRef('run.conversation_id', '=', 'turn.conversation_id'))
+  .selectAll('run').where('turn.role', '=', 'user')
+  .where('turn.id', '>=', correlationId + ':').where('turn.id', '<', correlationId + ';')
+  .where('run.owner_id', '=', scope.ownerId).where('run.workspace_id', '=', scope.workspaceId)
+  .where(sql<string>`json_extract(run.context_json, '$.correlationId')`, '=', correlationId)
+  .orderBy('turn.position').limit(1).executeTakeFirst());
+}
+
+// Compare the same masked text the durable store records. Attachment names and sizes
+// may have been canonicalized at acceptance, so compare their ordered asset identities.
+async function sameDelivery(required: StartInput & { previous: RunRow; frozen: AssistantContext }): Promise<boolean> {
+ const refs = required.attachments ?? [];
+ const saved = required.frozen.attachments ?? [];
+ if (refs.length !== saved.length || refs.some((ref, index) => ref.path !== saved[index]?.path)) return false;
+ const attempt = await required.deps.kernel.run(db => db.selectFrom('assistant_run_attempts')
+  .select('accepted_json').where('message_id', '=', required.previous.message_id).executeTakeFirst());
+ if (!attempt) return false;
+ const request = z.object({ contextRef: z.string() }).parse(JSON.parse(attempt.accepted_json));
+ const turn = z.object({ userMessage: z.object({ content: z.string() }), prompt: z.string().optional() }).parse(JSON.parse(request.contextRef));
+ return turn.userMessage.content === redactUserText({ text: required.typed ?? required.prompt }).text
+  && (turn.prompt ?? turn.userMessage.content) === redactUserText({ text: required.prompt }).text;
+}
+
+type AcceptedStart = { dispatch: LaunchInput } | { receipt: Extract<Receipt, { ok: true }>['value'] };
+
+/** Return the accepted receipt. The event endpoint reports the current (possibly terminal) status. */
+async function replayAcceptedRun(required: StartInput & { previous: RunRow }): Promise<Outcome<AcceptedStart>> {
+ const { previous } = required;
+ if (required.conversationId && required.conversationId !== previous.conversation_id)
+  return localFailure({ code: 'conflict', message: 'Conversation unavailable in owner scope' });
+ const frozen = assistantContextSchema.parse(JSON.parse(previous.settings_json));
+ if (!await sameDelivery({ ...required, frozen }))
+  return localFailure({ code: 'conflict', message: 'Delivery already used for a different message.' });
+ return { ok: true, value: { receipt: { runId: previous.run_id, conversationId: previous.conversation_id,
+  mode: frozen.settings.mode, status: 'pending', expiresAt: previous.expires_at } } };
+}
+
+async function acceptAssistantRun(required: StartInput & { deliveryId?: string }): Promise<Outcome<AcceptedStart>> {
+ const previous = required.deliveryId ? await findAcceptedDelivery({ ...required, runId: required.deliveryId }) : undefined;
+ if (previous) return replayAcceptedRun({ ...required, previous });
+ const admission = required.beforeAccept?.();
+ if (admission && !admission.ok) return admission;
  const prepared = await prepareRun({ deps: required.deps, context: required.context }, { requestedConversationId: required.conversationId, attachmentCount: required.attachments?.length });
  if (!prepared.ok) return prepared;
- const accept = async (): Promise<Outcome<LaunchInput>> => {
+ const accept = async (): Promise<Outcome<AcceptedStart>> => {
   const attachments = await acceptAttachments({ ...required, mode: prepared.value.modelContext.settings.mode });
   if (!attachments.ok) return attachments;
   const modelContext = { ...prepared.value.modelContext, ...(attachments.value.length ? { attachments: attachments.value } : {}) };
   const frozen = parseBoundary({ schema: assistantContextSchema, input: modelContext });
   if (!frozen.ok) return localFailure({ code: 'limit_exceeded', message: 'This turn exceeds the chat context limit. Remove attachments or start a new conversation.' });
-  return { ok: true, value: await acceptRun({ ...required, conversationId: prepared.value.conversationId, modelContext: frozen.value }) };
+  const dispatch = await acceptRun({ ...required, conversationId: prepared.value.conversationId, modelContext: frozen.value });
+  return { ok: true, value: { dispatch } };
  };
- const accepted = required.attachments?.length ? await withSha256Lock({ key: chatAttachmentLockKey(required.context), criticalSection: accept }) : await accept();
+ return required.attachments?.length ? withSha256Lock({ key: chatAttachmentLockKey(required.context), criticalSection: accept }) : accept();
+}
+
+async function startAssistantRun(required: StartInput): Promise<Receipt> {
+ const deliveryId = studioDeliveryId(required);
+ const accept = () => acceptAssistantRun({ ...required, deliveryId });
+ // Serialize receipt lookup and acceptance, including new conversation creation. Dispatch stays outside the lock.
+ const accepted = deliveryId ? await withSha256Lock({ key: deliveryId, criticalSection: accept }) : await accept();
  if (!accepted.ok) return accepted;
- const dispatch = accepted.value;
+ if ('receipt' in accepted.value) return { ok: true, value: accepted.value.receipt };
+ return launchAcceptedRun({ ...required, dispatch: accepted.value.dispatch });
+}
+
+async function launchAcceptedRun(required: StartInput & { dispatch: LaunchInput }): Promise<Receipt> {
+ const { dispatch } = required;
  required.deps.observeRun?.({ runId: dispatch.runId, status: 'started', ...(required.surface ? { surface: required.surface } : {}) });
- const receipt = await required.launch(dispatch);
+ let receipt: Receipt;
+ try { receipt = await required.launch(dispatch); }
+ catch { receipt = localFailure({ message: 'Run could not be started.' }); }
  void nameAcceptedConversation({ ...required, prompt: required.typed ?? required.prompt, conversationId: dispatch.conversationId }).catch(error => {
   try { required.deps.observer.observe({ operation: 'conversations.name', outcome: 'failed', correlationId: required.context.correlationId,
    traceId: required.context.traceId, runId: dispatch.runId, vendorMessage: failureCauseClass({ error }) }); }

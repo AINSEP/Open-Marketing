@@ -88,9 +88,11 @@ type ProviderSelection = { provider: AssistantProvider; model: string; effort?: 
 type RuntimeSelection = ProviderSelection
   | { provider?: never; model?: never; effort: string }
   | { provider?: never; model?: never; cliPermissions: Pick<AssistantSettings, 'fullCliAccess' | 'cliCapabilities'> }
+  | { provider?: never; model?: never; chatBehavior: NonNullable<AssistantSettings['chatBehavior']> }
   | { provider?: never; model?: never; nativeBrowserExtension: { runtimeId: string; enabled: boolean } };
 export function runtimeSelectionSettings({ status, selection }: { status: AssistantSettingsStatus; selection: RuntimeSelection }): AssistantSettings | null {
   const current = status.settings;
+  if ('chatBehavior' in selection) return { ...current, chatBehavior: selection.chatBehavior };
   if ('cliPermissions' in selection) return { ...current, ...selection.cliPermissions };
   if ('nativeBrowserExtension' in selection) {
     const { runtimeId, enabled } = selection.nativeBrowserExtension;
@@ -575,10 +577,15 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!disposed) update({ settings: previous, notice: 'Assistant selection could not be saved.' });
     return false;
   }
-  function finishRuntimeSave(input: { previous: AssistantSettingsStatus; result: Outcome<AssistantSettingsStatus> }): boolean {
+  function finishRuntimeSave(input: { selection: RuntimeSelection; previous: AssistantSettingsStatus; result: Outcome<AssistantSettingsStatus> }): boolean {
     if (disposed) return false;
     const parsed = input.result.ok && assistantSettingsStatusSchema.safeParse(input.result.value);
     if (!parsed || !parsed.success) return runtimeSaveFailure(input);
+    if ('chatBehavior' in input.selection) {
+      // The run may have settled while the preference write was in flight.
+      update({ settings: parsed.data });
+      return true;
+    }
     update({ settings: parsed.data, turnOutcome: undefined, notice: parsed.data.ready ? 'Assistant selection saved.' : 'Selected runtime is unavailable. Review its reason in the picker.' });
     return true;
   }
@@ -594,14 +601,25 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!settings) return runtimeSaveFailure({ previous });
     return persistRuntimeSelection({ ...input, previous, settings });
   }
-  async function persistRuntimeSelection(input: { save: NonNullable<StudioApiPort['setSettings']>; previous: AssistantSettingsStatus; settings: AssistantSettings; ifUnset?: boolean }): Promise<boolean> {
+  async function persistRuntimeSelection(input: { selection: RuntimeSelection; save: NonNullable<StudioApiPort['setSettings']>; previous: AssistantSettingsStatus; settings: AssistantSettings; ifUnset?: boolean }): Promise<boolean> {
     if (disposed) return false;
     const { previous, settings } = input;
     settingsRevision++;
-    update({ settingsPending: true, settings: input.ifUnset ? previous : { ...previous, settings } });
+    const chatBehavior = settings.chatBehavior
+      ? { ...previous.settings.chatBehavior, ...settings.chatBehavior } : previous.settings.chatBehavior;
+    update({ settingsPending: true, settings: input.ifUnset ? previous : { ...previous, settings: { ...settings, chatBehavior } } });
     try {
-      const result = await input.save({ settings, ifUnset: input.ifUnset });
-      return finishRuntimeSave({ previous, result });
+      // Only send the preferences being edited. Other tabs may have changed the saved values.
+      const patch = { ...settings };
+      if ('chatBehavior' in input.selection) {
+        delete patch.fullCliAccess;
+        delete patch.cliCapabilities;
+        delete patch.nativeBrowserExtensions;
+        delete patch.cliProviderKeys;
+      } else delete patch.chatBehavior;
+      const result = await input.save({ settings: patch, ifUnset: input.ifUnset,
+        ...('chatBehavior' in input.selection ? { behaviorOnly: true } : {}) });
+      return finishRuntimeSave({ selection: input.selection, previous, result });
     } catch { return runtimeSaveFailure({ previous }); }
   }
   function sendBlocked(input: { signal?: AbortSignal }): boolean {
@@ -930,7 +948,8 @@ export function createChatSession(required: Dependencies): ChatSession {
     },
     /** Save the picker choices in order so a slow runtime write cannot swallow the next model. */
     async selectRuntime(input, { ifUnset } = {}) {
-      if (disposed || isActive({ status: state.status }) || !required.api.setSettings || !state.settings) return false;
+      if (disposed || !required.api.setSettings || !state.settings) return false;
+      if (isActive({ status: state.status }) && !('chatBehavior' in input)) return false;
       if (ifUnset && (runtimeSelectionAttempted || state.settings.settings.mode !== 'sandbox')) return false;
       runtimeSelectionAttempted = true;
       if (input.provider !== undefined) providerSelectionRevision++;

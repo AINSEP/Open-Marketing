@@ -1,6 +1,6 @@
 import { createDeadlineSignal } from "@jini-ai/platform/fetch-with-timeout";
 import { campaignKeySchema, capabilityCatalog, idSchema, parseBoundary } from "@open-marketing/contracts";
-import type { CallContext, CallOptions, CallableCapabilityId, CampaignStatusOutput, CapabilityInput, CapabilityOutput, Outcome, PluginCapability, PluginCapabilityDependencies, PluginCapabilitiesFactory, ReportMetricsInput, TrackingTagInput } from "@open-marketing/contracts";
+import type { CallContext, CallOptions, CampaignStatusOutput, CapabilityInput, CapabilityOutput, Outcome, PluginCapability, PluginCapabilityDependencies, PluginCapabilitiesFactory, ReportMetricsInput, TrackingTagInput } from "@open-marketing/contracts";
 import { failure, numericId, parse, protect, success } from "./schema.ts";
 import { transportBindingSchema } from "./schemas.ts";
 import { asRecord, localInstant } from "./readback.ts";
@@ -14,8 +14,8 @@ import { readChoices } from "./ad-choices.ts";
 import { listLeadForms, readLeadSubmissions } from "./lead-forms.ts";
 
 type ReadBinding = Dependencies["binding"];
-type ReadId = Exclude<CallableCapabilityId, "campaign.validate.v1">;
-type Reads = { [K in CallableCapabilityId]: PluginCapability<K> } & { "campaign.halt-stop.v1": PluginCapability<"campaign.halt-stop.v1"> };
+type ReadId = "report.metrics.v1" | "campaign.status.v1" | "tracking.tag.v1" | "ad.choices.list.v1" | "lead.forms-list.v1" | "lead.submissions-read.v1";
+type Reads = { [K in ReadId | "campaign.validate.v1" | "campaign.halt-stop.v1"]: PluginCapability<K> };
 const connectionSchema = campaignKeySchema.pick({ accountId: true }).extend({ connectionId: idSchema });
 
 /** Canonical server ABI; validate configuration and bind existing adapters per call for cancellation.

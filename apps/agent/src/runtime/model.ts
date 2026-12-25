@@ -35,7 +35,7 @@ export interface CliTurnRunner {
 }
 export type ExternalDriverTurn = Pick<Parameters<CliTurnRunner['run']>[0], 'tools' | 'signal' | 'executeTool' | 'onText'>
  & { runId: string; system?: string; prompt: string };
-interface ModelDependencies { externalDriver?: (turn: ExternalDriverTurn) => Promise<void>; clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
+interface ModelDependencies { localHome?: string; externalDriver?: (turn: ExternalDriverTurn) => Promise<void>; clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
 
 function failure<T>(required: { code: AppError['code'] }): Outcome<T> {
     return { ok: false, error: { code: required.code, message: 'Model run unavailable', retryable: false } };
@@ -104,7 +104,7 @@ function append(required: { state: ModelRun; deps: ModelDependencies; kind: RunE
     const publication = state.publications.then(() => publishEvent({ state, deps, event, tool, bytes }))
         .finally(() => { state.replaceableEvents.delete(event.sequence); });
     state.publications = publication.then(() => undefined);
-    void state.publications.catch(() => undefined);
+    void state.publications.catch(() => { /* The caller still receives the original rejection from publication. */ return undefined; });
     return publication;
 }
 
@@ -235,7 +235,7 @@ async function performTurn(required: { state: ModelRun; deps: ModelDependencies 
     if (!discovery.ok || !active(required)) throw new Error('Model discovery unavailable');
     const tools = toolDescriptorSchema.array().max(100).parse(discovery.value);
     state.tools = tools;
-    state.replyFilter = createReplyFilter({ tools: tools.map(tool => tool.name) });
+    state.replyFilter = createReplyFilter({ tools: tools.map(tool => tool.name), localHome: deps.localHome });
     state.replyLimit = createReplyLimit({ locale: parsed.value.locale });
     const turn = { ...required, context: parsed.value, documents };
     const cliSession = parsed.value.settings.mode === 'cli' ? await performCliTurn(turn) : await performModelTurn(turn);
@@ -440,14 +440,14 @@ async function finishStoppedRun(required: { state: ModelRun; deps: ModelDependen
         const truncated = state.replyLimit?.truncated();
         flushStoppedReply(required);
         if (truncated && !state.limitReached && !state.signal.aborted) {
-            await finishReply(required).catch(() => undefined);
+            await finishReply(required).catch(() => { /* Local terminal evidence survives a failed publication and is available through control polling. */ return undefined; });
             return;
         }
         state.terminal = true;
         const payload = { ...runtimeFailure(required), ...runReport(required) };
         append({ ...required, kind: 'error', payload, terminal: true });
     }
-    await state.publications.catch(() => undefined);
+    await state.publications.catch(() => { /* Publication failure must leave the terminal event readable through control polling. */ return undefined; });
     state.controller.abort();
 }
 

@@ -61,8 +61,16 @@ function rankedCommandCatalog({ commands }: Pick<CommandSurfaceHost<Caller>, 'co
         const hits = query.search(request, { limit: snapshot.length });
         preferNamedRemoteTool({ hits, query: request.query });
         preferWorkspaceCommands({ hits, query: request.query });
+        preferExactCommand({ hits, query: request.query });
         return hits.slice(0, options?.limit ?? hits.length);
     } };
+}
+
+/** A known full command ID is unambiguous, including IDs supplied by installed packages. */
+function preferExactCommand({ hits, query }: { hits: { id: string }[]; query: string }): void {
+    const name = query.trim().toLowerCase();
+    const index = hits.findIndex(({ id }) => id.toLowerCase() === name);
+    if (index > 0) hits.unshift(...hits.splice(index, 1));
 }
 
 /** A connected tool searched by its own name comes first. Relevance alone can rank a local command
@@ -198,14 +206,17 @@ export function toOmCommand(definition: OmToolDefinition): SurfaceCommand {
         usageNotes: example || modelInputSchema ? 'Illustrative only. Replace sample identifiers, values and dates with verified workspace data.' : undefined };
 }
 
-function commandMetadata({ name, sourcePackage, search }: OmToolDefinition): ToolMetadata | undefined {
-    if (!search && !sourcePackage) return undefined;
+function commandMetadata({ name, sourcePackage, search, description }: OmToolDefinition): ToolMetadata {
+    // Installed commands can share provider descriptions. The full ID is their stable example.
+    const summary = description.split('\n', 1)[0]?.trim().slice(0, 256);
+    const fallback = sourcePackage ? name : summary || name;
+    const queries = search?.queries.length ? search.queries : [fallback];
     const sourceWords = sourcePackage && `${sourcePackage.id} ${sourcePackage.name}`;
     const keywords = mergeKeywordMaps({ maps: [
         { [name]: search?.keywords.join(' ') },
         { [name]: sourceWords },
     ] })[name];
-    return { search: { keywords, queries: search?.queries } };
+    return { search: { keywords, queries } };
 }
 
 function modelInput({ inputSchema, bindOperationId }: Pick<OmToolDefinition, 'inputSchema' | 'bindOperationId'>) {

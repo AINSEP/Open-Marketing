@@ -23,7 +23,7 @@ function adSpendCapSettings({ daily, weekly, monthly, revision }: z.infer<typeof
 }
 
 /** The workspace's own ad-spend cap. It is separate from any limit set on the ad platform. */
-function adSpendCapDefinitions({ services, exactApproval }: { services: OwnerServices; exactApproval?: true }) {
+function adSpendCapDefinitions({ services }: { services: OwnerServices }) {
     return [
         { ...serviceDefinition({ name: 'om_ad_spend_cap_get', capability: `Read the workspace's daily, weekly and monthly ad-spend cap.
 Use when: You want the current ad-spend limits, what is reserved against them or the revision before an edit.
@@ -50,7 +50,7 @@ Fails when: The revision is stale (conflict), amounts are not positive, mix curr
                 return saved.ok && saved.value === null ? { ok: true, value: { cap: null } } : saved;
             } }),
             search: { keywords: ['set ad spend cap', 'change workspace advertising limit', 'weekly ad spend ceiling'],
-                queries: ['Set a weekly spending cap across my ads.'] }, exactApproval },
+                queries: ['Set a weekly spending cap across my ads.'] }, exactApproval: true as const },
     ];
 }
 
@@ -137,7 +137,7 @@ Fails when: The revision is stale (conflict), the currency or timezone is invali
             invoke: ({ context, value: settings, signal }) => services.safety.setGenerationAllowance({ context, settings }, { signal }) }),
             search: { keywords: ['change daily image budget', 'set generation cap', 'raise creative allowance'],
                 queries: ['Raise the daily spending limit for generating images.'] }, exactApproval },
-        ...adSpendCapDefinitions({ services, exactApproval }),
+        ...adSpendCapDefinitions({ services }),
         { ...serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: `Halt local dispatch for one ad account and attempt to pause deployed campaigns.
 Use when: You need an emergency stop for a specific bound ad account.
 Don't use when: You want to pause one campaign while leaving the account enabled — use om_campaign_pause instead.

@@ -667,7 +667,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         };
         const command = await resolve({ value: server.command });
         const args = server.args && await Promise.all(server.args.map(value => resolve({ value })));
-        return { ...connection, server: { ...server, command, args } };
+        // Detached bundled launchers need the host's public runtime URL to resolve the SDK.
+        const bundled = bundledDefaults.get(plugin.pluginId)?.archiveDigest === plugin.archiveDigest;
+        const runtime = bundled ? { env: { JINI_PLUGIN_MCP_MODULE: import.meta.resolve('@jini-ai/mcp'), ...server.env } } : {};
+        return { ...connection, server: { ...server, command, args, ...runtime } };
     }
 
     async function installedRoster(input: { plugin: InstalledAgentPlugin }): Promise<ExternalMcpConnection[]> {
@@ -1079,9 +1082,11 @@ const bundledExtensionSchema = z.object({ capabilities: z.union([
     z.array(z.unknown()), z.record(z.string(), z.object({ binding: z.string().optional() }).passthrough()),
 ]).optional() }).passthrough();
 /** `pages` names package-relative folders a host page loads from the installed snapshot (Calendar's ui/).
- * They are copied like bindings, so a trusted verdict's packageRoot holds the bytes the page serves. */
+ * They are copied like bindings, so a trusted verdict's packageRoot holds the bytes the page serves.
+ * `runtimePaths` adds the stdio launcher and its portable imports to the same bounded snapshot. */
 const packageSourceSchema = z.strictObject({ registryPackage: z.string().max(128).regex(/^@jini-ai\/agent-plugins\/[a-z0-9]+(?:-[a-z0-9]+)*$/),
     pages: z.array(z.string().min(1).max(128)).min(1).max(8).optional(),
+    runtimePaths: z.array(z.string().min(1).max(128)).min(1).max(16).optional(),
     stdioEntry: z.string().min(1).max(128).regex(/\/[^/]+\.cjs$/).optional() });
 const bundledArtifacts = new Set(['node_modules', 'dist', 'build', '.git', '.cache', '.turbo', '.vite', 'coverage']);
 // The packer counts directory depth from a root of zero, so 15 admits files 16 segments deep.
@@ -1167,7 +1172,7 @@ async function readBundledPackage(required: { effects: AddonEffects; lifecycle: 
         valid: !hasLocalManifest && declaration.isFile() }) : undefined;
     const sourceDir = registry?.sourceDir ?? localSource;
     const entries = registry?.entries ?? localEntries;
-    const { pages = [], stdioEntry } = registry ?? {};
+    const { pages = [], runtimePaths = [], stdioEntry } = registry ?? {};
     const bytes = await required.effects.skillFilesystem.readFile({ path: join(sourceDir, 'plugin.json'), maxBytes: 65536 });
     const manifest = parseAgentPluginManifest({ value: boundedJsonSchema.parse(JSON.parse(Buffer.from(bytes).toString('utf8'))) },
         { identityNamespace: 'io.github.ainsep.openmarketing' });
@@ -1185,6 +1190,7 @@ async function readBundledPackage(required: { effects: AddonEffects; lifecycle: 
         ...(runtime.some(entry => entry.name === 'index.mjs') ? runtime.filter(entry => !entry.name.startsWith('.')).map(entry => 'io.github.ainsep.openmarketing/dist/' + entry.name) : []),
         ...bundledBindings({ value: manifest.manifest.extensions?.['io.github.ainsep.openmarketing'] }),
         ...pages,
+        ...runtimePaths,
         ...(stdioEntry ? [dirname(stdioEntry)] : []),
     ]);
     const upload = await readBundledUpload({ ...required, sourceDir, paths: [...paths] });
@@ -1198,12 +1204,13 @@ async function resolveRegistryBundle({ effects, path, valid }: { effects: AddonE
     const bytes = await effects.skillFilesystem.readFile({ path, maxBytes: 1024 });
     const source = packageSourceSchema.parse(JSON.parse(Buffer.from(bytes).toString('utf8')));
     const pages = bundledPaths({ paths: source.pages ?? [] });
+    const runtimePaths = bundledPaths({ paths: source.runtimePaths ?? [] });
     const [stdioEntry] = bundledPaths({ paths: source.stdioEntry ? [source.stdioEntry] : [] });
     const manifestPath = createRequire(import.meta.url).resolve(source.registryPackage);
     z.literal('plugin.json').parse(basename(manifestPath));
     const sourceDir = dirname(await effects.filesystem.realpath(manifestPath));
     const entries = await effects.filesystem.readdir(sourceDir, { withFileTypes: true });
-    return { sourceDir, entries, pages, stdioEntry, stdioRuntime: stdioEntry ? { sourceDir, entry: stdioEntry } : undefined };
+    return { sourceDir, entries, pages, runtimePaths, stdioEntry, stdioRuntime: stdioEntry ? { sourceDir, entry: stdioEntry } : undefined };
 }
 
 /** Only validated, package-relative binding paths are copied; caches cannot be declared back in. */

@@ -23,8 +23,8 @@ export function createSpanDelivery(required: { host: Window; send: typeof fetch;
       // browser does not reliably report the end of a keepalive request.
       const answer = await required.send(required.url, { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ spans: input.spans }), credentials: 'same-origin', ...(input.leaving && { keepalive: true }) });
-      // An unread answer can leave the request open.
-      await answer.arrayBuffer();
+      // An unread answer can leave the request open. Cancel the unused receipt without buffering.
+      await answer.body?.cancel();
     } catch { /* Lost measurements never affect the app. */ }
   }
   function sent(): void { sending = false; schedule(); }

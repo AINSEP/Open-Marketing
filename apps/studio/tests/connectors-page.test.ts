@@ -1,5 +1,7 @@
 /** @vitest-environment jsdom */
 import { createElement } from 'react';
+import { readFileSync } from 'node:fs';
+import { URL as FileUrl } from 'node:url';
 import type { ConnectorListing, ConnectorInstaller, ConnectResult } from '@jini-ai/connectors/ports';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -29,6 +31,42 @@ async function openAddConnector() {
 }
 
 afterEach(cleanup);
+
+function applyConnectorStyles() {
+  const style = document.createElement('style');
+  style.textContent = ['connectors.css', 'connector-close.css'].map(file =>
+    readFileSync(new FileUrl('../src/pages/addons/' + file, import.meta.url), 'utf8')).join('\n');
+  document.head.append(style);
+  return style;
+}
+
+it('shows an icon-only close button that keeps its accessible name and closes the dialog', async () => {
+  const style = applyConnectorStyles();
+  try {
+    renderConnectors({ listings: [], connect: vi.fn() });
+    await openAddConnector();
+    const dialog = screen.getByRole('dialog', { name: 'Add connector' });
+    const close = within(dialog).getByRole('button', { name: 'Close' });
+    expect(getComputedStyle(close).fontSize).toBe('0px');
+    fireEvent.click(close);
+    expect(screen.queryByRole('dialog', { name: 'Add connector' })).toBeNull();
+  } finally { style.remove(); }
+});
+
+it('presents the connector sign-in link as a control and keeps its navigation semantics', async () => {
+  const style = applyConnectorStyles();
+  try {
+    const authUrl = 'https://example.org/sign-in';
+    renderConnectors({ listings: [listing], connect: async () => ({ status: 'needs_auth', serverId: 'mail', authUrl }) });
+    await openAddConnector();
+    const card = await screen.findByRole('article');
+    fireEvent.click(within(card).getByRole('button', { name: 'Connect' }));
+    const link = await within(card).findByRole('link', { name: 'Sign in' });
+    expect(getComputedStyle(link).display).toBe('inline-flex');
+    expect(link.getAttribute('href')).toBe(authUrl);
+  } finally { style.remove(); }
+});
+
 
 it('shows the empty catalog', async () => {
   renderConnectors({ listings: [], connect: vi.fn() });

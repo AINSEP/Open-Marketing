@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { CallContext, Outcome, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { CreativeRepoPort } from "./ports.js";
 import type { GenerationStatus, GenerationCostObservation } from "./types.js";
-import { costSchema, failure, success, validContext } from "./rules.js";
+import { generationNotFound, costSchema, failure, success, validContext } from "./rules.js";
 import { validateCostLink, validateReplacement, validateStatus } from "./repository-rules.js";
 
 /** Canonical leased SQL session; no native driver belongs to this feature. */
@@ -36,7 +36,7 @@ async function sqlBoundary<T>(required: { database: CreativeSqlDatabase; context
 function scopeParameters(required: { context: CallContext }): readonly string[] { return [required.context.scope.ownerId, required.context.scope.workspaceId]; }
 async function getSql(required: { session: CreativeSqlSession; context: CallContext; generationId: string }): Promise<Outcome<GenerationStatus>> {
   const { rows } = await required.session.query({ text: "SELECT status_json FROM creative_generation_request WHERE owner_id = $1 AND workspace_id = $2 AND generation_id = $3", values: [...scopeParameters(required), required.generationId] });
-  if (rows.length === 0) return failure({ code: "unavailable", message: "Generation not found" });
+  if (rows.length === 0) return generationNotFound();
   return decodeStatus({ row: rows[0] });
 }
 function decodeStatus(required: { row: unknown }): Outcome<GenerationStatus> {
@@ -57,7 +57,7 @@ async function saveSql(required: { session: CreativeSqlSession; context: CallCon
   return success({ value: status });
 }
 async function insertSql(required: { session: CreativeSqlSession; context: CallContext; status: GenerationStatus; expectedRevision?: number; existing: Outcome<GenerationStatus> }): Promise<Outcome<GenerationStatus>> {
-  if (!required.existing.ok && required.existing.error.code !== "unavailable") return required.existing;
+  if (!required.existing.ok && required.existing.error.reason !== "not_found") return required.existing;
   if (required.expectedRevision !== undefined && required.expectedRevision !== -1) return failure({ code: "conflict", message: "Generation does not exist at expected revision" });
   const status = { ...required.status, revision: 0 };
   const inserted = await required.session.query({ text: "INSERT INTO creative_generation_request (owner_id, workspace_id, generation_id, revision, status_json) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (owner_id, workspace_id, generation_id) DO NOTHING", values: [...scopeParameters(required), status.generationId, status.revision, JSON.stringify(status)] });

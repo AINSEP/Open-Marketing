@@ -284,7 +284,7 @@ async function promptStep({ ctx, step }) {
 async function playVideo({ target }) {
   await target.evaluate(/** @param {HTMLVideoElement} video */ video => {
     video.muted = true;
-    void video.play().catch(() => {});
+    void video.play().catch(() => { /* The browser may refuse autoplay. The control remains available. */ });
   });
   await until({ check: () => target.evaluate(/** @param {HTMLVideoElement} video */ video => video.currentTime > 0 && video.videoWidth > 0 && !video.error), label: 'MP4 playback advances in the lightbox' });
   await target.evaluate(/** @param {HTMLVideoElement} video */ video => video.pause());
@@ -355,7 +355,7 @@ async function verifyGuidance({ ctx, runs, expect }) {
   const guidance = new Set(runs.flatMap(({ guidance: ids }) => ids));
   for (const plugin of expect.guidance) assert(guidance.has(plugin), 'Run did not select ' + plugin);
   if (expect.companion === undefined) return;
-  const companion = await access(join(ctx.state, 'e2e-ainsep.log')).then(() => true, () => false);
+  const companion = await access(join(ctx.state, 'e2e-ainsep.log')).then(() => true, () => { /* The companion marker is optional for the scenario. */ return false; });
   assert.equal(companion, expect.companion, 'AINSEP companion launch differs from expectation');
 }
 

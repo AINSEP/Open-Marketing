@@ -3,6 +3,7 @@ import type { CallContext, ClockPort, IdPort, Outcome, UnitOfWork } from '@open-
 import { createSqlOutboxStore, enqueueInlineJob, JobStoreError, jobTenant } from '@open-marketing/jobs';
 import { createMediaShareStore, type MediaShareJobs } from '@open-marketing/media-library';
 import { digestArguments } from '@open-marketing/safety';
+import { findJobByKey } from '../storage/job-key-store.js';
 import { localFailure } from './local-auth.js';
 
 const jobKey = ({ action, operationId }: { action: string; operationId: string }) =>
@@ -13,14 +14,11 @@ export type MediaShareHistory = (input: { context: CallContext; operationId: str
 /** Whether a public-link job was ever recorded for this operation; `forbidden` means none was.
  * @complexity One scoped job lookup.
  */
-function publishHistory({ database }: { database: UnitOfWork }): MediaShareHistory {
+function publishHistory({ findJob }: { findJob(input: { tenantId: string; key: string }): Promise<unknown> }): MediaShareHistory {
     return async ({ context, operationId }) => {
         try {
-            return await database.transaction({ work: async ({ session }): Promise<Outcome<unknown>> => {
-                const found = await session.query({ text: 'SELECT id FROM job WHERE tenant_id=$1 AND idempotency_key=$2',
-                    values: [jobTenant({ context }), jobKey({ action: 'publish', operationId })] });
-                return found.rows[0] ? { ok: true, value: found.rows[0] } : localFailure({ code: 'forbidden', message: 'Share job unavailable in scope' });
-            } });
+            const found = await findJob({ tenantId: jobTenant({ context }), key: jobKey({ action: 'publish', operationId }) });
+            return found ? { ok: true, value: found } : localFailure({ code: 'forbidden', message: 'Share job unavailable in scope' });
         } catch { return localFailure({ message: 'Share history unavailable' }); }
     };
 }
@@ -28,7 +26,7 @@ function publishHistory({ database }: { database: UnitOfWork }): MediaShareHisto
 /** Atomically record the media reservation and the existing jobs outbox intent before dispatch. */
 export function bindMediaShareJobs(deps: { database: UnitOfWork; clock: ClockPort; ids: IdPort }): MediaShareJobs & { history: MediaShareHistory } {
     const outbox = createSqlOutboxStore(deps);
-    return { history: publishHistory(deps), async run(input) {
+    return { history: publishHistory({ findJob: input => findJobByKey({ ...input, unit: deps.database }) }), async run(input) {
         const { context, intent, operationId, reserve, signal } = input;
         const digest = digestArguments({ arguments: intent });
         if (!digest.ok) return digest;

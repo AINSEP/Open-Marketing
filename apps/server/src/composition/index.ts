@@ -21,6 +21,7 @@ import { createFederationGenerationHost, type FederationGenerationHost } from '.
 import type { SandboxImageRenderer } from './creative-sandbox.js';
 import { bindAccountTool } from './account-binding.js';
 import { adChoicesTool } from './ad-choices.js';
+import { setupCheckTool } from './setup-check.js';
 import { createWorkTrace } from './work-trace.js';
 import { withOptionalTools } from './optional-tools.js';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
@@ -42,6 +43,7 @@ import type { OmFeatureServices } from '../om-tools.js';
 import { bindServerAddons, type AddonEffects, type SyncAddonOAuth } from './addons.js';
 import { readAddonCatalog } from '../addon-tools.js';
 import type { Addons } from '../addons.js';
+import { bindActivityTools } from '../storage/activity-tools.js';
 import { createSqlToolOperationStore } from '../tool-operations.js';
 import type { WebReader } from './web-reader.js';
 import { buildOmToolDefinitions, createOmTools, runCancelDefinition, runCancelToolName, savedResultsDefinition, savedResultsToolName } from '../om-tools.js';
@@ -57,11 +59,11 @@ import type { AgentPluginEffects } from './agent-plugin-backends.js';
 import type { AddonFederationEffects } from './addon-federation.js';
 /** Sole server resource composition. Imports and factories are inert; boot is explicitly effectful. */
 import { createSqliteChatStore } from '@jini-ai/chat/store/sqlite';
-import { createChatRunLedger, createDurableRunStore } from '@jini-ai/chat/store/runtime';
+import { createChatMaintenanceForKernel, createChatRunLedger, createDurableRunStore } from '@jini-ai/chat/store/runtime';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { openSqliteConnection } from '@jini-ai/db/sqlite';
 import { createAssistantRuns, type AssistantDatabase, type AssistantRuns, type WorkspaceDocumentReader } from '../runs.js';
-import { createConversations } from '../conversations.js';
+import { compactChatHistoryOnStartup, createConversations } from '../conversations.js';
 import { bindLocalAccessSettings, localAccessSealFile, type LocalAccessSettings } from './local-access-settings.js';
 import { bindOwnerLanguage } from '../owner-language.js';
 import { bindBrowser } from './browser.js';
@@ -143,6 +145,7 @@ import { handleMcpRequest, handleOmRequest, type RunGrantVerifierPort } from '..
 import { createNodeHttpListener, prepareStudioAssets, serveBuildIdentity, serveStudioAsset, type HttpEffects, type NodeHttpListener } from '../inbound/http.js';
 import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { createSqliteDataSchemaReader } from './data-schema.js';
+import { bindSwipeLibrary } from './swipe-library.js';
 import { createSqlCollectionsHost } from '../collections/sql.js';
 import type { StudioAssetSource } from './studio-dev.js';
 import { withRouteFaults } from './route-faults.js';
@@ -166,6 +169,7 @@ export interface ServerBootIo extends HttpEffects {
     /** Times outbound requests once the trace store is open. */
     readonly outbound?: OutboundTiming;
     readonly fs: LocalFilesystem;
+    readonly budgetNotificationFetch?: typeof fetch;
     readonly importFiles?: GuardedReaderFilesystem;
     readonly memoryFiles?: NoteStoreFilesystemPort;
     readonly projectRoot: string;
@@ -212,7 +216,7 @@ export interface BootedServer { readonly studioUrl: string;
     /** For the process that started the server only. Never log or store the returned link. */
     renewSignInLink(required: Record<string, never>): string;
     stop(required: Record<string, never>): Promise<Outcome<void>> }
-interface BootResources { usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
+interface BootResources { stopHistoryCompaction?: () => Promise<void>; usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string; cause?: { error: unknown } }): void {
@@ -231,6 +235,22 @@ async function recoverBootCreative(required: { creative: OmFeatureServices['crea
         const recovered = await required.creative.service.recover({ context: required.context });
         if (!recovered.ok) observeBoot({ ...required, operation: 'server.boot.creative', outcome: recovered.error.code });
     } catch (error) { observeBoot({ ...required, operation: 'server.boot.creative', outcome: 'unavailable', cause: { error } }); }
+}
+
+/** Use Jini's finished-row compactor and stop it before closing the borrowed database. */
+async function bootHistoryCompaction(required: { kernel: KyselyKernel<AssistantDatabase>; context: CallContext; observer: ObserverPort;
+    db: Parameters<typeof compactChatHistoryOnStartup>[0]['db'] }): Promise<BootResources['stopHistoryCompaction']> {
+    const unavailable = ({ error }: { error: unknown }) =>
+        observeBoot({ ...required, operation: 'server.boot.chat_history_compaction', outcome: 'unavailable', cause: { error } });
+    try {
+        const enabled = await compactChatHistoryOnStartup(required);
+        if (!enabled.ok) { unavailable(enabled); return; }
+        if (!enabled.value) return;
+        const controller = new AbortController();
+        const maintenance = createChatMaintenanceForKernel({ kernel: required.kernel });
+        const pending = maintenance.compactFinishedRuns?.({}, { signal: controller.signal }).catch(error => unavailable({ error }));
+        return async () => { controller.abort(); await pending; };
+    } catch (error) { unavailable({ error }); }
 }
 
 /** Cleanup continues after an explicit/throwing port failure; no acquired service is skipped. */
@@ -268,6 +288,7 @@ async function closeResources(required: { resources: BootResources }): Promise<O
     required.resources.privacy?.participants.dispose({});
     required.resources.recentEvents?.dispose({});
     await required.resources.usage?.dispose({});
+    await required.resources.stopHistoryCompaction?.();
     await required.resources.trace?.dispose();
     try { if (required.resources.native?.open) required.resources.native.close(); }
     catch { return localFailure({ message: 'SQLite cleanup failed' }); }
@@ -561,6 +582,7 @@ export async function bootServer(required: {
         const collections = createSqlCollectionsHost({ kernel: database.kernel, workspaceId: context!.scope.workspaceId, clock: required.clock, ids: required.ids });
         Object.assign(services, catalogScope, {
             collections,
+            swipeLibrary: bindSwipeLibrary({ db: resources.native, unit: database.unit, observer: required.observer }),
             media: sharing.media, mediaLibrary: sharing.media, mediaSharing: sharing.sharing,
             creative: bindSandboxCreative({ unit: database.unit, media, safetyRepo: services.safety, confirmations: resources.confirmations,
                 clock: required.clock, ids: required.ids, observer: required.observer, audit, render: required.io.renderSandboxImage }),
@@ -592,6 +614,7 @@ export async function bootServer(required: {
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
+        resources.stopHistoryCompaction = await bootHistoryCompaction({ kernel: chatKernel, context, observer: required.observer, db: campaignDb });
         const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch: required.io.outbound?.wrap({ fetch }) ?? fetch }) };
         const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: required.io.schedule },
             clock: { nowMs: () => required.clock.now({}) }, idGenerator: { newId: () => required.ids.next({}) }, defaultChannel: 'mcp-ui' }, { idleTtlMs: ownerQuestionMs, maxLifetimeMs: ownerQuestionMs });
@@ -648,7 +671,7 @@ export async function bootServer(required: {
         const alerts = bindAlerts(alertDependencies);
         services.alerts = alerts;
         const budgetPause = bindBudgetPause({ ...alertDependencies, integrations, campaigns: services.campaigns, deployedCampaign: halt.stopTargets,
-            pause: pluginBackends?.pauseCampaign });
+            pause: pluginBackends?.pauseCampaign, notificationFetch: required.io.budgetNotificationFetch });
         services.budgetAlerts = budgetPause;
         const organicSchedules = bindOrganicSchedules({ ...required, unit: database.unit, owner: context,
             definitions: input => pluginBackends?.definitions(input) ?? Promise.resolve({ ok: true as const, value: [] }),
@@ -694,7 +717,8 @@ export async function bootServer(required: {
                         packageFiles: services.addons.packageFiles, packages: media.packageAttachment, hasRunPackage: persistence.hasRunPackage } : undefined });
                 if (!base.ok) return base;
                 const value = [...base.value, ...connectors.definitions, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends }),
-                    adChoicesTool({ context: context!, ids: required.ids, plugins: pluginBackends })];
+                    adChoicesTool({ context: context!, ids: required.ids, plugins: pluginBackends }),
+                    setupCheckTool({ repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
                 return withOptionalTools({ host: value, input, observer: required.observer, trace: traceWork,
@@ -717,6 +741,7 @@ export async function bootServer(required: {
         await restoreTools({ tools: resources.tools, context });
         phase = phases.enter({ name: 'HTTP listener' });
         services.tools = resources.tools;
+        services.readActivityTools = bindActivityTools({ unit: database.unit });
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
         const agent = resources.agent;
         const bootContext = context;

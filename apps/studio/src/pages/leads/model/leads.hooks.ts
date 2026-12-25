@@ -73,7 +73,7 @@ export function useLeads(required: LeadsProps) {
       expectedRevision: input.lead.revision, changeId: runtime.ids.next({}) });
     if (!request.success) return;
     setBusy(true); setError('');
-    const result = await api.setLeadStage?.({ request: request.data, signal: controller.signal }).catch(() => null);
+    const result = await api.setLeadStage?.({ request: request.data, signal: controller.signal }).catch(() => { /* The visible failure path handles a rejected stage change. */ return null; });
     if (controller.signal.aborted) return;
     setBusy(false);
     if (result?.ok) { setItems(current => current.map(lead => lead.leadId === result.value.leadId ? { ...lead, ...result.value } : lead)); return; }
@@ -95,7 +95,7 @@ export function useLeads(required: LeadsProps) {
     if (!parsed.success) { setError(failure); return; }
     setBusy(true); setError('');
     const result = await api.tool?.({ call: { name: 'om_leads_add', operationId: runtime.ids.next({}), input: parsed.data },
-      signal: controller.signal }).catch(() => null);
+      signal: controller.signal }).catch(() => { /* The tool failure path handles a rejected request. */ return null; });
     if (controller.signal.aborted) return;
     if (!result?.ok || result.value.status !== 'completed') { setError(failure); setBusy(false); return; }
     form.reset();

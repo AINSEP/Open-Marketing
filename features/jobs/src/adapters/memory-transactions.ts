@@ -27,7 +27,7 @@ export function createMemoryTransactionalJobs(required: {
     /** Serialize every queue operation with commits to prevent a draft overwriting a concurrent worker update. @complexity O(1) local. */
     function serial<T>(input: { execute: () => Promise<T> }): Promise<T> {
         const operation = tail.then(input.execute);
-        tail = operation.then(() => undefined, () => undefined);
+        tail = operation.then(() => undefined, () => { /* The operation caller receives the rejection. The queue must stay usable. */ return undefined; });
         return operation;
     }
     const outbox: ManagedOutboxStore = {

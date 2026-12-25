@@ -15,7 +15,7 @@ import { readInstalledAddons } from '../../../shared/api/installed-addons.hooks.
 import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { goToRoute } from '../../../shared/ui/route-location.js';
 
-export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; hasOtherSkills?: boolean; otherError?: string; onOpenChat?: () => void; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
+export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; hasOtherSkills?: boolean; otherError?: string; retryOther?: () => void; onOpenChat?: () => void; online?: boolean; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
 export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionLogo?: ReactNode; connectionBadge?: ReactNode; connectionButton?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; retryCatalog?(): void; setEnabled?(required: { addon: AddonSummary }): Promise<void>; uninstall?(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
 
 /** Read native files only after count/aggregate bounds; the server owns format/root validation.
@@ -62,6 +62,7 @@ export function usePackages(required: PackagePageProps) {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
   const [notice, setNotice] = useState('');
   const [staged, setStaged] = useState<File[]>([]);
   const mounted = useRef(false);
@@ -70,6 +71,7 @@ export function usePackages(required: PackagePageProps) {
   const reading = useRef(false);
   const lock = useRef(false);
   const reactivationPending = useRef(false);
+  const lastConnection = useRef(required.online);
   const load = async (input: { cursor?: string; signal?: AbortSignal; preserveOrder?: boolean } = {}): Promise<void> => {
     const epoch = ++readEpoch.current;
     const current = () => mounted.current && !input.signal?.aborted && epoch === readEpoch.current;
@@ -77,10 +79,11 @@ export function usePackages(required: PackagePageProps) {
     try {
       const result = await readInstalledAddons({ api: required.api, kind: required.kind, cursor: input.cursor, signal: input.signal });
       if (!current()) return;
-      if (!result.ok) { setError(result.error.message); return; }
+      if (!result.ok) { setReadError(result.error.message); return; }
+      setReadError('');
       pageCursor.current = input.cursor;
       setItems(previous => orderPackages({ items: result.value.items, previous: input.preserveOrder ? previous : [] })); setCursor(result.value.cursor);
-    } catch { if (current()) setError('Add-ons could not be loaded.'); }
+    } catch { if (current()) setReadError('Add-ons could not be loaded.'); }
     finally { if (current()) { reading.current = false; setLoading(false); } }
   };
   useEffect(() => {
@@ -101,6 +104,15 @@ export function usePackages(required: PackagePageProps) {
       document.removeEventListener('visibilitychange', reactivate);
     };
   }, [required.api, required.kind, required.runtime, required.reconnectVersion]);
+  useEffect(() => {
+    // Keep the reconnect pending until any read or mutation in flight has settled.
+    if (required.online === true && (loading || busy || lock.current)) return;
+    const recovered = lastConnection.current === false && required.online === true;
+    lastConnection.current = required.online;
+    if (!recovered || (!readError)) return;
+    // As with manual refresh, the read epoch guards against unmount and superseding loads.
+    void load({ cursor: pageCursor.current, preserveOrder: true });
+  }, [required.online, loading, busy, readError]);
   const mutate = async <T>(input: { run: () => Promise<Outcome<T>>; message: (input: { value: T }) => string }): Promise<void> => {
     if (lock.current || reading.current) return;
     lock.current = true; setBusy(true); setError(''); setNotice('');
@@ -134,7 +146,7 @@ export function usePackages(required: PackagePageProps) {
   const addSkill = (): void => { goToRoute({ route: '/addons/skills?tab=add' }); };
   const setEnabled = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: ({ value }) => value.enabled ? 'Enabled.' : 'Disabled.', run: () => operation.run({ name: 'addons_set_enabled', input: { kind: required.kind, id: input.addon.id, enabled: !input.addon.enabled }, schema: addonSummarySchema }) });
   const uninstall = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: () => 'Uninstalled.', run: () => operation.run({ name: 'addons_uninstall', input: { kind: required.kind, id: input.addon.id }, schema: addonUninstallReceiptSchema }) });
-  const refresh = (): void => { setError(''); void load(); required.integrations?.refresh(); };
+  const refresh = (): void => { setError(''); void load(); required.integrations?.refresh(); if (required.otherError) required.retryOther?.(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
   // parseDescriptorI18n belongs at the manifest boundary once package descriptions carry locale entries.
   const account = useHashSelection({ page: '/addons/agent-plugins', key: 'account' });
@@ -143,7 +155,7 @@ export function usePackages(required: PackagePageProps) {
   const typeFilterable = !accountSetup && items.some(addon => addon.accountKinds?.length);
   const visible = byAccountType({ items: accountItems, type: typeFilterable ? accountType : '' }).map(addon => ({ ...addon, name: addonName(addon) }))
     .filter(addon => (addon.name + ' ' + addon.description + ' ' + addon.id).toLowerCase().includes(search.trim().toLowerCase()));
-  return { inspection, operation, loading, staged, stagedLabel: stagedSummary({ files: staged, locale, t }), drop: { ...drop, dropReadError: drop.dropReadError && t(drop.dropReadError) }, install, clearStage, addSkill, search, changeSearch, typeFilterable, accountType, changeAccountType, items, accountSetup, accountItems, busy: busy || loading, error: t(error), notice: t(notice), upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, connection: required.integrations?.pluginRows.find(row => row.pluginId === addon.id), connectionRows: required.integrations?.rows.filter(row => row.connection.pluginId === addon.id), busy: busy || loading, setEnabled, uninstall, retryCatalog: refresh, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
+  return { inspection, operation, loading, staged, stagedLabel: stagedSummary({ files: staged, locale, t }), drop: { ...drop, dropReadError: drop.dropReadError && t(drop.dropReadError) }, install, clearStage, addSkill, search, changeSearch, typeFilterable, accountType, changeAccountType, items, accountSetup, accountItems, busy: busy || loading, error: t(error || readError), notice: t(notice), upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, connection: required.integrations?.pluginRows.find(row => row.pluginId === addon.id), connectionRows: required.integrations?.rows.filter(row => row.connection.pluginId === addon.id), busy: busy || loading, setEnabled, uninstall, retryCatalog: refresh, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
 }
 
 /** An empty type keeps every package; 'other' means the package connects no account. */

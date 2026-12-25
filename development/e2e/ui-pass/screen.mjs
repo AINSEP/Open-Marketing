@@ -33,7 +33,7 @@ async function setDock({ page, open }) {
   if (await page.locator(draft).isVisible() === open) return true;
   await page.evaluate(([key, value]) => sessionStorage.setItem(key, value), [dockKey, String(open)]);
   await page.reload();
-  return page.locator(draft).waitFor({ state: open ? 'visible' : 'hidden', timeout: 10_000 }).then(() => true, () => false);
+  return page.locator(draft).waitFor({ state: open ? 'visible' : 'hidden', timeout: 10_000 }).then(() => true, () => { /* The timeout becomes a failed visibility assertion in the caller. */ return false; });
 }
 
 /** A detached frame has nothing left to wait for.
@@ -164,7 +164,7 @@ async function keyboardChecks({ page, opener }) {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
   if (await page.locator('dialog:modal, [role="menu"]').filter({ visible: true }).count()) findings.push('escapeDidNotClose');
-  else if (!await opener.evaluate(element => element === document.activeElement).catch(() => false))
+  else if (!await opener.evaluate(element => element === document.activeElement).catch(() => { /* A detached opener cannot still own focus. */ return false; }))
     findings.push('focusNotReturned');
   return findings;
 }

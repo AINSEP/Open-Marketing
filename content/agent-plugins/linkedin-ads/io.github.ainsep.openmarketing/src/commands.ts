@@ -135,7 +135,7 @@ function mapCommand(required: { command: ParsedCommand; accountId: string }): Li
       const conversion = "urn:lla:llaPartnerConversion:" + command.conversionId;
       return { url: `https://api.linkedin.com/rest/campaignConversions/(campaign:${encodeURIComponent(campaign)},conversion:${encodeURIComponent(conversion)})`, method: "PUT", restliMethod: "UPDATE", body: JSON.stringify({ campaign, conversion }) };
     }
-    case "list_lead_forms": return { url: `https://api.linkedin.com/rest/leadForms?q=owner&owner=(sponsoredAccount:${encodeURIComponent(account)})&start=${command.start}&count=${command.count}`, method: "GET", restliMethod: "FINDER" };
+    case "list_lead_forms": return leadFormsRequest({ accountId, start: command.start, count: command.count });
     default: { const exhaustive: never = command; return exhaustive; }
   }
 }
@@ -186,4 +186,11 @@ export function stopArgumentsDigest(request: Pick<HaltStopRequest, "action" | "a
   // Same algorithm as features/safety/src/rules.ts digestArguments.
   const canonical = canonicalizeArguments({ arguments: { action: request.action, adAccountId: request.adAccountId, entityIds: request.entityIds } });
   return canonical.ok ? { ok: true, value: createHash("sha256").update(canonical.value).digest("hex") } : canonical;
+}
+
+/** One account-scoped REST.li form finder with an explicit offset. */
+export function leadFormsRequest({ accountId, start, count }: { accountId: string; start: number; count: number }): LinkedInWireRequest {
+  const account = "urn:li:sponsoredAccount:" + accountId;
+  return { url: `https://api.linkedin.com/rest/leadForms?q=owner&owner=(sponsoredAccount:${encodeURIComponent(account)})&start=${start}&count=${count}`,
+    method: "GET", restliMethod: "FINDER" };
 }

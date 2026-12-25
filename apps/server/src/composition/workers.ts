@@ -1,3 +1,4 @@
+import { readReportingCooldown } from '../storage/reporting-job-store.js';
 import { failureCauseClass } from '../failure-detail.js';
 /** One bounded host loop over the existing jobs outbox, with acceptance registered before start. */
 import { noteClaims, timedJob, type JobReason, type JobResult, type ReasonedJobHandler } from '../observability/jobs.js';
@@ -7,7 +8,7 @@ import type { SchedulerPort } from '@jini-ai/daemon/scheduler';
 import type { bindOrganicSchedules } from './organic-schedules.js';
 import { organicReviewHandler, reviewJob, scheduleKey } from './organic-schedule-types.js';
 import { z } from 'zod';
-import { epochSchema, haltStopRequestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
+import { haltStopRequestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { AppError, CallContext, ClockPort, HaltStopPermit, HaltStopRequest, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import { appendJobEvidence, createJobHandlerRegistry, createJobService, createSqlJobRepo, createSqlOutboxStore, enqueueInlineJob, failureCompletion, retryDelay, JobStoreError, type ClaimedJob, type Completion, type JobRepoPort, type JobHandler, type JobHandlerRegistry, type JobRequest, type ProcessResult } from '@open-marketing/jobs';
 import { digestArguments } from '@open-marketing/safety';
@@ -115,22 +116,17 @@ function observe(required: { observer: ObserverPort; context: CallContext; outco
 }
 const reportingCooldownEvent = 'reporting.cooldown';
 
+type ReadReportingCooldown = (required: { tenantId: string; event: string; pluginId: string; accountId: string }) => Promise<number>;
 /** Job evidence distinguishes account pressure from ordinary per-job retry backoff. */
 async function runReportingClaim(required: {
     claim: ClaimedJob; reporting: Pick<ReturnType<typeof bindReporting>, 'sync'>; outbox: JobRepoPort['outbox'];
-    unit: UnitOfWork; clock: ClockPort; observer: ObserverPort;
+    unit: UnitOfWork; clock: ClockPort; observer: ObserverPort; readReportingCooldown: ReadReportingCooldown;
 }, options?: Parameters<JobHandler['handle']>[1]): Promise<Outcome<boolean> & { readonly error?: JobReason }> {
     const { claim: { context, job, lease }, reporting, outbox, clock, unit } = required;
     const request = metricSyncRequestSchema.parse(job.payload);
     const fence = { id: lease.id, tenantId: lease.tenantId, token: lease.leaseToken! };
-    const storedUntil = await unit.transaction({ work: async ({ session }) => {
-        const { rows } = await session.query({ text: `SELECT MAX(json_extract(a.evidence_id,'$.until')) AS until_ms
-            FROM job j JOIN job_attempt a ON a.job_id=j.id AND a.tenant_id=j.tenant_id
-            WHERE j.tenant_id=$1 AND j.operation='measure.sync_metrics' AND a.event_type=$2
-            AND json_extract(j.payload,'$.payload.pluginId')=$3 AND json_extract(j.payload,'$.payload.accountId')=$4`,
-            values: [lease.tenantId, reportingCooldownEvent, request.pluginId, request.accountId] });
-        return epochSchema.nullable().parse(rows[0]?.until_ms) ?? 0;
-    } });
+    const storedUntil = await required.readReportingCooldown({ tenantId: lease.tenantId, event: reportingCooldownEvent,
+        pluginId: request.pluginId, accountId: request.accountId });
     const beforeDispatch = clock.now({});
     if (storedUntil > beforeDispatch) {
         const settled = await outbox.complete({ ...fence, now: beforeDispatch }, { state: 'deferred', until: storedUntil });
@@ -217,7 +213,7 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
         } },
         ...(reporting ? [{ name: 'measure.sync_metrics', handle: claimOnly,
             handleClaim: (claim: ClaimedJob, options?: Parameters<JobHandler['handle']>[1]) =>
-                runReportingClaim({ ...required, claim, reporting }, options),
+                runReportingClaim({ ...required, claim, reporting, readReportingCooldown: input => readReportingCooldown({ ...input, unit: required.unit }) }, options),
         }, { name: 'alerts.weekly_report', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<JobResult> {
             const payload = weeklyReportPayloadSchema.parse(input.job.payload);
             const result = await generateWeeklyReport({ ...required, context: input.context, ...payload, results: reporting.results });

@@ -80,7 +80,7 @@ export function createCdpBridge(required: { relay: CdpRelayPort }): { transport:
     const { event } = input;
     if (event.t === "tab") {
       tabs.set(event.tabId, { tabId: event.tabId, opener: event.opener, children: new Set() });
-      if (autoAttach) void attachTab({ tabId: event.tabId }).catch(() => undefined);
+      if (autoAttach) void attachTab({ tabId: event.tabId }).catch(() => { /* A target can disappear before the auto-attach request arrives. */ return undefined; });
     } else if (event.t === "cdp") onPageEvent({ event });
     else if (event.t === "gone") detachTab({ tabId: event.tabId });
     else if (event.t === "closed") close();
