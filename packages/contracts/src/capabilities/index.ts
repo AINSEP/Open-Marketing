@@ -95,8 +95,18 @@ export const adChoicesOutputSchema = z.strictObject({
   items: z.array(z.strictObject({ id: idSchema, label: z.string().min(1).max(500) })).max(100),
   hasMore: z.boolean(),
 });
+/** Setup checks return bounded guidance only. Readiness requires positive evidence for every check. */
+export const setupCheckInputSchema = z.strictObject({ pageId: idSchema.optional().describe('Optional page ID when setup requires a selected page.') });
+export const setupCheckOutputSchema = z.strictObject({
+  checks: z.array(z.strictObject({ id: idSchema, status: z.enum(["pass", "blocked", "unknown"]), fix: z.string().max(500) }))
+    .min(1).max(32).refine(checks => new Set(checks.map(check => check.id)).size === checks.length),
+});
+export const setupCheckTargetsSchema = z.strictObject({
+  items: z.array(z.strictObject({ pluginId: idSchema, connectionId: idSchema, accountId: idSchema, label: z.string().min(1).max(500) })).max(100),
+  hasMore: z.boolean(),
+});
 export const capabilityIdSchema = z.enum(["report.metrics.v1", "campaign.status.v1", "tracking.tag.v1", "campaign.validate.v1", "campaign.deploy",
-  "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1", "campaign.limit-readback.v1", "campaign.activation-evidence.v1", "brand.extract.v1", "organic.publish.v1", "audience.member.add.v1", "lead.forms-list.v1", "lead.submissions-read.v1", "ad.choices.list.v1"]);
+  "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1", "campaign.limit-readback.v1", "campaign.activation-evidence.v1", "brand.extract.v1", "organic.publish.v1", "audience.member.add.v1", "lead.forms-list.v1", "lead.submissions-read.v1", "ad.choices.list.v1", "setup.check.v1"]);
 export type CapabilityId = z.infer<typeof capabilityIdSchema>;
 const readFloor = Object.freeze(["read"] as const);
 const configuredStatus = z.enum(["active", "paused", "other"]);
@@ -149,6 +159,7 @@ export const capabilityCatalog = Object.freeze({
     output: z.strictObject({ status: z.enum(["published", "processing", "rejected", "unknown"]), postId: idSchema.optional(), url: z.url({ protocol: /^https$/ }).max(2048).optional() }) }),
   "lead.forms-list.v1": Object.freeze({ requiredEffects: readFloor, input: z.strictObject({}), output: leadFormsListOutputSchema }),
   "lead.submissions-read.v1": Object.freeze({ requiredEffects: readFloor, input: leadSubmissionsInputSchema, output: leadSubmissionsOutputSchema }),
+  "setup.check.v1": Object.freeze({ requiredEffects: readFloor, input: setupCheckInputSchema, output: setupCheckOutputSchema }),
   "ad.choices.list.v1": Object.freeze({ requiredEffects: readFloor, input: adChoicesInputSchema, output: adChoicesOutputSchema }),
   "audience.member.add.v1": Object.freeze({ requiredEffects: Object.freeze(["write"] as const),
     input: z.strictObject({ audienceId: idSchema, emailSha256: z.string().regex(/^[a-f0-9]{64}$/) }),

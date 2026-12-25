@@ -1,0 +1,63 @@
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { setupCheckOutputSchema, setupCheckTargetsSchema } from '@open-marketing/contracts';
+import type { z } from 'zod';
+import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
+import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+
+export type LaunchSetupProps = { api: StudioApiPort; runtime: StudioRuntime };
+type Targets = z.infer<typeof setupCheckTargetsSchema>;
+type Report = z.infer<typeof setupCheckOutputSchema>;
+export type SetupCheck = Report['checks'][number];
+
+export function useSetupPanel(_input: Record<string, never>) {
+  const [open, setOpen] = useState(false);
+  return { open, toggle: () => setOpen(previous => !previous) };
+}
+
+export function useLaunchSetup(host: LaunchSetupProps) {
+  const operation = useAddonOperation(host);
+  const [targets, setTargets] = useState<Targets>({ items: [], hasMore: false });
+  const [selection, setSelection] = useState('0');
+  const [pageId, setPageId] = useState('');
+  const [report, setReport] = useState<Report>();
+  const [status, setStatus] = useState('Loading launch setup…');
+  const run = useRef(operation.run);
+  run.current = operation.run;
+
+  useEffect(() => {
+    let active = true;
+    setReport(undefined);
+    setTargets({ items: [], hasMore: false });
+    setSelection('0');
+    setPageId('');
+    setStatus('Loading launch setup…');
+    void run.current({ name: 'om_campaign_setup_check', input: {}, schema: setupCheckTargetsSchema }).then(result => {
+      if (!active) return;
+      if (!result.ok) { setStatus('Could not load launch setup.'); return; }
+      setTargets(result.value);
+      setStatus(result.value.items.length ? '' : 'No linked ad accounts with setup checks on this page.');
+    });
+    return () => { active = false; };
+  }, [host.api, host.runtime]);
+
+  async function check() {
+    const target = targets.items[Number(selection)];
+    if (!target || operation.waiting) return;
+    const { pluginId, connectionId, accountId } = target;
+    setReport(undefined);
+    setStatus('');
+    const result = await operation.run({ name: 'om_campaign_setup_check', input: {
+      pluginId, connectionId, accountId, ...(pageId.trim() ? { pageId: pageId.trim() } : {}),
+    }, schema: setupCheckOutputSchema });
+    if (result.ok) setReport(result.value);
+    else setStatus('Could not check launch setup. Try again.');
+  }
+
+  const steps = report?.checks.filter(step => step.status !== 'pass') ?? [];
+  return { targets: targets.items, hasMore: targets.hasMore, selection, pageId, waiting: operation.waiting, status,
+    steps, ready: report === undefined ? undefined : steps.length === 0,
+    select(event: ChangeEvent<HTMLSelectElement>) { setSelection(event.target.value); setPageId(''); setReport(undefined); setStatus(''); },
+    editPage({ value }: { value: string }) { if (value.length <= 128) { setPageId(value); setReport(undefined); } },
+    submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); void check(); },
+  };
+}
