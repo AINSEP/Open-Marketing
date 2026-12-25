@@ -164,11 +164,11 @@ importers:
         specifier: 0.20.3
         version: 0.20.3
       '@fontsource-variable/dm-sans':
-        specifier: 5.3.0
-        version: 5.3.0
+        specifier: 5.3.1
+        version: 5.3.1
       '@fontsource-variable/space-grotesk':
-        specifier: 5.3.0
-        version: 5.3.0
+        specifier: 5.3.1
+        version: 5.3.1
       '@jini-ai/agent-plugins':
         specifier: 0.7.50
         version: 0.7.50(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.50)(better-sqlite3@13.0.3)(react@19.2.0)
@@ -231,7 +231,7 @@ importers:
         version: 0.7.50
       '@jini-ai/office':
         specifier: 0.7.50
-        version: 0.7.50(@fontsource-variable/dm-sans@5.3.0)(@fontsource-variable/space-grotesk@5.3.0)(@jini-ai/protocol@0.7.50)(@pdf-lib/fontkit@1.1.1)(better-sqlite3@13.0.3)(csv-parse@7.0.3)(csv-stringify@6.9.0)(exceljs@4.4.0)(jszip@3.10.2)(kysely@0.29.6)(parse5@8.1.1)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(playwright-core@1.61.1)(pptxgenjs@4.0.1)(tailwindcss@4.3.3)(yauzl@3.4.0)
+        version: 0.7.50(@fontsource-variable/dm-sans@5.3.1)(@fontsource-variable/space-grotesk@5.3.1)(@jini-ai/protocol@0.7.50)(@pdf-lib/fontkit@1.1.1)(better-sqlite3@13.0.3)(csv-parse@7.0.3)(csv-stringify@6.9.0)(exceljs@4.4.0)(jszip@3.10.2)(kysely@0.29.6)(parse5@8.1.1)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(playwright-core@1.61.1)(pptxgenjs@4.0.1)(tailwindcss@4.3.3)(yauzl@3.4.0)
       '@jini-ai/platform':
         specifier: 0.7.50
         version: 0.7.50(kysely@0.29.6)
@@ -392,11 +392,11 @@ importers:
   apps/studio:
     dependencies:
       '@fontsource-variable/dm-sans':
-        specifier: 5.3.0
-        version: 5.3.0
+        specifier: 5.3.1
+        version: 5.3.1
       '@fontsource-variable/space-grotesk':
-        specifier: 5.3.0
-        version: 5.3.0
+        specifier: 5.3.1
+        version: 5.3.1
       '@jini-ai/admin':
         specifier: 0.7.50
         version: 0.7.50(@jini-ai/agentic@0.7.50(@jini-ai/core@0.7.50)(react@19.2.0))(@jini-ai/core@0.7.50)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
@@ -1429,11 +1429,11 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@fontsource-variable/dm-sans@5.3.0':
-    resolution: {integrity: sha512-BpUG5bqePiDFMBM4ZtLSlPdAIOM990uB1dlXzIf4aw21yQR7BmykedLXXXMqGWsR18aMLOsbWccwJNh3ztTQaA==}
+  '@fontsource-variable/dm-sans@5.3.1':
+    resolution: {integrity: sha512-0BcrkzE8zG/6tShi1iXIZ2HXRflTtgtKICxRGOOls/+oxrOhDRbDGdmHvRIe4DY6XcDVP6fukIQJGBSmNEygeg==}
 
-  '@fontsource-variable/space-grotesk@5.3.0':
-    resolution: {integrity: sha512-2IxmvfB08i9vnGB3Ym/AXvhRE+8XOjWMXIyDum03c+tPwH0FUoMNQfGpU8NXPxjbws0Vvss3AH0Zqt4oJBBAdw==}
+  '@fontsource-variable/space-grotesk@5.3.1':
+    resolution: {integrity: sha512-GhwnT6YFaclGwj/9pICM7l1TIXxlV1SH4m2hc0dFkkrmonervA/Hl88sMblYVYMFxfDVLaUQ7Hr4xw8lqM4+Dg==}
 
   '@hono/node-server@2.1.11':
     resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
@@ -7212,9 +7212,9 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@fontsource-variable/dm-sans@5.3.0': {}
+  '@fontsource-variable/dm-sans@5.3.1': {}
 
-  '@fontsource-variable/space-grotesk@5.3.0': {}
+  '@fontsource-variable/space-grotesk@5.3.1': {}
 
   '@hono/node-server@2.1.11(hono@4.13.23)':
     dependencies:
@@ -7608,7 +7608,7 @@ snapshots:
       oauth4webapi: 3.8.8
       openid-client: 6.8.8
 
-  '@jini-ai/office@0.7.50(@fontsource-variable/dm-sans@5.3.0)(@fontsource-variable/space-grotesk@5.3.0)(@jini-ai/protocol@0.7.50)(@pdf-lib/fontkit@1.1.1)(better-sqlite3@13.0.3)(csv-parse@7.0.3)(csv-stringify@6.9.0)(exceljs@4.4.0)(jszip@3.10.2)(kysely@0.29.6)(parse5@8.1.1)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(playwright-core@1.61.1)(pptxgenjs@4.0.1)(tailwindcss@4.3.3)(yauzl@3.4.0)':
+  '@jini-ai/office@0.7.50(@fontsource-variable/dm-sans@5.3.1)(@fontsource-variable/space-grotesk@5.3.1)(@jini-ai/protocol@0.7.50)(@pdf-lib/fontkit@1.1.1)(better-sqlite3@13.0.3)(csv-parse@7.0.3)(csv-stringify@6.9.0)(exceljs@4.4.0)(jszip@3.10.2)(kysely@0.29.6)(parse5@8.1.1)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(playwright-core@1.61.1)(pptxgenjs@4.0.1)(tailwindcss@4.3.3)(yauzl@3.4.0)':
     dependencies:
       '@jini-ai/core': 0.7.50
       linkedom: 0.18.15
@@ -7617,8 +7617,8 @@ snapshots:
       turndown: 7.2.5
       zod: 4.6.7
     optionalDependencies:
-      '@fontsource-variable/dm-sans': 5.3.0
-      '@fontsource-variable/space-grotesk': 5.3.0
+      '@fontsource-variable/dm-sans': 5.3.1
+      '@fontsource-variable/space-grotesk': 5.3.1
       '@jini-ai/protocol': 0.7.50
       '@pdf-lib/fontkit': 1.1.1
       better-sqlite3: 13.0.3
@@ -12949,8 +12949,8 @@ snapshots:
       turndown: 7.2.5
       zod: 4.6.7
     optionalDependencies:
-      '@fontsource-variable/dm-sans': 5.3.0
-      '@fontsource-variable/space-grotesk': 5.3.0
+      '@fontsource-variable/dm-sans': 5.3.1
+      '@fontsource-variable/space-grotesk': 5.3.1
       '@jini-ai/protocol': 0.7.50
       '@tiptap/core': 3.35.1(@tiptap/pm@3.35.1)
       '@tiptap/extension-image': 3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))

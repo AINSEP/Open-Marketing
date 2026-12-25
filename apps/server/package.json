@@ -20,8 +20,8 @@
   },
   "dependencies": {
     "@e965/xlsx": "0.20.3",
-    "@fontsource-variable/dm-sans": "5.3.0",
-    "@fontsource-variable/space-grotesk": "5.3.0",
+    "@fontsource-variable/dm-sans": "5.3.1",
+    "@fontsource-variable/space-grotesk": "5.3.1",
     "@jini-ai/agent-plugins": "0.7.50",
     "@jini-ai/agentic": "0.7.50",
     "@jini-ai/analytics": "0.7.50",
