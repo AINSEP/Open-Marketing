@@ -2,6 +2,7 @@ import { useT } from '@jini-ai/ui';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { z } from 'zod';
+import type { Outcome } from '@open-marketing/contracts';
 import { idSchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { leadDisplaySchema, leadStageRequestSchema } from '../../../shared/api/validation.js';
@@ -12,6 +13,9 @@ import { goToRoute } from '../../../shared/ui/route-location.js';
 
 export type LeadsProps = { api: StudioApiPort; runtime: StudioRuntime };
 const unread = 'Lead inbox unavailable.';
+function inboxUnavailable(): Outcome<never> {
+  return { ok: false, error: { code: 'unavailable', message: unread, retryable: true } };
+}
 const taggedLead = leadDisplaySchema.extend({ tags: z.array(z.string().min(1).max(64)).max(32).optional() });
 const inboxSchema = z.strictObject({ items: z.array(taggedLead).max(50), cursor: idSchema.nullable() });
 
@@ -21,9 +25,10 @@ async function readInbox(required: LeadsProps & { signal: AbortSignal; filters: 
   const { campaign, createdAt, leadId, tag } = required.filters;
   const result = await required.api.tool?.({ call: { name: 'om_leads_list', operationId: required.runtime.ids.next({}),
     input: { query: { page: { limit: 50 }, ...(campaign ? { campaign } : {}), ...(createdAt ? { createdAt } : {}), ...(leadId ? { leadId } : {}), ...(tag ? { tag } : {}) } } }, signal: required.signal });
-  if (!result?.ok || result.value.status !== 'completed') return null;
+  if (result?.ok === false) return result;
+  if (!result || result.value.status !== 'completed') return inboxUnavailable();
   const parsed = inboxSchema.safeParse(result.value.output);
-  return parsed.success ? parsed.data.items : null;
+  return parsed.success ? { ok: true as const, value: parsed.data.items } : inboxUnavailable();
 }
 
 /** Inbox state and owner changes, with one active action and cancellation on unmount.
@@ -36,6 +41,7 @@ export function useLeads(required: LeadsProps) {
   const [items, setItems] = useState<z.infer<typeof taggedLead>[]>([]);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
+  const [readFailed, setReadFailed] = useState(false);
   const active = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = runtime.abort();
@@ -47,13 +53,18 @@ export function useLeads(required: LeadsProps) {
 
   /** Read failure stays visible; a cancelled or obsolete mount never updates state. */
   async function load(input: { signal: AbortSignal }) {
+    setReadFailed(false);
     try {
       const leads = await readInbox({ api, runtime, filters, ...input });
       if (input.signal.aborted) return false;
-      if (leads === null) { setError(unread); return false; }
-      setItems(leads);
+      if (!leads.ok) {
+        setReadFailed(true);
+        setError(leads.error.message === unread ? unread : `${leads.error.message} (${leads.error.code})`);
+        return false;
+      }
+      setItems(leads.value);
       return true;
-    } catch { if (!input.signal.aborted) setError(unread); return false; }
+    } catch { if (!input.signal.aborted) { setReadFailed(true); setError(unread); } return false; }
     finally { if (!input.signal.aborted) setBusy(false); }
   }
 
@@ -80,10 +91,10 @@ export function useLeads(required: LeadsProps) {
     if (result && result.error.code === 'conflict') {
       setBusy(true);
       const refreshed = await load({ signal: controller.signal });
-      if (refreshed) setError('This lead changed. The inbox has been refreshed.');
+      if (refreshed) setError(`${result.error.message} (${result.error.code}) ${t('The inbox has been refreshed.')}`);
       return;
     }
-    setError('Could not change the lead stage. Refresh before trying again.');
+    setError(result ? `${result.error.message} (${result.error.code})` : 'Could not change the lead stage. Refresh before trying again.');
   }
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -97,7 +108,7 @@ export function useLeads(required: LeadsProps) {
     const result = await api.tool?.({ call: { name: 'om_leads_add', operationId: runtime.ids.next({}), input: parsed.data },
       signal: controller.signal }).catch(() => null);
     if (controller.signal.aborted) return;
-    if (!result?.ok || result.value.status !== 'completed') { setError(failure); setBusy(false); return; }
+    if (!result?.ok || result.value.status !== 'completed') { setError(result?.ok === false ? `${result.error.message} (${result.error.code})` : failure); setBusy(false); return; }
     form.reset();
     await load({ signal: controller.signal });
   }
@@ -109,6 +120,6 @@ export function useLeads(required: LeadsProps) {
   }
   const rows = items.map(lead => ({ lead, tagLinks: (lead.tags ?? []).map(tag => ({ tag, href: tagLink({ tag }) })), disabled: busy,
     onChange: ({ value }: { value: string }) => { void change({ lead, to: value }); } }));
-  return { rows, add, busy, filterTag, tag: filters.tag, scoped: !!(filters.leadId || filters.tag || filters.campaign), error: error && t(error), retry: error === unread ? retry : undefined };
+  return { rows, add, busy, filterTag, tag: filters.tag, scoped: !!(filters.leadId || filters.tag || filters.campaign), error: error && t(error), retry: readFailed ? retry : undefined };
 }
 export type LeadRowProps = ReturnType<typeof useLeads>['rows'][number];
