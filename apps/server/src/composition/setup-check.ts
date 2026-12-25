@@ -32,7 +32,7 @@ async function listTargets({ repo, plugins, context, signal }: Dependencies & { 
 
 /** Discover bound setup targets locally. Invoke only the selected account's read capability. */
 export function setupCheckTool(required: Dependencies) {
-    return { ...serviceDefinition({ name: 'om_campaign_setup_check', policy: 'read', schema: inputSchema,
+    return { ...serviceDefinition({ name: 'om_campaign_setup_check', policy: 'read', preservePrincipal: true, schema: inputSchema,
         outputSchema: z.union([setupCheckTargetsSchema, setupCheckOutputSchema]),
         capability: `Check whether a linked ad account is ready to launch.
 Use when: The user wants to see incomplete ad account setup steps and how to fix them.
