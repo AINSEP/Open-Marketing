@@ -6,7 +6,7 @@ export function pageTabHandle({ page, kind, id }: { page: string; kind: 'tab' | 
 
 // Update this allowlist when adding a Studio tab.
 const tabsByPage = {
-  creative: ['brand-profile', 'generations'], 'media-library': ['library', 'trash'],
+  creative: ['brand-profile', 'generations', 'saved-text'], 'media-library': ['library', 'trash'],
   measure: ['results', 'campaign-results', 'tracking-setup'], observability: ['pages', 'requests', 'database', 'jobs', 'assistant-runs'], settings: ['local-access', 'chart-renderer', 'budget-alerts', 'allowance', 'language', 'privacy', 'developer'],
   '/inbox': ['comments', 'messages'],
   activity: ['leads', 'alerts', 'activity'], '/addons/plugins': ['installed', 'add'],

@@ -259,7 +259,7 @@ const pluginPageLimits: RequestLimits = { timeoutMs: 60_000, maxBytes: defaultLi
  * @complexity O(1) construction; each snapshot/answer has one bounded request, no retries.
  */
 /** Read-only tools: an interrupted call is a timed-out read, never an unknown write. */
-const readOnlyTools = new Set(['om_measure_results', 'om_results_overview', 'om_privacy_status', 'om_chart_providers_list', 'om_reports_list', 'om_reports_get', 'om_reports_export_csv',
+const readOnlyTools = new Set(['om_measure_results', 'om_results_overview', 'om_privacy_status', 'om_copy_list', 'om_chart_providers_list', 'om_reports_list', 'om_reports_get', 'om_reports_export_csv',
     'om_contacts_list', 'om_audience_segments_list', 'om_audience_segment_members', 'om_ad_choices']);
 
 export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
