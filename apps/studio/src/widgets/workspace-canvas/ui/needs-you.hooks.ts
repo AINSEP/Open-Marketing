@@ -54,8 +54,8 @@ export function useNeedsYou(host: NeedsYouProps) {
     setBusy(true);
     setStatus('');
     const [cards, reconnects] = await Promise.all([
-      input.mode === 'connections' ? undefined : listApprovals({ ...host, ...input }).catch(() => null),
-      input.mode === 'approvals' ? undefined : listReconnects({ ...host, ...input }).catch(() => null),
+      input.mode === 'connections' ? undefined : listApprovals({ ...host, ...input }).catch(() => { /* Report a partial load failure and retain any prior page. */ return null; }),
+      input.mode === 'approvals' ? undefined : listReconnects({ ...host, ...input }).catch(() => { /* Report a partial load failure and retain any prior page. */ return null; }),
     ]);
     if (input.signal.aborted) return;
     locking.current = false;
@@ -72,7 +72,7 @@ export function useNeedsYou(host: NeedsYouProps) {
     locking.current = true;
     setBusy(true);
     setStatus('');
-    const result = await api.approvalCard({ cardId, signal }).catch(() => undefined);
+    const result = await api.approvalCard({ cardId, signal }).catch(() => { /* Show the same retryable status as an unavailable card. */ return undefined; });
     if (signal.aborted) return;
     locking.current = false;
     setBusy(false);

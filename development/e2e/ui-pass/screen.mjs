@@ -39,7 +39,7 @@ async function setDock({ page, open }) {
 /** A detached frame has nothing left to wait for.
  * @param {{ frame: import('playwright-core').Frame }} required */
 async function stillLoading({ frame }) {
-  const count = ({ locator }) => locator.filter({ visible: true }).count().catch(() => 0);
+  const count = ({ locator }) => locator.filter({ visible: true }).count().catch(() => { /* A detached frame has stopped contributing loading indicators. */ return 0; });
   return await count({ locator: frame.locator(spinners) }) + await count({ locator: frame.getByText(busy) }) > 0;
 }
 

@@ -47,7 +47,7 @@ export function useCostPerLead({ row, api, runtime }: Reads & { row: StudioRow }
     if (!wanted || !api.tool) return;
     const request = runtime.abort();
     void readCostPerLead({ row, api, runtime, signal: request.signal })
-      .then(value => { if (!request.signal.aborted) setCost(value); }).catch(() => undefined);
+      .then(value => { if (!request.signal.aborted) setCost(value); }).catch(() => { /* Keep the metric unavailable when its optional read fails. */ return undefined; });
     return () => request.abort();
   }, [api, runtime, row, wanted]);
   return cost;
@@ -66,7 +66,8 @@ export function useBrandOffers({ api, runtime, wanted }: Reads & { wanted: boole
     if (!wanted || !api.tool) return;
     const request = runtime.abort();
     void readBrandRevision({ api, runtime, name: 'om_brand_confirmed', signal: request.signal })
-      .then(revision => { if (!request.signal.aborted) setOffers(revision?.kit.offers.map(offer => offer.name) ?? []); }).catch(() => undefined);
+      .then(revision => { if (!request.signal.aborted) setOffers(revision?.kit.offers.map(offer => offer.name) ?? []); })
+      .catch(() => { /* A failed catalog refresh leaves the saved offer usable. */ return undefined; });
     return () => request.abort();
   }, [api, runtime, wanted]);
   return offers;

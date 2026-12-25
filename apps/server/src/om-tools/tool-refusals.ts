@@ -19,6 +19,7 @@ function keptName({ name }: { name: string }): string {
 
 function record({ context, label, code, trace }: { context: CallContext; label: string; code: AppError['code']; trace: WorkTrace }): void {
     const run = async () => localFailure({ code, message: 'Tool request refused' });
+    // The caller already gets the refusal, even when the optional trace cannot be recorded.
     void trace({ context, name: 'server.tool.call', run }, { label }).catch(() => undefined);
 }
 

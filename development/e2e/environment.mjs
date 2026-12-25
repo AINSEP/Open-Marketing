@@ -79,7 +79,7 @@ export function ownedChild({ executable, args, cwd, env, stdout = 'ignore', log 
 
 /** The last lines a child wrote to its scratch log, for failure messages. */
 export async function logTail({ path, lines = 12 }) {
-  const text = await readFile(path, 'utf8').catch(() => '');
+  const text = await readFile(path, 'utf8').catch(() => { /* The child can fail before opening its log. The caller still reports the failure. */ return ''; });
   return text.trim().split('\n').slice(-lines).join('\n');
 }
 

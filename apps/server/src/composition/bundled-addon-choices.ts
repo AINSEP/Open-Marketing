@@ -37,7 +37,7 @@ export async function legacyDisabledAddons({ context, pluginIds, readChoices }: 
     if (!pluginIds.length) return new Set();
     if (!readChoices) return undefined;
     const choices = choiceDigests({ pluginIds });
-    const history = await readChoices({ context, digests: [...choices.keys()] }).catch(() => undefined);
+    const history = await readChoices({ context, digests: [...choices.keys()] }).catch(() => { /* Unavailable history stays distinct from a history with no disables. */ return undefined; });
     if (!history) return undefined;
     const disabled = new Set<string>();
     for (const digest of history) {
