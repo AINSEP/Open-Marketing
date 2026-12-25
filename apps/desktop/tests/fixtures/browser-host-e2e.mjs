@@ -1,7 +1,7 @@
 // Test-only Electron main: the desktop's real browser host (built apps/desktop/dist/browser-host.js) over newline-delimited
 // JSON on stdin/stdout instead of the server child's IPC channel. Started by driver.test.ts; never shipped.
 import { app, BrowserWindow, session } from "electron";
-import { mkdir } from "node:fs/promises";
+import { mkdirSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 import { createBrowserHost } from "../../dist/browser-host.js";
@@ -22,7 +22,7 @@ function startHost() {
       ...options, webPreferences: { ...options.webPreferences, backgroundThrottling: false },
     }),
     fromWebContents: ({ contents }) => BrowserWindow.fromWebContents(contents),
-    makeDirectory: async ({ path }) => { await mkdir(path, { recursive: true }); },
+    makeDirectory: ({ path }) => { mkdirSync(path, { recursive: true }); },
     chromeVersion: process.versions.chrome,
     downloadsDir: process.env.OM_E2E_DOWNLOADS,
     channel: {

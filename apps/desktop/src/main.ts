@@ -2,7 +2,6 @@
 import { app, BrowserWindow, dialog, Menu, screen, session, shell } from "electron";
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { performance } from "node:perf_hooks";
 import { join } from "node:path";
@@ -299,7 +298,7 @@ async function start(): Promise<void> {
   createSession: required => session.fromPartition(required.partition),
   createWindow: required => new BrowserWindow(required),
   fromWebContents: required => BrowserWindow.fromWebContents(required.contents),
-  makeDirectory: async required => { await mkdir(required.path, { recursive: true, mode: 0o700 }); },
+  makeDirectory: ({ path }) => { mkdirSync(path, { recursive: true, mode: 0o700 }); },
   chromeVersion: process.versions.chrome,
  } });
  if (!composed.ok) { showError({ message: composed.error.message }); return; }

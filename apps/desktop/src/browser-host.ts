@@ -12,7 +12,7 @@ export interface BrowserHostEffects {
  createSession(required: { partition: string }): Session;
  createWindow(required: BrowserWindowConstructorOptions): BrowserWindow;
  fromWebContents(required: { contents: WebContents }): BrowserWindow | null;
- makeDirectory(required: { path: string }): Promise<void>;
+ makeDirectory(required: { path: string }): void;
  chromeVersion: string;
 }
 
@@ -78,7 +78,13 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
   created.setPermissionCheckHandler((_contents, permission) => allowedPermissions.has(permission));
   created.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !URL.canParse(details.url) || !requestProtocols.has(new URL(details.url).protocol) }));
   created.on("will-download", (event, item, contents) => {
-   void required.makeDirectory({ path: required.downloadsDir }).then(() => onDownload(item, contents), () => item.cancel());
+   // Electron only accepts a save path during this event.
+   try {
+    required.makeDirectory({ path: required.downloadsDir });
+    onDownload(item, contents);
+   } catch {
+    item.cancel();
+   }
   });
   session = created;
   return created;
