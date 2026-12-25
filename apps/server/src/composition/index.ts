@@ -166,6 +166,7 @@ export interface ServerBootIo extends HttpEffects {
     /** Times outbound requests once the trace store is open. */
     readonly outbound?: OutboundTiming;
     readonly fs: LocalFilesystem;
+    readonly budgetNotificationFetch?: typeof fetch;
     readonly importFiles?: GuardedReaderFilesystem;
     readonly memoryFiles?: NoteStoreFilesystemPort;
     readonly projectRoot: string;
@@ -648,7 +649,7 @@ export async function bootServer(required: {
         const alerts = bindAlerts(alertDependencies);
         services.alerts = alerts;
         const budgetPause = bindBudgetPause({ ...alertDependencies, integrations, campaigns: services.campaigns, deployedCampaign: halt.stopTargets,
-            pause: pluginBackends?.pauseCampaign });
+            pause: pluginBackends?.pauseCampaign, notificationFetch: required.io.budgetNotificationFetch });
         services.budgetAlerts = budgetPause;
         const organicSchedules = bindOrganicSchedules({ ...required, unit: database.unit, owner: context,
             definitions: input => pluginBackends?.definitions(input) ?? Promise.resolve({ ok: true as const, value: [] }),

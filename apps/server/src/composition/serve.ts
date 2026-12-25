@@ -70,16 +70,22 @@ export function createNodeBootIo(required: { projectRoot: string; studioRoot: st
     const require = createRequire(import.meta.url);
     const outbound = optional.outbound ?? createOutboundTiming();
     const timedFetch = outbound.wrap({ fetch });
-    const connectorClient = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
+    const guardedPublicClient = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
         allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 0,
         connectTimeoutMs: 15000, maxResponseBytes: 4 * 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024,
     } });
     const connectorExchange = createNodeFederationEffects({ stdio: input => new StdioClientTransport(input), fetch: outbound.wrap({ fetch: (input, init) =>
-        guardedFetch({ client: connectorClient, url: String(input), timeoutMs: 15000 }, {
+        guardedFetch({ client: guardedPublicClient, url: String(input), timeoutMs: 15000 }, {
             method: connectorHttpMethod.parse(init?.method), headers: init?.headers,
             body: typeof init?.body === 'string' ? init.body : undefined, signal: init?.signal ?? undefined, redirect: 'error',
         }) }) }).exchange;
-    return { ...required, outbound, connectorFederationExchange: connectorExchange, fs, memoryFiles: fs, importFiles: createNodeGuardedReaderFilesystem({}), ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
+    // Keep the credential-bearing destination out of the general fetch tracer.
+    const budgetNotificationFetch: typeof fetch = (input, init) =>
+        guardedFetch({ client: guardedPublicClient, url: String(input), timeoutMs: 10000 }, {
+            method: 'POST', headers: init?.headers, body: typeof init?.body === 'string' ? init.body : undefined,
+            signal: init?.signal ?? undefined, redirect: 'error',
+        });
+    return { ...required, outbound, budgetNotificationFetch, connectorFederationExchange: connectorExchange, fs, memoryFiles: fs, importFiles: createNodeGuardedReaderFilesystem({}), ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
         addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}, { timed: outbound.wrapClient }),

@@ -30,7 +30,7 @@ export function useBudgetAlertSettings(host: SettingsHost) {
     setBusy(false);
     if (result.ok) { setSettings(result.value); setLink(''); return; }
     setError(result.error.code === 'invalid_input' && 'notificationLink' in input
-      ? 'That link does not work here. Use a Slack or Discord webhook link.' : 'Could not save that change. Try again.');
+      ? 'That link does not work here. Use a public HTTPS webhook link.' : 'Could not save that change. Try again.');
   }
 
   return { settings, link, busy, error, loadFailed,

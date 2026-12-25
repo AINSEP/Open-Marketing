@@ -188,12 +188,17 @@ it('refuses links the sender does not support and never returns a saved link', a
         async hostSecret(): Promise<Outcome<string | null>> { return { ok: true, value: saved }; },
         async setHostSecret({ value }: { value: string | null }): Promise<Outcome<void>> { saved = value; return { ok: true, value: undefined }; },
     } } as unknown as BudgetPauseDependencies);
-    const refused = await budget.setLink({ context, notificationLink: 'https://example.test/hook/secret-token' });
+    const refused = await budget.setLink({ context, notificationLink: 'http://example.com/hook/secret-token' });
     expect(refused).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     expect(JSON.stringify(refused)).not.toContain('secret-token');
     expect(saved).toBeNull();
     const accepted = await budget.setLink({ context, notificationLink: 'https://hooks.slack.com/services/T000/B000/fixture' });
     expect(accepted).toEqual({ ok: true, value: { pauseOnAlert: true, linkConfigured: true } });
+    expect(await budget.setLink({ context, notificationLink: 'https://127.0.0.1/hook' }))
+        .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    expect(await budget.setLink({ context, notificationLink: 'https://example.com/hook?token=fixture' }))
+        .toEqual({ ok: true, value: { pauseOnAlert: true, linkConfigured: true } });
+    expect(saved).toBe('https://example.com/hook?token=fixture');
     expect(await budget.setLink({ context, notificationLink: null })).toEqual({ ok: true, value: { pauseOnAlert: true, linkConfigured: false } });
     f.native.close();
 });
