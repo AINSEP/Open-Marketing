@@ -235,8 +235,9 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   return { ok: true, value: cliInventorySchema.parse({ runtimes, launches }) };
  }
  async function inventory(input: { refresh?: boolean; providerEnv?: ProviderSelection; preferredRuntimeId?: string }): Promise<Outcome<CliInventory>> {
-  // The server sends names only when it read the saved settings, so the same call says which agent is selected.
-  if (input.providerEnv) { lastSelection = normalizedSelection({ selection: input.providerEnv }); preferredRuntimeId = input.preferredRuntimeId; selectionSeq++; }
+  // A settings snapshot also clears an absent preference. A preference alone keeps the provider names.
+  if (input.providerEnv) { lastSelection = normalizedSelection({ selection: input.providerEnv }); selectionSeq++; }
+  if (input.providerEnv || input.preferredRuntimeId) preferredRuntimeId = input.preferredRuntimeId;
   const seq = selectionSeq;
   const prepared = await prepare({ selection: lastSelection, deps: required });
   // A newer selection arrived while values were resolving: this result is stale and must not reach discovery.

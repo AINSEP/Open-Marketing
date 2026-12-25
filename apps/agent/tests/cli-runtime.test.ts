@@ -472,6 +472,16 @@ it('honors Rescan requested during a passive cold discovery', async () => {
  } finally { first.resolve([]); forced.resolve([f.detection]); await f.close(); }
 });
 
+it('honors a runtime preference without requiring provider names', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ const detect = vi.fn<typeof f.native.detectAgents>(async () => [f.detection]);
+ f.native.detectAgents = detect;
+ try {
+  await f.cli.inventory({ preferredRuntimeId: 'codex' });
+  expect(detect).toHaveBeenCalledWith({ agentIds: ['codex'] }, { force: undefined, preferredAgentIds: ['codex'] });
+ } finally { await f.close(); }
+});
+
 it('dispatches the selected probe first without reordering the inventory', async () => {
  const f = await cliFixture({ adapter: 'structural', agentIds: ['codex', 'claude'] });
  const detect = vi.fn<typeof f.native.detectAgents>(async query => [{ ...f.detection, id: query?.agentIds?.[0] ?? 'codex' }]);
