@@ -420,6 +420,10 @@ it('reports only an allowlisted underlying error class', async () => {
     try {
         await expect(withTransaction({ pool: fixture.pool as PgPool, work: tx => tx.query({ text: 'SELECT * FROM nonexistent_secret_table' }) }, { observer: event => events.push(event) })).rejects.toMatchObject({ code: 'transaction_failed' });
         expect(events).toContainEqual({ operation: 'query', status: 'failed', errorClass: 'SqliteError.SQLITE_ERROR' });
+        await expect(withTransaction({ pool: fixture.pool, work: tx => tx.query({ text: 'SELECT $1', values: [{}] }) },
+            { observer: event => events.push(event) })).rejects.toMatchObject({ cause: { code: 'invalid_parameter' } });
+        expect(events).toContainEqual({ operation: 'query', status: 'failed', errorClass: 'PgFoundationError.invalid_parameter' });
+        expect(events).toContainEqual({ operation: 'transaction', status: 'failed', errorClass: 'PgFoundationError.invalid_parameter' });
         expect(JSON.stringify(events)).not.toContain('nonexistent_secret_table');
     } finally { fixture.close(); }
 });
