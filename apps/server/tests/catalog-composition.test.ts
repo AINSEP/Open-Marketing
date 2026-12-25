@@ -108,7 +108,7 @@ function presentationBytes(): Buffer {
 }
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
 const imageUrl = 'https://fixture.invalid/generated.png';
-async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxImageRenderer; publisher?: OmToolDefinition } = {}) {
+async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxImageRenderer; publisher?: OmToolDefinition; localImportPrompt?: (input: { stateRoot: string }) => string } = {}) {
     const native = new Database(':memory:'); native.pragma('foreign_keys = ON');
     for (const entry of migrationManifest) native.exec(readFileSync(new URL('../../../' + entry.path, import.meta.url), 'utf8'));
     const clock: ClockPort = { now: () => 1792000000123 }; const ids: IdPort = { next: () => randomUUID() }; const observer = { observe() {} };
@@ -146,7 +146,7 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
     const creative = bindSandboxCreative({ unit: database.unit, media, safetyRepo: safety, confirmations, clock, ids, observer, audit, render: required.render });
     const ownerLanguage = bindOwnerLanguage({ db: campaignDb });
     const manual = bindManualLeads({ language: ownerLanguage, unit: database.unit, reads: database.reads, clock, ids, observer, digestKey: new Uint8Array([1, 2, 3]), tokens: visits.tokens, subjectLane });
-    const readLocalImport = bindLocalImport({ stateRoot, filesystem: createNodeGuardedReaderFilesystem({}), async runScope() { return { conversationId: 'fixture-conversation', prompt: '' }; } });
+    const readLocalImport = bindLocalImport({ stateRoot, filesystem: createNodeGuardedReaderFilesystem({}), async runScope() { return { conversationId: 'fixture-conversation', prompt: required.localImportPrompt?.({ stateRoot }) ?? '' }; } });
     const leadEntry = { ...manual, ...bindLeadImport({ manual, readLocalImport, read: media.readAttachment, canRead: async ({ context }) => context.principal.kind === 'owner' }) };
     const organicSchedules = bindOrganicSchedules({ unit: database.unit, clock, ids, observer, owner,
         definitions: async () => ({ ok: true, value: required.publisher ? [required.publisher] : [] }),
@@ -1298,6 +1298,27 @@ it('imports an owner-named CSV path and a generated image into the Media library
             } } });
         expect(await f.tools.dispatch({ context: f.owner, call: { name: 'om_media_list', operationId: 'path-list', input: {} } }))
             .toMatchObject({ ok: true, value: { status: 'completed', output: { items: [expect.any(Object)] } } });
+    } finally { await f.close(); }
+});
+
+it('imports a video named by the user and returns the Media entry it created', async () => {
+    const f = await fixture({ localImportPrompt: ({ stateRoot }) => 'Save "' + join(stateRoot, 'chosen.mp4') + '" to Media' });
+    try {
+        const path = join(f.stateRoot, 'chosen.mp4');
+        const unrelated = join(f.stateRoot, 'unrelated.mp4');
+        const bytes = Buffer.from('000000186674797069736f6d0000000069736f6d6d703432', 'hex');
+        await writeFile(path, bytes);
+        await writeFile(unrelated, bytes);
+        const invoke = ({ source, operationId }: { source: string; operationId: string }) =>
+            f.tools.dispatch({ context: f.agent, call: { name: 'media_import_file', operationId, input: { path: source } } });
+        const denied = await invoke({ source: unrelated, operationId: 'unrelated-video' });
+        expect(denied).toMatchObject({ ok: false });
+        const receipt = value({ result: await invoke({ source: path, operationId: 'chosen-video' }) });
+        expect(receipt).toMatchObject({ status: 'completed', output: { assetId: expect.any(String) } });
+        const output = z.object({ output: z.object({ assetId: z.string(), displayUrl: z.string() }) }).parse(receipt).output;
+        expect(output.displayUrl).toBe('/api/media/' + output.assetId + '/content');
+        const listing = await f.tools.dispatch({ context: f.owner, call: { name: 'om_media_list', operationId: 'video-list', input: {} } });
+        expect(listing).toMatchObject({ ok: true, value: { status: 'completed', output: { items: [{ record: { id: output.assetId, kind: 'video' } }] } } });
     } finally { await f.close(); }
 });
 

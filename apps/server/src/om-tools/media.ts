@@ -4,6 +4,7 @@ import { DOCUMENT_CONTENT_TYPES, sniffContentType } from '@jini-ai/cms/media';
 import type { ChatMedia } from '../composition/catalog.js';
 import { localImportPath, type ReadLocalImport } from '../composition/local-import.js';
 import { mediaItem } from '../inbound/media.js';
+import type { createJiniLibraryFiles } from '@open-marketing/media-library';
 import { assetImportRequestSchema, mediaFolderNameSchema, placementCropRequestSchema, provenanceLinkSchema, type Asset, type AssetPage, type MediaLibrary } from '@open-marketing/media-library';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { serviceDefinition, workspaceItemReview } from './service-definition.js';
@@ -12,7 +13,8 @@ import { serviceDefinition, workspaceItemReview } from './service-definition.js'
  * callable media stubs. Provenance success is a JSON receipt instead of Outcome<void>.
  * @complexity O(1) calls; inputs and dispatcher outputs are bounded to 64 KiB.
  */
-export type LocalMediaLibrary = MediaLibrary & Partial<Pick<ChatMedia, 'uploadAttachment'>>;
+export type LocalMediaLibrary = MediaLibrary & Partial<Pick<ChatMedia, 'uploadAttachment'>
+    & Pick<ReturnType<typeof createJiniLibraryFiles>, 'uploadLibraryFile'>>;
 
 type LoadedLocalFile = { bytes: Uint8Array; name: string };
 const documentExtensions = new Set([...Object.keys(DOCUMENT_CONTENT_TYPES), 'markdown', 'tsv']);
@@ -21,16 +23,19 @@ function storeLocalFile({ media, context, file }: { media: LocalMediaLibrary; co
     const contentType = sniffContentType({ bytes: file.bytes });
     const input = { context, bytes: file.bytes, filename: file.name, contentTypes: [contentType] };
     if (contentType.startsWith('image/')) return media.uploadImage(input, options);
+    if (media.uploadLibraryFile && contentType.startsWith('video/')) {
+        return media.uploadLibraryFile({ context, bytes: file.bytes, filename: file.name }, options);
+    }
     const extension = file.name.toLowerCase().split('.').pop();
     if (media.uploadAttachment && extension && documentExtensions.has(extension)) {
         return media.uploadAttachment({ ...input, kind: 'document' }, options);
     }
-    return Promise.resolve({ ok: false, error: { code: 'invalid_input', message: 'Save a supported image or document, such as PNG, PDF or Markdown, then try again.', retryable: false } });
+    return Promise.resolve({ ok: false, error: { code: 'invalid_input', message: 'Save a supported image, video or document, then try again.', retryable: false } });
 }
 
 function localMediaDefinitions({ media, read }: { media: LocalMediaLibrary; read?: ReadLocalImport }): OmToolDefinition[] {
     if (!read) return [];
-    return [serviceDefinition({ name: 'media_import_file', capability: `Save a local image or document to Media for use in chat.
+    return [serviceDefinition({ name: 'media_import_file', capability: `Save a local image, video or document to Media for use in chat.
 Use when: You generated a file in this conversation’s working directory or the person named a local file to save. Save it to Media before making a link or preview.
 Don't use when: The source is a web URL — use media_import_from_url.
 Arguments: Give the file path in this conversation’s working directory, or the exact path the person gave you. Export pages as PDF or Markdown before importing.
