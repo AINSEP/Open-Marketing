@@ -6,16 +6,18 @@ import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { useSaveReply } from './save-reply.hooks.js';
 
 type Host = { api: StudioApiPort; runtime: StudioRuntime };
-export function renderSaveReply({ api, runtime }: Host) {
+export function renderSaveReply(required: Host) {
   // Jini supplies the message directly when it renders the footer.
-  return (message: ChatMessage) => {
-    if (message.role !== 'assistant' || !api.tool) return null;
-    const text = message.content;
-    const title = text.trim().split('\n', 1)[0].slice(0, 200);
-    const parsed = savedTextInput.safeParse({ id: 'chat-reply:' + message.id, title, text });
-    if (!parsed.success) return null;
-    return <SaveReply key={parsed.data.id} input={parsed.data} api={api} runtime={runtime} />;
-  };
+  return renderMessageAction.bind(null, required);
+}
+
+function renderMessageAction({ api, runtime }: Host, message: ChatMessage) {
+  if (message.role !== 'assistant' || !api.tool) return null;
+  const text = message.content;
+  const title = text.trim().split('\n', 1)[0].slice(0, 200);
+  const parsed = savedTextInput.safeParse({ id: 'chat-reply:' + message.id, title, text });
+  if (!parsed.success) return null;
+  return <SaveReply key={parsed.data.id} input={parsed.data} api={api} runtime={runtime} />;
 }
 
 function SaveReply({ input, api, runtime }: Host & { input: ReturnType<typeof savedTextInput.parse> }) {

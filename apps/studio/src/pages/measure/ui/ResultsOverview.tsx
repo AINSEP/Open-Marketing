@@ -38,7 +38,7 @@ function OverviewDetails({ overview }: { overview: Loaded }) {
   </div>;
 }
 
-function renderNotice(notice: string) { return <p key={notice}>{notice}</p>; }
+const renderNotice = ((notice: string) => <p key={notice}>{notice}</p>) satisfies Parameters<string[]['map']>[0];
 function renderChannel(row: Loaded['rows'][number]) { return <li key={row.channel}>{row.channel}: {row.visitors}</li>; }
 function renderProvider(provider: ResultsProvider) {
   return <ProviderSection key={JSON.stringify([provider.kind, provider.name, provider.connectionId, provider.accountId])} provider={provider} />;

@@ -62,8 +62,9 @@ function fitSummaries({ summaries }: { summaries: readonly ResultsProvider[] }):
     return items;
 }
 
-export function bindResultsProviders({ plugins, accounts }: { plugins: Plugins; accounts: AccountBindingListPort }) {
+export function bindResultsProviders({ plugins, accounts }: { plugins?: Plugins; accounts: AccountBindingListPort }) {
     return async ({ context, window, signal }: Read) => {
+        if (!plugins) return { items: [], limited: false };
         const definitions = await plugins.definitions({ context });
         if (!definitions.ok) return { items: [], limited: true };
         const labels = groupLabels({ tools: definitions.value });
