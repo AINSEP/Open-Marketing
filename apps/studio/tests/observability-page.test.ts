@@ -78,13 +78,19 @@ it('keeps both notes reachable when a view has no rows', async () => {
   expect(tip({ view: panel({ name: 'Pages' }), label: slowQueries })).toBeNull();
 });
 
-it('opens a trace from an entry in the Slowest list', async () => {
+it('opens and closes the same trace from the Slowest list', async () => {
   open({ ...summary(), groups: [group({ name: 'page.open', label: 'first-page' })] });
   fireEvent.click(await screen.findByRole('button', { name: 'first-page' }));
   const entry = screen.getByRole('button', { name: /0\.9 s/ });
   expect(entry.textContent).toContain('Failed');
-  expect(entry.getAttribute('aria-pressed')).toBe('false');
+  const initiallyExpanded = entry.getAttribute('aria-expanded');
   fireEvent.click(entry);
-  expect(entry.getAttribute('aria-pressed')).toBe('true');
   expect(await screen.findByRole('heading', { name: 'Steps' })).toBeTruthy();
+  const expanded = entry.getAttribute('aria-expanded');
+  fireEvent.click(entry);
+  expect(screen.queryByRole('heading', { name: 'Steps' })).toBeNull();
+  expect(initiallyExpanded).toBe('false');
+  expect(expanded).toBe('true');
+  expect(entry.getAttribute('aria-expanded')).toBe('false');
+  expect(entry.hasAttribute('aria-pressed')).toBe(false);
 });

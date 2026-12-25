@@ -46,7 +46,7 @@ export function useObservability(host: ObservabilityHost) {
     chooseWindow: ({ value }: { value: string }) => setWindow(value as ObservabilityWindow),
     chooseSort: (event: MouseEvent<HTMLElement>) => setSort(chosen(event) as SortKey),
     chooseGroup: (event: MouseEvent<HTMLElement>) => { const next = chosen(event); setGroup(current => current === next ? '' : next); setTraceId(''); },
-    chooseTrace: (event: MouseEvent<HTMLElement>) => { setTraceId(chosen(event)); setCopied(false); },
+    chooseTrace: (event: MouseEvent<HTMLElement>) => { const next = chosen(event); setTraceId(current => current === next ? '' : next); setCopied(false); },
     copyTraceId: () => { void globalThis.navigator.clipboard?.writeText(traceId).then(() => setCopied(true), () => setCopied(false)); } };
 }
 export type ObservabilityModel = ReturnType<typeof useObservability>;
