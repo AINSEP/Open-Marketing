@@ -93,8 +93,15 @@ async function readStep(required: { input: Checked; step: Step; references: Pint
   const expected = { ...creationBody(required), id, ad_account_id: input.plan.accountId };
   if (response.value.status !== 200 || !row.success) return failure({ code: "protocol_mismatch" });
   if (!Object.entries(expected).every(([key, value]) => isDeepStrictEqual(row.data[key], value))) return failure({ code: "protocol_mismatch" });
+  if (step === "campaign" && alternateSpendCap({ row: row.data, campaign: input.plan.campaign })) return failure({ code: "protocol_mismatch" });
   return { ok: true, value: expected };
 }
+/** An omitted alternative may be returned as null or zero; a second active cap is drift. */
+function alternateSpendCap({ row, campaign }: { row: Record<string, unknown>; campaign: Checked["plan"]["campaign"] }): boolean {
+  const other = campaign.lifetime_spend_cap === undefined ? row.lifetime_spend_cap : row.daily_spend_cap;
+  return other !== undefined && other !== null && other !== 0;
+}
+
 /** Complete snapshot/closed schema and binding checks before checkpoints/credentials. O(b), <=64KiB. */
 function checkInput(required: { input: Omit<Input, "checkpoint"> }): Outcome<Checked> {
   const input = required.input;

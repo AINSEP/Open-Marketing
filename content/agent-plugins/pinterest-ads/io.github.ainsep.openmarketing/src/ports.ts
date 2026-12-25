@@ -51,6 +51,6 @@ export interface PinterestDependencies {
   readonly observer: ObserverPort;
 }
 /** Sanitized boundary failures never echo provider bodies, tokens or URLs. */
-export function failure(required: { code: AppError["code"] }): Outcome<never> {
-  return { ok: false, error: { code: required.code, message: "Pinterest request " + required.code, retryable: false } };
+export function failure(required: { code: AppError["code"]; message?: string }): Outcome<never> {
+  return { ok: false, error: { code: required.code, message: required.message ?? "Pinterest request " + required.code, retryable: false } };
 }
