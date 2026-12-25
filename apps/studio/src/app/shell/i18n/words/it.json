@@ -1,4 +1,10 @@
 {
+  "Needs you": "Needs you",
+  "Could not load some items that need you.": "Could not load some items that need you.",
+  "Next approvals": "Next approvals",
+  "Next connections": "Next connections",
+  "Close approval": "Close approval",
+  "Open approval": "Open approval",
   "Launch setup": "Launch setup",
   "Showing setup accounts from the first 100 links.": "Showing setup accounts from the first 100 links.",
   "Page ID (optional)": "Page ID (optional)",
