@@ -19,6 +19,7 @@ import { createHubspotFake } from '../../../development/e2e/fake-services/hubspo
 import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/src/index.js';
 import resendProvider from '../../../content/agent-plugins/resend-email/io.github.ainsep.openmarketing/src/index.js';
 import { mailFetch } from '../../../development/e2e/fake-services/messaging.mjs';
+import { publishingFetch } from '../../../development/e2e/fake-services/publishing.mjs';
 import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as whatsAppSource from '../../../content/agent-plugins/whatsapp-business/io.github.ainsep.openmarketing/src/index.js';
 import * as twilioSource from '../../../content/agent-plugins/twilio-sms/io.github.ainsep.openmarketing/src/index.js';
@@ -2407,8 +2408,9 @@ it('discovers a specific Meta ad account from the bound accountId', async () => 
     } finally { await tools.dispose({}); f.close(); }
 });
 
-it('requires an exact owner card for native Instagram publishing with bundled admission', async () => {
-    const f = await fixture({ only: 'meta-ads' });
+it('publishes the reviewed image only after its exact owner approval', async () => {
+    const accountId = '456', containerId = '700', mediaId = '701';
+    const f = await fixture({ only: 'meta-ads', fetch: publishingFetch({ accountId, containerId, mediaId }) });
     const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
     f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
     const binding = bindAgentPluginBackends({ ...f.ports, mode: 'paused_campaigns', async loadModule() { return metaSource; } });
@@ -2417,11 +2419,23 @@ it('requires an exact owner card for native Instagram publishing with bundled ad
     const operationId = 'instagram-post';
     try {
         const call = { name: 'vendor_meta_ads_instagram_publish_post', operationId, input: { operationId, connectionId: 'connection',
-            accountId: '123', arguments: { kind: 'image', igUserId: '456', caption: 'Fixture post', imageUrl: 'https://example.com/image.jpg' } } };
+            accountId: '123', arguments: { kind: 'image', igUserId: accountId, caption: 'Fixture post', imageUrl: 'https://example.com/image.jpg' } } };
         expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
-        expect(await tools.card({ context, operationId })).toMatchObject({ ok: true, value: { allowedChoices: ['allow', 'cancel'] } });
+        const card = value({ result: await tools.card({ context, operationId }) })!;
+        expect(card.allowedChoices).toEqual(['allow', 'cancel']);
         expect(f.accesses).toEqual([]);
         expect(f.calls).toEqual([]);
+        const approver = { kind: 'local_token' as const, ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
+        const response = { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' as const };
+        expect(await tools.answer({ context, approver, response })).toMatchObject({ ok: true });
+        expect(await tools.operation({ context, operationId })).toMatchObject({ ok: true,
+            value: { status: 'completed', output: { status: 'published', mediaId } } });
+        const writes = f.calls.filter(({ options }) => options?.method === 'POST');
+        expect(writes.map(({ url }) => new URL(url).pathname.split('/').slice(-2).join('/')))
+            .toEqual([accountId + '/media', accountId + '/media_publish']);
+        expect(Object.fromEntries(new URLSearchParams(String(writes[0]?.options?.body))))
+            .toMatchObject({ caption: call.input.arguments.caption, image_url: call.input.arguments.imageUrl });
+        expect(new URLSearchParams(String(writes[1]?.options?.body)).get('creation_id')).toBe(containerId);
     } finally { await tools.dispose({}); f.close(); }
 });
 
