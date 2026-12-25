@@ -67,5 +67,5 @@ export function adChoicesResult(required: { rows: readonly ListedRow[]; hasMore:
 }
 
 function rowLabel(row: ListedRow): string {
-  return (row.name || row.id).slice(0, 500);
+  return (row.name?.trim() || row.id).slice(0, 500);
 }
