@@ -1,4 +1,5 @@
-import { messagingFetch } from '../../../development/e2e/fake-services/messaging.mjs';
+import { messagingFetch, templateMessageFetch } from '../../../development/e2e/fake-services/messaging.mjs';
+import * as whatsapp from '../../../content/agent-plugins/whatsapp-business/io.github.ainsep.openmarketing/src/index.js';
 import * as twilio from '../../../content/agent-plugins/twilio-sms/io.github.ainsep.openmarketing/src/index.js';
 import { createEgressLane } from '../src/composition/egress-lane.js';
 /** Written-only regressions: actual SQLite identity, policy, allowances and jobs; fixture plugin I/O. */
@@ -33,9 +34,11 @@ function value<T>(required: { result: Outcome<T> }): T {
 }
 
 /** The fake module exercises authority without vendor codecs; storage/policy are the real adapters. */
-async function fixture(required: { consent?: boolean; mode?: 'production' | 'read_only' | 'paused_campaigns'; amount?: number; outcome?: 'accepted' | 'refused' | 'unknown'; transport?: { module: object; token: string; fetch: typeof fetch; accountId: string } } = {}) {
+async function fixture(required: { consent?: boolean; mode?: 'production' | 'read_only' | 'paused_campaigns'; amount?: number; outcome?: 'accepted' | 'refused' | 'unknown'; transport?: { module: object; token: string; fetch: typeof fetch; accountId: string; template?: { name: string; language: string; bodyParameters: string[] } } } = {}) {
     const { transport } = required;
-    const sendRequest = transport ? { ...request, accountId: transport.accountId } : request;
+    const message: Record<string, string | { name: string; language: string; bodyParameters: string[] }> =
+        transport?.template ? { template: transport.template } : request.message;
+    const sendRequest = { ...request, accountId: transport?.accountId ?? request.accountId, message };
     const native = new Database(':memory:');
     native.pragma('foreign_keys = ON');
     for (const entry of migrationManifest) native.exec(readFileSync(new URL('../../../' + entry.path, import.meta.url), 'utf8'));
@@ -49,7 +52,7 @@ async function fixture(required: { consent?: boolean; mode?: 'production' | 'rea
     const subject = value({ result: await identity.contacts.upsert({ context, identifiers: [{ kind: 'phone', raw: recipient }] }) });
     if (required.consent !== false) value({ result: await identity.policy.appendEvidence({ context, evidence: { kind: 'consent', scope: context.scope,
         id: 'consent', subjectId: subject.subjectId, sourceId: 'fixture', recordedAt: instant,
-        consent: { scope: 'channel', target: 'sms', purpose: request.purpose, status: 'granted', start: 0, end: 253402300799999 } } }) });
+        consent: { scope: 'channel', target: transport?.template ? 'whatsapp' : 'sms', purpose: request.purpose, status: 'granted', start: 0, end: 253402300799999 } } }) });
     const allowances = createSqlPaidSendingAllowances({ db: database.unit, clock, observer, timezone: 'UTC' });
     const reserve = vi.spyOn(allowances, 'reserve'), settle = vi.spyOn(allowances, 'settle');
     let amount = required.amount ?? 2;
@@ -142,6 +145,34 @@ it('sends the exact approved SMS through the installed adapter and paid-send res
         const payload = new URLSearchParams(String(fetch.mock.calls[2]?.[1]?.body));
         expect(payload.get('To')).toBe(recipient);
         expect(payload.get('Body')).toBe(request.message.content);
+        expect(f.reserve).toHaveBeenCalledOnce();
+        expect(f.job()).toMatchObject({ state: 'succeeded' });
+    } finally { await f.close(); }
+});
+
+it('sends the exact approved template through the installed messaging adapter', async () => {
+    const accountId = '902', phoneNumberId = '903', messageId = 'fixture-template-receipt';
+    const template = { name: 'fixture_update', language: 'en_US', bodyParameters: ['Fixture detail'] };
+    const token = JSON.stringify({ accessToken: 'fixture-token', wabaId: accountId, phoneNumberId });
+    const fetch = vi.fn(templateMessageFetch({ accountId, phoneNumberId, messageId, recipient, template }));
+    const module = { ...whatsapp, sendMessage: ((input, options) => whatsapp.sendMessage(input,
+        { ...options, rates: { Fixture: { marketing: '0.01' } } })) satisfies typeof whatsapp.sendMessage };
+    const f = await fixture({ transport: { module, token, fetch, accountId, template } });
+    try {
+        const card = await f.card();
+        expect(card.arguments).toEqual({ tool: 'om_message_send', input: { ...request, accountId, message: { template } } });
+        expect(fetch).not.toHaveBeenCalled();
+        value({ result: await f.tools.answer({ context, approver, response: {
+            cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',
+        } }) });
+        expect(await f.tools.operation({ context, operationId: card.operationId })).toMatchObject({
+            value: { status: 'completed', output: { status: 'accepted', providerMessageId: messageId } },
+        });
+        expect(fetch.mock.calls.map(([, options]) => options?.method)).toEqual(['GET', 'GET', 'POST']);
+        expect(JSON.parse(String(fetch.mock.calls[2]?.[1]?.body))).toMatchObject({ to: recipient.slice(1),
+            template: { name: template.name, language: { code: template.language },
+                components: [{ type: 'body', parameters: [{ type: 'text', text: template.bodyParameters[0] }] }] },
+        });
         expect(f.reserve).toHaveBeenCalledOnce();
         expect(f.job()).toMatchObject({ state: 'succeeded' });
     } finally { await f.close(); }

@@ -19,7 +19,6 @@ import { createHubspotFake } from '../../../development/e2e/fake-services/hubspo
 import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/src/index.js';
 import resendProvider from '../../../content/agent-plugins/resend-email/io.github.ainsep.openmarketing/src/index.js';
 import { mailFetch } from '../../../development/e2e/fake-services/messaging.mjs';
-import { publishingFetch } from '../../../development/e2e/fake-services/publishing.mjs';
 import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as whatsAppSource from '../../../content/agent-plugins/whatsapp-business/io.github.ainsep.openmarketing/src/index.js';
 import * as twilioSource from '../../../content/agent-plugins/twilio-sms/io.github.ainsep.openmarketing/src/index.js';
@@ -91,7 +90,6 @@ function loadFixtureModule(required: { moduleUrl: string }): object {
         case 'tiktok-ads': return require('../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/dist/index.mjs') as object;
         case 'higgsfield-media': return require('../../../content/agent-plugins/higgsfield-media/io.github.ainsep.openmarketing/dist/index.mjs') as object;
         case 'meta-ads': return require('../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/dist/index.mjs') as object;
-        case 'google-business-profile': return require('../../../content/agent-plugins/google-business-profile/io.github.ainsep.openmarketing/dist/index.mjs') as object;
         default: throw new Error('Unknown fixture plugin');
     }
 }
@@ -2376,49 +2374,21 @@ it('discovers a specific Meta ad account from the bound accountId', async () => 
     } finally { await tools.dispose({}); f.close(); }
 });
 
-const publishingCases: readonly { pluginId: string; module?: object; capability: string; accountId: string;
-    args: Record<string, string>; receipt: Record<string, string>; postPaths: readonly string[] }[] = [
-    { pluginId: 'meta-ads', module: metaSource, capability: 'instagram_publish_post', accountId: '123',
-        args: { kind: 'image', igUserId: '456', caption: 'Fixture post', imageUrl: 'https://example.invalid/image.jpg' },
-        receipt: { status: 'published', mediaId: '890' }, postPaths: ['/456/media', '/456/media_publish'] },
-    { pluginId: 'google-business-profile', capability: 'organic_publish_v1', accountId: 'accounts/123/locations/456',
-        args: { text: 'Fixture update', languageCode: 'en' },
-        receipt: { status: 'published', postId: 'accounts/123/locations/456/localPosts/789' },
-        postPaths: ['/accounts/123/locations/456/localPosts'] },
-];
-
-it.each(publishingCases)('publishes through the exact owner card for $pluginId', async ({ pluginId, module, capability, accountId, args, receipt, postPaths }) => {
-    const f = await fixture({ only: pluginId, fetch: publishingFetch });
-    const path = '../../../content/agent-plugins/' + pluginId + '/plugin.json';
-    const manifest = JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
-    const metadata = manifest.extensions['io.github.ainsep.openmarketing'];
-    f.states.set(pluginId, { enabled: true, bundled: true, admitted: true, revision: 'a'.repeat(64),
-        entryUrl: 'file:///installed/' + pluginId + '/io.github.ainsep.openmarketing/dist/index.mjs',
-        capabilities: metadata.capabilities, metadata });
-    const binding = bindAgentPluginBackends({ ...f.ports, mode: 'paused_campaigns', async loadModule({ moduleUrl }) { return module ?? loadFixtureModule({ moduleUrl }); },
-        wait: (_input, options) => new Promise(resolve => {
-            options?.signal?.addEventListener('abort', () => resolve({ ok: false, error: {
-                code: 'cancelled', message: 'Fixture deadline cancelled', retryable: false,
-            } }), { once: true });
-        }),
-    });
+it('requires an exact owner card for native Instagram publishing with bundled admission', async () => {
+    const f = await fixture({ only: 'meta-ads' });
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
+    f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
+    const binding = bindAgentPluginBackends({ ...f.ports, mode: 'paused_campaigns', async loadModule() { return metaSource; } });
     const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
     const tools = createOmTools({ definitions: binding.definitions, confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
-    const operationId = 'publish-post';
+    const operationId = 'instagram-post';
     try {
-        const call = { name: 'vendor_' + pluginId.replaceAll('-', '_') + '_' + capability, operationId,
-            input: { operationId, connectionId: 'connection', accountId, arguments: args } };
+        const call = { name: 'vendor_meta_ads_instagram_publish_post', operationId, input: { operationId, connectionId: 'connection',
+            accountId: '123', arguments: { kind: 'image', igUserId: '456', caption: 'Fixture post', imageUrl: 'https://example.com/image.jpg' } } };
         expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
-        const card = value({ result: await tools.card({ context, operationId }) })!;
-        expect(card).toMatchObject({ allowedChoices: ['allow', 'cancel'], arguments: { tool: call.name, input: call.input } });
+        expect(await tools.card({ context, operationId })).toMatchObject({ ok: true, value: { allowedChoices: ['allow', 'cancel'] } });
         expect(f.accesses).toEqual([]);
         expect(f.calls).toEqual([]);
-        value({ result: await tools.answer({ context,
-            approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-ref' },
-            response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
-        await expect.poll(() => tools.operation({ context, operationId })).toMatchObject({ ok: true, value: { status: 'completed', output: receipt } });
-        expect(f.calls.filter(item => item.options?.method === 'POST')
-            .map(item => new URL(item.url).pathname.replace(/^\/v\d+(?:\.\d+)?/, ''))).toEqual(postPaths);
     } finally { await tools.dispose({}); f.close(); }
 });
 

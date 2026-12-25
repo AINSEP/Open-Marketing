@@ -50,7 +50,7 @@ function mountSheetChart({ chart, registry, siteProvider, translate, numbers }: 
         categoryKey: name, series: [{ key: value, label: value }] };
     try {
         const mounted = mountChart({ element, spec, registry }, { siteProvider });
-        void mounted.ready.catch(() => { /* The chart mount owns its error display; this observer can be discarded. */ });
+        void mounted.ready.catch(() => { /* The chart mount owns its error display, so this observer can be discarded. */ });
         numbers.remove();
         return () => mounted.destroy({});
     } catch {
