@@ -23,10 +23,10 @@ importers:
     devDependencies:
       '@jini-ai/integrations':
         specifier: 0.7.50
-        version: 0.7.50(better-sqlite3@13.0.3)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+        version: 0.7.50(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       '@jini-ai/mcp':
         specifier: 0.7.50
-        version: 0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
+        version: 0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
       '@jini-ai/platform':
         specifier: 0.7.50
         version: 0.7.50(kysely@0.29.9)
@@ -110,16 +110,16 @@ importers:
     dependencies:
       '@jini-ai/agent-runtime':
         specifier: 0.7.50
-        version: 0.7.50(better-sqlite3@13.0.3)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+        version: 0.7.50(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       '@jini-ai/core':
         specifier: 0.7.50
         version: 0.7.50
       '@jini-ai/daemon':
         specifier: 0.7.50
-        version: 0.7.50(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+        version: 0.7.50(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       '@jini-ai/mcp':
         specifier: 0.7.50
-        version: 0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
+        version: 0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
       '@jini-ai/node-adapters':
         specifier: 0.7.50
         version: 0.7.50(kysely@0.29.9)
@@ -171,7 +171,7 @@ importers:
         version: 5.3.1
       '@jini-ai/agent-plugins':
         specifier: 0.7.50
-        version: 0.7.50(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.50)(better-sqlite3@13.0.3)(react@19.3.1)
+        version: 0.7.50(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.50)(better-sqlite3@13.2.0)(react@19.3.1)
       '@jini-ai/agentic':
         specifier: 0.7.50
         version: 0.7.50(@jini-ai/core@0.7.50)(react@19.3.1)
@@ -186,7 +186,7 @@ importers:
         version: 0.7.50(express@5.2.1)(jsdom@27.2.0)(kysely@0.29.9)(pdfjs-dist@6.5.438)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.5(@types/node@24.10.1))
       '@jini-ai/connectors':
         specifier: 0.7.50
-        version: 0.7.50(@jini-ai/mcp@0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7))(react@19.3.1)
+        version: 0.7.50(@jini-ai/mcp@0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7))(react@19.3.1)
       '@jini-ai/cookie-consent':
         specifier: 0.7.50
         version: 0.7.50(kysely@0.29.9)(react@19.3.1)
@@ -195,10 +195,10 @@ importers:
         version: 0.7.50
       '@jini-ai/daemon':
         specifier: 0.7.50
-        version: 0.7.50(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+        version: 0.7.50(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       '@jini-ai/db':
         specifier: 0.7.50
-        version: 0.7.50(better-sqlite3@13.0.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.7.50(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@jini-ai/desktop-host':
         specifier: 0.7.50
         version: 0.7.50(kysely@0.29.9)
@@ -216,10 +216,10 @@ importers:
         version: 0.7.50
       '@jini-ai/integrations':
         specifier: 0.7.50
-        version: 0.7.50(better-sqlite3@13.0.3)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+        version: 0.7.50(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       '@jini-ai/mcp':
         specifier: 0.7.50
-        version: 0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
+        version: 0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
       '@jini-ai/memory':
         specifier: 0.7.50
         version: 0.7.50
@@ -231,7 +231,7 @@ importers:
         version: 0.7.50
       '@jini-ai/office':
         specifier: 0.7.50
-        version: 0.7.50(@fontsource-variable/dm-sans@5.3.1)(@fontsource-variable/space-grotesk@5.3.1)(@jini-ai/protocol@0.7.50)(@pdf-lib/fontkit@1.1.1)(better-sqlite3@13.0.3)(csv-parse@7.0.3)(csv-stringify@6.9.0)(exceljs@4.4.0)(jszip@3.10.2)(kysely@0.29.9)(parse5@8.1.1)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(playwright-core@1.61.1)(pptxgenjs@4.0.1)(tailwindcss@4.3.5)(yauzl@3.4.0)
+        version: 0.7.50(@fontsource-variable/dm-sans@5.3.1)(@fontsource-variable/space-grotesk@5.3.1)(@jini-ai/protocol@0.7.50)(@pdf-lib/fontkit@1.1.1)(better-sqlite3@13.2.0)(csv-parse@7.0.3)(csv-stringify@6.9.0)(exceljs@4.4.0)(jszip@3.10.2)(kysely@0.29.9)(parse5@8.1.1)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(playwright-core@1.61.1)(pptxgenjs@4.0.1)(tailwindcss@4.3.5)(yauzl@3.4.0)
       '@jini-ai/platform':
         specifier: 0.7.50
         version: 0.7.50(kysely@0.29.9)
@@ -243,10 +243,10 @@ importers:
         version: 0.7.50
       '@jini-ai/provider-plugins':
         specifier: 0.7.50
-        version: 0.7.50(@jini-ai/core@0.7.50)(@jini-ai/protocol@0.7.50)(better-sqlite3@13.0.3)
+        version: 0.7.50(@jini-ai/core@0.7.50)(@jini-ai/protocol@0.7.50)(better-sqlite3@13.2.0)
       '@jini-ai/registry':
         specifier: 0.7.50
-        version: 0.7.50(better-sqlite3@13.0.3)
+        version: 0.7.50(better-sqlite3@13.2.0)
       '@jini-ai/sidecar':
         specifier: 0.7.50
         version: 0.7.50(kysely@0.29.9)
@@ -332,8 +332,8 @@ importers:
         specifier: 5.5.2
         version: 5.5.2
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       csv-parse:
         specifier: 7.0.3
         version: 7.0.3
@@ -402,10 +402,10 @@ importers:
         version: 0.7.50(@jini-ai/agentic@0.7.50(@jini-ai/core@0.7.50)(react@19.3.1))(@jini-ai/core@0.7.50)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@jini-ai/agent-plugins':
         specifier: 0.7.50
-        version: 0.7.50(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.50)(better-sqlite3@13.0.3)(react@19.3.1)
+        version: 0.7.50(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.50)(better-sqlite3@13.2.0)(react@19.3.1)
       '@jini-ai/agent-runtime':
         specifier: 0.7.50
-        version: 0.7.50(better-sqlite3@13.0.3)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+        version: 0.7.50(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       '@jini-ai/agentic':
         specifier: 0.7.50
         version: 0.7.50(@jini-ai/core@0.7.50)(react@19.3.1)
@@ -414,7 +414,7 @@ importers:
         version: 0.7.50(4f8ccab4dd30d8e8749349ae3bcaa3fa)
       '@jini-ai/connectors':
         specifier: 0.7.50
-        version: 0.7.50(@jini-ai/mcp@0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7))(react@19.3.1)
+        version: 0.7.50(@jini-ai/mcp@0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7))(react@19.3.1)
       '@jini-ai/core':
         specifier: 0.7.50
         version: 0.7.50
@@ -561,8 +561,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -583,8 +583,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -627,8 +627,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -652,8 +652,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -662,7 +662,7 @@ importers:
     dependencies:
       '@jini-ai/integrations':
         specifier: 0.7.50
-        version: 0.7.50(better-sqlite3@13.0.3)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+        version: 0.7.50(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -677,8 +677,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -708,8 +708,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -718,7 +718,7 @@ importers:
     dependencies:
       '@jini-ai/mcp':
         specifier: 0.7.50
-        version: 0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
+        version: 0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7)
@@ -753,7 +753,7 @@ importers:
     devDependencies:
       '@jini-ai/db':
         specifier: 0.7.50
-        version: 0.7.50(better-sqlite3@13.0.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.7.50(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@open-marketing/om-db':
         specifier: workspace:*
         version: link:../../packages/om-db
@@ -761,8 +761,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -786,8 +786,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -808,8 +808,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -836,8 +836,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -861,8 +861,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -896,8 +896,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -921,8 +921,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -962,8 +962,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -984,8 +984,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -1017,13 +1017,13 @@ importers:
         version: 0.7.50
       '@jini-ai/db':
         specifier: 0.7.50
-        version: 0.7.50(better-sqlite3@13.0.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.7.50(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../contracts
       better-sqlite3:
-        specifier: 13.0.3
-        version: 13.0.3
+        specifier: 13.2.0
+        version: 13.2.0
     devDependencies:
       '@types/better-sqlite3':
         specifier: 9.6.0
@@ -3273,10 +3273,6 @@ packages:
 
   base64-js@1.5.1:
     resolution: {integrity: sha512-AKpaYlHn8t4SVbOHCy+b5+KKgvR4vrsD8vbvrbiQJps7fKDTkjkDry6ji0rUJjC0kzbNePLwzxq8iypo41qeWA==}
-
-  better-sqlite3@13.0.3:
-    resolution: {integrity: sha512-RbOBxmLBG8uvFUc15X9+9SFemKcQ0WBuISBVkpuiaUB2qblC8UWlHEjdWVoZ8AdhSwmoEgsiXKfopX0CQxaACQ==}
-    engines: {node: '>=22'}
 
   bidi-js@1.1.0:
     resolution: {integrity: sha512-fX1Onk0tdVPC7obPWB5EbJ1z7NVhLq4m2xZLq2YXBkxzMXIGRpNMU88n0EPgWseKl12J7zXs7qrDxPK4sRs2fg==}
@@ -7393,6 +7389,10 @@ packages:
     resolution: {integrity: sha512-rc1lW5ADTz0l5vDXcz/9SU9ud2n5c3eNyDHOaQjf1Qxiu6F4s/DcyCDRsRQ1E2jrgxrS9ig3WhK50nZtuoQ0Dw==}
     engines: {node: '>=16'}
 
+  better-sqlite3@13.2.0:
+    resolution: {integrity: sha512-Z8Q/9x/uNyKxA1v4FNodyItRVRw1TeKBrmj32JhxhR0ceNcBY+wMobt/Bv7M7TzwPAXjnZRtNaEsATnUZSKWZQ==}
+    engines: {node: '>=22'}
+
 snapshots:
 
   '@acemir/cssom@0.9.31': {}
@@ -7916,7 +7916,7 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@jini-ai/agent-plugins@0.7.50(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.50)(better-sqlite3@13.0.3)(react@19.3.1)':
+  '@jini-ai/agent-plugins@0.7.50(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.50)(better-sqlite3@13.2.0)(react@19.3.1)':
     dependencies:
       '@cfworker/json-schema': 4.1.6
       '@jini-ai/core': 0.7.50
@@ -7926,13 +7926,13 @@ snapshots:
       yauzl: 3.4.0
     optionalDependencies:
       '@e965/xlsx': 0.20.3
-      better-sqlite3: 13.0.3
+      better-sqlite3: 13.2.0
       react: 19.3.1
 
-  '@jini-ai/agent-runtime@0.7.50(better-sqlite3@13.0.3)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
+  '@jini-ai/agent-runtime@0.7.50(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
     dependencies:
       '@jini-ai/core': 0.7.50
-      '@jini-ai/integrations': 0.7.50(better-sqlite3@13.0.3)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+      '@jini-ai/integrations': 0.7.50(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       '@jini-ai/oauth': 0.7.50
       '@jini-ai/platform': 0.7.50(kysely@0.29.9)
       '@jini-ai/protocol': 0.7.50
@@ -7961,9 +7961,9 @@ snapshots:
   '@jini-ai/chat@0.7.50(737b2945cea2792915f5a2e1e1d864c5)':
     dependencies:
       '@ag-ui/core': 1.0.4(zod@4.6.7)
-      '@jini-ai/agent-runtime': 0.7.50(better-sqlite3@13.0.3)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+      '@jini-ai/agent-runtime': 0.7.50(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       '@jini-ai/core': 0.7.50
-      '@jini-ai/db': 0.7.50(better-sqlite3@13.0.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@jini-ai/db': 0.7.50(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@jini-ai/diagnostics': 0.7.50(kysely@0.29.9)
       '@jini-ai/protocol': 0.7.50
       kysely: 0.29.9
@@ -7977,7 +7977,7 @@ snapshots:
       '@radix-ui/react-radio-group': 1.5.1(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-select': 2.4.1(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-slot': 1.5.0(@types/react@19.3.3)(react@19.3.1)
-      better-sqlite3: 13.0.3
+      better-sqlite3: 13.2.0
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
     transitivePeerDependencies:
@@ -8005,12 +8005,12 @@ snapshots:
     transitivePeerDependencies:
       - '@napi-rs/canvas'
 
-  '@jini-ai/connectors@0.7.50(@jini-ai/mcp@0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7))(react@19.3.1)':
+  '@jini-ai/connectors@0.7.50(@jini-ai/mcp@0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7))(react@19.3.1)':
     dependencies:
       '@jini-ai/core': 0.7.50
       zod: 4.6.7
     optionalDependencies:
-      '@jini-ai/mcp': 0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
+      '@jini-ai/mcp': 0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
       react: 19.3.1
 
   '@jini-ai/cookie-consent@0.7.50(kysely@0.29.9)(react@19.3.1)':
@@ -8025,10 +8025,10 @@ snapshots:
     dependencies:
       stemmer: 2.0.1
 
-  '@jini-ai/daemon@0.7.50(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
+  '@jini-ai/daemon@0.7.50(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
     dependencies:
       '@cfworker/json-schema': 4.1.6
-      '@jini-ai/agent-runtime': 0.7.50(better-sqlite3@13.0.3)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+      '@jini-ai/agent-runtime': 0.7.50(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       '@jini-ai/core': 0.7.50
       '@jini-ai/http-kit': 0.7.50(express@5.2.1)
       '@jini-ai/platform': 0.7.50(kysely@0.29.9)
@@ -8037,7 +8037,7 @@ snapshots:
       kysely: 0.29.9
       zod: 4.6.7
     optionalDependencies:
-      better-sqlite3: 13.0.3
+      better-sqlite3: 13.2.0
     transitivePeerDependencies:
       - express
       - react
@@ -8045,12 +8045,12 @@ snapshots:
       - supports-color
       - typescript
 
-  '@jini-ai/db@0.7.50(better-sqlite3@13.0.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@jini-ai/db@0.7.50(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@jini-ai/core': 0.7.50
       kysely: 0.29.9
     optionalDependencies:
-      better-sqlite3: 13.0.3
+      better-sqlite3: 13.2.0
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
@@ -8125,13 +8125,13 @@ snapshots:
       '@jini-ai/core': 0.7.50
       kysely: 0.29.9
 
-  '@jini-ai/integrations@0.7.50(better-sqlite3@13.0.3)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
+  '@jini-ai/integrations@0.7.50(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
     dependencies:
       '@cfworker/json-schema': 4.1.6
       '@jini-ai/core': 0.7.50
       '@jini-ai/platform': 0.7.50(kysely@0.29.9)
     optionalDependencies:
-      better-sqlite3: 13.0.3
+      better-sqlite3: 13.2.0
       kysely: 0.29.9
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
@@ -8139,14 +8139,14 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@jini-ai/mcp@0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)':
+  '@jini-ai/mcp@0.7.50(@jini-ai/daemon@0.7.50(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)':
     dependencies:
       '@cfworker/json-schema': 4.1.6
       '@jini-ai/core': 0.7.50
       '@jini-ai/protocol': 0.7.50
       '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7)
     optionalDependencies:
-      '@jini-ai/daemon': 0.7.50(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+      '@jini-ai/daemon': 0.7.50(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       kysely: 0.29.9
       react: 19.3.1
       zod: 4.6.7
@@ -8171,7 +8171,7 @@ snapshots:
       oauth4webapi: 3.8.8
       openid-client: 6.8.8
 
-  '@jini-ai/office@0.7.50(@fontsource-variable/dm-sans@5.3.1)(@fontsource-variable/space-grotesk@5.3.1)(@jini-ai/protocol@0.7.50)(@pdf-lib/fontkit@1.1.1)(better-sqlite3@13.0.3)(csv-parse@7.0.3)(csv-stringify@6.9.0)(exceljs@4.4.0)(jszip@3.10.2)(kysely@0.29.9)(parse5@8.1.1)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(playwright-core@1.61.1)(pptxgenjs@4.0.1)(tailwindcss@4.3.5)(yauzl@3.4.0)':
+  '@jini-ai/office@0.7.50(@fontsource-variable/dm-sans@5.3.1)(@fontsource-variable/space-grotesk@5.3.1)(@jini-ai/protocol@0.7.50)(@pdf-lib/fontkit@1.1.1)(better-sqlite3@13.2.0)(csv-parse@7.0.3)(csv-stringify@6.9.0)(exceljs@4.4.0)(jszip@3.10.2)(kysely@0.29.9)(parse5@8.1.1)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(playwright-core@1.61.1)(pptxgenjs@4.0.1)(tailwindcss@4.3.5)(yauzl@3.4.0)':
     dependencies:
       '@jini-ai/core': 0.7.50
       linkedom: 0.18.15
@@ -8184,7 +8184,7 @@ snapshots:
       '@fontsource-variable/space-grotesk': 5.3.1
       '@jini-ai/protocol': 0.7.50
       '@pdf-lib/fontkit': 1.1.1
-      better-sqlite3: 13.0.3
+      better-sqlite3: 13.2.0
       csv-parse: 7.0.3
       csv-stringify: 6.9.0
       exceljs: 4.4.0
@@ -8226,19 +8226,19 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@jini-ai/provider-plugins@0.7.50(@jini-ai/core@0.7.50)(@jini-ai/protocol@0.7.50)(better-sqlite3@13.0.3)':
+  '@jini-ai/provider-plugins@0.7.50(@jini-ai/core@0.7.50)(@jini-ai/protocol@0.7.50)(better-sqlite3@13.2.0)':
     dependencies:
       '@jini-ai/core': 0.7.50
       '@jini-ai/protocol': 0.7.50
     optionalDependencies:
-      better-sqlite3: 13.0.3
+      better-sqlite3: 13.2.0
 
-  '@jini-ai/registry@0.7.50(better-sqlite3@13.0.3)':
+  '@jini-ai/registry@0.7.50(better-sqlite3@13.2.0)':
     dependencies:
       '@jini-ai/core': 0.7.50
       '@jini-ai/protocol': 0.7.50
     optionalDependencies:
-      better-sqlite3: 13.0.3
+      better-sqlite3: 13.2.0
 
   '@jini-ai/sidecar@0.7.50(kysely@0.29.9)':
     dependencies:
@@ -9327,10 +9327,6 @@ snapshots:
   balanced-match@4.0.4: {}
 
   base64-js@1.5.1: {}
-
-  better-sqlite3@13.0.3:
-    dependencies:
-      node-addon-api: 8.9.2
 
   bidi-js@1.1.0:
     dependencies:
@@ -13520,9 +13516,9 @@ snapshots:
   '@jini-ai/chat@0.7.50(4f8ccab4dd30d8e8749349ae3bcaa3fa)':
     dependencies:
       '@ag-ui/core': 1.0.4(zod@4.6.7)
-      '@jini-ai/agent-runtime': 0.7.50(better-sqlite3@13.0.3)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+      '@jini-ai/agent-runtime': 0.7.50(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       '@jini-ai/core': 0.7.50
-      '@jini-ai/db': 0.7.50(better-sqlite3@13.0.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@jini-ai/db': 0.7.50(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@jini-ai/diagnostics': 0.7.50(kysely@0.29.9)
       '@jini-ai/protocol': 0.7.50
       kysely: 0.29.9
@@ -13536,7 +13532,7 @@ snapshots:
       '@radix-ui/react-radio-group': 1.5.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-select': 2.4.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-slot': 1.5.3(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      better-sqlite3: 13.0.3
+      better-sqlite3: 13.2.0
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
     transitivePeerDependencies:
@@ -14121,3 +14117,7 @@ snapshots:
       jsdom: 27.4.0(@noble/hashes@2.4.0)
     transitivePeerDependencies:
       - msw
+
+  better-sqlite3@13.2.0:
+    dependencies:
+      node-addon-api: 8.9.2
