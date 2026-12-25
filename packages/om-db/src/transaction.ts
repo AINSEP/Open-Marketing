@@ -40,7 +40,7 @@ function emit({ observer, event }: {
     event: PgEvent;
 }): void {
     try {
-        observer?.(event);
+        void Promise.resolve(observer?.(event)).catch(() => undefined);
     }
     catch { /* Telemetry is deliberately outside transaction correctness. */ }
 }
