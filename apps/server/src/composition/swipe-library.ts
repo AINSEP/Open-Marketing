@@ -3,6 +3,7 @@ import type { OwnerSettingsAccess } from '@jini-ai/core/settings';
 import { createSqliteOwnerSettings } from '@jini-ai/core/settings/sqlite';
 import { idSchema, type CallContext, type ObserverPort, type Outcome, type UnitOfWork } from '@open-marketing/contracts';
 import { appendSwipeEntry, findSwipeEntries, swipeEntries, type SwipeAddInput, type SwipeEntry, type SwipeSearchInput } from '@open-marketing/workspaces';
+import { unsentRefusal } from '../om-tools/unsent-refusal.js';
 import { observeFailureCause } from '../failure-detail.js';
 import { localFailure } from './local-auth.js';
 
@@ -21,12 +22,14 @@ export function createSwipeLibrary({ store, unit, observer }: { store: OwnerSett
     async function transact<T>({ context, signal, work }: Request & { work(required: Work): Outcome<T> }): Promise<Outcome<T>> {
         const scope = { ...context.scope, key };
         try {
-            return await unit.transaction({ work: async () => {
+            const result = await unit.transaction({ work: async (): Promise<Outcome<T>> => {
                 if (signal?.aborted) return localFailure({ code: 'cancelled', message: 'Request cancelled.' });
                 const raw = store.get(scope);
                 const entries = raw === undefined ? [] : swipeEntries.parse(raw);
                 return work({ entries, save: ({ entries }) => store.set({ ...scope, value: entries }) });
             } });
+            // All returned refusals precede save. A thrown storage error remains uncertain.
+            return !result.ok && result.error.code !== 'cancelled' ? unsentRefusal<T>({ result }) : result;
         } catch (error) {
             observeFailureCause({ observer, context, operation: 'server.swipe-library', error }, { classOnly: true });
             return localFailure({ message: 'Operation unavailable.' });

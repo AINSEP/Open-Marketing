@@ -93,6 +93,10 @@ it('serializes adds at the entry limit and rejects oversized snapshots', async (
         expect(results.filter(result => !result.ok)).toEqual([
             { ok: false, error: { code: 'limit_exceeded', message: expect.any(String), retryable: false } },
         ]);
+        expect(await f.call({ name: 'om_swipe_add', operationId: 'overflow', input }))
+            .toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
+        expect(await f.tools.operation({ context: owner, operationId: 'overflow' }))
+            .toMatchObject({ value: { status: 'failed', error: { code: 'limit_exceeded' } } });
         expect(await add({ operationId: 'entry-0' })).toMatchObject({ ok: true });
         expect(await add({ operationId: 'entry-0', note: 'Changed' })).toMatchObject({ ok: false, error: { code: 'conflict' } });
         expect(await f.call({ name: 'om_swipe_add', input: { ...input, sourceLink: 'not a link' }, operationId: 'bad' }))
@@ -123,7 +127,7 @@ it('keeps a replacement with the same ID when an older removal is approved', asy
             cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',
         } }) });
         await expect.poll(() => f.tools.operation({ context: owner, operationId })).toMatchObject({
-            value: { error: { code: 'conflict' } },
+            value: { status: 'failed', error: { code: 'conflict' } },
         });
         expect(await f.swipeLibrary.get({ context: owner, id })).toMatchObject({ ok: true, value: replacement });
     } finally { await f.close(); }
