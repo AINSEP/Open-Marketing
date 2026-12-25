@@ -138,7 +138,7 @@ export interface StudioApiPort {
   conversations?(required: { disposition?: ConversationDisposition; signal?: AbortSignal; trace?: StudioTrace; cursor?: string; query?: string }): Promise<Outcome<ConversationList>>;
   conversation?(required: { conversationId: string; signal?: AbortSignal; trace?: StudioTrace; cursor?: string }): Promise<Outcome<Conversation>>;
   settings?(required: { refresh?: boolean; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
-  setSettings?(required: { settings: AssistantSettings; ifUnset?: boolean; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
+  setSettings?(required: { settings: AssistantSettings; behaviorOnly?: boolean; ifUnset?: boolean; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
   readonly localAccess?: {
     read(required: { signal: AbortSignal }): Promise<Outcome<{ localAccess: LocalAccess }>>;
     lock(required: Record<string, never>): Promise<Outcome<{ localAccess: 'locked'; mcpToken: string }>>;

@@ -82,12 +82,14 @@ Arguments: Read om_assistant_settings_get first. Supply the selection and only t
 Returns: Saved settings, ready and status. Reload settings if the runtime or model inventory was omitted.
 Side effects: Updates saved preferences. History compaction runs at the next server start. Subagent preferences are subject to the existing owner CLI permissions.
 Fails when: The selection is invalid (invalid_input) or a non-owner attempts to change restricted CLI permissions (forbidden)`,
-        schema: assistantSettingsSchema.safeExtend({ ifUnset: z.boolean().optional().describe('Save only if the workspace has no previous selection.') }),
+        schema: assistantSettingsSchema.safeExtend({
+            behaviorOnly: z.boolean().optional().describe('Apply only chatBehavior and preserve the latest saved selection.'),
+            ifUnset: z.boolean().optional().describe('Save only if the workspace has no previous selection.') }),
         policy: 'write', sideEffects: 'local-preference', ownerRoute: 'setAssistantSettings',
         // Keep the saved selection in the receipt even when the inventory needs a separate read.
         outputSchema: routes.setAssistantSettings.schema.transform(value => fitsToolOutput({ value }) ? value
             : { settings: value.settings, ready: value.ready, status: value.status }),
-        invoke: async ({ context, value: { ifUnset, ...settings } }) => required.services.conversations?.setSettings({ context, settings, ifUnset }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
+        invoke: async ({ context, value: { ifUnset, behaviorOnly, ...settings } }) => required.services.conversations?.setSettings({ context, settings, ifUnset, behaviorOnly }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
         search: { keywords: ['switch assistant', 'choose model', 'assistant preferences', 'model selection'],
             queries: ['Can you change my assistant selection?', 'Use this assistant for my next chat.'] } };
 }

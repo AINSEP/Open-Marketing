@@ -458,10 +458,10 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
             return action({ name: 'om_workspace_language_set', input: parsed.value, signal, trace, schema: workspaceLanguageSchema });
         },
         settings: readSettings,
-        async setSettings({ settings, ifUnset, ...options }) {
+        async setSettings({ settings, ifUnset, behaviorOnly, ...options }) {
             const parsed = parseBoundary({ schema: assistantSettingsSchema, input: settings });
             if (!parsed.ok) return parsed;
-            const write = Object.fromEntries(Object.entries({ ...parsed.value, ifUnset }).filter(([, value]) => value !== undefined));
+            const write = Object.fromEntries(Object.entries({ ...parsed.value, ifUnset, behaviorOnly }).filter(([, value]) => value !== undefined));
             const saved = await action({ ...options, name: 'om_assistant_settings_set', target: ifUnset ? 'default' : undefined,
                 input: write, schema: assistantSettingsStatusSchema });
             return saved.ok && !saved.value.runtimes ? readSettings(options) : saved;

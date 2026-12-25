@@ -617,7 +617,8 @@ export function createChatSession(required: Dependencies): ChatSession {
         delete patch.nativeBrowserExtensions;
         delete patch.cliProviderKeys;
       } else delete patch.chatBehavior;
-      const result = await input.save({ settings: patch, ifUnset: input.ifUnset });
+      const result = await input.save({ settings: patch, ifUnset: input.ifUnset,
+        ...('chatBehavior' in input.selection ? { behaviorOnly: true } : {}) });
       return finishRuntimeSave({ selection: input.selection, previous, result });
     } catch { return runtimeSaveFailure({ previous }); }
   }
