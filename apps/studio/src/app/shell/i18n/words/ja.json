@@ -1,4 +1,13 @@
 {
+  "Ad spend caps": "Ad spend caps",
+  "Could not load ad spend caps.": "Could not load ad spend caps.",
+  "Loading ad spend caps…": "Loading ad spend caps…",
+  "Weekly limit": "Weekly limit",
+  "Monthly limit": "Monthly limit",
+  "Leave the weekly limit blank for no weekly cap. Enter amounts using a decimal point.": "Leave the weekly limit blank for no weekly cap. Enter amounts using a decimal point.",
+  "Review ad spend caps": "Review ad spend caps",
+  "Ad spend caps saved.": "Ad spend caps saved.",
+  "Could not confirm the ad spend caps. Reload before trying again.": "Could not confirm the ad spend caps. Reload before trying again.",
   "(OM-verified)": "（OM 検証済み）",
   "(reported by platform)": "（プラットフォーム報告）",
   "A campaign is paused only after it has spent past its budget: more than twice its daily budget today, or more than its total budget. If you turn it back on the same day, it stays on.": "キャンペーンは予算を超えて支出した場合にのみ一時停止します（当日の支出が日予算の2倍超、または総予算超過）。同じ日に再開した場合は、そのまま配信を続けます。",

@@ -1,4 +1,13 @@
 {
+  "Ad spend caps": "Ad spend caps",
+  "Could not load ad spend caps.": "Could not load ad spend caps.",
+  "Loading ad spend caps…": "Loading ad spend caps…",
+  "Weekly limit": "Weekly limit",
+  "Monthly limit": "Monthly limit",
+  "Leave the weekly limit blank for no weekly cap. Enter amounts using a decimal point.": "Leave the weekly limit blank for no weekly cap. Enter amounts using a decimal point.",
+  "Review ad spend caps": "Review ad spend caps",
+  "Ad spend caps saved.": "Ad spend caps saved.",
+  "Could not confirm the ad spend caps. Reload before trying again.": "Could not confirm the ad spend caps. Reload before trying again.",
   "(OM-verified)": "(OM-যাচাইকৃত)",
   "(reported by platform)": "(প্ল্যাটফর্মের রিপোর্ট অনুযায়ী)",
   "A campaign is paused only after it has spent past its budget: more than twice its daily budget today, or more than its total budget. If you turn it back on the same day, it stays on.": "ক্যাম্পেইন বাজেট ছাড়িয়ে খরচ করার পরই কেবল বিরতি দেওয়া হয়: আজ দৈনিক বাজেটের দ্বিগুণের বেশি, অথবা মোট বাজেটের বেশি। একই দিনে আবার চালু করলে সেটি চালু থাকে।",

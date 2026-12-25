@@ -202,3 +202,15 @@ it('refuses links the sender does not support and never returns a saved link', a
     expect(await budget.setLink({ context, notificationLink: null })).toEqual({ ok: true, value: { pauseOnAlert: true, linkConfigured: false } });
     f.native.close();
 });
+
+it('records weekly pacing as a notice without enqueueing a spend or pause job', async () => {
+    const f = fixture({});
+    const candidates = alertCandidates({ now, pendingCards: [], statuses: [], pacing: [], weeklyPacing: {
+        weekStart: '2026-09-28', timezone: 'UTC', elapsedDays: 5, currency: 'USD', spendMicros: '90000000', capMicros: '100000000',
+    } });
+    expect(candidates).toMatchObject({ ok: true, value: [{ kind: 'weekly_pacing' }] });
+    if (!candidates.ok) throw new Error(candidates.error.code);
+    expect(await appendAlerts({ ...f, context, candidates: candidates.value })).toEqual({ ok: true, value: 1 });
+    expect(f.native.prepare('SELECT COUNT(*) AS count FROM job').get()).toEqual({ count: 0 });
+    f.native.close();
+});

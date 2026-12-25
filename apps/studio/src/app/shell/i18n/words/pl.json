@@ -1,4 +1,13 @@
 {
+  "Ad spend caps": "Ad spend caps",
+  "Could not load ad spend caps.": "Could not load ad spend caps.",
+  "Loading ad spend caps…": "Loading ad spend caps…",
+  "Weekly limit": "Weekly limit",
+  "Monthly limit": "Monthly limit",
+  "Leave the weekly limit blank for no weekly cap. Enter amounts using a decimal point.": "Leave the weekly limit blank for no weekly cap. Enter amounts using a decimal point.",
+  "Review ad spend caps": "Review ad spend caps",
+  "Ad spend caps saved.": "Ad spend caps saved.",
+  "Could not confirm the ad spend caps. Reload before trying again.": "Could not confirm the ad spend caps. Reload before trying again.",
   "(OM-verified)": "(zweryfikowane przez OM)",
   "(reported by platform)": "(wg platformy)",
   "A campaign is paused only after it has spent past its budget: more than twice its daily budget today, or more than its total budget. If you turn it back on the same day, it stays on.": "Kampania jest wstrzymywana dopiero po przekroczeniu budżetu: dziś ponad dwukrotność budżetu dziennego lub więcej niż budżet całkowity. Jeśli włączysz ją ponownie tego samego dnia, pozostanie włączona.",

@@ -1,4 +1,13 @@
 {
+  "Ad spend caps": "Ad spend caps",
+  "Could not load ad spend caps.": "Could not load ad spend caps.",
+  "Loading ad spend caps…": "Loading ad spend caps…",
+  "Weekly limit": "Weekly limit",
+  "Monthly limit": "Monthly limit",
+  "Leave the weekly limit blank for no weekly cap. Enter amounts using a decimal point.": "Leave the weekly limit blank for no weekly cap. Enter amounts using a decimal point.",
+  "Review ad spend caps": "Review ad spend caps",
+  "Ad spend caps saved.": "Ad spend caps saved.",
+  "Could not confirm the ad spend caps. Reload before trying again.": "Could not confirm the ad spend caps. Reload before trying again.",
   "(OM-verified)": "(OM سے تصدیق شدہ)",
   "(reported by platform)": "(پلیٹ فارم کی رپورٹ کے مطابق)",
   "A campaign is paused only after it has spent past its budget: more than twice its daily budget today, or more than its total budget. If you turn it back on the same day, it stays on.": "مہم صرف بجٹ سے تجاوز کرنے کے بعد روکی جاتی ہے: آج یومیہ بجٹ کے دگنے سے زیادہ، یا کل بجٹ سے زیادہ۔ اگر آپ اسی دن اسے دوبارہ چلائیں تو یہ چلتی رہتی ہے۔",
