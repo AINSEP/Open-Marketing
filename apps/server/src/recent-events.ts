@@ -19,7 +19,8 @@ export function createRecentEvents(_required: Record<string, never>,
             if (!parsed.ok) return parsed;
             items.push(parsed.value);
             if (items.length > 100) items.shift();
-            optional.captured?.({ event: parsed.value });
+            try { optional.captured?.({ event: parsed.value }); }
+            catch { /* A sink failure must not change the result after recording the event. */ }
             return { ok: true, value: { status: 'recorded' } };
         } catch { return localFailure({ message: 'Local event capture unavailable' }); }
     }
