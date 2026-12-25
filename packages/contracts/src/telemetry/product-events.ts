@@ -8,6 +8,9 @@ import { approvalChoiceSchema, studioNavigationTargetSchema } from '../api/index
 const screens: readonly string[] = studioNavigationTargetSchema.options.flatMap(option => 'options' in option ? option.options : [option.value]);
 const outcome = ['done', 'failed'] as const;
 const connection = ['key', 'sign_in'] as const;
+/** Where an assistant turn was started. `other` is a caller with no Studio screen, such as the command line. */
+const surfaces = ['chat_page', 'chat_panel', 'automation', 'other'] as const;
+export type AssistantRunSurface = typeof surfaces[number];
 
 /** Event name to declared properties. `appVersion` is the only value `app_version` may take.
  * @example const rules = productEventRules({ appVersion: '1.2.3' }); */
@@ -16,8 +19,8 @@ export function productEventRules({ appVersion }: { appVersion: string }, _optio
         app_started: {},
         screen_opened: { screen: screens },
         app_error: { kind: ['render_crash', 'uncaught_error'], screen: screens },
-        assistant_run_started: {},
-        assistant_run_finished: { outcome: ['completed', 'cancelled', 'interrupted'] },
+        assistant_run_started: { surface: surfaces },
+        assistant_run_finished: { outcome: ['succeeded', 'failed', 'stopped'], surface: surfaces },
         approval_answered: { choice: approvalChoiceSchema.options },
         campaign_created: { outcome },
         campaign_activated: { outcome },
@@ -42,5 +45,5 @@ export type ProductUsageEvent = { name: ProductEventName; properties?: Readonly<
 /** Owner route that reads and changes the switch. */
 export const usageSharingPath = '/api/workspace/usage-sharing';
 /** The owner's one switch for usage events. Off stops every destination, saved or sent. */
-export const productUsageSettingsSchema = z.strictObject({ enabled: z.boolean().describe('True shares anonymous usage events. False stops them.') });
+export const productUsageSettingsSchema = z.strictObject({ enabled: z.boolean().describe('True records anonymous usage events. False stops them.') });
 export type ProductUsageSettings = z.infer<typeof productUsageSettingsSchema>;

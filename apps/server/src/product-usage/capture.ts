@@ -1,6 +1,6 @@
 /** Turns things the server already sees into usage events, so feature code stays unaware of them. */
 import type { ConfirmationExchangePort } from '@open-marketing/safety';
-import { campaignActivationName, type CaptureEvent, type ProductUsageEvent } from '@open-marketing/contracts';
+import { campaignActivationName, type AssistantRunSurface, type CaptureEvent, type ProductUsageEvent } from '@open-marketing/contracts';
 import type { Addons } from '../addons.js';
 import type { Integrations } from '../integrations.js';
 import type { ToolOperationStore } from '../tool-operations.js';
@@ -90,8 +90,27 @@ export function withInstallUsage<Service extends Pick<Addons, 'install'>>({ addo
     } };
 }
 
-/** One assistant turn: its start, then how it ended. */
+/** The screen a turn was sent from, kept to four fixed places so no screen detail travels. */
+export function runSurface({ automation, screen }: { automation?: boolean; screen?: { page: string } }): AssistantRunSurface {
+    if (automation) return 'automation';
+    if (!screen) return 'other';
+    return screen.page === '/chat' ? 'chat_page' : 'chat_panel';
+}
+const runOutcomes = { completed: 'succeeded', cancelled: 'stopped', interrupted: 'failed' } as const;
+export type ObservedRun = { runId: string; status: 'started' | keyof typeof runOutcomes; surface?: AssistantRunSurface };
+/** One assistant turn: its start, then how it ended. The surface is remembered until the turn ends;
+ * a turn that outlives a restart is counted without one. */
 export function assistantRunUsage({ track }: { track: TrackUsage }) {
-    return ({ status }: { status: 'started' | 'completed' | 'cancelled' | 'interrupted' }) => track(status === 'started'
-        ? { name: 'assistant_run_started' } : { name: 'assistant_run_finished', properties: { outcome: status } });
+    const open = new Map<string, AssistantRunSurface>();
+    return ({ runId, status, surface }: ObservedRun) => {
+        if (status === 'started') {
+            if (surface) open.set(runId, surface);
+            if (open.size > rememberedOperations) open.delete(open.keys().next().value!);
+            track({ name: 'assistant_run_started', properties: surface ? { surface } : {} });
+            return;
+        }
+        const from = open.get(runId);
+        open.delete(runId);
+        track({ name: 'assistant_run_finished', properties: { outcome: runOutcomes[status], ...(from ? { surface: from } : {}) } });
+    };
 }
