@@ -42,6 +42,7 @@ import type { OmFeatureServices } from '../om-tools.js';
 import { bindServerAddons, type AddonEffects, type SyncAddonOAuth } from './addons.js';
 import { readAddonCatalog } from '../addon-tools.js';
 import type { Addons } from '../addons.js';
+import { bindActivityTools } from '../storage/activity-tools.js';
 import { createSqlToolOperationStore } from '../tool-operations.js';
 import type { WebReader } from './web-reader.js';
 import { buildOmToolDefinitions, createOmTools, runCancelDefinition, runCancelToolName, savedResultsDefinition, savedResultsToolName } from '../om-tools.js';
@@ -717,6 +718,7 @@ export async function bootServer(required: {
         await restoreTools({ tools: resources.tools, context });
         phase = phases.enter({ name: 'HTTP listener' });
         services.tools = resources.tools;
+        services.readActivityTools = bindActivityTools({ unit: database.unit });
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
         const agent = resources.agent;
         const bootContext = context;
