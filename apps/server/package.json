@@ -49,7 +49,7 @@
     "@jini-ai/registry": "0.7.50",
     "@jini-ai/sidecar": "0.7.50",
     "@jini-ai/ui": "0.7.50",
-    "@modelcontextprotocol/sdk": "1.32.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@open-marketing/audit": "workspace:*",
     "@open-marketing/brand": "workspace:*",
     "@open-marketing/browser": "workspace:*",
