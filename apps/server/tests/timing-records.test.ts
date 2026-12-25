@@ -106,6 +106,20 @@ describe('reader', () => {
         reader.close();
     });
 
+    it('counts a folded row as all the calls it stands for, under the same label', async () => {
+        const db = spans();
+        const add = db.prepare("INSERT INTO spans VALUES (?,?,NULL,'operation',?,1000,?,'ok',0,?)");
+        // As the store writes them: no label of OM's own, only its grouping attributes.
+        add.run(traceId, 'd'.repeat(16), 'http GET /api/status', 1040, JSON.stringify({ 'repeat.count': 900, 'repeat.total_ms': 9000, 'repeat.max_ms': 40 }));
+        add.run(traceId, 'e'.repeat(16), 'job.run', 1020, JSON.stringify({ 'http.route': 'report', 'repeat.count': 3, 'repeat.total_ms': 30, 'repeat.max_ms': 20 }));
+        const reader = createTraceReader({ open: () => db, now: () => 2000 });
+        expect((await reader.summary({ window: '1h' })).groups).toEqual([
+            expect.objectContaining({ name: 'http', label: 'GET /api/status', count: 1000, failures: 2, p50Ms: 10, p99Ms: 90 }),
+            expect.objectContaining({ name: 'job.run', label: 'report', count: 3, p50Ms: 10, p99Ms: 10 }),
+        ]);
+        reader.close();
+    });
+
     it('keeps a page the person left out of failures and timings', async () => {
         const db = spans();
         const add = db.prepare("INSERT INTO spans VALUES (?,?,NULL,'operation','page.open',1000,?,?,?,?)");

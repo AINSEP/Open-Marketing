@@ -299,7 +299,9 @@ function assertCorrelatedSpans({ path, runId, ownerToken }: { path: string; runI
         const own = { ...traceIdentity, 'om.run_id': runId };
         const [answered, ...steps] = spans.map(row => JSON.parse(row.attributes));
         expect(answered).toMatchObject({ ...own, 'om.ai.model': 'gpt-5.2', 'om.ai.input_tokens': 30, 'om.ai.output_tokens': 3 });
-        expect(steps).toEqual([own, { ...own, 'om.label': 'om_forms_publish' }, { ...own, 'om.label': 'vendor_meta_ads_instagram_accounts' }, { ...own, 'om.label': 'meta-ads instagram_accounts' }]);
+        const labelled = ['om_forms_publish', 'vendor_meta_ads_instagram_accounts', 'meta-ads instagram_accounts']
+            .map(label => ({ ...own, 'om.label': label, 'http.route': label }));
+        expect(steps).toEqual([own, ...labelled]);
         const ingress = rows.find(row => row.span_id === spans[0].parent_span_id);
         expect(ingress).toMatchObject({ name: expect.stringMatching(/^http POST /), trace_id: run.trace_id });
         expect(spans.map(row => row.parent_span_id)).toEqual([ingress?.span_id, spans[0].span_id, spans[0].span_id, spans[0].span_id, spans[3].span_id]);

@@ -1,6 +1,7 @@
 import type { OperationAttributes } from '@jini-ai/core/contracts/observability';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
+import { spanLabel } from '../observability/timing.js';
 
 type SpanName = 'server.tool.approval' | 'server.tool.call' | 'server.tool.step' | 'server.plugin.call';
 type Work<T> = { context: CallContext; name: SpanName; run(): Promise<T> };
@@ -31,7 +32,7 @@ export function createWorkTrace(required: { tracker: Tracker; scope(input: { con
 
 async function recordWork<T extends Outcome<unknown>>(input: Work<T> & { tracker: Tracker }, optional: { scope?: Scope; label?: string } = {}) {
     const inherited = optional.scope?.attributes();
-    const attributes = optional.label ? { ...inherited, 'om.label': optional.label } : inherited;
+    const attributes = optional.label ? { ...inherited, ...spanLabel({ label: optional.label }) } : inherited;
     const result = await input.tracker.trace({ name: input.name, async run(span) {
         try {
             const value = await input.run();

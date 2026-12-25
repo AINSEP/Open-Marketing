@@ -1,4 +1,4 @@
-import { createNoopTracker } from '@jini-ai/diagnostics/observability';
+import { createNoopTracker } from '@jini-ai/observability';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import type { CallContext } from '@open-marketing/contracts';
 import { expect, it } from 'vitest';
@@ -17,7 +17,7 @@ it('times a wait before a tool runs under its fixed label', async () => {
     const trace = createWorkTrace({ tracker, scope: () => undefined });
     const result = await traceStep({ trace, context, label: 'tool.catalog.connectors', run: async () => ({ ok: true as const, value: 1 }) });
     expect(result).toEqual({ ok: true, value: 1 });
-    expect(records).toEqual([{ name: 'server.tool.step', options: { attributes: { 'om.label': 'tool.catalog.connectors' } },
+    expect(records).toEqual([{ name: 'server.tool.step', options: { attributes: { 'om.label': 'tool.catalog.connectors', 'http.route': 'tool.catalog.connectors' } },
         outcome: { outcome: 'completed', failed: false } }]);
 });
 

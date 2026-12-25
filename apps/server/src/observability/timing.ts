@@ -28,6 +28,11 @@ export interface BootPhase {
 /** Times one part of a boot phase. Names are fixed text and bundled add-on ids, never owner data. */
 export type TimeBootStep = <T>(required: { name: string; run: () => Promise<T> },
     optional?: { counts?: (input: { result: T }) => Record<string, number> }) => Promise<T>;
+/** The local store folds a flood of identical quick spans into one row and keeps only its own grouping
+ * attributes. The label is written under `http.route` too, so that row still says what it timed. */
+export function spanLabel({ label }: { label: string }): { 'om.label': string; 'http.route': string } {
+    return { 'om.label': label, 'http.route': label };
+}
 type Stats = { dbCount: number; dbMs: number; slow: number };
 /** How long a claimed job had been due, and which try this is, counting from one. */
 export type JobClaim = { waitMs: number; attempt: number; traceparent?: string };
@@ -41,7 +46,7 @@ type Sinks = {
 function httpAttributes({ request, label }: { request: HttpRequest; label: string }) {
     const parent = parseTraceparent({ value: request.headers?.traceparent });
     return { parent, options: {
-        attributes: { 'om.label': label, 'http.method': request.method, ...(parent ? { 'om.parent_span_id': parent.spanId } : {}) },
+        attributes: { ...spanLabel({ label }), 'http.method': request.method, ...(parent ? { 'om.parent_span_id': parent.spanId } : {}) },
         ...(parent ? { traceparent: request.headers?.traceparent } : {}),
     } };
 }
@@ -58,7 +63,7 @@ function activeParent({ port }: { port: ObservabilityPort }) {
 function jobTrace({ kind, claim }: { kind: string; claim?: JobClaim }) {
     const parent = parseTraceparent({ value: claim?.traceparent });
     return { parent, options: {
-        attributes: { 'om.label': kind, ...claimAttributes({ claim }), ...(parent ? { 'om.parent_span_id': parent.spanId } : {}) },
+        attributes: { ...spanLabel({ label: kind }), ...claimAttributes({ claim }), ...(parent ? { 'om.parent_span_id': parent.spanId } : {}) },
         ...(parent ? { traceparent: claim?.traceparent } : {}),
     } };
 }
@@ -100,7 +105,7 @@ export function createTiming(required: Sinks) {
         if (input.durationMs < slowQueryMs || (stats && ++stats.slow > slowQueriesPerRequest)) return;
         const { operation, table } = input.describe();
         const label = table ? operation + ' ' + table : operation;
-        record({ port: required.port, name: 'db.query', attributes: { 'om.label': label, 'om.duration_ms': Math.round(input.durationMs) },
+        record({ port: required.port, name: 'db.query', attributes: { ...spanLabel({ label }), 'om.duration_ms': Math.round(input.durationMs) },
             failed: input.failed }, { overrides: required.local?.overrides, times: endingNow(input) });
     }
 
@@ -110,7 +115,7 @@ export function createTiming(required: Sinks) {
         for (const span of input.spans) {
             const ids = parseTraceparent({ value: span.traceparent })!;
             const label = span.name === 'api.call' ? routeLabel(splitRoute({ route: span.label })) : span.label;
-            const attributes = { 'om.label': label, ...(span.parentSpanId ? { 'om.parent_span_id': span.parentSpanId } : {}),
+            const attributes = { ...spanLabel({ label }), ...(span.parentSpanId ? { 'om.parent_span_id': span.parentSpanId } : {}),
                 ...(span.name === 'page.open' ? vitalAttributes(span.vitals) : {}) };
             outside(() => record({ port: local.port, name: span.name, attributes, failed: span.outcome === 'error' || span.outcome === 'timeout' },
                 { overrides: local.overrides, times: [span.startedAt, span.startedAt + Math.round(span.durationMs)], ...ids, outcome: span.outcome }));
@@ -128,7 +133,7 @@ export function createTiming(required: Sinks) {
         try {
             const root = local.overrides.with({ work: () => local.port.trackOperation({ name: 'server.boot', attributes: {} }) }, { times: [first.startedAt] });
             const children = [...input.phases, ...input.steps ?? []];
-            root.run(() => children.forEach(phase => record({ port: local.port, name: 'server.boot.phase', attributes: { ...phase.counts, 'om.label': phase.name }, failed: false },
+            root.run(() => children.forEach(phase => record({ port: local.port, name: 'server.boot.phase', attributes: { ...phase.counts, ...spanLabel({ label: phase.name }) }, failed: false },
                 { overrides: local.overrides, times: [phase.startedAt, phase.endedAt] })));
             local.overrides.with({ work: () => root.end({ outcome: 'ok', failed: false }) }, { times: [last.endedAt] });
         } catch { /* A failing sink must not fail startup. */ }
@@ -190,7 +195,7 @@ function record(required: { port: ObservabilityPort; name: string; attributes: R
 /** One step of an AI run's start, in the local store: the wait that ended when `name` was reached. */
 export function runStageRecorder({ port, overrides }: { port: ObservabilityPort; overrides: SpanOverrides }) {
     return ({ name, startedAt, endedAt }: { name: string; startedAt: number; endedAt: number }): void =>
-        record({ port, name: 'server.assistant.stage', attributes: { 'om.label': 'until ' + name }, failed: false }, { overrides, times: [startedAt, endedAt] });
+        record({ port, name: 'server.assistant.stage', attributes: spanLabel({ label: 'until ' + name }), failed: false }, { overrides, times: [startedAt, endedAt] });
 }
 
 /** Start times of each boot phase; `finish` closes the last one. `step` times work inside a phase. */
