@@ -121,7 +121,7 @@ function transactionSuite(required: { name: string; create: () => Harness }): vo
             try {
                 await fixture.pool.transaction({ work: async ({ session }) => {
                     retained = session;
-                    await expect(fixture.pool.transaction({ work: async () => 1 })).rejects.toMatchObject({ code: 'connect_failed' });
+                    await expect(fixture.pool.transaction({ work: async () => 1 })).rejects.toMatchObject({ code: 'connection_unavailable' });
                     return 2;
                 } });
                 expect(retained).toBeDefined();
@@ -391,7 +391,7 @@ describe('single-handle contention (B3 regression)', () => {
                 order.push(value);
                 return value;
             } }));
-            expect(nested).toMatchObject({ code: 'connect_failed', cause: { code: 'connection_busy' } });
+            expect(nested).toMatchObject({ code: 'connection_busy', message: expect.stringContaining('already has a transaction') });
             expect(database.prepare('SELECT value FROM items').all()).toEqual([{ value: 'first' }]);
             gate.resolve();
             expect(await first).toMatchObject({ ok: false });
@@ -409,7 +409,7 @@ describe('single-handle contention (B3 regression)', () => {
             const queued = [pool.connect(), withTransaction({ pool, work: async () => 'never' })];
             client.release({ destroy: true });
             await expect(queued[0]).rejects.toMatchObject({ code: 'connection_unavailable' });
-            await expect(queued[1]).rejects.toMatchObject({ code: 'connect_failed', cause: { code: 'connection_unavailable' } });
+            await expect(queued[1]).rejects.toMatchObject({ code: 'connection_unavailable', message: 'SQLite handle is closed or quarantined' });
         } finally { database.close(); }
     });
 });

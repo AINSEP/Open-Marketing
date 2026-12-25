@@ -113,6 +113,8 @@ export async function withTransaction<T>({ pool, work }: {
         client = await observed({ operation: 'connect', observer: observer, work: () => pool.connect() });
     }
     catch (cause) {
+        const error = translateSqliteError({ cause });
+        if (error instanceof PgFoundationError) throw error;
         throw new PgFoundationError({ code: 'connect_failed', message: 'Database connection failed', options: { cause } });
     }
     let destroy = true;
