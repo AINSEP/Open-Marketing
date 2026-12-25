@@ -1113,6 +1113,29 @@ it('reserves overlapping batches before upload and releases failed or aborted re
  } finally { host.dispose(); }
 });
 
+it('keeps a file selected in an empty composer until an explicit send', async () => {
+  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage' } });
+  const user = userEvent.setup();
+  const file = new File(['draft attachment'], 'notes.txt');
+  const start = vi.fn(host.props.api.start);
+  host.props.api.start = start;
+  host.props.api.attachments = { upload: async input => ({ ok: true, value: attachmentReference(input) }) };
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    await user.upload(screen.getByTestId('composer-attachment-input'), file);
+    const staged = within(await screen.findByTestId('composer-attachment-tray'));
+    expect(await staged.findByRole('button', { name: 'Remove notes.txt' })).toBeDefined();
+    expect(start).not.toHaveBeenCalled();
+    await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Read these notes');
+    expect(start).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      message: expect.objectContaining({ role: 'user', text: 'Read these notes' }), attachments: [attachmentReference({ file })],
+    })));
+  } finally { host.completion.resolve(); host.dispose(); }
+});
+
 it('counts queued images and documents until cancellation or run acceptance and opens capacity for the next turn', async () => {
   const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage' } });
   const received: (readonly ChatAttachmentRef[])[] = [];
