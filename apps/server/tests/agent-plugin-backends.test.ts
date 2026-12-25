@@ -19,7 +19,7 @@ import { createHubspotFake } from '../../../development/e2e/fake-services/hubspo
 import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/src/index.js';
 import resendProvider from '../../../content/agent-plugins/resend-email/io.github.ainsep.openmarketing/src/index.js';
 import { mailFetch } from '../../../development/e2e/fake-services/messaging.mjs';
-import { publishingFetch } from '../../../development/e2e/fake-services/publishing.mjs';
+import { configureVendorCoverage } from '../../../development/e2e/fake-services/c1-vendors.mjs';
 import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as whatsAppSource from '../../../content/agent-plugins/whatsapp-business/io.github.ainsep.openmarketing/src/index.js';
 import * as twilioSource from '../../../content/agent-plugins/twilio-sms/io.github.ainsep.openmarketing/src/index.js';
@@ -2409,8 +2409,10 @@ it('discovers a specific Meta ad account from the bound accountId', async () => 
 });
 
 it('publishes the reviewed image only after its exact owner approval', async () => {
-    const accountId = '456', containerId = '700', mediaId = '701';
-    const f = await fixture({ only: 'meta-ads', fetch: publishingFetch({ accountId, containerId, mediaId }) });
+    const accountId = '789', containerId = '803', mediaId = '804';
+    const plugins = { fetch: async () => new Response(null, { status: 404 }) };
+    configureVendorCoverage({ plugins, scenario: '99-publish' });
+    const f = await fixture({ only: 'meta-ads', fetch: plugins.fetch });
     const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
     f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
     const binding = bindAgentPluginBackends({ ...f.ports, mode: 'paused_campaigns', async loadModule() { return metaSource; } });
@@ -2423,6 +2425,7 @@ it('publishes the reviewed image only after its exact owner approval', async () 
         expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
         const card = value({ result: await tools.card({ context, operationId }) })!;
         expect(card.allowedChoices).toEqual(['allow', 'cancel']);
+        expect(card.arguments).toMatchObject({ tool: call.name, input: { arguments: call.input.arguments } });
         expect(f.accesses).toEqual([]);
         expect(f.calls).toEqual([]);
         const approver = { kind: 'local_token' as const, ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
