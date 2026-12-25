@@ -156,7 +156,7 @@ function WorkspaceRoute({ shell, host }: { shell: ReturnType<typeof useShell>; h
 function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   const t = useT();
   if (shell.target === '/ai-agents') return <AiAgents shell={shell} host={host} />;
-  if (shell.addonTarget) return <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} online={host.online} reconnectVersion={host.addonRevision ?? host.reconnectVersion} />;
+  if (shell.addonTarget) return <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} online={host.online} quietReconnectVersion={host.quietReconnectVersion} reconnectVersion={host.addonRevision ?? host.reconnectVersion} />;
   if (!shell.canvasTarget || ['measure', 'settings', 'activity'].includes(shell.canvasTarget)) return null;
   if (!shell.snapshot) return <p role="status">{t('Opening your workspace…')}</p>;
   if (shell.canvasTarget === 'workspaces') return <Overview snapshot={shell.snapshot} api={host.api} runtime={host.runtime} storage={host.appearance?.storage}
@@ -204,7 +204,7 @@ function NavIcon(props: { markup: string }) {
   return <svg className="nav-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: props.markup }} />;
 }
 /** App composition mounts pages through their public entry; widgets never import upward. */
-function AddonPage({ target, ...props }: Pick<ShellProps, 'api' | 'runtime' | 'online' | 'reconnectVersion'> & { readonly target: AddonNavigationTarget; readonly onOpenChat: () => void }) {
+function AddonPage({ target, ...props }: Pick<ShellProps, 'api' | 'runtime' | 'online' | 'quietReconnectVersion' | 'reconnectVersion'> & { readonly target: AddonNavigationTarget; readonly onOpenChat: () => void }) {
   switch (target) {
     case '/addons/plugins': return <><MarketplaceLink tab="plugins" /><PluginsPage {...props} /></>;
     case '/addons/agent-plugins':

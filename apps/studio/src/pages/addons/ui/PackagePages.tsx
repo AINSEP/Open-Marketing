@@ -160,7 +160,7 @@ export function AgentPluginsPage(props: Omit<PackagePageProps, 'kind'>) {
   return <><PackagePage {...props} kind="agent-plugin" integrations={integrations} mail={mail} />{integrations.notice && <p role="status">{integrations.notice}</p>}</>;
 }
 export function SkillsPage(props: Omit<PackagePageProps, 'kind'>) {
-  const plugin = usePluginSkills({ api: props.api, runtime: props.runtime, online: props.online, revision: props.reconnectVersion });
+  const plugin = usePluginSkills(props);
   const tab = useHashSelection({ page: packageRoutes.skill, key: 'tab' });
   return <><PackagePage {...props} kind="skill" hasOtherSkills={plugin.loading || plugin.plugins.length > 0} otherError={plugin.error} retryOther={plugin.refresh} />{tab !== 'add' && <PluginSkills {...plugin} />}</>;
 }
