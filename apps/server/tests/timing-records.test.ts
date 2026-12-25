@@ -114,7 +114,7 @@ describe('reader', () => {
         port.trackOperation({ name: 'db.query', attributes: { 'om.label': 'select campaigns', 'http.route': 'select campaigns', 'om.duration_ms': 7 } });
         const saved = trackOperation.mock.calls[0]![0].attributes!;
         // What the store itself keeps of them: nothing may be dropped.
-        expect(admitTelemetryAttributes(saved, { mask: text => text })).toEqual(saved);
+        expect(admitTelemetryAttributes(saved, { alias: raw => raw, mask: text => text })).toEqual(saved);
 
         const db = spans();
         db.prepare("INSERT INTO spans VALUES (?,?,NULL,'operation','db.query',1000,1007,'ok',0,?)").run(traceId, 'a'.repeat(16), JSON.stringify(saved));
