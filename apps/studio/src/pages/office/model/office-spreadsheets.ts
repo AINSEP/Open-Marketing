@@ -206,11 +206,17 @@ async function spreadsheetControls({ scope, connection }: { scope: PieceScope; c
     const library = await officeLibraryPicker({ root, label: t('Spreadsheet from Library'), connection, kind: 'sheet' });
     const status = root.ownerDocument.createElement('p');
     status.setAttribute('role', 'status');
+    let opening = false;
     const open = ({ name, input }: { name: 'om_sheet_import'; input: unknown }) => {
+        if (opening || signal.aborted) return;
+        opening = true;
         status.textContent = '';
         void runOfficeTool({ ...connection, signal, name, input }).then(value => {
             if (!signal.aborted) openOfficeRecord({ piece: 'spreadsheet', ref: record.parse(value).id });
-        }).catch((error: unknown) => { if (!signal.aborted) status.textContent = error instanceof Error ? error.message : String(error); });
+        }).catch((error: unknown) => {
+            opening = false;
+            if (!signal.aborted) status.textContent = error instanceof Error ? error.message : String(error);
+        });
     };
     const importing = officeImport({ root, source: library, label: t('Open from Library'), run: () =>
         open({ name: 'om_sheet_import', input: { reference: library.select.value } }) });

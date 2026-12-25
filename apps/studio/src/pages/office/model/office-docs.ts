@@ -121,10 +121,16 @@ async function documentControls({ scope, tools, connection, changed }: {
     title.input.defaultValue = snapshot?.title ?? '';
     const open = ({ value }: { value: unknown }) => openOfficeRecord({ piece: 'docs', ref: id.parse(value).id });
     if (ref) toolbar.append(officeAction({ root, label: t('All documents'), run: () => openOfficeRecord({ piece: 'docs' }) }));
+    let opening = false;
     const submit = ({ name, input }: { name: DocCommand; input(): unknown }) => () => {
+        if (opening || signal.aborted) return;
+        opening = true;
         status.textContent = '';
         void tools.run({ name, input: input() }).then(value => { if (!signal.aborted) open({ value }); })
-            .catch((error: unknown) => { if (!signal.aborted) status.textContent = error instanceof Error ? error.message : String(error); });
+            .catch((error: unknown) => {
+                opening = false;
+                if (!signal.aborted) status.textContent = error instanceof Error ? error.message : String(error);
+            });
     };
     if (ref && snapshot) {
         const current = async () => documentSnapshot.parse(await tools.open({ ref }));

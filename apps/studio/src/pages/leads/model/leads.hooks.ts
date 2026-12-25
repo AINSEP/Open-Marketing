@@ -37,10 +37,15 @@ export function useLeads(required: LeadsProps) {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
+  const pending = useRef(true);
+  function setPending(value: boolean) {
+    pending.current = value;
+    setBusy(value);
+  }
   useEffect(() => {
     const controller = runtime.abort();
     active.current = controller;
-    setItems([]); setBusy(true); setError('');
+    setItems([]); setPending(true); setError('');
     void load({ signal: controller.signal });
     return () => { controller.abort(); active.current = null; };
   }, [api, runtime, filters.key]);
@@ -54,50 +59,49 @@ export function useLeads(required: LeadsProps) {
       setItems(leads);
       return true;
     } catch { if (!input.signal.aborted) setError(unread); return false; }
-    finally { if (!input.signal.aborted) setBusy(false); }
+    finally { if (!input.signal.aborted) setPending(false); }
   }
 
   /** Reads the inbox again with the filters as they are. */
   function retry() {
     const controller = active.current;
-    if (!controller) return;
-    setBusy(true); setError('');
+    if (pending.current || !controller) return;
+    setPending(true); setError('');
     void load({ signal: controller.signal });
   }
 
   /** Compare-and-set the displayed revision once; a conflict reloads authoritative rows. */
   async function change(input: { lead: LeadDisplay; to: string }) {
     const controller = active.current;
-    if (busy || !controller || controller.signal.aborted) return;
+    if (pending.current || !controller || controller.signal.aborted) return;
     const request = leadStageRequestSchema.safeParse({ leadId: input.lead.leadId, to: input.to,
       expectedRevision: input.lead.revision, changeId: runtime.ids.next({}) });
     if (!request.success) return;
-    setBusy(true); setError('');
+    setPending(true); setError('');
     const result = await api.setLeadStage?.({ request: request.data, signal: controller.signal }).catch(() => { /* The visible failure path handles a rejected stage change. */ return null; });
     if (controller.signal.aborted) return;
-    setBusy(false);
-    if (result?.ok) { setItems(current => current.map(lead => lead.leadId === result.value.leadId ? { ...lead, ...result.value } : lead)); return; }
+    if (result?.ok) { setPending(false); setItems(current => current.map(lead => lead.leadId === result.value.leadId ? { ...lead, ...result.value } : lead)); return; }
     if (result && result.error.code === 'conflict') {
-      setBusy(true);
       const refreshed = await load({ signal: controller.signal });
       if (refreshed) setError('This lead changed. The inbox has been refreshed.');
       return;
     }
+    setPending(false);
     setError('Could not change the lead stage. Refresh before trying again.');
   }
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const controller = active.current;
-    if (busy || !controller || controller.signal.aborted) return;
+    if (pending.current || !controller || controller.signal.aborted) return;
     const form = event.currentTarget;
     const parsed = readLeadEntry({ form });
     const failure = 'Could not add lead. Check the details and try again.';
     if (!parsed.success) { setError(failure); return; }
-    setBusy(true); setError('');
+    setPending(true); setError('');
     const result = await api.tool?.({ call: { name: 'om_leads_add', operationId: runtime.ids.next({}), input: parsed.data },
       signal: controller.signal }).catch(() => { /* The tool failure path handles a rejected request. */ return null; });
     if (controller.signal.aborted) return;
-    if (!result?.ok || result.value.status !== 'completed') { setError(failure); setBusy(false); return; }
+    if (!result?.ok || result.value.status !== 'completed') { setError(failure); setPending(false); return; }
     form.reset();
     await load({ signal: controller.signal });
   }
