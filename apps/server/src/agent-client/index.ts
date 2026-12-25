@@ -49,7 +49,7 @@ export function createAgentControlClient(required: { baseUrl: string; token: str
  return {
   health: () => requestOm({ session: session({ correlationId: required.runtime.ids.next({}), traceId: required.runtime.ids.next({}) }),
    route: { method: 'GET', path: '/internal/v1/health', schema: z.strictObject({ protocolVersion: z.literal(1), ready: z.literal(true), runtime: z.literal('available') }) } }),
-  inventory: (input: { refresh?: boolean; providerEnv?: Record<string, string[]> } = {}) => requestOm({ session: session({ correlationId: required.runtime.ids.next({}), traceId: required.runtime.ids.next({}) }),
+  inventory: (input: { refresh?: boolean; providerEnv?: Record<string, string[]>; preferredRuntimeId?: string } = {}) => requestOm({ session: session({ correlationId: required.runtime.ids.next({}), traceId: required.runtime.ids.next({}) }),
    route: { method: 'GET', path: '/internal/v1/cli-runtimes' + inventoryQuery(input), schema: cliInventorySchema } }),
   start: (input: StartRunRequest) => requestOm({ session: session(input.context), route: { method: 'POST', path: '/internal/v1/runs', schema: receipt }, body: input }),
   cancel: (input: { request: CancelRunRequest; correlationId: string; traceId: string }) => requestOm({ session: session(input),
@@ -60,8 +60,9 @@ export function createAgentControlClient(required: { baseUrl: string; token: str
   events: events.events,
  };
 }
-/** Refresh flag and selected env NAMES only; the agent resolves values itself. An empty selection is sent explicitly so the agent can clear it. */
-function inventoryQuery(required: { refresh?: boolean; providerEnv?: Record<string, string[]> }): string {
- const parts = [...(required.refresh ? ['refresh=true'] : []), ...(required.providerEnv ? ['providerEnv=' + encodeURIComponent(cliProviderEnvQuery({ providerEnv: required.providerEnv }))] : [])];
+/** Refresh flag, selected env NAMES and the selected agent only; the agent resolves values itself. An empty selection is sent explicitly so the agent can clear it. */
+function inventoryQuery(required: { refresh?: boolean; providerEnv?: Record<string, string[]>; preferredRuntimeId?: string }): string {
+ const parts = [...(required.refresh ? ['refresh=true'] : []), ...(required.providerEnv ? ['providerEnv=' + encodeURIComponent(cliProviderEnvQuery({ providerEnv: required.providerEnv }))] : []),
+  ...(required.preferredRuntimeId ? ['preferredRuntimeId=' + encodeURIComponent(required.preferredRuntimeId)] : [])];
  return parts.length ? '?' + parts.join('&') : '';
 }

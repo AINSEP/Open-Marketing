@@ -5,7 +5,7 @@ import { discoverAgentPlugins, mapEnabledAgentPlugins, type AgentPluginDiscovery
 import { localFailure } from './composition/local-auth.js';
 
 /** `providerEnv` carries env NAMES per runtime, never values; absent keeps the agent's last selection, `{}` clears it. */
-export type CliInventoryReader = (required: { refresh?: boolean; providerEnv?: Record<string, string[]> }) => Promise<Outcome<CliInventory>>;
+export type CliInventoryReader = (required: { refresh?: boolean; providerEnv?: Record<string, string[]>; preferredRuntimeId?: string }) => Promise<Outcome<CliInventory>>;
 type Declared = { id: string; revision: string; declaration: CliDeclaration };
 /** A declaration that failed validation keeps its plugin and CLI id so the picker can say why it is unavailable. */
 type Rejected = { id: string; runtimeId: string; diagnostic: string };
@@ -122,7 +122,9 @@ function catalogFrom(required: { entries: Entry[]; detected: CliRuntime[] }): Cl
 export async function readCliRuntimes(required: { context: CallContext; addons?: AgentPluginReaders; discovery?: AgentPluginDiscovery; inventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings }): Promise<CliCatalog> {
  const declared = await declarations(required);
  const providerEnv = required.settings ? selectedProviderEnvByRuntime({ settings: required.settings, entries: declared }) : undefined;
- const found = await required.inventory?.({ refresh: required.refresh, ...(providerEnv ? { providerEnv } : {}) }).catch(() => undefined);
+ const preferredRuntimeId = required.settings?.mode === 'cli' ? required.settings.runtimeId : undefined;
+ const asked = { refresh: required.refresh, ...(providerEnv ? { providerEnv } : {}), ...(preferredRuntimeId ? { preferredRuntimeId } : {}) };
+ const found = await required.inventory?.(asked).catch(() => undefined);
  const parsed = found?.ok ? cliInventorySchema.safeParse(found.value) : undefined;
  const detected = parsed?.success ? parsed.data.runtimes : [];
  return catalogFrom({ entries: declared, detected });

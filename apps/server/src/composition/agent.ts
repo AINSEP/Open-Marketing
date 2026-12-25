@@ -498,7 +498,7 @@ export function createLocalAgent(required: {
         modelTrace: ({ runId }: { runId: string }) => runs.get(runId)?.failure.modelTrace,
         /** The running agent's OS pid, or null before start and after stop. */
         pid(_input: Record<string, never>): number | null { return stopping ? null : child?.pid ?? null; },
-        inventory(input: { refresh?: boolean; providerEnv?: Record<string, string[]> }) {
+        inventory(input: { refresh?: boolean; providerEnv?: Record<string, string[]>; preferredRuntimeId?: string }) {
             return client && available ? client.inventory(input) : Promise.resolve(failure<import('@open-marketing/contracts').CliInventory>({ code: 'unavailable', message: 'Agent inventory unavailable', retryable: true }));
         },
         async closeLiveChat({ context, conversationId }: { context: CallContext; conversationId: string }): Promise<Outcome<void>> {

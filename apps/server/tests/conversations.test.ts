@@ -783,6 +783,17 @@ it('freezes only declared, owner-selected provider env names into the launch and
  expect(selectedProviderEnv({ settings: { ...base, cliProviderKeys: { opencode: [] } }, declaration: { runtimeId: 'opencode', execution: 'enabled', providerKeys: [{ provider: 'subq', env: 'SUBQ_API_KEY' }] } as never })).toEqual([]);
 });
 
+it('tells the CLI inventory which agent the person has selected, and none outside CLI mode', async () => {
+ const inventory = cliInventoryFixture();
+ const seen: (string | undefined)[] = [];
+ const reader = async (input: { preferredRuntimeId?: string }) => { seen.push(input.preferredRuntimeId); return { ok: true as const, value: inventory }; };
+ const selected: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
+ await readCliRuntimes({ context, addons: cliAddons(), inventory: reader, settings: selected });
+ await readCliRuntimes({ context, addons: cliAddons(), inventory: reader, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } });
+ await readCliRuntimes({ context, addons: cliAddons(), inventory: reader });
+ expect(seen).toEqual(['opencode', undefined, undefined]);
+});
+
 it('saves and merges the provider key selection, pruning undeclared entries and clearing on an explicit empty list', async () => {
  const inventory = cliInventoryFixture();
  inventory.runtimes[1].models = [{ id: 'offline-opencode', label: 'Offline OpenCode' }];
