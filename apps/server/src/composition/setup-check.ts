@@ -8,8 +8,9 @@ import { fitsToolOutput } from '../om-tool-schema.js';
 import { localFailure } from './local-auth.js';
 
 const capabilityId = 'setup.check.v1';
-const checked = setupCheckInputSchema.extend({ pluginId: idSchema, connectionId: idSchema, accountId: idSchema });
-const inputSchema = z.union([checked, z.strictObject({ cursor: idSchema.optional() })]);
+const checked = setupCheckInputSchema.extend({ pluginId: idSchema.describe('Plugin ID from a listed setup target.'),
+    connectionId: idSchema.describe('Connection ID from the same setup target.'), accountId: idSchema.describe('Ad account ID from the same setup target.') });
+const inputSchema = z.union([checked, z.strictObject({ cursor: idSchema.optional().describe('Cursor from the previous target list.') })]);
 type Plugins = Pick<ReturnType<typeof bindAgentPluginBackends>, 'definitions' | 'invokeCapability'>;
 type Dependencies = { repo: AccountBindingListPort; plugins?: Plugins };
 
