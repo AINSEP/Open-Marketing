@@ -132,7 +132,7 @@ async function main(): Promise<void> {
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
         providerEnvSource,
         prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }) });
-    const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, adapters: providerTurnAdapters, cli, externalDriver });
+    const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, localHome: homedir(), adapters: providerTurnAdapters, cli, externalDriver });
     const runtimes = new Map<string, typeof sandbox | typeof model>();
     const runtime = {
         async startRun(run: StartRunRequest) {

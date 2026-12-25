@@ -6,6 +6,7 @@ import { effectRequestSchema, type EffectRequest } from '@open-marketing/safety'
 import { z } from 'zod';
 import { pluginOperationKey } from './campaign-activation-jobs.js';
 import { localFailure } from './local-auth.js';
+import { createPluginJobReads } from '../storage/plugin-job-reads.js';
 
 export const deploymentReferencesSchema = z.record(idSchema, idSchema).refine(refs => Object.keys(refs).length <= 500);
 export const campaignJobPayloadSchema = z.object({ operationId: idSchema,
@@ -96,7 +97,7 @@ export function savedCampaignEvidence(required: { request: EffectRequest; eviden
 /** Scoped immutable intent plus bounded append history for read-only recovery. No claim/replay. */
 export async function history(input: { database: UnitOfWork; context: CallContext; operationId: string }): Promise<Outcome<{ jobId: string; state: string; payload: unknown; evidence: Record<string, unknown>[] }>> {
     return input.database.transaction({ work: async ({ session }) => {
-        const found = await session.query({ text: "SELECT id,payload,state FROM job WHERE tenant_id=$1 AND idempotency_key=$2 AND operation='agent-plugin.invoke'", values: [jobTenant(input), pluginOperationKey(input)] });
+        const found = await createPluginJobReads({ session }).findInvocation({ tenantId: jobTenant(input), operationKey: pluginOperationKey(input) });
         if (!found.rows[0]) return localFailure({ code: 'forbidden', message: 'Campaign job unavailable in scope' });
         const row = found.rows[0], jobId = String(row.id);
         const journal = await jobEvidence({ session, jobId, tenantId: jobTenant(input) });
@@ -113,18 +114,7 @@ export async function campaignDeployments(input: { database: UnitOfWork; context
     if (!page.value.length) return { ok: true, value: [] };
     const tenantId = jobTenant(input);
     return input.database.transaction({ work: async ({ session }) => {
-        const rows = await session.query({ text: `WITH page AS (
-            SELECT json_extract(value, '$.campaignId') AS campaign_id, json_extract(value, '$.draftOperationId') AS draft_operation_id FROM json_each($1)
-        ), ranked AS (
-            SELECT j.id, j.payload, j.state, j.idempotency_key, p.campaign_id,
-                row_number() OVER (PARTITION BY p.campaign_id ORDER BY j.created_at DESC, j.id DESC) AS rank
-            FROM job j JOIN page p
-                ON json_extract(j.payload, '$.payload.input.arguments.request.arguments.input.campaignId') = p.campaign_id
-                AND json_extract(j.payload, '$.payload.input.arguments.request.arguments.campaign.operationId') = p.draft_operation_id
-            WHERE j.tenant_id=$2 AND j.operation='agent-plugin.invoke'
-                AND json_extract(j.payload, '$.payload.pluginId')='om-campaigns'
-                AND json_extract(j.payload, '$.payload.input.arguments.intent')='deploy-paused'
-        ) SELECT id, payload, state, idempotency_key, campaign_id FROM ranked WHERE rank=1 LIMIT 100`, values: [JSON.stringify(page.value), tenantId] });
+        const rows = await createPluginJobReads({ session }).findDeployments({ drafts: page.value, tenantId });
         const summaries: CampaignDeploymentSummary[] = [];
         for (const row of rows.rows) {
             const job = campaignJobPayloadSchema.parse(boundedJsonSchema.parse(JSON.parse(String(row.payload))));
@@ -151,12 +141,7 @@ export async function campaignStopTargets(input: { database: UnitOfWork; context
     if (optional?.signal?.aborted) return localFailure({ code: 'cancelled', message: 'Stop target read cancelled' });
     const tenantId = jobTenant(input);
     return input.database.transaction({ work: async ({ session }) => {
-        const rows = await session.query({ text: `SELECT id, payload FROM job
-            WHERE tenant_id=$1 AND operation='agent-plugin.invoke'
-                AND json_extract(payload, '$.payload.pluginId')='om-campaigns'
-                AND json_extract(payload, '$.payload.input.arguments.intent')='deploy-paused'
-                AND ($2 IS NULL OR json_extract(payload, '$.payload.input.arguments.request.arguments.input.campaignId')=$2)
-            ORDER BY created_at DESC, id DESC LIMIT 100`, values: [tenantId, input.campaignId ?? null] });
+        const rows = await createPluginJobReads({ session }).findStopTargets({ tenantId, campaignId: input.campaignId ?? null });
         const targets = new Map<string, CampaignStopTarget>();
         for (const row of rows.rows) {
             const found = await jobStopTargets({ session, tenantId, jobId: String(row.id), payload: JSON.parse(String(row.payload)), accountId: input.accountId });
@@ -170,7 +155,7 @@ export async function campaignStopTargets(input: { database: UnitOfWork; context
 const campaignJournalLimit = 528;
 /** Bounded per-job journal shared by reconciliation and the list projection. */
 export async function jobEvidence(required: { session: SqlSession; jobId: string; tenantId: string }): Promise<Outcome<Record<string, unknown>[]>> {
-    const rows = await required.session.query({ text: "SELECT evidence_id FROM job_attempt WHERE job_id=$1 AND tenant_id=$2 AND event_type NOT IN ('inline_claim','inline_release') AND evidence_id IS NOT NULL ORDER BY sequence LIMIT $3", values: [required.jobId, required.tenantId, campaignJournalLimit + 1] });
+    const rows = await createPluginJobReads({ session: required.session }).readEvidence({ jobId: required.jobId, tenantId: required.tenantId, limit: campaignJournalLimit + 1 });
     if (rows.rows.length > campaignJournalLimit) return localFailure({ code: 'limit_exceeded', message: 'Campaign history exceeds recovery bound' });
     return { ok: true, value: rows.rows.map(row => z.record(z.string(), boundedJsonSchema).parse(JSON.parse(String(row.evidence_id)))) };
 }
@@ -181,7 +166,7 @@ export async function jobEvidence(required: { session: SqlSession; jobId: string
      */
 export async function countAddonJobs(required: { unit: UnitOfWork; observer: ObserverPort; context: CallContext; kind: AddonKind; id: string }): Promise<Outcome<number>> {
     return pluginJobBoundary({ ...required, execute: () => required.unit.transaction({ work: async ({ session }) => {
-            const rows = await session.query({ text: "SELECT operation,CASE WHEN length(CAST(payload AS BLOB)) <= 65536 THEN payload ELSE NULL END AS payload FROM job WHERE tenant_id=$1 AND state IN ('pending','leased','dispatching','retry','reconcile') ORDER BY id LIMIT 1001", values: [jobTenant(required)] });
+            const rows = await createPluginJobReads({ session }).findActiveJobs({ tenantId: jobTenant(required) });
             if (rows.rows.length > 1000) return localFailure({ code: 'limit_exceeded', message: 'Plugin activity exceeds cleanup bound' });
             let count = 0;
             for (const row of rows.rows) {
