@@ -879,6 +879,19 @@ describe('real feature catalog composition', () => {
             expect(f.fetched).toEqual([]);
         } finally { await f.close(); }
     });
+    it('reports a rejected sandbox render and its no-charge status without exposing renderer details', async () => {
+        const f = await fixture({ render: async () => { throw new Error('fixture-private-renderer-detail'); } });
+        try {
+            const generationId = 'rejected-sandbox-render';
+            const input = { prompt: 'Fixture', surface: 'image', model: 'sandbox', rightsEvidenceId: 'fixture-rights', deadlineAt: f.clock.now({}) + 60000 };
+            expect(await f.call({ name: 'om_creative_generate', operationId: generationId, input })).toMatchObject({ output: { generationId } });
+            await f.workers.processOne();
+            const result = await f.call({ name: 'om_creative_status', input: { generationId } });
+            expect(result).toMatchObject({ status: 'completed', output: { state: 'failed', reason: 'render_failed', chargeStatus: 'not_charged', assetIds: [] } });
+            expect(JSON.stringify(result)).not.toContain('fixture-private-renderer-detail');
+            expect(f.fetched).toEqual([]);
+        } finally { await f.close(); }
+    });
     it('queues zero-cost creative intent without a card and respects cancellation before dispatch', async () => {
         const f = await fixture();
         try {
