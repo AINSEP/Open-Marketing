@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { idSchema, setupCheckInputSchema, setupCheckOutputSchema, setupCheckTargetsSchema } from '@open-marketing/contracts';
 import type { AccountBindingListPort } from '@open-marketing/workspaces';
 import type { CallContext } from '@open-marketing/contracts';
-import { serviceDefinition } from '../om-tools/service-definition.js';
+import { scopedReadContext, serviceDefinition } from '../om-tools/service-definition.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { localFailure } from './local-auth.js';
 
@@ -21,7 +21,7 @@ async function listTargets({ repo, plugins, context, signal }: Dependencies & { 
         return source && tool.typedCapability === capabilityId && !tool.unavailableReason ? [[source.id, source.name] as const] : [];
     }));
     if (supported.size === 0) return { ok: true as const, value: { items: [], hasMore: false } };
-    const page = await repo.listAccountBindings({ context, query: { limit: 100 } }, { signal });
+    const page = await repo.listAccountBindings({ context: scopedReadContext({ context }), query: { limit: 100 } }, { signal });
     if (!page.ok) return page;
     const items = page.value.items.flatMap(({ pluginId, connectionId, externalAccountId: accountId }) => {
         const label = pluginId && supported.get(pluginId);
