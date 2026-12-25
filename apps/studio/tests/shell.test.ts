@@ -149,15 +149,20 @@ it("renders the connected allowance and activity rows without optional page data
   } finally { host.dispose(); }
 });
 
-it('retries a failed open add-on read after reconnecting with the same server revision', async () => {
+it.each(['before', 'after'])('retries a failed add-on read that settles %s reconnecting with the same revision', async timing => {
   const host = testStudio();
   const fixture = await host.props.api.snapshot({});
   if (!fixture.ok) throw new Error('Expected snapshot fixture');
   const addonApi = host.props.api.addons!;
+  const delayed = Promise.withResolvers<Awaited<ReturnType<typeof addonApi.list>>>();
+  const failure = { ok: false as const, error: { code: 'unavailable' as const, message: 'Server response unavailable', retryable: true } };
   let offline = false;
-  const list: typeof addonApi.list = async input => offline
-    ? { ok: false, error: { code: 'unavailable', message: 'Server response unavailable', retryable: true } }
-    : addonApi.list(input);
+  let failedReads = 0;
+  const list: typeof addonApi.list = async input => {
+    if (!offline) return addonApi.list(input);
+    failedReads++;
+    return delayed.promise;
+  };
   const props = { ...host.props, api: { ...host.props.api, addons: { ...addonApi, list },
     snapshot: async () => ({ ok: true as const, value: { ...fixture.value, mode: 'connected' as const } }) } };
   try {
@@ -168,10 +173,15 @@ it('retries a failed open add-on read after reconnecting with the same server re
     view.rerender(createElement(Shell, { ...props, online: false }));
     expect(screen.getByText('Reconnecting to server')).toBeDefined();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh' }));
-    await screen.findByText('Server response unavailable');
+    await waitFor(() => expect(failedReads).toBeGreaterThan(0));
+    if (timing === 'before') {
+      delayed.resolve(failure);
+      await screen.findByText('Server response unavailable');
+    }
     offline = false;
     view.rerender(createElement(Shell, { ...props, online: true }));
     expect(screen.queryByText('Reconnecting to server')).toBeNull();
+    if (timing === 'after') await act(async () => { delayed.resolve(failure); await delayed.promise; });
     await waitFor(() => expect(screen.queryByText('Server response unavailable')).toBeNull());
     expect(screen.getByRole('listitem', { name: 'Sample key service' })).toBeDefined();
   } finally { host.dispose(); }
