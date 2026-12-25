@@ -13,8 +13,21 @@ export const externalToolCallSchema = z.strictObject({
   arguments: z.record(z.string(), z.unknown()), argumentsDigest: digestSchema,
   pluginDigest: digestSchema, schemaFingerprint: digestSchema,
 });
+const mimeType = z.string().min(1).max(128);
+const base64 = z.base64().min(1);
+const resourceInfo = { uri: z.url().max(2048), mimeType: mimeType.optional() };
+export const mcpMediaBlocks = [
+  z.object({ type: z.literal("image"), mimeType: mimeType.refine(value => value.startsWith("image/")), data: base64 }),
+  z.object({ type: z.literal("audio"), mimeType: mimeType.refine(value => value.startsWith("audio/")), data: base64 }),
+  z.object({ type: z.literal("resource"), resource: z.union([
+    z.object({ ...resourceInfo, text: z.string() }),
+    z.object({ ...resourceInfo, blob: base64 }),
+  ]) }),
+] as const;
+export const textResultBlock = z.object({ type: z.literal("text"), text: z.string().max(262144) });
+
 const contentSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("text"), text: z.string().max(262144) }),
+  textResultBlock.strict(), ...mcpMediaBlocks,
   z.strictObject({ type: z.literal("json"), data: z.record(z.string(), z.unknown()) }),
 ]);
 const resultSchema = z.strictObject({ operationId: idSchema, status: z.enum(["succeeded", "failed", "unknown"]), content: z.array(contentSchema).max(100) });
@@ -50,7 +63,7 @@ export function validateSchema(required: { schema: Readonly<Record<string, unkno
   }
 }
 
-/** Strict agent result projection; binary/resource/link content must be handled by a separate typed importer. */
+/** Validate the projected result and, when required, its first structured JSON item. */
 export function validateResult(required: { input: unknown; operationId: string; maxBytes: number; maxContent: number; outputSchema?: Readonly<Record<string, unknown>> }): Outcome<ExternalToolResult> {
   const parsed = parseJson({ schema: resultSchema, input: required.input, maxBytes: required.maxBytes });
   if (!parsed.ok) return parsed;

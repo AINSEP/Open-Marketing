@@ -48,9 +48,10 @@ export function setup(optional: { settings?: Partial<BrowserSettings>; capabilit
     return { ok: true, value: undefined };
   } };
   const saved: { name: string; mime: string }[] = [];
+  const released: string[] = [];
   const files: BrowserFilesPort = {
     async save(input) { saved.push({ name: input.name, mime: input.mime }); return { ok: true, value: { mediaId: "media-" + saved.length } }; },
-    async localPath(input) { return { ok: true, value: "/media/" + input.mediaId }; },
+    async localPath(input) { return { ok: true, value: { path: "/media/" + input.mediaId, async release() { released.push(input.mediaId); } } }; },
   };
   const backends: BrowserBackendsPort = { async resolve(input) {
     return input.backendId === "memory" ? { ok: true, value: driver } : { ok: false, error: { code: "unavailable", message: "no such backend", retryable: false } };
@@ -69,5 +70,5 @@ export function setup(optional: { settings?: Partial<BrowserSettings>; capabilit
     if (found.op !== "find" || !found.matches[0]) throw new Error("no element " + input.name);
     return found.matches[0].ref;
   }
-  return { driver, settings, postingAccounts, records, failures, saved, service, openTab, ref };
+  return { driver, settings, postingAccounts, records, failures, saved, released, service, openTab, ref };
 }

@@ -61,7 +61,7 @@
 .observability-slowest li + li { border-top:var(--jini-border-width, 1px) solid var(--jini-border) }
 .observability-slowest button { display:grid; grid-template-columns:minmax(0, 1fr) auto 5rem auto; align-items:center; gap:var(--jini-space-2, 8px); width:100%; min-height:var(--jini-space-8, 32px); padding:var(--jini-space-1, 4px) var(--jini-space-2, 8px); border:0; border-radius:var(--jini-radius-sm); background:transparent; box-shadow:none; color:var(--jini-text); font:inherit; text-align:start; cursor:pointer }
 .observability-slowest button:hover:enabled { background:var(--jini-surface-hover, var(--jini-surface)); box-shadow:none }
-.observability-slowest button[aria-pressed="true"] { background:var(--jini-accent-soft) }
+.observability-slowest button[aria-expanded="true"] { background:var(--jini-accent-soft) }
 .observability-slowest button:focus-visible { outline:2px solid var(--jini-accent-strong); outline-offset:-2px }
 .observability-slowest-duration { text-align:end }
 .observability-waterfall { display:grid; gap:var(--jini-space-1, 4px); margin:0; padding:0; list-style:none }

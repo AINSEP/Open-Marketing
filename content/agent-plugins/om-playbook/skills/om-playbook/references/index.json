@@ -46,6 +46,7 @@
     "marketplace/sponsorships",
     "observability",
     "plugins",
-    "vidcut"
+    "vidcut",
+    "x-video"
   ]
 }

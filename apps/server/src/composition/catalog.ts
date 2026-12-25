@@ -32,6 +32,9 @@ import { createMediaLibrary, createSqlMediaRepo, createJiniMediaAdapter,
 import type { Asset, JiniMediaDependencies, JiniAssetImportDependencies, MediaLibrary } from '@open-marketing/media-library';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 
+export type StageBrowserUpload = (required: { context: CallContext; mediaId: string; uploadRoot: string },
+    optional?: CallOptions) => ReturnType<ReturnType<typeof createCatalogMediaFiles>['stageBrowserUpload']>;
+
 type MediaEffects = ReturnType<typeof createCatalogMediaFiles> & { pdfText: DocumentTextExtractorPort } & Pick<JiniMediaDependencies, 'blobStore' | 'imageTransformer' | 'createHash' | 'documentArchiveReader'>
     & Pick<JiniAssetImportDependencies, 'httpClient' | 'outboundGuard' | 'localClient'>
     & Pick<Parameters<typeof createImageInspectionAdapter>[0], 'decode'>;
@@ -90,6 +93,7 @@ async function activeRecords({ scope, context, repo }: { scope: CallContext['sco
  */
 export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallContext; clock: ClockPort; ids: IdPort;
     observer: ObserverPort; audit: AuditService; effects: MediaEffects }): MediaLibrary & ChatMedia & ReturnType<typeof createJiniLibraryFiles> & {
+    stageBrowserUpload: StageBrowserUpload;
     listPublishedDocuments(input: { context: CallContext }): Promise<readonly Asset['record'][]>;
     listPublishedImages(input: { context: CallContext }): Promise<readonly Asset['record'][]> } {
     const scope = required.context.scope;
@@ -107,6 +111,15 @@ export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallC
         audit: { record: input => catalogAuditPort(required).record({ ...input, outcome: 'media:' + input.assetId }) },
     }, observed);
     return { ...library, ...createJiniLibraryFiles({ scope, dependencies, effects: required.effects.files, inspection }, observed), ...packageAttachments({ ...required, blobStore: dependencies.blobStore }),
+        async stageBrowserUpload({ context, mediaId, uploadRoot }, options) {
+            const asset = await adapter.get({ context, assetId: mediaId }, options);
+            if (!asset.ok) return asset;
+            const { record, blob } = asset.value;
+            if (record.status !== 'active' || record.kind === 'document' || blob.status !== 'active') {
+                return localFailure({ code: 'forbidden', message: 'Choose an image or video from Media.' });
+            }
+            return required.effects.stageBrowserUpload({ ...blob, filename: record.originalFilename ?? 'upload', uploadRoot }, options);
+        },
         readAttachment: (input, options) => attachmentAdapter.read({ ...input, includeDocuments: true }, options),
         readPublishedAttachment: (input, options) => adapter.read({ ...input, includeDocuments: true }, options),
         async listPublishedDocuments({ context }: { context: CallContext }) {

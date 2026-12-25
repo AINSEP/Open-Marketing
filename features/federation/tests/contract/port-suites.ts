@@ -38,11 +38,19 @@ export function McpTransportPortSuite(required: { name: string; create: () => Pr
         expect(result.ok).toBe(false);
       } });
     });
-    it.each(["tainted", "oversized", "invalid"])("rejects %s MCP results", async query => {
+    it.each(["tainted", "invalid"])("rejects %s MCP results", async query => {
       await transportCase({ create: required.create, assert: async ({ port }) => {
         const result = await port.invoke({ context, call: call({ query }), credentialReference: "broker-reference", dispatchFence: { isCurrent: () => true } });
         expect(result.ok).toBe(false);
         if (!result.ok) expect(result.error.retryable).toBe(false);
+      } });
+    });
+    it("reports an oversized item without losing the rest of the result", async () => {
+      await transportCase({ create: required.create, assert: async ({ port }) => {
+        const result = await port.invoke({ context, call: call({ query: "oversized" }), credentialReference: "broker-reference", dispatchFence: { isCurrent: () => true } });
+        expect(result).toEqual({ ok: true, value: { operationId: "operation", status: "succeeded", content: [
+          { type: "text", text: "A result item was too large and was skipped." }, { type: "text", text: "Keep this item." },
+        ] } });
       } });
     });
     it("maps uncertain non-idempotent outcomes without retrying", async () => {
