@@ -214,3 +214,10 @@ it('routes social image publication from the preview to the connected post tool 
   expect(skill).toContain('Never ask them to type “Approve” or share a browser tab to grant approval.');
   expect(creative.explanation).toContain('answer the approval card opened by that tool');
 });
+
+it('shows a saved Media image in chat before asking for the post approval', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const publish = skill.slice(skill.indexOf('### Publish a social image'), skill.indexOf('## Answer a rival’s ad'));
+  expect(publish).toMatch(/media_import_file[\s\S]*displayUrl[\s\S]*assistant_render_ui[\s\S]*approval card/);
+  expect(publish).toContain('When the owner only asks for a preview');
+});
