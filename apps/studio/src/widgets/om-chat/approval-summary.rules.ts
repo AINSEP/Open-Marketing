@@ -69,7 +69,7 @@ function browserAction({ args, t }: { args: Record<string, unknown>; t: Approval
 }
 
 const draft = postGuardSchema.pick({ destination: true, content: true, media: true }).strip();
-const browserCommit = z.object({ kind: z.enum(['post', 'publish', 'send', 'spend']), posting: draft });
+const browserCommit = z.object({ kind: z.enum(['post', 'publish', 'send', 'spend']), posting: draft, summary: browserCommitSchema.shape.summary.optional() });
 const accountReview = z.object({ origin: z.url(), observed: postingAccountSchema, expected: postingAccountSchema.nullable() });
 const browserTitles = { post: 'Post to {site} as {account}?', publish: 'Post to {site} as {account}?',
   send: 'Send on {site} as {account}?', spend: 'Approve spending on {site} as {account}?', native: 'Continue on {site} as {account}?' } as const;
@@ -81,7 +81,7 @@ function browserDraft({ args }: { args: Record<string, unknown> }) {
   }
   if (args.tool !== 'om_browser_commit') return null;
   const parsed = browserCommit.safeParse(args.input);
-  return parsed.success ? { kind: parsed.data.kind, ...parsed.data.posting } : null;
+  return parsed.success ? { kind: parsed.data.kind, summary: parsed.data.summary, ...parsed.data.posting } : null;
 }
 
 function browserPost({ args, t }: { args: Record<string, unknown>; t: ApprovalText }) {
@@ -90,10 +90,11 @@ function browserPost({ args, t }: { args: Record<string, unknown>; t: ApprovalTe
   if (!post || !review.success) return null;
   const account = review.data.observed.handle;
   const host = new URL(review.data.origin).host;
+  const accountCheck = review.data.expected ? t('Signed in as {account}, the account you saved.', { account })
+    : t('Is {account} the right account? Approving saves it for next time.', { account });
   return {
     title: t(browserTitles[post.kind], { site: host === 'x.com' ? 'X' : host, account }),
-    description: review.data.expected ? t('Signed in as {account}, the account you saved.', { account })
-      : t('Is {account} the right account? Approving saves it for next time.', { account }),
+    description: distinctText({ parts: ['summary' in post ? post.summary : undefined, accountCheck] }),
     content: post.content, media: post.media, destination: post.destination,
   };
 }

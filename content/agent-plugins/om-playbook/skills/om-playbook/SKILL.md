@@ -66,6 +66,10 @@ Use Open Marketing’s own tools for anything that posts, sends, submits or spen
 
 The approval card is on screen as soon as a tool is waiting for it, so the owner can already see it. Ask them to answer the approval card above. Never say "if an approval card appears".
 
+### Post or schedule a video on X
+
+Read `references/x-video.json` for posting or scheduling a Media video on X from chat.
+
 ### Publish a social image
 
 1. Save the image in Media and use its saved URL if you show a preview. Use the exact caption and verify the connected account.

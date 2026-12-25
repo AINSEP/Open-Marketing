@@ -1,0 +1,15 @@
+{
+  "id": "x-video",
+  "title": "Post or schedule a video on X",
+  "summary": "Use the connected browser to post a Media video now or schedule it on X.",
+  "explanation": "Open the shared X tab with om_browser_tabs and read the signed-in handle with om_browser_look. If it differs from the requested account, stop and tell the owner which handle is signed in. If the account is unclear, stop and ask the owner to verify it. Find the saved video and filename with om_media_list. Open the post box, write the exact caption and use Add photos or video. Pass the Media ID to the file input with an upload action in om_browser_act. Check the composer shows the video and let it finish processing. For a scheduled post, open Schedule post. If the browser requires approval just to open the dialog, use om_browser_handoff and ask the owner to open only the date and time dialog and hand back the tab. Set month, day, year, hour, minute, and AM or PM. Check the time zone shown by the site. Set it if the site offers a choice, or convert the requested time into the site's zone. If the date, time or zone is unclear, ask before proceeding. Use Confirm to apply the date and time to the draft. If Confirm is treated as a final action, ask the owner to apply only the date and time through handoff and hand back the tab. Read the composer again. Get fresh refs for the account and final Schedule or Post button. Call om_browser_commit with kind post, the exact button label, account ref, destination, caption and video filename. Put the exact date, time and zone in summary for a schedule, or say it will post now. Ask the owner to answer the one Open Marketing approval card for that final click. For a schedule, open Scheduled posts after the click and match the saved entry by account, caption, video and time. For an immediate post, verify the published entry on the profile. If the result is unclear, say what you could verify before trying any further action.",
+  "tools": [
+    "om_browser_tabs",
+    "om_browser_look",
+    "om_media_list",
+    "om_browser_act",
+    "om_browser_handoff",
+    "om_browser_commit"
+  ],
+  "approval": "Wait for the owner to answer the exact approval card before the final Post or Schedule click. A declined card ends the action."
+}
