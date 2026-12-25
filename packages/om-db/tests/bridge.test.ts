@@ -15,7 +15,7 @@ function memoryHarness(): Harness {
     let busy = false;
     const pool: UnitOfWork = {
         async transaction({ work }) {
-            if (busy) throw new PgFoundationError({ code: 'connect_failed', message: 'Busy' });
+            if (busy) throw new PgFoundationError({ code: 'connection_busy', message: 'Busy' });
             busy = true;
             const before = [...rows];
             let active = true;
@@ -121,7 +121,7 @@ function transactionSuite(required: { name: string; create: () => Harness }): vo
             try {
                 await fixture.pool.transaction({ work: async ({ session }) => {
                     retained = session;
-                    await expect(fixture.pool.transaction({ work: async () => 1 })).rejects.toMatchObject({ code: 'connection_unavailable' });
+                    await expect(fixture.pool.transaction({ work: async () => 1 })).rejects.toMatchObject({ code: 'connection_busy' });
                     return 2;
                 } });
                 expect(retained).toBeDefined();
