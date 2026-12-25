@@ -70,6 +70,7 @@ import { bindOfficeDocuments } from '../src/composition/office-docs.js';
 import { officeDocumentTools } from '../src/composition/office-doc-tools.js';
 import { bindOfficeSheets, officeSheetTools } from '../src/composition/office-sheets.js';
 import { officePdfTools } from '../src/composition/office-pdf.js';
+import { bindPostDrafts } from '../src/composition/post-drafts.js';
 import { bindSavedReports } from '../src/composition/saved-reports.js';
 import { bindAudience } from '../src/composition/audience-segments.js';
 
@@ -557,6 +558,7 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
     const services = { ...f.services, tracking: { snippet: unavailable, readiness: unavailable }, reporting, mediaSharing, localAccess,
         formSettings: { forms: f.forms.forms, publications: f.forms.publications, clock: f.clock, ids: f.ids },
         alerts: { list: unavailable, acknowledge: unavailable }, budgetAlerts: { get: unavailable, setSwitch: unavailable, setLink: unavailable }, usage: { settings: () => ({ enabled: true }), setSettings: async ({ enabled }: { enabled: boolean }) => ({ enabled }) }, browser, campaignDeployment, campaignPause: unavailable,
+        postDrafts: bindPostDrafts({ unit: f.database.unit, clock: f.clock }),
         savedReports: bindSavedReports({ unit: f.database.unit, clock: f.clock }), audience: bindAudience({ unit: f.database.unit, clock: f.clock, leads: f.services.leads! }) };
     const providerSettings = { unit: { transaction: unavailable }, addons: { list: unavailable }, agentPluginState: unavailable } as never;
     const addons = catalogAddonFixture();
