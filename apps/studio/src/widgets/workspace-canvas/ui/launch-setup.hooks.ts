@@ -47,6 +47,20 @@ export function useLaunchSetup(host: LaunchSetupProps) {
     return () => { active = false; generation.current++; };
   }, [host.api, host.runtime]);
 
+  async function more() {
+    const cursor = targets.cursor;
+    if (!cursor || operation.waiting) return;
+    const started = generation.current;
+    const result = await operation.run({ name: 'om_campaign_setup_check', target: JSON.stringify([cursor]),
+      input: { cursor }, schema: setupCheckTargetsSchema }).catch(() => undefined);
+    if (started !== generation.current) return;
+    if (!result?.ok) { setStatus('Could not load launch setup.'); return; }
+    const items = [...targets.items, ...result.value.items];
+    setTargets({ ...result.value, items });
+    if (!selection && items[0]) setSelection(setupTargetKey(items[0]));
+    setStatus(items.length ? '' : 'No linked ad accounts with setup checks on this page.');
+  }
+
   async function check() {
     const target = targets.items.find(item => setupTargetKey(item) === selection);
     if (!target || operation.waiting) return;
@@ -63,7 +77,7 @@ export function useLaunchSetup(host: LaunchSetupProps) {
   }
 
   const steps = report?.checks.filter(step => step.status !== 'pass') ?? [];
-  return { targets: targets.items, hasMore: targets.hasMore, selection, pageId, waiting: operation.waiting, status,
+  return { targets: targets.items, hasMore: !!targets.cursor, more: () => { void more(); }, selection, pageId, waiting: operation.waiting, status,
     steps, ready: report === undefined ? undefined : steps.length === 0,
     select(event: ChangeEvent<HTMLSelectElement>) { setSelection(event.target.value); setPageId(''); setReport(undefined); setStatus(''); },
     editPage({ value }: { value: string }) { if (value.length <= 128) { setPageId(value); setReport(undefined); } },

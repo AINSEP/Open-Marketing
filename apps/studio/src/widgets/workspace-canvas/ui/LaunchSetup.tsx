@@ -17,7 +17,7 @@ function SetupChecklist(props: LaunchSetupProps) {
   const t = useT();
   const setup = useLaunchSetup(props);
   return <div className="launch-setup">
-    {setup.hasMore && <p>{t('Showing setup accounts from the first 100 links.')}</p>}
+    {setup.hasMore && <Button onPress={setup.more} disabled={setup.waiting}>{t('Load more')}</Button>}
     {setup.targets.length > 0 && <form onSubmit={setup.submit}>
       <label>{t('Ad account')} <select value={setup.selection} onChange={setup.select} disabled={setup.waiting}>
         {setup.targets.map(renderTarget)}
