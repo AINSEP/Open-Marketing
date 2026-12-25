@@ -940,8 +940,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/om-db
       fast-check:
-        specifier: 4.3.0
-        version: 4.3.0
+        specifier: 4.11.0
+        version: 4.11.0
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
@@ -3936,10 +3936,6 @@ packages:
     resolution: {integrity: sha512-hIS4idWWai69NezIdRt2xFVofaF4j+6INOpJlVOLDO8zXGpUVEVzIYk12UUi2JzjEzWL3IOAxcTubgz9Po0yXw==}
     engines: {node: '>= 18'}
 
-  fast-check@4.3.0:
-    resolution: {integrity: sha512-JVw/DJSxVKl8uhCb7GrwanT9VWsCIdBkK3WpP37B/Au4pyaspriSjtrY2ApbSFwTg3ViPfniT13n75PhzE7VEQ==}
-    engines: {node: '>=12.17.0'}
-
   fast-csv@4.3.6:
     resolution: {integrity: sha512-2RNSpuwwsJGP0frGsOmTb9oUF+VkFSM4SyLTDgwf2ciHWTarN0lQTC+F2f/t5J9QjW+c65VFIAAu85GsvMIusw==}
     engines: {node: '>=10.0.0'}
@@ -6830,6 +6826,13 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  fast-check@4.11.0:
+    resolution: {integrity: sha512-V4Uc238rhQOdQlc+Gz7JG6SGBtrWnWL8d/6RyiBeCMcNKMhF6DZ0KkAVHJSyNV5r4lA0PmIpZ6iRpTVoz4qjoA==}
+    engines: {node: '>=12.17.0'}
+
+  pure-rand@8.4.2:
+    resolution: {integrity: sha512-vvuOGgcuPJAirlHvuQw1TrOiw7ptaIXXmIbNuiNOY6lNGJJH49PQ1Kj4nd783nPdQhQdicgOjVI2yI/9BD6/Ng==}
+
 snapshots:
 
   '@acemir/cssom@0.9.31': {}
@@ -9644,10 +9647,6 @@ snapshots:
       vary: 1.1.2
     transitivePeerDependencies:
       - supports-color
-
-  fast-check@4.3.0:
-    dependencies:
-      pure-rand: 7.0.1
 
   fast-csv@4.3.6:
     dependencies:
@@ -12968,3 +12967,9 @@ snapshots:
       react: 19.2.0
       react-dom: 19.2.0(react@19.2.0)
       rxjs: 7.8.2
+
+  fast-check@4.11.0:
+    dependencies:
+      pure-rand: 8.4.2
+
+  pure-rand@8.4.2: {}
