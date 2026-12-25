@@ -28,6 +28,8 @@ it('keeps the same-origin continuation page for oauthCallbackPath', () => {
     expect(guard.reject(input)).toBe(403);
     const response = oauthNavigationRefusal(input);
     expect(response).toMatchObject({ status: 403, contentType: 'text/html; charset=utf-8', headers: { 'referrer-policy': 'no-referrer' } });
+    expect(response?.body).toContain('The sign-in provider sent you back to this workspace.');
+    expect(response?.body).toContain('Finish connecting to confirm the return from this workspace.');
     expect(response?.body).toContain('<a href="">Finish connecting</a>');
 });
 
