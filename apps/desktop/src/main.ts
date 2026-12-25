@@ -1,3 +1,4 @@
+import { failureCause, type AppError } from "@open-marketing/contracts";
 /** Electron executable entry; all Node/Electron effects enter the sole composition root here. */
 import { app, BrowserWindow, dialog, Menu, screen, session, shell } from "electron";
 import { spawn, spawnSync } from "node:child_process";
@@ -63,7 +64,7 @@ const serverLog = createDesktopLog(logTarget, { name: "server" });
 const openLogFolder = () => { void shell.openPath(app.getPath("logs")); };
 
 /** Plain-language failure window with Open log folder and Quit; the message is logged first. */
-function showError(required: { message: string }): void {
+function showError(required: AppError): void {
  showBootFailure(required, {
   log: ({ message }) => log.error({ message }),
   openLogFolder,
@@ -99,6 +100,20 @@ function onStudioWindowCreated({ window }: { window: BrowserWindow }): void {
  registerSpellCheckContextMenu({ labels: spellCheckLabels, webContents: window.webContents, menuBuilder: Menu });
 }
 
+async function openSignInLink(): Promise<void> {
+ const result = await desktop?.signInLink();
+ if (!result) { log.error({ message: "sign-in [unavailable]: The local server is still starting" }); return; }
+ if (!result.ok) {
+  const { code, message, cause } = result.error;
+  log.error({ message: `sign-in [${code}]: ${message}${cause ? ` (${cause})` : ""}` });
+  return;
+ }
+ try { await shell.openExternal(result.value); }
+ catch (error) {
+  log.error({ message: `sign-in [unavailable]: The default browser could not open the sign-in link (${failureCause({ error })})` });
+ }
+}
+
 function openSettings(): void {
  if (!primaryWindow || primaryWindow.isDestroyed()) return;
  focusPrimaryWindow();
@@ -110,7 +125,7 @@ function openSettings(): void {
 /** Native quit waits for bounded owned-child cleanup; cleanup errors are shown explicitly. */
 async function quit(): Promise<void> {
  const result = await desktop?.stop();
- if (result && !result.ok) showError({ message: result.error.message });
+ if (result && !result.ok) showError(result.error);
  finished = true;
  app.quit();
 }
@@ -252,11 +267,8 @@ async function start(): Promise<void> {
   openExternal: ({ url }) => { void shell.openExternal(url); },
   openLogsFolder: openLogFolder,
   ...(process.env.OM_MODE === "remote" ? {} : { openInBrowser: () => {
-   if (!desktop || browserSignIn) return;
-   browserSignIn = desktop.signInLink().then(url => url ? shell.openExternal(url) : undefined)
-    // The error may quote the link, so it is not logged.
-    .catch(() => log.error({ message: "could not open the sign-in link" }))
-    .finally(() => { browserSignIn = undefined; });
+   if (browserSignIn) return;
+   browserSignIn = openSignInLink().finally(() => { browserSignIn = undefined; });
   } }),
  } })));
  const env = app.isPackaged ? { ...process.env, ...packagedEnv({ resourcesPath: process.resourcesPath, home: app.getPath("home") }, { platform: process.platform }) } : process.env;
@@ -264,6 +276,7 @@ async function start(): Promise<void> {
   env,
   partition: "persist:om-desktop",
   showError,
+  onStartupCleanupFailure: error => log.error({ message: `startup cleanup failed [${error.code}]: ${error.message}` }),
   server: {
    platform: process.platform,
    spawn: required => spawn(required.nodeExecutable, serverDevLoader ? ["--import", serverDevLoader, required.serverEntry] : [required.serverEntry],
@@ -301,11 +314,11 @@ async function start(): Promise<void> {
   makeDirectory: ({ path }) => { mkdirSync(path, { recursive: true, mode: 0o700 }); },
   chromeVersion: process.versions.chrome,
  } });
- if (!composed.ok) { showError({ message: composed.error.message }); return; }
+ if (!composed.ok) { showError(composed.error); return; }
  if (env.OM_MODE !== "remote") {
   const available = await checkLocalPort();
   if (quitting || finished) return;
-  if (!available.ok) { showError({ message: available.error.message }); return; }
+  if (!available.ok) { showError(available.error); return; }
  }
  if (quitting || finished) return;
  desktop = composed.value;
@@ -314,7 +327,7 @@ async function start(): Promise<void> {
  const result = await desktop.start();
  starting.dismiss();
  if (quitting || finished) return;
- if (!result.ok) { showError({ message: result.error.message }); return; }
+ if (!result.ok) { showError(result.error); return; }
  studioStarted = true;
  updates.updater.startInBackground();
 }
@@ -335,7 +348,7 @@ function createStartingWindow(required: { width: number; height: number; title: 
 function onActivate(): void {
  const action = activateAction({ platform: process.platform, hasWindow: !!primaryWindow && !primaryWindow.isDestroyed(), running: desktop !== undefined && !quitting && !finished });
  if (action === "focus") focusPrimaryWindow();
- else if (action === "reopen") void desktop?.reopen().then(result => { if (!result.ok) log.error({ message: `reopen failed: ${result.error.message}` }); });
+ else if (action === "reopen") void desktop?.reopen().then(result => { if (!result.ok) log.error({ message: `reopen failed [${result.error.code}]: ${result.error.message}` }); });
 }
 
 // Electron event wrappers retain the foreign event ABI; lifecycle logic stays above.
