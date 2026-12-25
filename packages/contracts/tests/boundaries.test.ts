@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { it, expect, vi } from 'vitest';
 import { haltStopRequestSchema, measurementGrantSchema, navigationResultSchema, DEFAULT_GENERATION_ALLOWANCE, parseBoundary } from '../src/index.js';
 import { approverRefSchema, dispatchDecisionSchema, encodeCampaignKey, parseCampaignKey, parseExactIntegerJson, serviceContextSchema } from '../src/index.js';
@@ -81,4 +82,15 @@ it('a caller may raise the exact JSON size limit', () => {
  const text = ' '.repeat(1048576) + '0';
  expect(parseExactIntegerJson({ text })).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
  expect(parseExactIntegerJson({ text }, { maxBytes: 2 * 1048576 })).toEqual({ ok: true, value: 0 });
+});
+
+it("reports the validation category without exposing input or refinement messages", () => {
+ const secret = "private-input";
+ const schema = z.strictObject({ value: z.string().refine(() => false, { message: secret }) });
+ expect(parseBoundary({ schema, input: { value: secret } })).toEqual({
+  ok: false, error: { code: "invalid_input", message: "Input violates a validation rule", retryable: false, cause: "ZodError" },
+ });
+ expect(parseBoundary({ schema: z.strictObject({}), input: { [secret]: true } })).toEqual({
+  ok: false, error: { code: "invalid_input", message: "Input contains unsupported fields", retryable: false, cause: "ZodError" },
+ });
 });
