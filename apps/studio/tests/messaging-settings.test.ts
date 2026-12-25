@@ -74,3 +74,17 @@ it('never renders the previous server’s senders when switching ports or retryi
   expect(first).toHaveBeenCalledOnce();
   expect(next).toHaveBeenCalledTimes(2);
 });
+
+it('hides the previous mail address immediately when the server changes', async () => {
+  const { runtime } = testRuntime();
+  const sample = createSampleStudioApi({ runtime });
+  const host = (alertFrom: string): StudioApiPort => ({ ...sample, addons: { ...sample.addons!,
+    async mailProviderSettings() { return { ok: true, value: { selected: null, alertFrom, candidates: [] } }; },
+  } });
+  const view = render(createElement(MessagingSettings, { api: host('first@example.test'), runtime }));
+  await screen.findByDisplayValue('first@example.test');
+  view.rerender(createElement(MessagingSettings, { api: host('next@example.test'), runtime }));
+  expect(screen.queryByDisplayValue('first@example.test')).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save mail provider' }).disabled).toBe(true);
+  await screen.findByDisplayValue('next@example.test');
+});
