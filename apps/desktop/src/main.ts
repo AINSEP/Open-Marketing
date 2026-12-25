@@ -34,6 +34,7 @@ let localServerPort: number = localPortFirst;
 let desktop: ReturnType<typeof createDesktopApp> | undefined;
 let quitting: Promise<void> | undefined;
 let finished = false;
+let studioStarted = false;
 let primaryWindow: BrowserWindow | undefined;
 let updates: ReturnType<typeof createDesktopUpdates> | undefined;
 let browserSignIn: Promise<void> | undefined;
@@ -75,7 +76,7 @@ function showError(required: { message: string }): void {
     loadUrl: ({ url }) => window.loadURL(url),
     onNavigate: ({ listener }) => { window.webContents.on("will-navigate", listener); },
     onClosed: ({ listener }) => { window.on("closed", listener); },
-    show: () => window.show(),
+    show: () => { if (!window.isDestroyed()) window.show(); },
    };
   },
  });
@@ -290,7 +291,7 @@ async function start(): Promise<void> {
     const window = new BrowserWindow({ ...required, ...bounds });
     primaryWindow = window;
     // The Studio window owns the app on Windows/Linux: closing it quits. On macOS the app stays for the dock.
-    window.once("closed", () => { if (quitsWhenLastWindowCloses({ platform: process.platform })) requestQuit(); });
+    window.once("closed", () => { if (studioStarted && quitsWhenLastWindowCloses({ platform: process.platform })) requestQuit(); });
     return window;
    },
   },
@@ -301,19 +302,21 @@ async function start(): Promise<void> {
   makeDirectory: async required => { await mkdir(required.path, { recursive: true, mode: 0o700 }); },
   chromeVersion: process.versions.chrome,
  } });
- if (!composed.ok) { showError({ message: composed.error.message }); requestQuit(); return; }
+ if (!composed.ok) { showError({ message: composed.error.message }); return; }
  if (env.OM_MODE !== "remote") {
   const available = await checkLocalPort();
-  if (!available.ok) { showError({ message: available.error.message }); requestQuit(); return; }
+  if (quitting || finished) return;
+  if (!available.ok) { showError({ message: available.error.message }); return; }
  }
  if (quitting || finished) return;
  desktop = composed.value;
  const starting = announceStarting({ systemLocale: app.getLocale() }, { createWindow: createStartingWindow,
   schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); } });
  const result = await desktop.start();
- // A failure window opens first: closing the last window would quit before it appears.
- if (!result.ok) { showError({ message: result.error.message }); starting.dismiss(); requestQuit(); return; }
  starting.dismiss();
+ if (quitting || finished) return;
+ if (!result.ok) { showError({ message: result.error.message }); return; }
+ studioStarted = true;
  updates.updater.startInBackground();
 }
 
@@ -354,7 +357,7 @@ if (claimSingleInstanceLock({ app: {
   if (action === "drain") requestQuit();
  });
  app.on("will-quit", () => updates?.updater.willQuit());
- app.on("window-all-closed", () => { if (quitsWhenLastWindowCloses({ platform: process.platform })) requestQuit(); });
+ app.on("window-all-closed", () => { if (studioStarted && quitsWhenLastWindowCloses({ platform: process.platform })) requestQuit(); });
  app.on("activate", onActivate);
  logProcessCrashes();
  recordUncleanRuns();
