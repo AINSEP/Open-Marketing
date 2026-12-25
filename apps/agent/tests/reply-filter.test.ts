@@ -23,3 +23,10 @@ it('drops paths beneath the host home without hiding site routes', () => {
  const result = chunks.map(text => filter.push({ text })).join('') + filter.flush();
  expect(result).toBe('Created  See /home/pricing.');
 });
+
+it('drops the host path inside a split fenced block while keeping generic examples', () => {
+ const filter = createReplyFilter({ tools: [], localHome: '/home/fixture' });
+ const chunks = ['```text\nReport: "file:///ho', 'me/fixture/report.pdf"\nExample: ~/report.pdf\n', '``', '`\nDone'];
+ const result = chunks.map(text => filter.push({ text })).join('') + filter.flush();
+ expect(result).toBe('```text\nReport: ""\nExample: ~/report.pdf\n```\nDone');
+});
