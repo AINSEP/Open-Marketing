@@ -167,6 +167,7 @@ function StudioStatus() {
   const { watch, attachmentNotice, state, secureText, modeText, navigationText, statusNotice, runtime, chooseAnother } = useDockHost();
   const { recovery } = runtime;
   const blocked = !runtime.ready && !runtime.checking;
+  const setupStatus = (!runtime.scanNotice && modeText) || t('No AI connected.');
   return <>
     <div className="om-chat-status" role="status">
       {watch.status && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
@@ -176,7 +177,7 @@ function StudioStatus() {
       {recovery && <Toast className="om-chat-recovery" role="alert" tone="error" ttlMs={0} message={recovery.message}
         onDismiss={runtime.dismissRecovery} onAction={recovery.retry} actionLabel={t('Try again with another AI')} />}
       {state.secureNotice && <p role={state.secureRefused ? 'alert' : undefined} className={state.secureRefused ? 'om-chat-refusal' : undefined}>{secureText}</p>}
-      {blocked && <p className="om-chat-setup">{t('No AI connected.')} <button type="button" className="om-chat-setup-link" onClick={chooseAnother} data-agent-element="chat-choose-another-ai" data-agent-label={t('Set up AI')} data-agent-role="button">{t('Set up AI')}</button></p>}
+      {blocked && <p className="om-chat-setup"><span>{setupStatus}</span> <button type="button" className="om-chat-setup-link" onClick={chooseAnother} data-agent-element="chat-choose-another-ai" data-agent-label={t('Set up AI')} data-agent-role="button">{t('Set up AI')}</button></p>}
       {runtime.scanNotice && <p role="alert">{runtime.scanNotice}</p>}
       {modeText && !blocked && !runtime.checking && !runtime.scanNotice && <span>{modeText}</span>}{navigationText && <p>{navigationText}</p>}{statusNotice && <p className="om-chat-run-notice">{statusNotice}</p>}
     </div>

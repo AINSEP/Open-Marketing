@@ -55,6 +55,7 @@ export function useInstalledAddons({ api, runtime, enabled, addonRevision }: {
   }, [request]);
   // Keep usable entries during a same-host refresh, while the active request owns loading and errors.
   const items = enabled && snapshot?.request.host === host ? snapshot.items : emptyCatalog;
+  // True from the first render, so nobody reads the still-empty list as "nothing installed".
   const loading = enabled && snapshot?.request !== request;
   const error = snapshot?.request === request ? snapshot.error : '';
   return { items, refresh: reload, loading, error };
