@@ -12,9 +12,9 @@ export const campaignAdsSchema = localAd.array().max(20).refine(ads => {
 }, "Image IDs must be unique");
 
 export const campaignRevisionSchema = z.int().nonnegative();
-export const campaignDailySpendCapSchema = moneySchema.refine(value => value.minorUnits > 0);
+export const campaignDailySpendCapSchema = moneySchema.refine(value => value.minorUnits > 0, "Daily spend cap must be greater than zero");
 /** Display only: no pause, budget or approval rule reads the target. */
-export const campaignTargetCostPerLeadSchema = campaignDailySpendCapSchema;
+export const campaignTargetCostPerLeadSchema = moneySchema.refine(value => value.minorUnits > 0, "Target cost per lead must be greater than zero");
 /** The offer name as saved. It stays when the brand kit later drops that offer. */
 export const campaignOfferSchema = z.string().trim().min(1).max(2_000);
 const planExtras = {
