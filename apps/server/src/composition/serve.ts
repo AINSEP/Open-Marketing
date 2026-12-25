@@ -17,7 +17,7 @@ import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { homedir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as waitFor } from 'node:timers/promises';
-import type { ClockPort, Outcome } from '@open-marketing/contracts';
+import { failureCause, type ClockPort, type Outcome } from '@open-marketing/contracts';
 import type { KeyringConfiguration } from '@open-marketing/credentials';
 import { z } from 'zod';
 import { createOAuthUrlGuard, type OAuthHttpPorts } from '@jini-ai/oauth';
@@ -246,7 +246,10 @@ async function main(): Promise<void> {
 
 // Node 24.2's entry-point flag also works through the package's symlinked om bin.
 if (import.meta.main) {
-    void main().catch(() => { process.stderr.write('Local server executable failed\n'); process.exitCode = 1; });
+    void main().catch((error: unknown) => {
+        process.stderr.write('Local server executable failed (' + failureCause({ error }) + ')\n');
+        process.exitCode = 1;
+    });
 }
 
 /** Safe bounded skill frontmatter parser. No custom tags, duplicate keys, or alias expansion.

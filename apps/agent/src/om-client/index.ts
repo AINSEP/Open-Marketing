@@ -65,7 +65,9 @@ function modelToolResult({ call, result }: { call: ToolCall; result: z.infer<typ
   if (isDelegated({ name: call.name })) return delegatedResult({ call, value: output, receipt: result.structuredContent });
   const parsed = parseBoundary({ schema: boundedJsonSchema, input: result.structuredContent ?? output });
   return parsed.ok ? { ok: true, value: { status: 'completed', output: parsed.value } } : parsed;
- } catch { return { ok: false, error: { code: 'protocol_mismatch', message: 'Invalid OM tool response', retryable: false } }; }
+ } catch (error) {
+  return { ok: false, error: { code: 'protocol_mismatch', message: 'Invalid tool response', retryable: false, cause: failureCause({ error }) } };
+ }
 }
 
 function modelToolError({ content, details, input }: { content: string; details: unknown; input: unknown }): ModelToolReply {
