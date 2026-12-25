@@ -51,13 +51,14 @@ export function useLeads(required: LeadsProps) {
   useEffect(() => {
     const controller = runtime.abort();
     active.current = controller;
-    setItems([]); setPending(true); setError('');
+    setItems([]); setBusy(true); setError('');
     void load({ signal: controller.signal });
     return () => { controller.abort(); active.current = null; };
   }, [api, runtime, filters.key]);
 
   /** Read failure stays visible; a cancelled or obsolete mount never updates state. */
   async function load(input: { signal: AbortSignal }) {
+    pending.current = true;
     setReadFailed(false);
     try {
       const leads = await readInbox({ api, runtime, filters, ...input });
