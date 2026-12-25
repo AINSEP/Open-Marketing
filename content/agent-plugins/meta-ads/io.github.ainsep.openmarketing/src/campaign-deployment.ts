@@ -35,7 +35,8 @@ const imageAdSchema = existingAdSchema.omit({ creativeId: true }).extend({ asset
 const adSchema = z.union([existingAdSchema, imageAdSchema.refine(value => value.link === value.destinationUrl)]);
 export const campaignDeploymentPlanSchema = z.strictObject({
   campaign: commandSchema.options[0].extend({ objective: z.enum(["OUTCOME_TRAFFIC", "OUTCOME_LEADS", "OUTCOME_SALES"]), specialAdCategories: z.array(z.enum(Object.values(metaSpecialCategories))).max(1).describe("Required. Use [] for no special category; otherwise use one listed category and give specialAdCategoryCountry.") }),
-  adset: commandSchema.options[1].extend({ campaignId: z.strictObject({ from: z.literal("campaign") }), targeting: targetingSchema, schedule: commandSchema.options[1].shape.schedule.unwrap(), optimizationGoal: z.enum(["LINK_CLICKS", "OFFSITE_CONVERSIONS"]), promotedObject: z.strictObject({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }).optional() }),
+  adset: commandSchema.options[1].extend({ campaignId: z.strictObject({ from: z.literal("campaign") }), targeting: targetingSchema, schedule: commandSchema.options[1].shape.schedule.unwrap(), optimizationGoal: z.enum(["LINK_CLICKS", "OFFSITE_CONVERSIONS"]), promotedObject: z.strictObject({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }).optional() })
+    .describe("Give exactly one of dailyBudgetMinor or lifetimeBudgetMinor."),
   ad: adSchema.optional(),
   ads: z.array(adSchema).min(1).max(20).optional(),
 }).refine(value => {
@@ -43,7 +44,8 @@ export const campaignDeploymentPlanSchema = z.strictObject({
   if (value.campaign.objective === "OUTCOME_TRAFFIC") return value.adset.optimizationGoal === "LINK_CLICKS" && value.adset.promotedObject === undefined;
   const event = value.campaign.objective === "OUTCOME_LEADS" ? "LEAD" : "PURCHASE";
   return value.adset.optimizationGoal === "OFFSITE_CONVERSIONS" && value.adset.promotedObject?.custom_event_type === event;
-}).refine(value => (value.adset.dailyBudgetMinor === undefined) !== (value.adset.lifetimeBudgetMinor === undefined), "Give exactly one ad set budget")
+}).refine(value => (value.adset.dailyBudgetMinor === undefined) !== (value.adset.lifetimeBudgetMinor === undefined),
+  { path: ["adset"], message: "Give exactly one ad set budget", params: { requiredFields: ["dailyBudgetMinor", "lifetimeBudgetMinor"] } })
   .refine(specialPlanAllowed, "A special ad category needs its countries and the targeting Meta allows for it");
 const referencesSchema = z.record(z.string().regex(/^(campaign|adset|(?:image|creative|ad)(?::(?:[1-9]|1[0-9]))?)$/), z.string().min(1).max(256))
   .refine(refs => Object.entries(refs).every(([key, value]) => key.startsWith("image") || vendorIdSchema.safeParse(value).success));

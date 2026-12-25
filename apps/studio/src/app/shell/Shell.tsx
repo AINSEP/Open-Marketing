@@ -25,7 +25,7 @@ import { useToggleSlot } from "./TopBar.hooks.js";
 import { LocalAccessSettings } from './LocalAccessSettings.js';
 import { UsageSharingSettings } from './UsageSharingSettings.js';
 import { Events } from "./Events.js";
-import { BudgetAlertSettings, FormsSettings } from '../../pages/workspace-settings/index.js';
+import { AdSpendCapSettings, BudgetAlertSettings, FormsSettings } from '../../pages/workspace-settings/index.js';
 import { ObservabilityPage } from '../../pages/observability/index.js';
 import { AppearancePicker } from "./AppearancePicker.js";
 import { ChartProviderPicker } from './ChartProviderPicker.js';
@@ -129,6 +129,7 @@ function ShellSettings({ shell, host, chartPreference }: {
       allowanceAction={limits ? <GenerationLimit api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} /> : undefined}
       paidSendingAction={limits ? <PaidSendingLimit api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} /> : undefined}
       paidSendingCard={limits ? <PaidSendingCard api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} /> : undefined} />
+    {limits && <AdSpendCapSettings api={host.api} runtime={host.runtime} />}
   </>;
   const contributions: PageSection[] = [{
     id: 'local-access', label: t('Local access'), content: <LocalAccessSettings api={host.api} runtime={host.runtime} />,

@@ -69,10 +69,10 @@ Side effects: None; read-only.
 Fails when: The settings cannot be read (unavailable) or the caller is ineligible (forbidden)`, policy: 'read', schema: z.strictObject({}),
             invoke: ({ context }) => services.budgetAlerts!.get({ context }) }),
             search: { keywords: ['auto pause', 'overspend', 'budget alert settings'],
-                queries: ['Will my campaigns pause if they overspend?', 'Is a Slack link saved for budget alerts?'] } },
+                queries: ['Will my campaigns pause if they overspend?', 'Is a webhook link saved for budget alerts?'] } },
         { ...serviceDefinition({ name: 'om_budget_alerts_set', capability: `Turn automatic pausing of overspending campaigns on or off.
 Use when: The user asks to stop or restart automatic pausing when a campaign spends past its budget.
-Don't use when: You want to add the Slack or Discord link — the user enters it in Settings.
+Don't use when: You want to add the webhook link — the user enters it in Settings.
 Arguments: pauseOnAlert true pauses, false only records an alert.
 Returns: pauseOnAlert, and linkConfigured.
 Side effects: Saves the switch. It does not pause or resume any campaign now.

@@ -20,13 +20,14 @@ export type BudgetPauseDependencies = Parameters<typeof bindAlerts>[0] & {
     campaigns: Pick<CampaignRepoPort, 'list'>;
     deployedCampaign(input: { context: CallContext; campaignId: string }): Promise<Outcome<readonly CampaignStopTarget[]>>;
     pause: ReturnType<typeof bindAgentPluginBackends>['pauseCampaign'] | undefined;
-    /** Tests inject a fake; the product posts through Jini's Slack/Discord sender. */
+    /** Tests inject a fake; the product posts through Jini's webhook sender. */
     send?: typeof sendTextNotification;
+    notificationFetch?: typeof fetch;
 };
 
 /** Jini owns which links are accepted; a fake transport checks one without any request. */
 async function supportedLink({ url }: { url: string }): Promise<boolean> {
-    return sendTextNotification({ url, text: 'check' }, { fetch: async () => new Response(null) }).then(() => true, () => false);
+    return sendTextNotification({ url, text: 'check' }, { allowAnyHttps: true, fetch: async () => new Response(null) }).then(() => true, () => false);
 }
 
 /** The saved Open Marketing name for a remote campaign, or null when it was made elsewhere.
@@ -60,7 +61,7 @@ async function setSwitch(required: BudgetPauseDependencies & { context: CallCont
 async function setLink(required: BudgetPauseDependencies & { context: CallContext; notificationLink: string | null }): Promise<Outcome<BudgetAlertSettings>> {
     const { context, notificationLink } = required;
     if (notificationLink !== null && !await supportedLink({ url: notificationLink }))
-        return alertFailure({ code: 'invalid_input', message: 'Use a Slack incoming webhook link or a Discord webhook link.' });
+        return alertFailure({ code: 'invalid_input', message: 'Use a public HTTPS webhook link.' });
     const saved = await required.integrations.setHostSecret({ context, id: LINK_ID, value: notificationLink });
     return saved.ok ? settings(required) : saved;
 }
@@ -87,13 +88,21 @@ async function boundedPause(required: BudgetPauseDependencies & Parameters<Budge
     } finally { cancel(); }
 }
 
+/** Without the guarded transport, delivery must fail closed. */
+async function unavailableNotificationFetch(): Promise<Response> {
+    throw new Error('Notification transport unavailable');
+}
+
 /** A message that could not be sent never undoes the pause; it is reported without the link or the text. */
 async function notifyLink(required: BudgetPauseDependencies & { context: CallContext; send: typeof sendTextNotification; text: string }): Promise<void> {
     const { context, observer, send, text } = required;
     try {
         const link = await required.integrations.hostSecret({ context, id: LINK_ID });
         if (!link.ok) throw new Error(link.error.code);
-        if (link.value !== null) await send({ url: link.value, text });
+        if (link.value !== null) await send({ url: link.value, text }, {
+            allowAnyHttps: true,
+            fetch: required.notificationFetch ?? unavailableNotificationFetch,
+        });
     } catch (error) {
         observeFailureCause({ observer, context, operation: 'server.alerts.budget_pause_notify', error }, { classOnly: true });
     }

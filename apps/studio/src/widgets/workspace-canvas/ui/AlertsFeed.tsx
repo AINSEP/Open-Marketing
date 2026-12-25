@@ -4,6 +4,7 @@ import type { ReactElement } from 'react';
 import { useAlertsFeed } from './AlertsFeed.hooks.js';
 import type { AlertRowProps, AlertsFeedProps } from './AlertsFeed.hooks.js';
 import './alerts-feed.css';
+import { NeedsYou } from './NeedsYou.js';
 
 /** Activity's durable server alert feed; callbacks and projection stay in its hook.
  * @example <AlertsFeed api={api} runtime={runtime} />
@@ -14,6 +15,7 @@ export function AlertsFeed(props: AlertsFeedProps): ReactElement {
   return <section className="canvas-card alerts-feed" aria-label={t("Alerts")}>
     <div className="canvas-card-body">
       <div className="section-heading"><button type="button" onClick={feed.refresh} disabled={feed.busy}>{t("Refresh alerts")}</button></div>
+      <NeedsYou api={props.api} runtime={props.runtime} revision={feed.revision} onQueueFailure={feed.setQueueFailed} />
       {feed.rows.map(renderAlert)}
       {feed.loaded && feed.rows.length === 0 && <p>{t("No alerts")}</p>}
       {feed.busy && <p role="status">{t("Loading alerts…")}</p>}

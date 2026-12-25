@@ -21,6 +21,7 @@ import { createFederationGenerationHost, type FederationGenerationHost } from '.
 import type { SandboxImageRenderer } from './creative-sandbox.js';
 import { bindAccountTool } from './account-binding.js';
 import { adChoicesTool } from './ad-choices.js';
+import { setupCheckTool } from './setup-check.js';
 import { createWorkTrace } from './work-trace.js';
 import { withOptionalTools } from './optional-tools.js';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
@@ -167,6 +168,7 @@ export interface ServerBootIo extends HttpEffects {
     /** Times outbound requests once the trace store is open. */
     readonly outbound?: OutboundTiming;
     readonly fs: LocalFilesystem;
+    readonly budgetNotificationFetch?: typeof fetch;
     readonly importFiles?: GuardedReaderFilesystem;
     readonly memoryFiles?: NoteStoreFilesystemPort;
     readonly projectRoot: string;
@@ -649,7 +651,7 @@ export async function bootServer(required: {
         const alerts = bindAlerts(alertDependencies);
         services.alerts = alerts;
         const budgetPause = bindBudgetPause({ ...alertDependencies, integrations, campaigns: services.campaigns, deployedCampaign: halt.stopTargets,
-            pause: pluginBackends?.pauseCampaign });
+            pause: pluginBackends?.pauseCampaign, notificationFetch: required.io.budgetNotificationFetch });
         services.budgetAlerts = budgetPause;
         const organicSchedules = bindOrganicSchedules({ ...required, unit: database.unit, owner: context,
             definitions: input => pluginBackends?.definitions(input) ?? Promise.resolve({ ok: true as const, value: [] }),
@@ -695,7 +697,8 @@ export async function bootServer(required: {
                         packageFiles: services.addons.packageFiles, packages: media.packageAttachment, hasRunPackage: persistence.hasRunPackage } : undefined });
                 if (!base.ok) return base;
                 const value = [...base.value, ...connectors.definitions, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends }),
-                    adChoicesTool({ context: context!, ids: required.ids, plugins: pluginBackends })];
+                    adChoicesTool({ context: context!, ids: required.ids, plugins: pluginBackends }),
+                    setupCheckTool({ repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
                 return withOptionalTools({ host: value, input, observer: required.observer, trace: traceWork,

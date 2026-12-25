@@ -1,7 +1,8 @@
 import { createElement, useId } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { ApprovalCard } from '../../../features/approve/index.js';
-import { credentialSetupHref, findReviewCard, formatReviewTime, useDraftsAndReviews, type EmailDraft, type PostReview } from '../model/reviews.hooks.js';
+import { credentialSetupHref } from '../../../shared/navigation/credential-setup.js';
+import { findReviewCard, formatReviewTime, useDraftsAndReviews, type EmailDraft, type PostReview } from '../model/reviews.hooks.js';
 
 type Props = Parameters<typeof useDraftsAndReviews>[0];
 type State = ReturnType<typeof useDraftsAndReviews>;

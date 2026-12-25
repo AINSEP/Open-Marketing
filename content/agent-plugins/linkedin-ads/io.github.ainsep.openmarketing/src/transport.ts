@@ -301,15 +301,21 @@ function listSchema(required: { kind: LinkedInCommand["kind"] }): z.ZodType<{ el
 /** Return metadata only and a bounded explicit offset hint, never lead responses or provider URLs.
  * @complexity O(n) time/space, n<=100. Partial invalid/foreign/duplicate pages reject atomically.
  */
-function decodeLeadForms(required: { prepared: Prepared; body: unknown; command: Extract<LinkedInCommand, { kind: "list_lead_forms" }> }): Outcome<LinkedInResult> {
-  const parsed = z.object({ elements: z.array(leadItem).max(required.command.count ?? 100), paging: offsetPaging }).safeParse(required.body);
+export function decodeLeadFormPage({ body, accountId, start, count }: { body: unknown; accountId: string; start: number; count: number }):
+    Outcome<{ items: z.infer<typeof leadItem>[]; nextStart: number | null }> {
+  const parsed = z.object({ elements: z.array(leadItem).max(count), paging: offsetPaging }).safeParse(body);
   if (!parsed.success) return failure({ code: "protocol_mismatch" });
-  if (parsed.data.paging.start !== (required.command.start ?? 0) || parsed.data.paging.count !== (required.command.count ?? 100)) return failure({ code: "protocol_mismatch" });
-  if (parsed.data.elements.some(item => item.owner.sponsoredAccount !== "urn:li:sponsoredAccount:" + required.prepared.configuration.accountId)) return failure({ code: "forbidden" });
-  const keys = parsed.data.elements.map(item => item.id);
-  if (new Set(keys).size !== keys.length) return failure({ code: "protocol_mismatch" });
-  const next = parsed.data.paging.start + parsed.data.paging.count;
-  return result({ prepared: required.prepared, status: "succeeded", data: { items: parsed.data.elements, nextStart: keys.length === parsed.data.paging.count && next <= 1000000 ? next : null } });
+  const { elements: items, paging } = parsed.data;
+  if (paging.start !== start || paging.count !== count) return failure({ code: "protocol_mismatch" });
+  if (items.some(item => item.owner.sponsoredAccount !== "urn:li:sponsoredAccount:" + accountId)) return failure({ code: "forbidden" });
+  if (new Set(items.map(item => item.id)).size !== items.length) return failure({ code: "protocol_mismatch" });
+  const next = start + count;
+  return { ok: true, value: { items, nextStart: items.length === count && next <= 1000000 ? next : null } };
+}
+
+function decodeLeadForms({ prepared, body, command }: { prepared: Prepared; body: unknown; command: Extract<LinkedInCommand, { kind: "list_lead_forms" }> }): Outcome<LinkedInResult> {
+  const page = decodeLeadFormPage({ body, accountId: prepared.configuration.accountId, start: command.start ?? 0, count: command.count ?? 100 });
+  return page.ok ? result({ prepared, status: "succeeded", data: page.value }) : page;
 }
 
 /** Reject inconsistent pages without partially exposing another account's records. @complexity O(n*m), n,m<=100. */

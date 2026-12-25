@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { createDeadlineSignal, readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
-import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, PluginCapabilityDependencies, ServiceContext } from "@open-marketing/contracts";
+import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, ServiceContext } from "@open-marketing/contracts";
 import { callContextSchema, metricBatchSchema, parseBoundary, parseExactIntegerJson, pluginConfigurationSchema, serviceContextSchema } from "@open-marketing/contracts";
 import { failure, parse, success, id, numericId, object, text } from "./schema.ts";
 import { transportBindingSchema } from "./schemas.ts";
@@ -24,7 +24,7 @@ const credentialSchema = z.object({
  * Tokens are resolved and validated at each request, never retained between calls. O(1).
  * @example createCallTransport({ dependencies }, { signal })
  */
-export function createCallTransport(required: { dependencies: PluginCapabilityDependencies }, optional?: CallOptions) {
+export function createCallTransport(required: { dependencies: PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration> }, optional?: CallOptions) {
   const { dependencies } = required;
   const configuration = parseBoundary({ schema: pluginConfigurationSchema, input: dependencies.configuration });
   if (!configuration.ok) return configuration;

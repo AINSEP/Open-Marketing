@@ -2323,7 +2323,40 @@ it('accepts the direct deployment example and reports the supported objectives f
         const noLocation = { ...input, arguments: { plan: { ...plan, adset: { ...plan.adset, targeting: { age_min: 18, age_max: 65 } } } } };
         expect(deploy.parse({ input: noLocation })).toMatchObject({ ok: false, error: { code: 'invalid_input',
             message: 'adset.targeting: provide exactly one of countries, zips, custom_locations' } });
+        const { dailyBudgetMinor: _budget, ...adset } = plan.adset;
+        const noBudget = { ...input, arguments: { plan: { ...plan, adset } } };
+        expect(deploy.parse({ input: noBudget })).toMatchObject({ ok: false, error: { code: 'invalid_input',
+            message: 'adset: provide exactly one of dailyBudgetMinor, lifetimeBudgetMinor' } });
         expect(f.calls).toEqual([]);
+    } finally { f.close(); }
+});
+
+it('checks launch setup through the typed account-bound read capability', async () => {
+    const replies: Record<string, unknown> = {
+        debug_token: { data: { is_valid: true, scopes: ['ads_read'] } },
+        act_123: { account_status: 1, funding_source: '0' },
+        '456': { id: '456', instagram_business_account: { id: '789' } },
+    };
+    const f = await fixture({ only: 'meta-ads', fetch: async (input, init) => {
+        expect(init?.method).toBe('GET');
+        const edge = new URL(String(input)).pathname.split('/').at(-1) ?? '';
+        expect(replies).toHaveProperty(edge);
+        return Response.json(replies[edge]);
+    } });
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
+    f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; },
+        wait: (_input, options) => new Promise(resolve => options?.signal?.addEventListener('abort',
+            () => resolve({ ok: false, error: { code: 'cancelled', message: 'Fixture timer cleared', retryable: false } }), { once: true })),
+    });
+    try {
+        const result = await binding.invokeCapability({ context, pluginId: 'meta-ads', capabilityId: 'setup.check.v1',
+            connection: { connectionId: 'connection', accountId: '123' }, input: { pageId: '456' } });
+        expect(value({ result })).toMatchObject({ checks: expect.arrayContaining([
+            { id: 'payment', status: 'blocked', fix: 'Add a payment method in Meta Billing' },
+            { id: 'app_live', status: 'unknown', fix: 'Confirm the app is Live in the App Dashboard' },
+        ]) });
+        expect(f.calls).toHaveLength(3);
     } finally { f.close(); }
 });
 
