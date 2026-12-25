@@ -28,19 +28,22 @@ async function observed<T>({ operation, observer, work }: {
         return value;
     }
     catch (cause) {
-        emit({ observer: observer, event: { operation, status: 'failed', errorClass: errorClass({ cause }) } });
+        emit({ observer, event: { operation, status: 'failed' }, cause });
         throw cause;
     }
 }
 /** Best-effort diagnostic hook; sink failure must not cause duplicate committed work.
  * @complexity O(1), excluding observer.
  */
-function emit({ observer, event }: {
+function emit({ observer, event, cause }: {
     observer: PgObserver | undefined;
     event: PgEvent;
+    cause?: unknown;
 }): void {
+    if (!observer) return;
     try {
-        observer?.(event);
+        const signal = event.status === 'failed' ? { ...event, errorClass: errorClass({ cause }) } : event;
+        void Promise.resolve(observer(signal)).catch(() => undefined);
     }
     catch { /* Telemetry is deliberately outside transaction correctness. */ }
 }

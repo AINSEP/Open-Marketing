@@ -47,6 +47,8 @@ export function createSqliteFixture(required: { migrations: readonly string[] },
         let tail: Promise<unknown> = Promise.resolve();
         const database: SqlSession = {
             transaction(input) {
+                // Let the pool reject an in-scope root before it waits on its own queue entry.
+                if (kernel.inTransaction()) return pool.transaction(input);
                 const result = tail.then(() => pool.transaction({
                     work: ({ session }) => input.work({ session: observeSession({ session, beforeQuery: optional.beforeQuery }) }),
                 }));
