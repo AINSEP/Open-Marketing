@@ -175,7 +175,7 @@ export function useAlertsFeed(required: AlertsFeedProps) {
 
   const refresh = (): void => { setRevision(previous => previous + 1); void load({}); };
   const loadMore = (): void => { if (cursor) void load({ cursor }); };
-  return { rows: items.filter(item => !required.api.approvalCard || item.candidate.kind !== 'approval_waiting').map(item => ({ noticeId: item.noticeId, title: t(titles[item.candidate.kind]),
+  return { rows: items.filter(item => !(required.api.approvalQueue && required.api.approvalCard) || item.candidate.kind !== 'approval_waiting').map(item => ({ noticeId: item.noticeId, title: t(titles[item.candidate.kind]),
     createdAt: date.format(item.createdAt), acknowledged: item.acknowledgement !== null, busy,
     onAcknowledge: item.acknowledgement === null && required.api.acknowledgeAlert
       ? (): void => { void acknowledge({ noticeId: item.noticeId }); } : undefined,

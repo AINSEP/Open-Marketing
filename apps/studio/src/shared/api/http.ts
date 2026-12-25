@@ -62,6 +62,12 @@ function baseOrigin(required: { baseUrl: string }): Outcome<string> {
 /** `unansweredExpires` marks a read that got no answer as `expired`, apart from the server's `unavailable` refusal. */
 interface RequestLimits { readonly timeoutMs: number; readonly maxBytes: number; readonly unansweredExpires?: boolean }
 const defaultLimits: RequestLimits = { timeoutMs: 15000, maxBytes: 262144 };
+// A full card can be 32 KiB. Seven fit in a 256 KiB owner response with the page envelope.
+const approvalQueuePageSize = 7;
+const approvalQueueSchema = z.object({ cursor: idSchema.nullable(), items: z.array(
+    z.object(confirmationCardSchema.pick({ cardId: true, reviewTitle: true, expiresAt: true, decision: true }).shape),
+).max(approvalQueuePageSize) });
+
 /** A call that sends a file gets a minute plus the time its bytes need on a 1 Mbit/s uplink. */
 function uploadLimits({ bytes }: { bytes: number }): RequestLimits {
     return { timeoutMs: Math.min(uploadRequestMaxMs, 60_000 + Math.ceil(bytes / (128 * 1024) * 1000)), maxBytes: defaultLimits.maxBytes };
@@ -311,6 +317,8 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
                 return result.value.operationId === input.operationId && isSafeUiValue({ value: result.value, maxCharacters: 262144 }) ? result
                     : failure({ code: 'protocol_mismatch', message: 'Operation identity or display data rejected' });
             }),
+        approvalQueue: input => addonRead({ dependencies: required, origin, path: '/api/safety/approvals', schema: approvalQueueSchema,
+            querySchema: pageQuerySchema, query: { limit: approvalQueuePageSize, cursor: input.cursor }, signal: input.signal }),
         approvalCard: input => request({ dependencies: required, origin, path: '/api/safety/approvals/' + encodeURIComponent(input.cardId), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: confirmationCardSchema, input: value.input }) }),
         budgetAlerts: {

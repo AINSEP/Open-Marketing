@@ -1,20 +1,17 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { confirmationCardSchema, idSchema, type ConfirmationCard, type IntegrationSummary } from '@open-marketing/contracts';
-import { z } from 'zod';
+import type { ConfirmationCard, IntegrationSummary } from '@open-marketing/contracts';
+import type { ApprovalQueueItem } from '../../../shared/api/types.js';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { credentialSetupHref } from '../../../shared/navigation/credential-setup.js';
 
 export type NeedsYouProps = { api: StudioApiPort; runtime: StudioRuntime; revision: number };
-const approvalPage = z.object({ items: z.array(confirmationCardSchema).max(100), cursor: idSchema.nullable() });
-type ApprovalPage = z.infer<typeof approvalPage>;
+type ApprovalPage = { items: ApprovalQueueItem[]; cursor: string | null };
 type ConnectionPage = { items: IntegrationSummary[]; cursor: string | null };
 
-async function listApprovals({ api, runtime, cursor, signal }: NeedsYouProps & { cursor?: string; signal: AbortSignal }): Promise<ApprovalPage | null> {
-  if (!api.approvalCard || !api.tool) return { items: [], cursor: null };
-  const result = await api.tool({ call: { name: 'om_approvals_list', operationId: runtime.ids.next({}),
-    input: cursor ? { limit: 100, cursor } : { limit: 100 } }, signal });
-  if (!result.ok || result.value.status !== 'completed') return null;
-  return approvalPage.safeParse(result.value.output).data ?? null;
+async function listApprovals({ api, cursor, signal }: NeedsYouProps & { cursor?: string; signal: AbortSignal }): Promise<ApprovalPage | null> {
+  if (!api.approvalCard || !api.approvalQueue) return { items: [], cursor: null };
+  const result = await api.approvalQueue({ cursor, signal });
+  return result.ok ? result.value : null;
 }
 
 async function listReconnects({ api, cursor, signal }: NeedsYouProps & { cursor?: string; signal: AbortSignal }): Promise<ConnectionPage | null> {
@@ -23,7 +20,7 @@ async function listReconnects({ api, cursor, signal }: NeedsYouProps & { cursor?
   return result.ok ? { items: result.value.items.filter(row => row.status === 'reconnect_required'), cursor: result.value.cursor } : null;
 }
 
-function pending({ card, now }: { card: ConfirmationCard; now: number }): boolean {
+function pending({ card, now }: { card: ApprovalQueueItem; now: number }): boolean {
   return !card.decision && card.expiresAt > now;
 }
 
@@ -47,7 +44,7 @@ export function useNeedsYou(host: NeedsYouProps) {
     setApprovals({ items: [], cursor: null });
     setConnections({ items: [], cursor: null });
     setStatus('');
-    if (api.approvalCard || api.addons) void load({ signal: controller.signal, mode: 'both' });
+    if (api.approvalQueue || api.addons) void load({ signal: controller.signal, mode: 'both' });
     return () => controller.abort();
   }, [api, runtime, revision, reload]);
 
@@ -103,7 +100,7 @@ export function useNeedsYou(host: NeedsYouProps) {
 }
 
 /** The next visible card deadline triggers a local redraw without polling the server. */
-function usePendingCards({ items, runtime }: { items: ConfirmationCard[]; runtime: StudioRuntime }) {
+function usePendingCards({ items, runtime }: { items: ApprovalQueueItem[]; runtime: StudioRuntime }) {
   const [, tick] = useState(0);
   const now = runtime.clock.now({});
   const cards = [...new Map(items.filter(card => pending({ card, now })).map(card => [card.cardId, card])).values()];

@@ -22,19 +22,20 @@ it('opens the exact waiting approval and the reconnect screen, then removes reso
     const addons = { ...sample.addons!, async integrations() {
         return { ok: true as const, value: { items: reconnected ? [] : [connection, connection], cursor: null } };
     } } satisfies NonNullable<StudioApiPort['addons']>;
-    const api: StudioApiPort = { ...sample, addons,
-        async tool({ call }) {
-            if (call.name === 'om_approvals_list') return { ok: true, value: { status: 'completed',
-                output: { items: answered ? [] : [card, card], cursor: null } } };
+    const api = { ...sample, addons,
+        async approvalQueue() {
+            return { ok: true as const, value: { items: answered ? [] : [card, card], cursor: null } };
+        },
+        async tool({ call }: Parameters<NonNullable<StudioApiPort['tool']>>[0]) {
             expect(call.name).toBe('om_alerts_list');
-            return { ok: true, value: { status: 'completed', output: { items: [{ noticeId: 'historical', createdAt: 1000,
+            return { ok: true as const, value: { status: 'completed' as const, output: { items: [{ noticeId: 'historical', createdAt: 1000,
                 candidate: { kind: 'approval_waiting', cardId: card.cardId }, acknowledgement: null }], cursor: null } } };
         },
-        async approvalCard({ cardId }) { expect(cardId).toBe(card.cardId); return { ok: true, value: card }; },
-        async approve({ response }) {
+        async approvalCard({ cardId }: { cardId: string }) { expect(cardId).toBe(card.cardId); return { ok: true as const, value: card }; },
+        async approve({ response }: Parameters<StudioApiPort['approve']>[0]) {
             expect(response).toEqual({ cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' });
             answered = true;
-            return { ok: true, value: { status: 'recorded' } };
+            return { ok: true as const, value: { status: 'recorded' as const } };
         },
     };
     renderWithStudioUi(createElement(AlertsFeed, { api, runtime }));

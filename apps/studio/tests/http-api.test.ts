@@ -390,3 +390,22 @@ it('aborts with a reason that tells a request that timed out from one that was l
     await left;
     expect(reasons).toEqual(['TimeoutError', 'AbortError']);
 });
+
+it('reads approval queue summaries through a bounded owner page', async () => {
+    const { runtime } = testRuntime();
+    const summaries = Array.from({ length: 7 }, (_, index) => ({
+        cardId: 'card-' + index, reviewTitle: 'Review fixture change', expiresAt: 301000,
+    }));
+    const api = createHttpStudioApi({ runtime, baseUrl: 'http://fixture.test', observer: { observe() {} },
+        async fetch(input, init) {
+            const url = new URL(String(input));
+            expect(url.pathname).toBe('/api/safety/approvals');
+            expect(url.searchParams.get('limit')).toBe('7');
+            expect(url.searchParams.get('cursor')).toBe('cursor');
+            expect(init?.method).toBe('GET');
+            return Response.json({ ok: true, value: { items: summaries.map(card => ({
+                ...card, arguments: { input: 'x'.repeat(32000) },
+            })), cursor: 'next' } });
+        } });
+    expect(await api.approvalQueue!({ cursor: 'cursor' })).toEqual({ ok: true, value: { items: summaries, cursor: 'next' } });
+});
