@@ -70,11 +70,16 @@ export function useNeedsYou(host: NeedsYouProps) {
     if (!api.approvalCard || !signal || locking.current) return;
     locking.current = true;
     setBusy(true);
+    setStatus('');
     const result = await api.approvalCard({ cardId, signal }).catch(() => undefined);
     if (signal.aborted) return;
     locking.current = false;
     setBusy(false);
-    if (result?.ok && result.value.cardId === cardId && pending({ card: result.value, now: runtime.clock.now({}) })) {
+    if (!result?.ok || result.value.cardId !== cardId) {
+      setStatus('Could not load some items that need you.');
+      return;
+    }
+    if (pending({ card: result.value, now: runtime.clock.now({}) })) {
       setOpened(result.value);
       return;
     }
