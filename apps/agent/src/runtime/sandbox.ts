@@ -10,7 +10,7 @@ export interface SandboxContextClient {
 }
 interface SandboxRun {
     request: StartRunRequest; events: RunEvent[]; controller: AbortController;
-    terminal: boolean; settled: boolean; work?: Promise<void>;
+    deadlineAt: number; terminal: boolean; settled: boolean; work?: Promise<void>;
 }
 
 function failure<T>(required: { code: 'forbidden' | 'conflict' | 'expired' | 'limit_exceeded' | 'unavailable'; message: string }): Outcome<T> {
@@ -47,13 +47,14 @@ async function emit(required: { state: SandboxRun; kind: RunEvent['kind']; paylo
 async function performRun(required: { state: SandboxRun; clock: ClockPort; ids: IdPort; client: SandboxContextClient }): Promise<void> {
     const { state } = required;
     const started = await emit({ ...required, kind: 'started', payload: {} });
-    if (!started.ok) throw new Error('Callback unavailable');
+    if (state.terminal) return;
+    if (!started.ok || state.deadlineAt <= required.clock.now({})) throw new Error('Callback unavailable');
     const context = await required.client.load({ run: state.request, signal: state.controller.signal });
     if (state.terminal) return;
-    if (!context.ok || !admitted({ run: state.request, clock: required.clock })) throw new Error('Context unavailable');
+    if (!context.ok || state.deadlineAt <= required.clock.now({})) throw new Error('Context unavailable');
     const message = await emit({ ...required, kind: 'delta', payload: { text: 'Sandbox response: OM agent subprocess is connected. No model or business action was executed.' } });
     if (state.terminal) return;
-    if (!message.ok || !admitted({ run: state.request, clock: required.clock })) throw new Error('Callback unavailable');
+    if (!message.ok || state.deadlineAt <= required.clock.now({})) throw new Error('Callback unavailable');
     // Polling can recover the locally retained end even if its publication acknowledgement is lost.
     state.terminal = true;
     await emit({ ...required, kind: 'ended', payload: {} });
@@ -92,10 +93,11 @@ async function recordFailure(required: { state: SandboxRun; ids: IdPort; client:
  * @example const runtime = createSandboxRuntime({ clock, ids, contextClient });
  * @complexity O(32*128) maximum retained space; subscriptions scan one capped event list.
  */
-export function createSandboxRuntime(required: { clock: ClockPort; ids: IdPort; contextClient: SandboxContextClient }, options: { observer?: ObserverPort } = {}): JiniRuntimePort & { dispose(required: Record<string, never>): Promise<void> } {
+export function createSandboxRuntime(required: { clock: ClockPort; ids: IdPort; contextClient: SandboxContextClient }, options: { observer?: ObserverPort } = {}): JiniRuntimePort & { hasRun(required: { runId: string }): boolean; dispose(required: Record<string, never>): Promise<void> } {
     const runs = new Map<string, SandboxRun>();
     let disposed = false;
     return {
+        hasRun: ({ runId }) => runs.has(runId),
         async startRun(run) {
             const parsed = parseBoundary({ schema: startRunSchema, input: run });
             if (!parsed.ok) return parsed;
@@ -108,7 +110,7 @@ export function createSandboxRuntime(required: { clock: ClockPort; ids: IdPort; 
                 if (!oldest) return failure({ code: 'limit_exceeded', message: 'Sandbox retains at most 32 active or unsettled runs' });
                 runs.delete(oldest[0]);
             }
-            const state: SandboxRun = { request: structuredClone({ ...run, prompt: '[sandbox prompt omitted]' }), events: [], controller: new AbortController(), terminal: false, settled: false };
+            const state: SandboxRun = { request: structuredClone({ ...run, prompt: '[sandbox prompt omitted]' }), events: [], controller: new AbortController(), deadlineAt, terminal: false, settled: false };
             runs.set(run.runId, state);
             state.work = execute({ state, clock: required.clock, ids: required.ids, client: required.contextClient, observer: options.observer });
             return { ok: true, value: { runId: run.runId, status: 'pending' } };
