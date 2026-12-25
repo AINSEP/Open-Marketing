@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { MEDIA_MAX_UPLOAD_BYTES, blobStoreFromObjectStore } from '@jini-ai/cms/media';
 import { createFfmpegVideoFrameExtractor } from '@jini-ai/cms/media/node';
@@ -49,6 +49,24 @@ export function createCatalogMediaFiles(required: { root: string }) {
   } } };
 }
 
+const staleUploadMs = 24 * 60 * 60 * 1000;
+
+async function removeIfStale({ path, cutoff }: { path: string; cutoff: number }): Promise<void> {
+  try {
+    const info = await lstat(path);
+    if (info.isDirectory() && info.mtimeMs < cutoff) await rm(path, { recursive: true, force: true });
+  } catch { /* Sweep errors must never fail the upload. */ }
+}
+
+async function sweepStaleUploads({ uploadRoot }: { uploadRoot: string }): Promise<void> {
+  const cutoff = Date.now() - staleUploadMs;
+  try {
+    for (const name of await readdir(uploadRoot)) {
+      if (name.startsWith('file-')) await removeIfStale({ path: join(uploadRoot, name), cutoff });
+    }
+  } catch { /* Sweep errors must never fail the upload. */ }
+}
+
 /** Copy a bounded, digest-verified stream into a private per-call folder. */
 function bindBrowserUploadFiles({ root }: { root: string }) {
   const reader = createGuardedFileReader({ rootPath: root, filesystem: createNodeGuardedReaderFilesystem({}),
@@ -62,6 +80,7 @@ function bindBrowserUploadFiles({ root }: { root: string }) {
     let folder: string | undefined;
     try {
       await mkdir(uploadRoot, { recursive: true, mode: 0o700 });
+      await sweepStaleUploads({ uploadRoot });
       const staging = folder = await mkdtemp(resolve(uploadRoot, 'file-'));
       const store = createLocalFsObjectStore({ rootDir: staging });
       const write = await store.resolveStagedWriter?.({});

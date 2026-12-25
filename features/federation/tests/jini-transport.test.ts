@@ -16,15 +16,18 @@ function outbound(required: { operationId?: string; query?: string; traceId?: st
     credentialReference: "broker-reference", dispatchFence: { isCurrent: required.isCurrent ?? (() => true) } };
 }
 
+type TransportOptions = NonNullable<Parameters<typeof createJiniHttpMcpTransport>[1]>;
+
 /** Scripted protocol edge under the published HTTP implementation; raw response variations stay injectable. */
-function httpSystem(required: { respond?: Reply; bearerToken?: JiniHttpTransportDependencies["bearerToken"]; timeoutMs?: number } = {}) {
+function httpSystem(required: { respond?: Reply; bearerToken?: JiniHttpTransportDependencies["bearerToken"]; timeoutMs?: number; fitImage?: TransportOptions["fitImage"] } = {}) {
   const exchange = new ScriptedMcpHttpExchange({ respond: required.respond ?? (({ request }) => {
     if (!request.message) return { status: 204 };
     const reply = protocolReply({ request: request.message as Parameters<typeof protocolReply>[0]["request"] });
     return reply === null ? { status: 202 } : { body: reply };
   }) });
   const port = createJiniHttpMcpTransport({ ...binding, timeoutMs: required.timeoutMs ?? binding.timeoutMs, exchange,
-    spec: { url: "https://fixture.invalid/mcp", headers: {} }, bearerToken: required.bearerToken ?? (() => undefined) });
+    spec: { url: "https://fixture.invalid/mcp", headers: {} }, bearerToken: required.bearerToken ?? (() => undefined) },
+    required.fitImage ? { fitImage: required.fitImage } : undefined);
   return { exchange, port };
 }
 
@@ -204,6 +207,63 @@ describe("Published Jini transport safety and lifecycle", () => {
       ] } });
       expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(64512);
     } finally { await port.dispose({ connectionId: "fixture" }); }
+  });
+
+  it("fits an oversized first image through fitImage and keeps the note for a second oversized image", async () => {
+    const audio = { type: "audio", mimeType: "audio/wav", data: "AAAA".repeat(7500) };
+    const firstImage = { type: "image", mimeType: "image/png", data: "AAAA".repeat(25000), _meta: { private: "fixture" } };
+    const secondImage = { type: "image", mimeType: "image/png", data: "BBBB".repeat(25000) };
+    const done = { type: "text", text: "Done" };
+    const fitImage = vi.fn<NonNullable<TransportOptions["fitImage"]>>(async () => ({ mimeType: "image/jpeg", data: "Zml0dGVk" }));
+    const { port } = httpSystem({ fitImage, respond: ({ request }) => {
+      if (request.message?.method === "tools/call") return { body: { jsonrpc: "2.0", id: request.message.id,
+        result: { structuredContent: { ready: true }, content: [audio, firstImage, secondImage, done] } } };
+      const reply = protocolReply({ request: request.message as Parameters<typeof protocolReply>[0]["request"] });
+      return reply === null ? { status: 202 } : { body: reply };
+    } });
+    try {
+      const result = await port.invoke(outbound({}));
+      expect(result).toEqual({ ok: true, value: { operationId: "operation", status: "succeeded", content: [
+        audio, { type: "image", mimeType: "image/jpeg", data: "Zml0dGVk" },
+        { type: "text", text: "A result item was too large and was skipped." }, done,
+        { type: "json", data: { ready: true } },
+      ] } });
+      expect(fitImage).toHaveBeenCalledTimes(1);
+      const callArg = fitImage.mock.calls[0]?.[0];
+      expect(callArg?.mimeType).toBe("image/png");
+      expect(callArg?.data).toBe(firstImage.data);
+      expect(callArg?.maxBytes).toBeGreaterThan(20000);
+      expect(callArg?.maxBytes).toBeLessThan(35000);
+    } finally { await port.dispose({ connectionId: "fixture" }); }
+  });
+
+  it("keeps the too-large note and succeeds when fitImage throws or returns an image that still does not fit", async () => {
+    const bigImage = { type: "image", mimeType: "image/png", data: "AAAA".repeat(25000) };
+    const saved = { type: "text", text: "Saved" };
+    const throwing = httpSystem({ fitImage: async () => { throw new Error("encoder crashed"); }, respond: ({ request }) => {
+      if (request.message?.method === "tools/call") return { body: { jsonrpc: "2.0", id: request.message.id,
+        result: { content: [bigImage, saved] } } };
+      const reply = protocolReply({ request: request.message as Parameters<typeof protocolReply>[0]["request"] });
+      return reply === null ? { status: 202 } : { body: reply };
+    } });
+    try {
+      expect(await throwing.port.invoke(outbound({}))).toEqual({ ok: true, value: { operationId: "operation", status: "succeeded", content: [
+        { type: "text", text: "A result item was too large and was skipped." }, saved,
+      ] } });
+    } finally { await throwing.port.dispose({ connectionId: "fixture" }); }
+
+    const audio = { type: "audio", mimeType: "audio/wav", data: "AAAA".repeat(7500) };
+    const stillTooBig = httpSystem({ fitImage: async () => ({ mimeType: "image/jpeg", data: "AAAA".repeat(12000) }), respond: ({ request }) => {
+      if (request.message?.method === "tools/call") return { body: { jsonrpc: "2.0", id: request.message.id,
+        result: { content: [audio, bigImage, saved] } } };
+      const reply = protocolReply({ request: request.message as Parameters<typeof protocolReply>[0]["request"] });
+      return reply === null ? { status: 202 } : { body: reply };
+    } });
+    try {
+      expect(await stillTooBig.port.invoke(outbound({}))).toEqual({ ok: true, value: { operationId: "operation", status: "succeeded", content: [
+        audio, { type: "text", text: "A result item was too large and was skipped." }, saved,
+      ] } });
+    } finally { await stillTooBig.port.dispose({ connectionId: "fixture" }); }
   });
 
   it.each([

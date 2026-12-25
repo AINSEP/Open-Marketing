@@ -30,8 +30,8 @@ const optionalNone = { coordinates: false, profiles: false, script: false, devto
 export function ainsepCapabilities(required: { browser: AinsepSettings["browser"] }): BrowserCapabilities {
   const chrome = required.browser !== "firefox";
   return { contract: 1, label: chrome ? "Your Chrome (AINSEP)" : "Your Firefox (AINSEP)",
-    missing: chrome ? ["popups"] : ["popups", "screenshot", "dialogs", "hover"], upload: "host_files", stagedUploads: true, download: "browser_downloads",
-    approvesActionsItself: true, optional: { ...optionalNone, coordinates: chrome, dragDrop: chrome } };
+    missing: chrome ? ["popups"] : ["popups", "screenshot", "dialogs", "hover"], upload: "host_files", stagedUploads: true, uploadsReadBeforeReply: true,
+    download: "browser_downloads", approvesActionsItself: true, optional: { ...optionalNone, coordinates: chrome, dragDrop: chrome } };
 }
 
 async function launchFor(required: { settings: AinsepSettings; readDiscovery?: ReadCompanionDiscovery }): Promise<{ command: string; args: string[] } | undefined> {

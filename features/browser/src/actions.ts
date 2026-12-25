@@ -60,7 +60,7 @@ export function createBrowserActions(required: Dependencies) {
     return input.commitClass === "commit" ? browserRefusal({ reason: "commit_required" }) : null;
   }
 
-  /** Keep staged IDs on the action. Local copies are owned by dispatch until the driver replies. */
+  /** Keep staged IDs on the action. Dispatch releases local copies on refusal or after drivers that read bytes before replying. */
   async function localFiles(input: { context: CallContext; target: Target; action: BrowserAction; copies: BrowserUploadFile[] }, options: CallOptions): Promise<Outcome<string[] | undefined>> {
     if (input.action.kind !== "upload") return ok({ value: undefined });
     const capabilities = input.target.driver.capabilities({});
@@ -104,14 +104,20 @@ export function createBrowserActions(required: Dependencies) {
 
   type DispatchInput = ActInput & { target: Target; fromCommit: boolean; posting?: { ref: string; origin: string; expected: PostingAccount } } & Sending;
 
+  function shouldReleaseCopies(input: { outcome: Outcome<BrowserActReceipt>; target: Target }): boolean {
+    if (!input.outcome.ok) return true;
+    const { status } = input.outcome.value;
+    return (status === "sent" || status === "confirmed") && input.target.driver.capabilities({}).uploadsReadBeforeReply === true;
+  }
+
   async function dispatch(input: DispatchInput, options: CallOptions): Promise<Outcome<BrowserActReceipt>> {
     const copies: BrowserUploadFile[] = [];
-    try {
-      const files = await localFiles({ ...input, copies }, options);
-      return files.ok ? await dispatchAction({ ...input, localFiles: files.value }, options) : files;
-    } finally {
-      await Promise.allSettled(copies.map(copy => copy.release({})));
+    const files = await localFiles({ ...input, copies }, options);
+    const outcome = files.ok ? await dispatchAction({ ...input, localFiles: files.value }, options) : files;
+    if (copies.length && shouldReleaseCopies({ outcome, target: input.target })) {
+      await Promise.allSettled(copies.map(async copy => copy.release({})));
     }
+    return outcome;
   }
 
   /** Audit intent (fails closed) → effect → optional expect → audit outcome. Unknown outcomes are reported, never retried. */

@@ -41,6 +41,10 @@ describe("AINSEP backend specifics", () => {
     expect(setup({ browser: "firefox" }).driver.capabilities({})).toMatchObject({ missing: ["popups", "screenshot", "dialogs", "hover"], upload: "host_files",
       download: "browser_downloads", approvesActionsItself: true, optional: { coordinates: false, dragDrop: false, script: false } });
   });
+  it("declares that uploads are read before replying", () => {
+    expect(setup().driver.capabilities({}).uploadsReadBeforeReply).toBe(true);
+    expect(setup({ browser: "firefox" }).driver.capabilities({}).uploadsReadBeforeReply).toBe(true);
+  });
   it("asks the user to share the tab again after the companion reconnects", async () => {
     const { companion, driver } = setup();
     const tabId = await firstTab({ driver });

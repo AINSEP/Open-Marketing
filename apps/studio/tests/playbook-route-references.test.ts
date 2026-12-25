@@ -22,3 +22,11 @@ it('distinguishes a reachable page from a planned feature in the playbook', () =
   });
   expect(outdated).toEqual([]);
 });
+
+it('opens the X scheduler address before the caption step', () => {
+  const { explanation } = JSON.parse(readFileSync(new URL('x-video.json', references), 'utf8')) as { explanation: string };
+  const scheduleAt = explanation.indexOf('https://x.com/compose/post/schedule');
+  const captionAt = explanation.search(/\bcaption\b/i);
+  expect(scheduleAt).toBeGreaterThanOrEqual(0);
+  expect(captionAt).toBeGreaterThan(scheduleAt);
+});
