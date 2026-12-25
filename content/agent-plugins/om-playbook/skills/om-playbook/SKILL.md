@@ -165,11 +165,14 @@ Wait for the one public-link approval and the completed URL, then give the owner
 - [analytics-attribution-basics](../analytics-attribution-basics/SKILL.md) — Use when explaining OM attribution, unattributed leads, conflicting conversion totals, cost per verified lead, and customer acquisition cost without inventing metrics.
 - [article-draft-and-refresh](../article-draft-and-refresh/SKILL.md) — Use when writing one article from research to a fact-checked draft, or deciding which published pages to expand, refresh, merge or leave.
 - [build-agent-plugin](../build-agent-plugin/SKILL.md) — Use when building a self-contained Open Marketing agent plugin using existing upload, activation and server policy.
+- [competitor-teardown](../competitor-teardown/SKILL.md) — Use when turning a competitor's address or description into a one-page comparison with the owner's offer and next steps.
+- [content-repurposing](../content-repurposing/SKILL.md) — Use when turning one transcript, article or set of notes into several social posts and an optional article.
 - [creative-fatigue-review](../creative-fatigue-review/SKILL.md) — Use when reviewing possible creative fatigue using comparable performance and exposure evidence, checking competing explanations, and recommending a controlled refresh.
 - [creative-test-plan](../creative-test-plan/SKILL.md) — Use when planning a single-variable creative experiment with a control, hypothesis, primary metric, product-computed sizing, and predefined winner, kill, and inconclusive rules.
 - [engagement-lead-research](../engagement-lead-research/SKILL.md) — Use when turning post engagers or a supplied list into a deduplicated lead list with a source for every detail.
 - [inbound-reply-triage](../inbound-reply-triage/SKILL.md) — Use when sorting replies into reply, hand to the owner or ignore, and drafting answers only within the owner's offer and limits.
 - [landing-page-cro](../landing-page-cro/SKILL.md) — Use when reviewing a landing page for conversion friction, message match, clarity, proof, forms, mobile usability, accessibility, and measurement.
 - [strategy-and-brief](../strategy-and-brief/SKILL.md) — Use when drafting a concise marketing strategy or campaign brief from the objective, audience, offer, evidence, constraints, and success measure.
+- [youtube-launch-kit](../youtube-launch-kit/SKILL.md) — Use when turning a video transcript into the titles, description, chapters, tags, thumbnail phrases and pinned comment for YouTube.
 
 This package is enabled by default. Search for `om-playbook` and load the named skill using the returned package tool. Manage packaged skills from Agent Plugins in Add-ons or through `addons_set_enabled`. The built-in `site_guide` is available independently.
