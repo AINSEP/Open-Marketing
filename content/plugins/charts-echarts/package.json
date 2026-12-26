@@ -13,7 +13,7 @@
   "devDependencies": {
     "@jini-ai/core": "0.7.50",
     "@jini-ai/ui": "0.7.50",
-    "@types/node": "24.10.1",
+    "@types/node": "24.19.5",
     "zod": "4.6.7",
     "esbuild": "0.28.2",
     "jsdom": "27.4.0",
