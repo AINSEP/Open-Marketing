@@ -85,7 +85,7 @@ export function createBrowserBackend(required: BrowserBackendInput,
       const opener = await tab.page.opener().catch(() => { /* The opener may have closed. The current tab is still valid. */ return null; });
       const openerTabId = opener ? idOf.get(opener) : undefined;
       if (openerTabId && input.live.tabs.get(openerTabId)?.protected) tab.protected = true;
-      const title = tab.protected ? "" : await tab.page.title().catch(() => "");
+      const title = tab.protected ? "" : await tab.page.title().catch(() => { /* Title metadata is optional when the tab navigates during listing. */ return ""; });
       return { tabId: tab.tabId, url: tab.protected ? "about:blank" : pageUrl({ url: tab.page.url() }),
         title: tab.protected ? "" : title.slice(0, 512), active: (input.openedTabId ?? input.live.active) === tab.tabId,
         ...(openerTabId ? { openerTabId } : {}), controller: tab.controller, dialogOpen: tab.dialog !== undefined };

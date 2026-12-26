@@ -31,7 +31,7 @@ export async function locate(required: { tab: TabState; ref: string }): Promise<
   const known = native === undefined ? undefined : required.tab.refs.get(native);
   if (Number(generation) !== required.tab.generation || !known) return browserRefusal({ reason: "stale_ref" });
   const locator = required.tab.page.locator("aria-ref=" + native);
-  if (await locator.count().catch(() => 0) === 0) return browserRefusal({ reason: "stale_ref" });
+  if (await locator.count().catch(() => { /* A detached target is unusable and already returns a typed stale-reference refusal. */ return 0; }) === 0) return browserRefusal({ reason: "stale_ref" });
   return ok({ value: { locator, ...known } });
 }
 
@@ -148,8 +148,13 @@ async function elementState(required: { locator: Locator; state: Extract<Browser
   }
 }
 
-async function pageText(required: { page: Page }): Promise<string> {
-  return required.page.locator("body").innerText({ timeout: lookTimeoutMs }).catch(() => "");
+async function pageText(required: { page: Page }): Promise<Outcome<string>> {
+  try {
+    return ok({ value: await required.page.locator("body").innerText({ timeout: lookTimeoutMs }) });
+  } catch {
+    // An unreadable document cannot establish that text is absent.
+    return browserRefusal({ reason: "stale_ref", detail: pageChanged });
+  }
 }
 
 /** One evaluation of a condition. A stale ref is a refusal, not a false. */
@@ -157,7 +162,9 @@ export async function holds(required: { tab: TabState; condition: BrowserConditi
   const { condition, tab } = required;
   if (condition.kind === "url_contains") return ok({ value: tab.page.url().includes(condition.text) });
   if (condition.kind !== "element" && condition.kind !== "value") {
-    const present = (await pageText({ page: tab.page })).includes(condition.text);
+    const text = await pageText({ page: tab.page });
+    if (!text.ok) return text;
+    const present = text.value.includes(condition.text);
     return ok({ value: condition.kind === "text_present" ? present : !present });
   }
   const found = await locate({ tab, ref: condition.ref });

@@ -69,6 +69,7 @@ async function collectNeeds({ sources, context, signal }: { sources: Sources; co
         readPage({ read: () => sources.integrations?.list({ context, query }, options) }),
         readPage({ read: () => sources.addons?.list({ context, query: { limit: 100, kind: 'agent-plugin' } }, options) }),
         readPage({ read: () => sources.accountBindings?.listAccountBindings?.({ context, query: { limit: 100 } }, options) }),
+        // The default language keeps approval and reconnect actions readable when preferences are unavailable.
         sources.language?.read({ scope: context.scope }).catch(() => undefined),
     ]);
     const [approve, reconnect, setup, empty, unknown, truncated] = copy[locale?.ok ? locale.value : 'en'];

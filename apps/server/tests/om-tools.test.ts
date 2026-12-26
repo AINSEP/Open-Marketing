@@ -39,6 +39,7 @@ import { bundledCalendar, bundledOffice, bundledScheduler, createNodeBootIo } fr
 import { runOmCli, type CliRuntime } from '../src/cli/index.js';
 import { createContactService, createMemoryContactRepo } from '@open-marketing/contacts';
 import type { AddonToolDependencies } from '../src/addon-tools.js';
+import { bundledFixtureAddons } from './addon-roster.js';
 import { removeStateRoot } from './state-root.js';
 import { createSqliteChatStore } from '@jini-ai/chat/store/sqlite';
 import { createDurableRunStore, createChatRunLedger } from '@jini-ai/chat/store/runtime';
@@ -1980,7 +1981,10 @@ it('authenticates the real frontend stream and carries its binding through a san
     const studioRoot = join(directory, 'studio'); const stateRoot = join(directory, 'state');
     await fs.mkdir(studioRoot); await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Frontend fixture</title>');
     const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
-    const args = { env: { OM_STATE_ROOT: stateRoot }, io: createNodeBootIo({ projectRoot, studioRoot, ready() {} }),
+    const nativeIo = createNodeBootIo({ projectRoot, studioRoot, ready() {} });
+    // The real stream and sandbox agent do not depend on installed provider packages.
+    const io = { ...nativeIo, addonEffects: bundledFixtureAddons({ io: nativeIo, pluginIds: [] }) };
+    const args = { env: { OM_STATE_ROOT: stateRoot }, io,
         clock: { now: () => Date.now() }, ids: { next: () => randomUUID() }, observer: { observe() {} } };
     let server: Awaited<ReturnType<typeof bootServer>> | undefined;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
