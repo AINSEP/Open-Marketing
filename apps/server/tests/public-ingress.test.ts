@@ -225,10 +225,30 @@ describe('hosted forms', () => {
     it('renders the nonce banner page and surfaces render failures', async () => {
         const s = services();
         const page = await call({ s, request: { method: 'GET', path: '/f/lead' } });
+        expect(page.body).toContain('<html lang="en">');
+        expect(page.body).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
         expect(page.status).toBe(200); expect(page.headers?.['content-security-policy']).toContain("style-src 'nonce-nonce-1'");
         const broken = services({ forms: { forms: { renderHostedForm: async () => fail({ code: 'unavailable' }) }, publications: {} } });
         expect((await call({ s: broken, request: { method: 'GET', path: '/f/lead' } })).status).toBe(503);
     });
+    it('explains hosted form failures in the browser and preserves JSON for API clients', async () => {
+        const broken = services({ forms: { forms: { renderHostedForm: async () => fail({ code: 'unavailable' }) }, publications: {} } });
+        const headers = { accept: 'text/html' };
+        expect(await call({ s: broken, request: { method: 'GET', path: '/f/lead', headers } })).toMatchObject({
+            status: 503, contentType: 'text/html; charset=utf-8', body: expect.stringContaining('<h1>Form unavailable</h1>'),
+        });
+        const s = services();
+        const invalid = { om_publication: 'other' };
+        const rejected = await call({ s, request: post(invalid, { headers }) });
+        expect(rejected).toMatchObject({ status: 400, contentType: 'text/html; charset=utf-8',
+            headers: { vary: 'Accept' }, body: expect.stringContaining('<h1>Submission failed</h1>') });
+        expect(rejected.body).toContain('<a href="/f/lead">Open the form again</a>');
+        expect(await call({ s, request: post(invalid) })).toMatchObject({
+            status: 400, body: { error: { message: 'Invalid form metadata' } },
+        });
+        expect(s.forms.forms.submitPublic).not.toHaveBeenCalled();
+    });
+
     it('renders a same-origin native form that posts while null and foreign origins fail', async () => {
         const renderHostedForm = async () => ok({ value: { html: '<form method="post" action="/f/lead">'
             + '<input name="email" type="email"><input name="om_publication" value="pub" type="hidden">'

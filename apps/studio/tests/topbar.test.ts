@@ -41,6 +41,24 @@ it('holds history, assistant and one settings menu in the top bar and drops the 
   } finally { host.dispose(); }
 });
 
+it('closes the settings menu when Shift+Tab returns focus to its trigger', async () => {
+  const host = testStudio({ hashRoutes: true });
+  try {
+    const user = userEvent.setup();
+    render(createElement(Shell, host.props));
+    const gear = within(screen.getByRole('group', { name: 'Top bar' })).getByRole('button', { name: 'Settings' });
+    gear.focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Go to settings' }));
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(gear);
+    expect(gear.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('menu', { name: 'Settings' })).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menu', { name: 'Settings' })).toBeDefined();
+  } finally { host.dispose(); }
+});
+
 it('opens Settings from the gear menu and restores focus on exit', async () => {
   const host = testStudio({ hashRoutes: true });
   try {
@@ -53,6 +71,9 @@ it('opens Settings from the gear menu and restores focus on exit', async () => {
     await user.click(within(bar).getByRole('menuitem', { name: 'Go to settings' }));
     const heading = await screen.findByRole('heading', { level: 1, name: 'Settings' });
     expect(document.activeElement).toBe(heading);
+    await user.click(settings);
+    await user.click(within(bar).getByRole('menuitem', { name: 'Go to settings' }));
+    expect(document.activeElement).toBe(settings);
     const back = within(bar).getByRole<HTMLButtonElement>('button', { name: 'Back' });
     await waitFor(() => expect(back.disabled).toBe(false));
     await user.click(back);

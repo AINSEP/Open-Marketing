@@ -89,7 +89,7 @@ function ModelRuntime({ runtime, page, sample }: { runtime: Runtime; page: Runti
     <Badge className="row-status ai-model-status">{modelStatusLabel({ runtime, t })}</Badge>
     {!sample && <a className="ai-model-action" href={pluginSetupHref({ id: runtime.id })}>
       <RemixIcon name={connecting ? 'plug-line' : 'settings-3-line'} size={16} />
-      {connecting ? t('Connect {name}', { name: runtime.name }) : t('Manage')}
+      <span>{connecting ? t('Connect {name}', { name: runtime.name }) : t('Manage')}</span>
     </a>}
     {selected && options.length > 0 && <Select label={t('Model')} agentHandle={false} value={page.model ?? ''} onValueChange={page.changeModelSelect} options={options} />}
   </li>;
