@@ -10,7 +10,7 @@ import type { CallContext } from '@open-marketing/contracts';
 import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { loadMigrations, migrateConnectorVault } from '../src/composition/migrations.js';
-import { runMigrations, type Migration } from '../src/platform/jini-compat/db/src/index.js';
+import { isNewerDatabase, runMigrations, type Migration } from '../src/platform/jini-compat/db/src/index.js';
 import { removeStateRoot } from './state-root.js';
 
 const root = new URL('../../../', import.meta.url);
@@ -243,9 +243,11 @@ it('refuses to open a newer database with an older valid release and leaves the 
     expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48] });
 
     const olderRelease = migrations.filter(({ version }) => version <= 31);
-    await expect(runMigrations({ pool, migrations: olderRelease })).rejects.toMatchObject({
+    const refusal = runMigrations({ pool, migrations: olderRelease });
+    await expect(refusal).rejects.toMatchObject({
         code: 'transaction_failed', cause: { code: 'migration_drift' },
     });
+    expect(isNewerDatabase({ cause: await refusal.catch((cause: unknown) => cause) })).toBe(true);
 
     expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [] });
     expect(native.prepare("DELETE FROM ai_chats WHERE id = 'old-chat'").run().changes).toBe(1);

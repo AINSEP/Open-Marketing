@@ -1,6 +1,8 @@
 import { connectorGrantsPath } from '@open-marketing/contracts';
 import { createAgentCrashRecorder } from './crash-channel.js';
 import { databaseBackupPath, diagnosticRetentionPath } from '@open-marketing/contracts';
+import { newerDatabaseMessage } from './database-startup.js';
+import { isNewerDatabase } from '../platform/jini-compat/db/src/index.js';
 import type { createDiagnosticRetention } from './diagnostic-retention.js';
 import type { createDatabaseBackup } from './database-backup.js';
 import { failureCauseClass } from '../failure-detail.js';
@@ -913,6 +915,7 @@ async function failedBoot(required: { resources: BootResources; context?: CallCo
     if (trace) keepError({ port: trace.port, operation: 'server.boot', error: required.cause }, { label: required.phase });
     await stopResources(required);
     if (required.context) observeBoot({ observer: required.observer, context: required.context, operation: 'server.boot', outcome: 'failed' });
+    if (isNewerDatabase({ cause: required.cause })) return localFailure({ message: newerDatabaseMessage });
     const cause = required.cause === undefined ? '' : ` (${bootFailureCause({ cause: required.cause })})`;
     return localFailure({ message: `Local server startup failed during ${required.phase}${cause}` });
 }
