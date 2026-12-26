@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import Database from 'better-sqlite3';
+import { assertTraceDestination, sameDatabaseFile, traceOpener, type OpenSqlite } from '../storage/trace-database.js';
 import { z } from 'zod';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import type { AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
@@ -69,59 +69,8 @@ function defaultTrace({ env, appDb }: { env: Readonly<Record<string, string | un
     return { path: join(dirname(appDb), 'observability.sqlite'), scenario: 'default', commit: 'release', capture: 'metadata' as const };
 }
 
-function canonicalPath({ path }: { path: string }): string {
-    try { return realpathSync(path); }
-    catch { /* The trace file may not exist yet. Resolve aliases in its parent too. */ }
-    try { return join(realpathSync(dirname(path)), basename(path)); }
-    catch { return resolve(path); }
-}
-
-function fileIdentity({ path }: { path: string }) {
-    try { return statSync(path, { bigint: true, throwIfNoEntry: false }); }
-    catch { return undefined; }
-}
-
-function sameDatabaseFile({ path, appDb }: { path: string; appDb: string }): boolean {
-    if (canonicalPath({ path }) === canonicalPath({ path: appDb })) return true;
-    const app = fileIdentity({ path: appDb });
-    const trace = fileIdentity({ path });
-    return app !== undefined && trace !== undefined && app.dev === trace.dev && app.ino === trace.ino;
-}
-
-type OpenSqlite = (required: { path: string }) => Database.Database;
 /** Supplied by serve.ts, the only server file allowed to import code by computed URL. */
 type LoadModule = (required: { moduleUrl: string }) => Promise<Record<string, unknown>>;
-
-type Binding = string | number | bigint | null | Uint8Array;
-type Statement = { sql: string; params?: readonly Binding[] };
-
-function rollbackTraceMigration({ db, error }: { db: Database.Database; error: unknown }): never {
-    try { if (db.inTransaction) db.exec('ROLLBACK'); }
-    catch (rollbackError) { throw new AggregateError([error, rollbackError], 'Could not roll back trace migration'); }
-    throw error;
-}
-
-/** The provider owns its connection. Explicit transactions allow its asynchronous migration callback. */
-function traceOpener({ openSqlite, appDb }: { openSqlite: OpenSqlite; appDb: string }) {
-    return ({ path }: { path: string }) => {
-        if (sameDatabaseFile({ path, appDb })) throw new Error('The trace path must be separate from the application database');
-        const db = openSqlite({ path });
-        return {
-            exec: ({ sql }: { sql: string }) => { db.exec(sql); },
-            run: ({ sql, params = [] }: Statement) => Number(db.prepare(sql).run(...params).changes),
-            query: ({ sql, params = [] }: Statement) => db.prepare<Binding[], Record<string, unknown>>(sql).all(...params),
-            async transaction<T>({ work }: { work: () => T | Promise<T> }) {
-                db.exec('BEGIN IMMEDIATE');
-                try {
-                    const value = await work();
-                    db.exec('COMMIT');
-                    return value;
-                } catch (error) { rollbackTraceMigration({ db, error }); }
-            },
-            close() { if (db.open) db.close(); },
-        };
-    };
-}
 
 const pluginId = 'observability-sqlite-trace';
 const providerId = 'sqlite_trace';
@@ -199,19 +148,6 @@ export async function bindSqliteTrace(required: TraceBinding): Promise<SqliteTra
         createConsoleLogger({ prefix: '[sqlite trace]' }).warn({ message: 'The local trace log could not start' }, { error });
         return undefined;
     });
-}
-
-/** A trace path may name a new or empty file, or an earlier trace. Any other file is refused, read-only, so it stays as it was. */
-function assertTraceDestination({ path }: { path: string }): void {
-    if (!fileIdentity({ path })?.size) return;
-    let tables: unknown[];
-    try {
-        const db = new Database(path, { readonly: true, fileMustExist: true });
-        try { tables = db.prepare('SELECT name FROM sqlite_master').pluck().all(); }
-        finally { db.close(); }
-    } catch (error) { throw new Error('OM_TRACE_PATH could not be read as a trace file; choose a new file', { cause: error }); }
-    if (tables.length && !['spans', 'tool_calls'].every(table => tables.includes(table)))
-        throw new Error('OM_TRACE_PATH names a database that is not a trace file; choose a new or empty file');
 }
 
 /** The provider's codes for a failure that drops records; retention and close failures drop none. */

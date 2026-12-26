@@ -124,45 +124,50 @@ export function SafetyRepoPortSuite(required: { create: () => { repo: SafetyRepo
   });
   it("denies quote/argument mismatch and contradictory upper bounds instead of granting an exact-spend bypass", async () => {
    const fixture = required.create();
-   const { request, quote } = generationRequest().generation;
-   const mismatched = { ...quote, argumentsDigest: "f".repeat(64) };
-   const understated = { ...quote, upperBound: { minorUnits: 500, currency: "USD" } };
-   expect(await fixture.repo.assessGeneration({ context, request, quote: mismatched })).toMatchObject({ ok: true, value: { kind: "denied" } });
-   expect(await fixture.repo.assessGeneration({ context, request, quote: understated })).toMatchObject({ ok: true, value: { kind: "denied" } });
-   fixture.close();
+   try {
+    const { request, quote } = generationRequest().generation;
+    const mismatched = { ...quote, argumentsDigest: "f".repeat(64) };
+    const understated = { ...quote, upperBound: { minorUnits: 500, currency: "USD" } };
+    expect(await fixture.repo.assessGeneration({ context, request, quote: mismatched })).toMatchObject({ ok: true, value: { kind: "denied" } });
+    expect(await fixture.repo.assessGeneration({ context, request, quote: understated })).toMatchObject({ ok: true, value: { kind: "denied" } });
+   } finally { fixture.close(); }
   });
   it("rejects contradictory owner scope at the generation reservation boundary", async () => {
    const fixture = required.create();
-   const request = generationRequest().generation;
-   const forged = { ...context, principal: { kind: "owner" as const, ownerId: "forged-owner" } };
-   expect((await fixture.repo.reserveGeneration({ context: forged, ...request, expectedKind: "normal_write", expectedRevision: 0 })).ok).toBe(false);
-   fixture.close();
+   try {
+    const request = generationRequest().generation;
+    const forged = { ...context, principal: { kind: "owner" as const, ownerId: "forged-owner" } };
+    expect((await fixture.repo.reserveGeneration({ context: forged, ...request, expectedKind: "normal_write", expectedRevision: 0 })).ok).toBe(false);
+   } finally { fixture.close(); }
   });
   it("persists scoped halt and leaves other owners unhalted", async () => {
    const fixture = required.create();
-   unwrap({ outcome: await fixture.repo.halt({ context, adAccountId: "account" }) });
-   expect(await fixture.repo.snapshot({ context, accountId: "account" })).toMatchObject({ ok: true, value: { halted: true } });
-   expect(await fixture.repo.snapshot({ context: otherContext, accountId: "account" })).toMatchObject({ ok: true, value: { halted: false } });
-   fixture.close();
+   try {
+    unwrap({ outcome: await fixture.repo.halt({ context, adAccountId: "account" }) });
+    expect(await fixture.repo.snapshot({ context, accountId: "account" })).toMatchObject({ ok: true, value: { halted: true } });
+    expect(await fixture.repo.snapshot({ context: otherContext, accountId: "account" })).toMatchObject({ ok: true, value: { halted: false } });
+   } finally { fixture.close(); }
   });
   it("defaults to $10 in the owner timezone and versions setting edits", async () => {
    const fixture = required.create();
-   const settings = unwrap({ outcome: await fixture.repo.getGenerationAllowance({ context }) });
-   expect(settings).toEqual({ amount: { minorUnits: 1000, currency: "USD" }, dayTimezone: "America/Los_Angeles", revision: 0 });
-   expect(await fixture.repo.setGenerationAllowance({ context, settings: { ...settings, amount: { minorUnits: 500, currency: "USD" } } })).toMatchObject({ ok: true, value: { revision: 1 } });
-   expect(await fixture.repo.setGenerationAllowance({ context, settings })).toMatchObject({ ok: false, error: { code: "conflict" } });
-   fixture.close();
+   try {
+    const settings = unwrap({ outcome: await fixture.repo.getGenerationAllowance({ context }) });
+    expect(settings).toEqual({ amount: { minorUnits: 1000, currency: "USD" }, dayTimezone: "America/Los_Angeles", revision: 0 });
+    expect(await fixture.repo.setGenerationAllowance({ context, settings: { ...settings, amount: { minorUnits: 500, currency: "USD" } } })).toMatchObject({ ok: true, value: { revision: 1 } });
+    expect(await fixture.repo.setGenerationAllowance({ context, settings })).toMatchObject({ ok: false, error: { code: "conflict" } });
+   } finally { fixture.close(); }
   });
   it("reserves only with independent evidence, retries exactly once, rejects drift", async () => {
    const fixture = required.create();
-   const request = { ...spendRequest(), approvalId: "approval", policyRevision: 0 };
-   expect((await fixture.repo.reserve({ context, request })).ok).toBe(false);
-   const admission = { maximum: { minorUnits: 1000, currency: "USD" }, window: capEvidence().window, expiresAt: NOW + 30_000 };
-   const reserved = unwrap({ outcome: await fixture.repo.reserve({ context, request, admission }) });
-   expect(unwrap({ outcome: await fixture.repo.reserve({ context, request, admission }) })).toEqual(reserved);
-   expect((await fixture.repo.reserve({ context, request: { ...request, arguments: { changed: true } }, admission })).ok).toBe(false);
-   expect(await fixture.repo.snapshot({ context, accountId: "account" })).toMatchObject({ ok: true, value: { reserved: { minorUnits: 600 }, settled: { minorUnits: 0 } } });
-   fixture.close();
+   try {
+    const request = { ...spendRequest(), approvalId: "approval", policyRevision: 0 };
+    expect((await fixture.repo.reserve({ context, request })).ok).toBe(false);
+    const admission = { maximum: { minorUnits: 1000, currency: "USD" }, window: capEvidence().window, expiresAt: NOW + 30_000 };
+    const reserved = unwrap({ outcome: await fixture.repo.reserve({ context, request, admission }) });
+    expect(unwrap({ outcome: await fixture.repo.reserve({ context, request, admission }) })).toEqual(reserved);
+    expect((await fixture.repo.reserve({ context, request: { ...request, arguments: { changed: true } }, admission })).ok).toBe(false);
+    expect(await fixture.repo.snapshot({ context, accountId: "account" })).toMatchObject({ ok: true, value: { reserved: { minorUnits: 600 }, settled: { minorUnits: 0 } } });
+   } finally { fixture.close(); }
   });
   it("counts an overlapping commitment but releases cap space at the next window boundary", async () => {
    const fixture = required.create();
@@ -186,13 +191,14 @@ export function SafetyRepoPortSuite(required: { create: () => { repo: SafetyRepo
   });
   it("retains unresolved generation at midnight and after quote expiry", async () => {
    const fixture = required.create();
-   const first = generationRequest();
-   const reservation = unwrap({ outcome: await fixture.repo.reserveGeneration({ context, ...first.generation, expectedKind: "normal_write", expectedRevision: 0 }) });
-   fixture.time.setNow({ now: Date.parse("2026-10-02T08:00:00Z") });
-   const second = generationRequest({ operationId: "later", now: fixture.time.clock.now({}) });
-   expect(await fixture.repo.assessGeneration({ context, ...second.generation })).toMatchObject({ ok: true, value: { kind: "exact_spend" } });
-   expect(await fixture.repo.getGenerationReservation({ context, reservationId: reservation.reservationId })).toMatchObject({ ok: true, value: reservation });
-   fixture.close();
+   try {
+    const first = generationRequest();
+    const reservation = unwrap({ outcome: await fixture.repo.reserveGeneration({ context, ...first.generation, expectedKind: "normal_write", expectedRevision: 0 }) });
+    fixture.time.setNow({ now: Date.parse("2026-10-02T08:00:00Z") });
+    const second = generationRequest({ operationId: "later", now: fixture.time.clock.now({}) });
+    expect(await fixture.repo.assessGeneration({ context, ...second.generation })).toMatchObject({ ok: true, value: { kind: "exact_spend" } });
+    expect(await fixture.repo.getGenerationReservation({ context, reservationId: reservation.reservationId })).toMatchObject({ ok: true, value: reservation });
+   } finally { fixture.close(); }
   });
  });
 }
@@ -251,12 +257,18 @@ export function ConfirmationExchangePortSuite(required: { create: (required?: { 
    const response = { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: "allow" as "allow" | "cancel" };
    const reference = { ...approver };
    const first = original.confirm({ context, response, approver: reference });
-   await entered.promise;
-   const second = original.confirm({ context, response: { ...response, choice: "cancel" }, approver });
-   response.choice = "cancel"; reference.ownerId = "mutated-caller-owner";
-   release.resolve();
-   expect(await first).toEqual({ ok: true, value: undefined });
-   expect(await second).toMatchObject({ ok: false, error: { code: "conflict" } });
+   let second: typeof first | undefined;
+   try {
+    await Promise.race([entered.promise, first.then(() => { throw new Error("Confirmation completed before audit"); })]);
+    second = original.confirm({ context, response: { ...response, choice: "cancel" }, approver });
+    response.choice = "cancel"; reference.ownerId = "mutated-caller-owner";
+    release.resolve();
+    expect(await first).toEqual({ ok: true, value: undefined });
+    expect(await second).toMatchObject({ ok: false, error: { code: "conflict" } });
+   } finally {
+    release.resolve();
+    await Promise.allSettled([first, second]);
+   }
    expect(evidence).toEqual([{ context, answer: { response: { ...response, choice: "allow" }, approver, answeredAt: NOW } }]);
    const reopened = required.reopen?.({ port: original }) ?? original;
    expect(await reopened.verify({ context, request: { ...request, approvalId: card.cardId, policyRevision: 0 }, classification: "spend" })).toEqual({ ok: true, value: undefined });

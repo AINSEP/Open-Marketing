@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { parseBoundary, postingAccountSchema, type BrowserDriverDescriptor, type CallContext, type Outcome, type PostingAccount, type SqlSession } from '@open-marketing/contracts';
 import { browserSettingsSchema, defaultBrowserSettings, type BrowserSettings, type BrowserSettingsPort, type PostingAccountsPort } from '@open-marketing/browser';
+import { patchOwnerSettingEntry, readOwnerSetting, saveFirstOwnerSettingEntry, writeOwnerSetting } from '../storage/owner-settings-store.js';
 import { localFailure } from './local-auth.js';
 
 type Db = Pick<SqlSession, 'query'>;
@@ -13,17 +14,14 @@ const invalid = (required: { message: string }) => localFailure<BackendValues>({
 
 export async function readSetting(required: { db: Db; context: CallContext; key: string }): Promise<Outcome<unknown>> {
     try {
-        const result = await required.db.query({ text: 'SELECT value_json FROM om_owner_settings WHERE owner_id=$1 AND workspace_id=$2 AND key=$3',
-            values: [required.context.scope.ownerId, required.context.scope.workspaceId, required.key] });
-        const raw = result.rows[0]?.value_json;
+        const stored = await readOwnerSetting({ db: required.db, scope: required.context.scope, key: required.key });
+        const raw = stored?.value_json;
         return ok({ value: typeof raw === 'string' ? JSON.parse(raw) as unknown : undefined });
     } catch { return localFailure({ message: 'Browser settings unavailable' }); }
 }
 async function writeSetting(required: { db: Db; context: CallContext; key: string; value: unknown }): Promise<Outcome<void>> {
     try {
-        await required.db.query({ text: `INSERT INTO om_owner_settings(owner_id,workspace_id,key,value_json) VALUES ($1,$2,$3,$4)
-            ON CONFLICT(owner_id,workspace_id,key) DO UPDATE SET value_json=excluded.value_json`,
-            values: [required.context.scope.ownerId, required.context.scope.workspaceId, required.key, JSON.stringify(required.value)] });
+        await writeOwnerSetting({ db: required.db, scope: required.context.scope, key: required.key, value: JSON.stringify(required.value) });
         return ok({ value: undefined });
     } catch { return localFailure({ message: 'Browser settings unavailable' }); }
 }
@@ -39,9 +37,7 @@ function readPostingAccounts(required: { db: Db; context: CallContext }) {
 async function setPostingAccount({ db, context, origin, account }: { db: Db; context: CallContext; origin: string; account: PostingAccount | null }): Promise<Outcome<void>> {
     if (context.principal.kind !== 'owner') return localFailure({ code: 'forbidden', message: 'The owner must confirm the posting account.' });
     try {
-        await db.query({ text: `INSERT INTO om_owner_settings(owner_id,workspace_id,key,value_json) VALUES ($1,$2,$3,json_patch('{}',$4))
-            ON CONFLICT(owner_id,workspace_id,key) DO UPDATE SET value_json=json_patch(om_owner_settings.value_json,$4)`,
-            values: [context.scope.ownerId, context.scope.workspaceId, postingKey, JSON.stringify({ [origin]: account })] });
+        await patchOwnerSettingEntry({ db, scope: context.scope, key: postingKey, entry: origin, value: account });
         return ok({ value: undefined });
     } catch { return localFailure({ message: 'Could not update the posting account. Try again.' }); }
 }
@@ -56,10 +52,7 @@ export function createOwnerPostingAccounts({ db }: { db: Db }) {
         async saveFirst({ context, origin, account }) {
             if (context.principal.kind !== 'owner') return localFailure({ code: 'forbidden', message: 'The owner must confirm the posting account.' });
             try {
-                await db.query({ text: `INSERT INTO om_owner_settings(owner_id,workspace_id,key,value_json) VALUES ($1,$2,$3,$4)
-                    ON CONFLICT(owner_id,workspace_id,key) DO UPDATE SET value_json=json_patch(om_owner_settings.value_json,excluded.value_json)
-                    WHERE NOT EXISTS (SELECT 1 FROM json_each(om_owner_settings.value_json) WHERE key=$5)`,
-                    values: [context.scope.ownerId, context.scope.workspaceId, postingKey, JSON.stringify({ [origin]: account }), origin] });
+                await saveFirstOwnerSettingEntry({ db, scope: context.scope, key: postingKey, entry: origin, value: account });
                 return ok({ value: undefined });
             } catch { return localFailure({ message: 'Could not save the posting account. Try again.' }); }
         },

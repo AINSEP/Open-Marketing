@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import type { CallContext } from '@open-marketing/contracts';
 import { bindServerDatabase } from '../src/composition/database.js';
-import { createSqliteDataSchemaReader } from '../src/composition/data-schema.js';
+import { createSqliteDataSchemaReader } from '../src/storage/data-schema.js';
 import { dataDescribeDefinitions, dataDescribeToolName } from '../src/om-tools/data-describe.js';
 
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' },
