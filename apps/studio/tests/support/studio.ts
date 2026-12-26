@@ -1,3 +1,4 @@
+import "./pages.js";
 import { ChatSurfacesProvider } from "@jini-ai/chat/react";
 import { UiKitProvider, type UiKit } from "@jini-ai/ui/react-kit";
 import { KitProvider } from "@jini-ai/ui-kit/react";

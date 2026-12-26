@@ -136,9 +136,10 @@ it('discovers the bundled event tools and reports a healthy catalog on startup a
             const cookie = bootstrap.headers.get('set-cookie')?.split(';')[0] ?? '';
             const profile = await fetch(origin + '/api/tools?query=calendar&limit=100', { headers: { cookie } });
             const catalog = z.object({ ok: z.literal(true), value: toolPageSchema }).parse(await profile.json());
-            expect(catalog.value.items.map(item => item.name), launch).toEqual(expect.arrayContaining([
-                'om_calendar_list_events', expect.stringMatching(/^mcp_[a-f0-9]{16}_calendar_list_remote_events$/u),
-            ]));
+            const names = catalog.value.items.map(item => item.name);
+            expect(names, launch).toContain('om_calendar_list_events');
+            // No calendar account can be connected yet, so the online calendar tools must not be offered.
+            expect(names.filter(name => name.includes('remote')), launch).toEqual([]);
             const inventory = await fetch(origin + '/api/addons/v1/packages?kind=agent-plugin&limit=100', { headers: { cookie } });
             const body = await inventory.json();
             expect(body, launch).toMatchObject({ ok: true, value: { items: [{ id: calendarPluginId, enabled: true, builtIn: true }] } });

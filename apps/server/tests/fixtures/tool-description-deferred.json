@@ -87,12 +87,5 @@
         "page.scroll",
         "page.wait_for"
     ],
-    "jini-guide": [],
-    "jini-calendar": [
-        "mcp_6bb05eafc76de035_calendar_create_remote_event",
-        "mcp_6bb05eafc76de035_calendar_list_remote_events",
-        "mcp_6bb05eafc76de035_calendar_propose_remote_event",
-        "mcp_6bb05eafc76de035_calendar_remote_free_busy",
-        "mcp_6bb05eafc76de035_calendar_update_remote_event"
-    ]
+    "jini-guide": []
 }

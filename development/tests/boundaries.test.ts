@@ -175,6 +175,17 @@ it('ratchets direct Studio writes and rejects unknown routes even when the total
  expect(checkStudioWriteBaseline({ occurrences: [], baseline: {} })).toEqual([]);
 });
 
+it('allows the shared diagnostics client transport only while it is pinned to GET', () => {
+ const file = 'apps/studio/src/shared/api/http.ts';
+ const source = `function createHttpStudioApi() { return { diagnostics: createObservabilityClient({ baseUrl,
+   fetch: (url, init) => dependencies.fetch(url, { ...init, method: 'GET', credentials: 'same-origin', redirect: 'error' }) }) }; }`;
+ const flagged = [expect.objectContaining({ key: 'fetch ' + file + ' url' })];
+ expect(studioWriteOccurrences({ file, source })).toEqual([]);
+ expect(studioWriteOccurrences({ file, source: source.replace("method: 'GET', ", '') })).toEqual(flagged);
+ expect(studioWriteOccurrences({ file, source: source.replace("...init, method: 'GET'", "method: 'GET', ...init") })).toEqual(flagged);
+ expect(studioWriteOccurrences({ file, source: source.replace('diagnostics:', 'other:') })).toEqual(flagged);
+});
+
 it('keeps credential clears visible and reports direct Studio fetch calls', () => {
  const file = 'apps/studio/src/shared/api/http.ts';
  const source = "addonWrite({ path: '/api/addons/v1/integrations/plugin-secret' });";

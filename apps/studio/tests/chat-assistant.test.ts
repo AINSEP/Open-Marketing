@@ -256,3 +256,19 @@ it('Jini slots receive both run and frontend updates once per identity; resoluti
   expect(displayed.filter(value => value.kind === 'ext' && value.name === 'om.approval')).toHaveLength(1);
  } finally { release.resolve(); session.dispose(); seed.session.dispose(); }
 });
+
+it.each(['ended', 'cancelled'] as const)('renders the last piece when a run is %s immediately after replay', async kind => {
+ const first = event({ sequence: 2, payload: { text: 'A split wor' } });
+ const f = fixture({ api: { async *events() {
+  yield { ok: true, value: event({ sequence: 1, kind: 'started', payload: {} }) };
+  yield { ok: true, value: first };
+  // A reconnect can replay the last acknowledged event.
+  yield { ok: true, value: first };
+  yield { ok: true, value: event({ sequence: 3, payload: { text: 'd is intact.' } }) };
+  yield { ok: true, value: event({ sequence: 4, kind, payload: {} }) };
+ } } });
+ try {
+  await f.session.send({ text: 'fixture' });
+  expect(f.session.getSnapshot().messages.at(-1)?.text).toBe('A split word is intact.');
+ } finally { f.session.dispose(); }
+});

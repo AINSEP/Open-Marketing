@@ -46,7 +46,7 @@ it('deletes only the reviewed revision', async () => {
 it('pages through long drafts newest first without passing the tool output limit', async () => {
     const drafts = fixture();
     for (let index = 0; index < 10; index += 1)
-        await drafts.save({ context, operationId: 'draft-' + index, request: { text: String(index).repeat(10_000) } });
+        await drafts.save({ context, operationId: 'draft-' + index, request: { text: '界'.repeat(10_000) } });
     const seen: string[] = [];
     let cursor: string | undefined;
     do {

@@ -102,7 +102,7 @@ export function useShell(required: ShellProps) {
   const page = ROUTES[target];
   useTabTitle({ doc: required.doc, page: t(page.label) });
   const connection = connectionLabels({ snapshot, error, online: required.online });
-  return { history, target, addonTarget, marketplaceTarget, plannedTarget, connectorTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, ...pageFocus, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, ...assistant, chatRoute,
+  return { history, target, requestedTarget: originalTarget, addonTarget, marketplaceTarget, plannedTarget, connectorTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, ...pageFocus, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, ...assistant, chatRoute,
     server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, retry, retrying, allowanceTab, settingsReady };
 
 }
@@ -129,12 +129,18 @@ function useShellPageFocus({ originalTarget, navigation }: { originalTarget: Stu
       returnToSettings.current = false;
       settingsRef.current?.focus();
     } else headingRef.current?.focus({ preventScroll: true });
-    navigation.rendered({ target: originalTarget });
-    return navigation.subscribe({ listener: () => {
-      if (navigation.getSnapshot() === originalTarget) navigation.rendered({ target: originalTarget });
-    } });
-  }, [originalTarget, navigation]);
+  }, [originalTarget]);
   return { headingRef, settingsRef, openSettings };
+}
+
+/** Acknowledges the route once its page is mounted, and again when the same route is opened while it stays up. */
+export function useRouteMounted({ target, navigation }: { target: StudioNavigationTarget; navigation: NavigationController }): void {
+  useEffect(() => {
+    navigation.rendered({ target });
+    return navigation.subscribe({ listener: () => {
+      if (navigation.getSnapshot() === target) navigation.rendered({ target });
+    } });
+  }, [target, navigation]);
 }
 
 /** Every consumer reads the same session and catalog revision for this workspace. */

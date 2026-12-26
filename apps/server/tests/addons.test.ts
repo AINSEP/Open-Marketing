@@ -1422,12 +1422,13 @@ it.each([
     let binding = bindServerAddons(dependencies);
     try {
         const declaration = JSON.parse(await fs.readFile(source, 'utf8'));
-        const { runtimePaths: _runtimePaths, ...older } = declaration;
+        const { runtimePaths: _runtimePaths, includeMcp: _includeMcp, ...older } = declaration;
         const sourcePath = 'content/agent-plugins/' + pluginId + '/package-source.json';
         await writeBundledFixture({ root: f.root, pluginId, files: { 'package-source.json': JSON.stringify(older) } });
         value({ result: await binding.start() });
         const query = { kind: 'agent-plugin' as const, id: pluginId };
         const previous = await binding.packageDirectory({ context, query });
+        expect(await fs.readFile(join(previous.rootDir, 'mcp.json'))).toEqual(await fs.readFile(new URL('mcp.json', upstream)));
         await expect(fs.access(join(previous.rootDir, runtimeFiles[0]))).rejects.toMatchObject({ code: 'ENOENT' });
         value({ result: await binding.dispose() });
 
@@ -1436,9 +1437,13 @@ it.each([
         value({ result: await binding.start() });
         const current = await binding.packageDirectory({ context, query });
         const launch = reload.mock.calls.findLast(([{ connection }]) => connection.server.type === 'stdio')?.[0].connection.server;
-        expect(launch).toMatchObject({ args: [join(current.rootDir, runtimeFiles[0])],
+        if (declaration.includeMcp === false) {
+            await expect(fs.access(join(current.rootDir, 'mcp.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+            expect(value({ result: await binding.externalMcp.list({ context, pluginId }) })).toEqual([]);
+            expect(await binding.findTrustedPage({ context, pluginId })).toMatchObject({ pluginId });
+        } else expect(launch).toMatchObject({ args: [join(current.rootDir, runtimeFiles[0])],
             env: { JINI_PLUGIN_MCP_MODULE: expect.stringMatching(/^file:/) } });
-        for (const path of ['plugin.json', 'mcp.json', ...runtimeFiles]) {
+        for (const path of ['plugin.json', ...(declaration.includeMcp === false ? [] : ['mcp.json']), ...runtimeFiles]) {
             expect(await fs.readFile(join(current.rootDir, path))).toEqual(await fs.readFile(new URL(path, upstream)));
         }
     } finally { await binding.dispose(); await f.dispose(); }
@@ -1454,6 +1459,7 @@ it('trusts the bundled Calendar page without admitting an Open Marketing backend
         value({ result: await binding.start() });
         const catalog = async () => value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items;
         expect(await catalog()).toMatchObject([{ id: pluginId, enabled: true }]);
+        expect(value({ result: await binding.externalMcp.list({ context, pluginId }) })).toEqual([]);
         expect(await binding.findTrustedPage({ context, pluginId })).toMatchObject({ pluginId });
         // Page files are asked for together; they share one integrity check, so they get the same verdict.
         const [first, second] = await Promise.all([binding.findTrustedPage({ context, pluginId }), binding.findTrustedPage({ context, pluginId })]);
