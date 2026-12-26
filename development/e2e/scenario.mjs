@@ -54,6 +54,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('viewport'), width: z.number().int().min(320).max(1600) }),
   z.object({ do: z.literal('saveSelection'), target: selector, save: text }),
   z.object({ do: z.literal('visible'), target: selector }),
+  z.object({ do: z.literal('count'), target: selector, value: z.number().int().nonnegative() }),
   z.object({ do: z.literal('navigate'), route: studioNavigationTargetSchema }),
   z.object({ do: z.literal('focused'), target: selector }),
   z.object({ do: z.literal('hidden'), target: selector }),
@@ -207,6 +208,7 @@ export async function perform({ ctx, step: raw }) {
     case 'viewport': return page.setViewportSize({ width: step.width, height: 900 });
     case 'saveSelection': return saveSelection({ ctx, step, target });
     case 'visible': return target.waitFor();
+    case 'count': return until({ label: 'element count ' + step.value, check: async () => await target.count() === step.value });
     case 'navigate': return page.goto(new URL('#' + step.route, page.url()).href);
     case 'focused': return until({ label: 'composer focus', check: () => target.evaluate(element => element === element.ownerDocument.activeElement) });
     case 'hidden': return target.waitFor({ state: 'hidden' });

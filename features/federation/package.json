@@ -22,7 +22,7 @@
     "test": "vitest run tests"
   },
   "dependencies": {
-    "@jini-ai/mcp": "0.7.56",
+    "@jini-ai/mcp": "0.7.57",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@open-marketing/contracts": "workspace:*",
     "ajv": "8.20.0",

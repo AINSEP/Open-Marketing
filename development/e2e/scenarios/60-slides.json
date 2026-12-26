@@ -106,6 +106,7 @@
     {"do": "visible", "target": {"role": "navigation", "name": "Deck slides"}},
     {"do": "reload"},
     {"do": "visible", "target": {"role": "navigation", "name": "Deck slides"}},
+    {"do": "count", "target": {"css": "h1"}, "value": 1},
     {"do": "click", "target": {"role": "link", "name": "All decks"}},
     {"do": "visible", "target": {"css": "a.jini-office-slide-tile:has-text('November results')"}},
     {"do": "prompt", "text": "Start presenting November results."},
