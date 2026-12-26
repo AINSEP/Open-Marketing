@@ -1,3 +1,4 @@
+import type { ReadAddonChoices } from '../storage/bundled-addon-choice-store.js';
 import { errorCodeOf } from '@jini-ai/core/primitives/errors';
 import { observeFailureCause } from '../failure-detail.js';
 import { realpath } from 'node:fs/promises';
@@ -49,7 +50,7 @@ import { memoizePluginStates, type AgentPluginDiscovery } from '../agent-plugin-
 import { credentialAssetMatches, credentialIcon, maxCredentialAssetBytes, parseCredentialCardManifest } from '../integration-credential-cards.js';
 import type { CredentialCardReader } from '../integration-credential-cards.js';
 import { hostOverlaySchema, projectHostManifest } from './agent-plugin-overlay.js';
-import { addonOperatorPrefix, legacyDisabledAddons, type ReadAddonChoices } from './bundled-addon-choices.js';
+import { addonOperatorPrefix, legacyDisabledAddons } from './bundled-addon-choices.js';
 
 /** Native effects are created ONLY here; tests inject temporary roots/readers/clock/ids.
  * YAML and executable module loading are supplied by composition; no new dependency is installed.

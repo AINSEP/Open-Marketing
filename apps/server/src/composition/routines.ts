@@ -1,3 +1,4 @@
+import { deletedSchedules } from '../storage/deleted-schedule-store.js';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type Database from 'better-sqlite3';
@@ -13,7 +14,7 @@ import { agentRunHandler, createRoutineRuns, routineNoticeKey } from './routine-
 import { timedRoutine } from '../observability/jobs.js';
 import type { Timing } from '../observability/timing.js';
 import { bindSchedulerTools, type SchedulerPlugin } from './scheduler.js';
-import { deletedSchedules, eraseFromSchedules } from './schedule-erasure.js';
+import { eraseFromSchedules } from './schedule-erasure.js';
 import type { ScheduleErasurePort } from './privacy-schedules.js';
 import type { OwnerRunPort } from '../ports.js';
 import { localFailure, type LocalFilesystem } from './local-auth.js';

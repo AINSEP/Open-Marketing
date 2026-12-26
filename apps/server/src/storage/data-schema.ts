@@ -3,7 +3,7 @@
 import type { SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { z } from 'zod';
 import type { CollectionSchemaReader, DataModel, DataModelTable, DataSchemaReader } from '../om-tools/data-describe.js';
-import { localFailure } from './local-auth.js';
+import { localFailure } from '../composition/local-auth.js';
 
 const tableRows = z.array(z.strictObject({ name: z.string() }));
 const columnRows = z.array(z.strictObject({ name: z.string(), type: z.string(), not_null: z.number(), pk: z.number() }));
