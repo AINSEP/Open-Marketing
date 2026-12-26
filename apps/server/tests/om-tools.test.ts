@@ -309,7 +309,7 @@ async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes
     const f = fixture({});
     const native = new Database(':memory:');
     for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0006_alerts.sql',
-        '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql']) {
+        '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql', '0020_chat_history.sql']) {
         native.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'));
     }
     const database = bindServerDatabase({ native, context: owner, observer: f.observer });

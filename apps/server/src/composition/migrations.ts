@@ -53,6 +53,7 @@ export const migrationManifest = [
     { version: 45, feature: 'server', local: 17, path: 'apps/server/migrations/0017_alert_redaction.sql' },
     { version: 46, feature: 'server', local: 18, path: 'apps/server/migrations/0018_text_erasure.sql' },
     { version: 47, feature: 'server', local: 19, path: 'apps/server/migrations/0019_saved_copy.sql' },
+    { version: 48, feature: 'server', local: 20, path: 'apps/server/migrations/0020_chat_history.sql' },
 ] as const;
 
 /** Load trusted scripts through injected filesystem access; validate the full batch before execution.

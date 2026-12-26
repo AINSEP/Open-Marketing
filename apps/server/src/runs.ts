@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { AssistantEventReads } from './assistant-event-reads.js';
+import type { AssistantEventReads, ChatTurnHistory } from './assistant-event-reads.js';
 import type { SqliteEventLogDatabase, SqliteEventLogWithReceipts } from './composition/assistant-event-log.js';
 /** Jini durable acceptance/transcripts plus OM-scoped event observation. No billed request is replayed. */
 import { redactUserText } from '@jini-ai/chat';
@@ -61,7 +61,7 @@ function finalStatus(required: { kind: RunEvent['kind'] }): RunRow['status'] {
  switch (required.kind) { case 'ended': return 'completed'; case 'cancelled': return 'cancelled'; case 'error': return 'interrupted'; default: return 'running'; }
 }
 /** Cursor pages stay <=128 events and <=192 KiB so the existing HTTP response cap remains honest. */
-async function page(required: { deps: Dependencies; row: RunRow; after: number }): ReturnType<OwnerRunPort['events']> {
+async function page(required: { deps: Dependencies; context: CallContext; row: ChatTurnHistory; after: number }): ReturnType<OwnerRunPort['events']> {
  const rows = await required.deps.eventReads.page({ runId: required.row.run_id, after: required.after });
  const events: RunEvent[] = []; let bytes = 0;
  for (const row of rows) {
@@ -74,7 +74,7 @@ async function page(required: { deps: Dependencies; row: RunRow; after: number }
  // A terminal DB row may still have multiple cursor pages waiting to be read.
  const tail = events.at(-1);
  const status = tail && tail.kind !== 'ended' && tail.kind !== 'cancelled' && tail.kind !== 'error' ? 'running' : required.row.status;
- const usage = await runUsage({ deps: required.deps, context: callContextSchema.parse(JSON.parse(required.row.context_json)), row: required.row });
+ const usage = await runUsage({ ...required, mode: required.row.mode, runId: required.row.run_id });
  if (!usage.ok) return usage;
  return { ok: true, value: { runId: required.row.run_id, status, events, ...(usage.value ? { usage: usage.value } : {}) } };
 }
@@ -93,10 +93,14 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { l
   start: input => boundary({ context: input.context, operation: 'assistant.run.accept', work: () => startAssistantRun({ deps: required, ...input }) }),
   record: input => boundary({ ...input, operation: 'assistant.event.persist', work: () => persistEvent({ deps: required, ...input }) }),
   events: input => boundary({ ...input, operation: 'assistant.events.read', work: async () => {
-   const row = await ownedRun({ deps: required, ...input });
+   const scope = { ...input.context.scope, runId: input.runId };
+   let row = await required.eventReads.chatTurn(scope);
+   if (row?.status === 'running' && row.expires_at <= required.clock.now({})) {
+    await interruptRun({ deps: required, ...input });
+    row = await required.eventReads.chatTurn(scope);
+   }
    if (!row) return localFailure({ code: 'forbidden', message: 'Run unavailable in owner scope' });
-   if (row.status === 'running' && row.expires_at <= required.clock.now({})) await interruptRun({ deps: required, context: input.context, runId: row.run_id });
-   return page({ deps: required, row: (await ownedRun({ deps: required, ...input }))!, after: input.after });
+   return page({ deps: required, ...input, row });
   } }),
   context: async input => {
    const context = grantContext(input);
@@ -581,7 +585,8 @@ async function projectMessage(required: { deps: Dependencies; context: CallConte
  // Clamp older agents' output too so an overlong delta cannot roll back its event or the turn.
  const combined = saved.message.content + deltaText({ event: required.event });
  const content = combined.length > 65_536 ? combined.slice(0, 65_536).replace(/[\uD800-\uDBFF]$/u, '') : combined;
- const usage = await runUsage(required);
+ const mode = assistantContextSchema.parse(JSON.parse(required.row.settings_json)).settings.mode;
+ const usage = await runUsage({ ...required, mode, runId: required.row.run_id });
  if (!usage.ok) throw new Error('Model usage storage unavailable');
  const durationMs = Math.max(0, required.deps.clock.now({}) - (saved.message.startedAt ?? saved.message.createdAt ?? required.deps.clock.now({})));
  const events = [...(saved.message.events ?? []).filter(event => event.kind !== 'usage'), ...(usage.value ? [{ ...usage.value, durationMs }] : [])];
@@ -615,8 +620,7 @@ async function interruptRun(required: { deps: Dependencies; context: CallContext
 }
 
 /** Sandbox turns carry no model charge. Model summaries come only from the server evidence. */
-async function runUsage(required: { deps: Dependencies; context: CallContext; row: RunRow }) {
- const settings = assistantContextSchema.parse(JSON.parse(required.row.settings_json)).settings;
- if (settings.mode === 'sandbox') return { ok: true as const, value: undefined };
- return required.deps.conversations.usage({ context: required.context, runId: required.row.run_id });
+async function runUsage(required: { deps: Dependencies; context: CallContext; mode: ChatTurnHistory['mode']; runId: string }) {
+ if (required.mode === 'sandbox') return { ok: true as const, value: undefined };
+ return required.deps.conversations.usage({ context: required.context, runId: required.runId });
 }

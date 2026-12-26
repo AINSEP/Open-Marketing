@@ -61,7 +61,8 @@ function runLog(required: { runId: string; events: readonly unknown[] }) {
     required.events.forEach((event, cursor) => native.prepare("INSERT INTO jini_event_log_entries (run_id,cursor,event,data,recorded_at) VALUES (?,?,'event',?,1)")
         .run(required.runId, cursor, JSON.stringify(event)));
 }
-const logged = (required: { runId: string }) => (native.prepare('SELECT data FROM jini_event_log_entries WHERE run_id=? ORDER BY cursor').pluck().all(required.runId) as string[])
+const logged = ({ runId, saved }: { runId: string; saved?: boolean }) => (native.prepare(
+    `SELECT data FROM ${saved ? 'om_chat_turn_events' : 'jini_event_log_entries'} WHERE run_id=? ORDER BY cursor`).pluck().all(runId) as string[])
     .map(data => JSON.parse(data) as { kind: string; payload: Record<string, unknown> });
 function toolRecord(required: { id: string; status: string }) {
     native.prepare("INSERT INTO server_tool_operations (owner_id,workspace_id,operation_id,status,retention_order,payload) VALUES ('owner','workspace',?,?,1,?)")
@@ -125,6 +126,7 @@ it('finds a name split between two pieces of a streamed reply, and keeps record 
     expect(events.map(event => event.kind)).toEqual(['delta', 'delta', 'tool_result', 'delta']);
     expect(events.map(event => event.payload.text)).toEqual(['I wrote to [—] today.', '', 'Sent to [—]', 'Done.']);
     expect(events[2].payload.operationId).toBe('mark-hale');
+    expect(logged({ runId: 'split', saved: true })).toEqual(events);
     expect(logged({ runId: 'other' })).toEqual(untouched);
 });
 
