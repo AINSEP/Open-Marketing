@@ -624,6 +624,21 @@ it('restart retains partial text/cursors, adds interruption and never relaunches
   expect((await f.runs.record({ context, event: event({ runId: receipt.runId, sequence: 4, kind: 'ended' }) })).ok).toBe(false);
  } finally { f.close(); }
 });
+
+it('settles an expired run when its event poll has new request tracing IDs', async () => {
+ const f = await fixture();
+ try {
+  const { runId } = await accepted({ f });
+  f.advance({ ms: runDeadlineMs });
+  const pollingContext = { ...context, correlationId: 'poll-correlation', traceId: 'poll-trace' };
+  const result = await f.runs.events({ context: pollingContext, runId, after: 0 });
+  expect(result).toMatchObject({ ok: true, value: { status: 'interrupted', events: [
+   { sequence: 1, kind: 'error', correlationId: context.correlationId, traceId: context.traceId, payload: { code: 'expired' } },
+  ] } });
+  expect(await f.runs.events({ context: pollingContext, runId, after: 1 }))
+   .toMatchObject({ ok: true, value: { status: 'interrupted', events: [] } });
+ } finally { f.close(); }
+});
 it('tells usage once how a failed and a stopped turn ended, with where each started', async () => {
  const track = vi.fn();
  const f = await fixture({ observeRun: assistantRunUsage({ track }) });

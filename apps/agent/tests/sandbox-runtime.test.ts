@@ -223,3 +223,27 @@ it('keeps the completed sandbox trace terminal when the final publication loses 
         expect(attempted).toHaveBeenCalledTimes(3);
     } finally { await runtime.dispose({}); }
 });
+
+it('keeps a sandbox failure terminal while its publication is in flight', async () => {
+    const publishing = Promise.withResolvers<void>();
+    const acknowledged = Promise.withResolvers<void>();
+    let id = 0;
+    const runtime = createSandboxRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'event-' + ++id }, contextClient: {
+        async load() { return { ok: false, error: { code: 'unavailable', message: 'Context unavailable', retryable: false } }; },
+        async publish({ event }) {
+            if (event.kind === 'error') {
+                publishing.resolve();
+                await acknowledged.promise;
+            }
+            return { ok: true, value: undefined };
+        },
+    } });
+    try {
+        const { runId } = value({ result: await runtime.startRun(run({})) });
+        await publishing.promise;
+        expect(await runtime.cancelRun({ protocolVersion: 1, runId, reason: 'owner' }))
+            .toMatchObject({ ok: false, error: { code: 'conflict' } });
+        const events = value({ result: await runtime.events({ runId, after: 0, limit: 100 }) });
+        expect(events.map(({ kind }) => kind)).toEqual(['started', 'error']);
+    } finally { acknowledged.resolve(); await runtime.dispose({}); }
+});
