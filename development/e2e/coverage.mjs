@@ -327,7 +327,8 @@ async function historyButtons({ ctx }) {
   await page.evaluate(() => { window.__historyNavMarker = true; });
   await back.click();
   await page.locator('main[data-agent-page="/calendar"]').waitFor();
-  assert(await forward.isEnabled(), 'Forward stayed disabled after Back');
+  // The page can be on screen before the top bar has caught up, so wait for the button instead of sampling it once.
+  await forward.and(page.locator(':enabled')).waitFor();
   await forward.click();
   await page.locator('main[data-agent-page="/inbox"]').waitFor();
   assert(await page.evaluate(() => window.__historyNavMarker === true), 'Back or Forward reloaded the page');
