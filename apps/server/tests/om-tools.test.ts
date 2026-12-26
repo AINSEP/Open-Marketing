@@ -803,6 +803,27 @@ it('logs the tool name and cause for a typed invocation failure', async () => {
     } finally { await f.tools.dispose({}); }
 });
 
+it.each(['initial', 'before invocation'] as const)('reports the rejected preflight cause at %s', async phase => {
+    const observe = vi.fn<ObserverPort['observe']>();
+    const f = fixture({ observer: { observe } });
+    f.definition.preflight = vi.fn<NonNullable<OmToolDefinition['preflight']>>().mockRejectedValue(new TypeError('fixture response body'));
+    if (phase === 'before invocation') vi.mocked(f.definition.preflight).mockResolvedValueOnce({ ok: true, value: undefined });
+    try {
+        const dispatched = await f.tools.dispatch({ context: agent, call: f.call });
+        if (phase === 'before invocation') {
+            expect(dispatched).toMatchObject({ ok: true, value: { status: 'pending' } });
+            await f.answer();
+        }
+        expect(await f.tools.operation({ context: agent, operationId: f.call.operationId })).toMatchObject({
+            ok: true, value: { status: 'failed', error: { message: 'Tool preflight unavailable' } },
+        });
+        expect(f.effects).toEqual([]);
+        expect(observe.mock.calls.filter(([event]) => event.operation === 'om.tools.invoke')).toEqual([[expect.objectContaining({
+            operationId: f.call.operationId, errorClass: 'TypeError', message: '[redacted]',
+        })]]);
+    } finally { await f.tools.dispose({}); }
+});
+
 for (const interruption of ['cancel', 'revoked'] as const) it('retains an in-flight unknown write after ' + interruption + ' without replaying it', async () => {
     const f = fixture({});
     let entered!: () => void;
