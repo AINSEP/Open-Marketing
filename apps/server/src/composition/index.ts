@@ -519,8 +519,10 @@ export async function bootServer(required: {
         const auth = createLocalAuth({ mode: localAccess.mode, clock: required.clock, bootstrapToken, studioToken, mcpToken });
         phase = phases.enter({ name: 'SQLite trace provider' });
         resources.diagnosticRetention = await required.io.diagnosticRetention?.({ stateRoot: config.value.stateRoot, now: () => required.clock.now({}), schedule: required.io.schedule });
+        let exportCredentials: Pick<Integrations, 'hostSecret' | 'setHostSecret'> | undefined;
         resources.trace = await bindObservability({ config: trace, traceMaxAgeMs: resources.diagnosticRetention?.traceMaxAgeMs, outbound: required.io.outbound, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
-            openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env }, { tracker: optional.tracker });
+            openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env,
+            exportSettings: { context, db: database.workspace, stateRoot: config.value.stateRoot, integrations: () => exportCredentials } }, { tracker: optional.tracker });
         phase = phases.enter({ name: 'HTTP listener' });
         const safetyDb: SafetySqlDatabase = database.unit;
         const testSpendBudget = readTestSpendBudget(required);
@@ -551,6 +553,7 @@ export async function bootServer(required: {
             readCredentialCards: async (input, options) => resources.addons?.readCredentialCards(input, options) ?? localFailure({ message: 'Connection cards unavailable' }),
             readCredentialAsset: async input => resources.addons?.readCredentialAsset(input) ?? localFailure({ message: 'Connection asset unavailable' }),
             redirectUri: () => { const origin = listener.origin({}); return origin ? origin + oauthCallbackPath : null; } }) });
+        exportCredentials = integrations;
         const { tracker, timing } = resources.trace;
         const services: OwnerServices & OmFeatureServices = {
             contributions: composeStudioContributions(),

@@ -3,14 +3,15 @@ import {
     browserSpanBatchSchema, browserSpanReceiptSchema, observabilitySummarySchema, observabilityWindowSchema, parseBoundary,
     traceDetailSchema, traceIdSchema,
 } from '@open-marketing/contracts';
-import type { Outcome } from '@open-marketing/contracts';
+import type { CallContext, Outcome } from '@open-marketing/contracts';
 import type { z } from 'zod';
 import { localFailure } from '../composition/local-auth.js';
 import type { ObservabilityService } from '../observability/service.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
+import { handleDiagnosticExport } from './diagnostic-export.js';
 import { matchesRoute } from './route-match.js';
 
-type Input = { request: HttpRequest; services: { observability?: ObservabilityService } };
+type Input = { request: HttpRequest; context?: CallContext; services: { observability?: ObservabilityService } };
 const tracePath = /^\/api\/observability\/traces\/[^/]+$/;
 
 /** Every failure here is a bad request; the reads themselves cannot report anything else. */
@@ -43,6 +44,8 @@ async function recordSpans({ request, service }: { request: HttpRequest; service
 export async function handleObservabilityRequest(required: Input): Promise<HttpResponse> {
     const { request } = required;
     const service = required.services.observability;
+    const exported = await handleDiagnosticExport({ request, context: required.context, settings: service?.exportSettings });
+    if (exported) return exported;
     if (!service) return { status: 503, body: localFailure({ message: 'Timing records unavailable' }) };
     if (matchesRoute({ request, route: 'GET /api/observability/summary' })) return readSummary({ request, service });
     if (matchesRoute({ request, route: 'GET /api/observability/traces/:traceId' }, { path: tracePath })) return readTrace({ request, service });

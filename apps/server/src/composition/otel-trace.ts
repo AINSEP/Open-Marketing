@@ -7,7 +7,8 @@ import { createAsyncLocalSpanScope } from '@jini-ai/observability/node';
 import { createPluginProviderHost } from '@jini-ai/plugins/host';
 import { z } from 'zod';
 import { serverFailureSecrets } from '../failure-detail.js';
-import { describedErrors, hostlessCalls, maskedErrors } from '../observability/error-text.js';
+import { hostlessCalls, maskedErrors } from '../observability/error-text.js';
+import { errorClass } from '../observability/errors.js';
 import { hasMethods, providerContributions } from './sqlite-trace.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -46,9 +47,13 @@ export async function bindOtelTrace(required: { env: Env; ownerToken: string; se
         const lease = await host.initialize({ contract: 'observability', id: 'opentelemetry', input: settings }, { factoryOptions: {
             context: observabilityProviderContract.context, scope: createAsyncLocalSpanScope({}), exportEnabled: true } });
         if (!lease) { warn(); return undefined; }
-        const masked = maskedErrors({ port: describedErrors({ port: lease.port as ObservabilityPort }) },
-            { exactSecrets: serverFailureSecrets(required) });
-        return { port: hostlessCalls({ port: masked }), async dispose() {
+        const masked = maskedErrors({ port: lease.port as ObservabilityPort }, { exactSecrets: serverFailureSecrets(required) });
+        return { port: hostlessCalls({ port: { ...masked, reportError: ({ context, error }) => {
+            const type = new Error();
+            type.name = errorClass({ error });
+            delete type.stack;
+            return masked.reportError({ context, error: type });
+        } } }), async dispose() {
             await lease.dispose({}).catch(warn);
             await host.dispose({});
         } };

@@ -21,6 +21,7 @@ import { StaleBuildNotice } from "@jini-ai/ui/build-identity";
 import { useToggleSlot } from "./TopBar.hooks.js";
 import { AgentBehaviorSettings } from './AgentBehaviorSettings.js';
 import { LocalAccessSettings } from './LocalAccessSettings.js';
+import { DiagnosticExportSettings } from './DiagnosticExportSettings.js';
 import { UsageSharingSettings } from './UsageSharingSettings.js';
 import { Events } from "./Events.js";
 import { AdSpendCapSettings, BudgetAlertSettings, FormsSettings, PrivacySettings } from '../../pages/workspace-settings/index.js';
@@ -141,6 +142,9 @@ function storageSettings({ host, connected, t }: { host: ShellProps; connected: 
   if (api.databaseBackup) contributions.push({
     id: 'database-backup', label: t('Database backups'),
     content: <DatabaseBackupSettings api={api.databaseBackup} runtime={runtime} />,
+  });
+  if (api.diagnosticExport) contributions.push({
+    id: 'diagnostic-export', label: t('Diagnostic export'), content: <DiagnosticExportSettings api={api.diagnosticExport} runtime={runtime} />,
   });
   if (api.diagnosticRetention) contributions.push({
     id: 'diagnostic-retention', label: t('Local cleanup'),
