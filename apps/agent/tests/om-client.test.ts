@@ -257,3 +257,32 @@ it('reports the HTTP status when a callback success envelope conflicts with it',
     expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'agent.om.events', outcome: 'unavailable', status: 503 }));
     expect(JSON.stringify(observe.mock.calls)).not.toMatch(/recorded|fixture status text/);
 });
+
+it.each([
+    { scenario: 'transport failure', status: undefined, cause: 'TypeError' },
+    { scenario: 'HTTP failure', status: 503, cause: 'Error' },
+    { scenario: 'deadline after HTTP success', status: 200, cause: 'TimeoutError' },
+])('reports the document callback cause and HTTP status for $scenario', async ({ status, cause }) => {
+    const observe = vi.fn();
+    const documentDeadline = new AbortController();
+    const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe },
+        deadline: () => ({ signal: documentDeadline.signal, dispose() {} }),
+        async fetch(url) {
+            if (String(url).endsWith('/context')) return Response.json({ ok: true, value: {
+                settings: { mode: 'cli', provider: 'fixture-models', runtimeId: 'fixture-cli', model: 'fixture', connectionId: null }, messages: [],
+                attachments: [{ path: 'fixture-doc', name: 'fixture.pdf', kind: 'file', size: 3 }],
+            } });
+            if (!status) throw new TypeError('fixture document body');
+            if (status === 200) {
+                documentDeadline.abort(new DOMException('fixture timeout detail', 'TimeoutError'));
+                return new Response(new Uint8Array(3), { headers: { 'content-type': 'application/octet-stream', 'content-length': '3' } });
+            }
+            return new Response('fixture document body', { status });
+        } });
+    const result = await client.load({ run, signal: new AbortController().signal });
+    expect(result).toMatchObject({ ok: false, error: { code: 'unavailable', cause } });
+    expect(observe).toHaveBeenCalledWith({ operation: 'agent.om.document', outcome: 'unavailable',
+        runId: run.runId, correlationId: run.context.correlationId, traceId: run.context.traceId, vendorMessage: cause,
+        ...(status ? { status } : {}) });
+    expect(JSON.stringify([result, observe.mock.calls])).not.toMatch(/fixture document body|fixture timeout detail|fixture-doc/);
+});

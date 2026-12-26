@@ -224,8 +224,11 @@ async function readRunDocument(required: ModelTransport & { ref: { path: string;
  const deadline = required.deadline({ timeoutMs: callbackDeadlineMs });
  const signal = AbortSignal.any([required.signal, deadline.signal]);
  const path = modelPath({ run: required.run, operation: 'context' }) + '/documents/' + encodeURIComponent(required.ref.path);
+ let status: number | undefined;
+ let cause: ReturnType<typeof failureCause> | undefined;
  try {
   const response = await required.fetch(required.serverOrigin + path, { headers: callbackHeaders(required), redirect: 'error', signal });
+  status = response.status;
   const contentType = required.raw ? 'application/octet-stream' : 'text/plain; charset=utf-8';
   const length = z.string().regex(/^\d{1,8}$/).transform(Number).pipe(z.number().max(chatDocumentMaxBytes)).safeParse(response.headers.get('content-length'));
   if (!response.ok || response.headers.get('content-type') !== contentType || !response.body || !length.success) {
@@ -241,9 +244,19 @@ async function readRunDocument(required: ModelTransport & { ref: { path: string;
     offset += chunk.value.byteLength;
    }
   } finally { await reader.cancel(); }
-  if (signal.aborted || offset !== bytes.byteLength || (required.raw && offset !== required.ref.size)) throw new Error('Incomplete run document');
+  signal.throwIfAborted();
+  if (offset !== bytes.byteLength || (required.raw && offset !== required.ref.size)) throw new Error('Incomplete run document');
   return bytes;
- } finally { deadline.dispose(); }
+ } catch (error) {
+  cause = failureCause({ error });
+  throw error;
+ } finally {
+  deadline.dispose();
+  try {
+   if (cause && !required.signal.aborted) required.observer.observe({ operation: 'agent.om.document', outcome: 'unavailable',
+    runId: required.run.runId, correlationId: required.run.context.correlationId, traceId: required.run.context.traceId, status, vendorMessage: cause });
+  } catch { /* Diagnostics cannot replace the document failure. */ }
+ }
 }
 
 /** Read strict UTF-8 callback JSON within the caller's byte cap and validate its envelope. */
