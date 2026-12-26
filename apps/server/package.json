@@ -88,7 +88,7 @@
     "playwright": "npm:playwright-core@1.61.1",
     "pptxgenjs": "4.0.1",
     "semver": "7.8.6",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "tailwindcss": "4.3.5",
     "unpdf": "1.9.1",
     "yaml": "2.9.1",
