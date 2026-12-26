@@ -402,3 +402,16 @@ it('does not save a picker echo of the choice that is already saved', async () =
   expect(save).not.toHaveBeenCalled();
   expect(host.saved()).toEqual(connected);
 });
+
+it('offers a rescan when settings load but the first local inventory check fails', async () => {
+  const failed = { ...offline, installed: false, models: [], diagnostic: 'Local CLI discovery is unavailable. Rescan to check installation and sign-in.' };
+  const host = await fixture({ settings: sandbox, runtimes: [failed] });
+  render(createElement(OMChatPane, { ...host, sample: false, available: true, open: true, toggle() {} }));
+  const notice = 'Could not check local AI tools. Rescan to try again.';
+  expect(await screen.findByText(notice)).toBeDefined();
+  host.catalogue().runtimes = [codex];
+  fireEvent.click(await screen.findByRole('button', { name: 'Choose agent' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Rescan PATH' }));
+  await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+  await waitFor(() => expect(host.saved()).toEqual(local));
+});
