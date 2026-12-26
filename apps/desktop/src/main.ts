@@ -243,12 +243,12 @@ function createUpdates(): NonNullable<typeof updates> {
 
 /** Crashes of a renderer or any Electron child process are logged and kept in the local trace log. */
 function logProcessCrashes(): void {
- app.on("render-process-gone", (_event, contents, details) => {
-  log.error({ message: `render-process-gone reason=${details.reason} exitCode=${details.exitCode} url=${contents.getURL()}` });
+ app.on("render-process-gone", (_event, _contents, details) => {
+  log.error({ message: `render-process-gone reason=${details.reason} exitCode=${details.exitCode}` });
   if (details.reason !== "clean-exit") desktop?.reportCrash({ kind: "renderer", reason: details.reason, exitCode: details.exitCode });
  });
  app.on("child-process-gone", (_event, details) => {
-  log.error({ message: `child-process-gone type=${details.type} reason=${details.reason} exitCode=${details.exitCode} name=${details.name ?? ""}` });
+  log.error({ message: `child-process-gone type=${details.type} reason=${details.reason} exitCode=${details.exitCode}` });
   if (details.reason !== "clean-exit") desktop?.reportCrash({ kind: "child", reason: details.reason, exitCode: details.exitCode, process: details.type });
  });
 }

@@ -1,3 +1,5 @@
+import { createAgentCrashRecorder } from '../src/composition/crash-channel.js';
+import { agentScratchRoot } from '../src/composition/diagnostic-files.js';
 /** Written-only I4 process/authority/CLI coverage. Build agent/features before execution. */
 import { expect, it, describe, vi } from 'vitest';
 import { randomBytes, randomUUID, createHmac } from 'node:crypto';
@@ -32,6 +34,44 @@ it('reports an agent process exit before readiness', async () => {
             controlToken: 'fixture-control', grantKey: 'fixture-grant', exited() {} });
         expect(result).toMatchObject({ ok: false, error: { code: 'unavailable', message: expect.stringMatching(/exited before readiness/) } });
     } finally { await fs.rmdir(emptyRoot); }
+});
+
+it('records a ready child’s unexpected exit locally and leaves the report alone on an orderly stop', async () => {
+    const directory = await fs.mkdtemp(join(tmpdir(), 'agent-exit-record-'));
+    const stateRoot = join(directory, 'state');
+    const scratch = await agentScratchRoot({ stateRoot });
+    const entry = join(directory, 'apps/agent/dist/composition');
+    const release = join(directory, 'allow-exit');
+    const report = join(stateRoot, 'agent-crash.json');
+    const recorder = createAgentCrashRecorder({ stateRoot, clock: { now: () => 1000 } });
+    const effects = createNodeAgentEffects({ projectRoot: directory, stateRoot, ids: { next: randomUUID }, recordCrash: recorder });
+    const input = { serverUrl: 'http://127.0.0.1:31000', instanceId: 'fixture', controlToken: 'fixture-control', grantKey: 'fixture-grant' };
+    let child: Awaited<ReturnType<typeof effects.launch>> | undefined;
+    try {
+        await fs.mkdir(entry, { recursive: true });
+        await fs.writeFile(join(entry, 'serve.js'), `
+            const { existsSync } = require('node:fs');
+            console.log('OM_AGENT_READY ' + JSON.stringify({ origin: 'http://127.0.0.1:31000', pid: process.pid }));
+            setInterval(() => { if (existsSync(${JSON.stringify(release)})) process.exit(17); }, 20);
+        `);
+        const exited = Promise.withResolvers<void>();
+        child = await effects.launch({ ...input, exited: () => exited.resolve() });
+        if (!child.ok) throw new Error(child.error.message);
+        await fs.writeFile(release, '');
+        await exited.promise;
+        const saved = JSON.parse(await fs.readFile(report, 'utf8'));
+        expect(saved).toEqual({ at: 1000, reason: 'nonzero-exit', exitCode: 17 });
+        expect(await child.value.stop({})).toMatchObject({ ok: true });
+        await fs.unlink(release);
+        child = await effects.launch({ ...input, exited() {} });
+        if (!child.ok) throw new Error(child.error.message);
+        expect(await child.value.stop({})).toMatchObject({ ok: true });
+        expect(JSON.parse(await fs.readFile(report, 'utf8'))).toEqual(saved);
+    } finally {
+        if (child?.ok) await child.value.stop({});
+        await removeStateRoot({ path: directory });
+        await fs.rm(scratch, { recursive: true, force: true });
+    }
 });
 
 it('accepts agent readiness after a slow cold start', async () => {

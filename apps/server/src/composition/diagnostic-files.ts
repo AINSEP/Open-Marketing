@@ -63,7 +63,7 @@ export async function pruneLogs({ logs, before }: { logs?: string; before: numbe
 }
 
 export async function pruneDumps({ stateRoot, crashDumps, before }: { stateRoot: string; crashDumps?: string; before: number }): Promise<number> {
-    const keptRecord = await removeOldFiles({ directory: stateRoot, accept: /^server-crash\.json$/, before });
+    const keptRecord = await removeOldFiles({ directory: stateRoot, accept: /^(?:agent|server)-crash\.json$/, before });
     if (!crashDumps) return keptRecord;
     return keptRecord + await removeOldFiles({ directory: crashDumps, accept: dumpName, before, depth: 3 });
 }

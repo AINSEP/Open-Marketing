@@ -25,6 +25,32 @@ export function keepDesktopCrashes({ channel, port }: { channel: DesktopChannel;
     } });
 }
 
+export type AgentCrash = { reason: 'unexpected-exit' | 'nonzero-exit' | 'spawn-error' | NodeJS.Signals; exitCode: number | null };
+
+function localCrashFile({ stateRoot, name }: { stateRoot: string; name: string }) {
+    const fs = createNodeAtomicFilesystem({});
+    const filePath = join(stateRoot, name);
+    return ({ data }: { data: Record<string, unknown> }) => {
+        try {
+            mkdirSync(stateRoot, { recursive: true, mode: 0o700 });
+            writeJsonFileAtomic({ fs, filePath, data }, { mode: 0o600, refuseSymlink: true });
+        } catch { /* Diagnostics cannot delay or alter process supervision. */ }
+    };
+}
+
+export function createAgentCrashRecorder({ stateRoot, clock, local }: {
+    stateRoot: string; clock: ClockPort; local?: ObservabilityPort;
+}) {
+    const write = localCrashFile({ stateRoot, name: 'agent-crash.json' });
+    return ({ reason, exitCode }: AgentCrash) => {
+        write({ data: { at: clock.now({}), reason, exitCode } });
+        if (!local) return;
+        const error = Object.assign(new Error('ProcessGoneError'), { name: 'ProcessGoneError', stack: undefined });
+        keepError({ port: local, operation: 'agent.crash', error }, { label: 'child',
+            attributes: { 'om.code': reason, ...(exitCode === null ? {} : { 'om.exit_code': exitCode }) } });
+    };
+}
+
 type CrashOrigin = NodeJS.UncaughtExceptionOrigin | 'startup_exception';
 type MonitorCrashes = (input: { listener(input: { origin: NodeJS.UncaughtExceptionOrigin }): void }) => () => void;
 
@@ -42,14 +68,9 @@ export function nodeCrashMonitor({ process }: { process: NodeJS.Process }): Moni
 export function installServerCrashRecorder({ monitor, stateRoot, clock, uptimeMs }: {
     monitor: MonitorCrashes; stateRoot: string; clock: ClockPort; uptimeMs(): number;
 }) {
-    const fs = createNodeAtomicFilesystem({});
-    const filePath = join(stateRoot, 'server-crash.json');
+    const write = localCrashFile({ stateRoot, name: 'server-crash.json' });
     function record({ origin }: { origin: CrashOrigin }): void {
-        try {
-            mkdirSync(stateRoot, { recursive: true, mode: 0o700 });
-            writeJsonFileAtomic({ fs, filePath, data: { at: clock.now({}), uptimeMs: uptimeMs(), origin } },
-                { mode: 0o600, refuseSymlink: true });
-        } catch { /* Fatal exit still belongs to Node even if the state directory is unavailable. */ }
+        write({ data: { at: clock.now({}), uptimeMs: uptimeMs(), origin } });
     }
     const dispose = monitor({ listener: record });
     return { record, dispose };

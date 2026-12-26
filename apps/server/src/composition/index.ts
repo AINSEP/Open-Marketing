@@ -1,3 +1,4 @@
+import { createAgentCrashRecorder } from './crash-channel.js';
 import { databaseBackupPath, diagnosticRetentionPath } from '@open-marketing/contracts';
 import type { createDiagnosticRetention } from './diagnostic-retention.js';
 import type { createDatabaseBackup } from './database-backup.js';
@@ -218,6 +219,8 @@ export interface ServerBootIo extends HttpEffects {
 export interface BootedServer { readonly studioUrl: string;
     /** Where the starting process's own error reports go. */
     readonly observability: ObservabilityPort;
+    /** Crash details stay in the local sink, even when timing is exported. */
+    readonly localCrashPort?: ObservabilityPort;
     /** For the process that started the server only. Never log or store the returned link. */
     renewSignInLink(required: Record<string, never>): string;
     stop(required: Record<string, never>): Promise<Outcome<void>> }
@@ -642,7 +645,8 @@ export async function bootServer(required: {
             disconnected: async input => { await resources.tools?.cancel(input, { keepWaitingCards: true }); } });
         services.ui = { runtime: { clock: required.clock, ids: required.ids }, frontend: resources.frontend.frontend, sessions: resources.frontend };
         resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ projectRoot: required.io.projectRoot,
-            stateRoot: config.value.stateRoot, ids: required.ids, hostEnvironment: required.env }),
+            stateRoot: config.value.stateRoot, ids: required.ids, hostEnvironment: required.env,
+            recordCrash: createAgentCrashRecorder({ stateRoot: config.value.stateRoot, clock: required.clock, local: resources.trace.localPort }) }),
             clock: required.clock, ids: required.ids, observer: required.observer, randomToken: required.io.randomToken, persistence,
             frontend: resources.frontend, trace: resources.trace?.assistant, exactSecrets, onRevoked: async input => { await resources.frontend?.endRun(input); await resources.tools?.cancel(input); } });
         const traceWork = createWorkTrace({ tracker, scope: resources.agent.traceScope });
@@ -787,7 +791,7 @@ export async function bootServer(required: {
         resources.databaseBackup?.start();
         timing.boot({ phases: phases.finish(), steps: phases.steps() });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
-        return { ok: true, value: { studioUrl, observability: resources.trace.port, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),
+        return { ok: true, value: { studioUrl, observability: resources.trace.port, localCrashPort: resources.trace.localPort, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),
             stop: () => stopResources({ resources }) } };
     } catch (error) {
         return failedBoot({ resources, context, observer: required.observer, phase, cause: error });

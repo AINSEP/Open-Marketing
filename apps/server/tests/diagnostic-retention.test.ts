@@ -41,6 +41,7 @@ it('cleans only aged, owned diagnostics and preserves all other data and active 
             agedFile({ path: join(stateRoot, 'records.sqlite'), age: 100 }),
             agedFile({ path: join(stateRoot, 'credentials.key'), age: 100 }),
             agedFile({ path: join(stateRoot, 'server-crash.json'), age: 61 }),
+            agedFile({ path: join(stateRoot, 'agent-crash.json'), age: 61 }),
             agedFile({ path: join(abandoned, 'temp'), age: 61 }),
         ]);
         await writeFile(abandoned + '.owner', JSON.stringify({ version: 1, prefix: agentScratchPrefix }));
@@ -61,6 +62,7 @@ it('cleans only aged, owned diagnostics and preserves all other data and active 
         expect(await readdir(join(stateRoot, 'profile'))).toContain('Cookies');
         expect(await readdir(stateRoot)).toEqual(expect.arrayContaining(['credentials.key', 'records.sqlite']));
         expect(await readdir(stateRoot)).not.toContain('server-crash.json');
+        expect(await readdir(stateRoot)).not.toContain('agent-crash.json');
         expect(traceRetentionLimits({ capture: 'metadata', traceMaxAgeMs: retention.traceMaxAgeMs })).toMatchObject({ maxAgeMs: 60 * day });
 
         expect(await retention.set({ settings: { enabled: false, days: 30 } })).toMatchObject({ value: { traceRestartRequired: true } });
