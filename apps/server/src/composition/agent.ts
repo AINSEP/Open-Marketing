@@ -320,14 +320,14 @@ export function createLocalAgent(required: {
     let stopping: Promise<Outcome<void>> | undefined;
 
     /** Revocation is immediate. Persist before a slow frontend or tool cleanup can hide interruption. */
-    async function terminate(input: { run: LocalRun; status: 'cancelled' | 'interrupted'; detail?: string }): Promise<Outcome<void>> {
+    async function terminate(input: { run: LocalRun; status: 'cancelled' | 'interrupted'; detail?: string; expired?: true }): Promise<Outcome<void>> {
         input.run.grant.revoked = true;
         return writes.run({ key: input.run.grant.runId, fn: async () => {
             if (input.run.status !== 'running') return { ok: true, value: undefined };
             const event: RunEvent = { protocolVersion: 1, eventId: required.ids.next({}), runId: input.run.grant.runId,
                 correlationId: input.run.context.correlationId, traceId: input.run.context.traceId,
                 sequence: input.run.events.length + 1, kind: input.status === 'cancelled' ? 'cancelled' : 'error',
-                payload: input.status === 'cancelled' ? {} : { code: 'unavailable', ...(input.detail ? { detail: input.detail } : {}) } };
+                payload: input.status === 'cancelled' ? {} : { code: input.expired ? 'expired' : 'unavailable', ...(input.detail ? { detail: input.detail } : {}) } };
             const reported = incidentEvent({ run: input.run, event });
             if (required.persistence) {
                 const saved = await required.persistence.record({ context: input.run.context, event: reported });
@@ -508,7 +508,7 @@ export function createLocalAgent(required: {
             const result = ownerRun(input);
             if (!result.ok) return required.persistence ? required.persistence.events(input) : result;
             const run = result.value;
-            if (run.grant.expiresAt <= required.clock.now({})) await terminate({ run, status: 'interrupted' });
+            if (run.grant.expiresAt <= required.clock.now({})) await terminate({ run, status: 'interrupted', expired: true });
             if (run.controlReady && !run.grant.revoked && run.status === 'running' && client) await reconcile({ run, control: client });
             if (required.persistence) return required.persistence.events(input);
             const events = run.events.filter(event => event.sequence > input.after).slice(0, 128);
