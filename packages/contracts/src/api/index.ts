@@ -122,8 +122,13 @@ export const mediaDetailsSchema = z.strictObject({ title: z.string().trim().min(
 export type MediaItem = z.infer<typeof mediaItemSchema>;
 export type MediaPage = z.infer<typeof mediaPageSchema>;
 export type MediaDetails = z.infer<typeof mediaDetailsSchema>;
+export const chatToolStepSchema = z.discriminatedUnion('kind', [
+ z.strictObject({ kind: z.literal('request'), operationId: idSchema, name: idSchema }),
+ z.strictObject({ kind: z.literal('result'), operationId: idSchema, status: z.enum(['completed', 'failed', 'unknown']) }),
+]);
+export type ChatToolStep = z.infer<typeof chatToolStepSchema>;
 export const chatMessageSchema = z.strictObject({ id: idSchema, role: z.enum(["user", "assistant"]), text: z.string().max(65536), attachments: chatAttachmentsSchema.optional(), usage: assistantUsageSchema.optional(), createdAt: epochSchema.optional(), startedAt: epochSchema.optional(), endedAt: epochSchema.optional(),
- approvalCardIds: z.array(idSchema).max(50).optional(), runId: idSchema.optional(), runStatus: z.enum(['queued', 'running', 'succeeded', 'failed', 'canceled']).optional() });
+ toolSteps: z.array(chatToolStepSchema).max(100).optional(), approvalCardIds: z.array(idSchema).max(50).optional(), runId: idSchema.optional(), runStatus: z.enum(['queued', 'running', 'succeeded', 'failed', 'canceled']).optional() });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
 
