@@ -148,7 +148,7 @@ function unrunnableNotice({ runtime, t }: { runtime: Runtime; t: RuntimeText }):
 
 /** A displayed fallback is not a persisted choice, and preview mode never implies vendor routing.
  * Runtime warnings live in the picker's tooltip; the footer only says why sending is blocked. */
-export function runtimeReadiness(required: { sample: boolean; status: AssistantSettingsStatus | null; selected?: Runtime; choice: ReturnType<typeof runtimeChoice>; t?: RuntimeText }) {
+export function runtimeReadiness(required: { sample: boolean; status: AssistantSettingsStatus | null; selected?: Runtime; choice: ReturnType<typeof runtimeChoice>; t?: RuntimeText }): { ready: boolean; checking?: boolean; scanFailed?: boolean; notice: string } {
   const t = required.t ?? english;
   if (required.sample) return { ready: true, notice: t('Sample · no vendor calls') };
   if (!required.status) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
@@ -172,7 +172,7 @@ function unconfiguredReadiness({ runtimes, t }: { runtimes: readonly Runtime[]; 
   const local = runtimes.filter(runtime => runtime.mode === 'cli');
   if (local.some(runtime => runtime.discoveryPending)) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
   const scanFailed = local.some(runtime => runtime.diagnostic?.startsWith('Local CLI discovery is unavailable'));
-  return { ready: false, checking: false, notice: scanFailed ? t('Could not check local AI tools. Rescan to try again.')
+  return { ready: false, checking: false, scanFailed, notice: scanFailed ? t('Could not check local AI tools. Rescan to try again.')
     : t('No AI connected.') };
 }
 

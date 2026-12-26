@@ -63,7 +63,9 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     if (required.available && !required.sample) void required.session.refreshHistory();
   }, [required.available, required.sample, required.session]);
   const inventory = useDockRuntimeInventory(required);
-  const scanNotice = !inventory.scanningAgents && (inventory.runtimeInventoryError || inventory.catalogStalled)
+  const readiness = runtimeReadiness({ sample: required.sample, status: required.state.settings, selected, choice, t });
+  // Settings can load successfully while local discovery reports a failed scan in the returned rows.
+  const scanNotice = !inventory.scanningAgents && (inventory.runtimeInventoryError || inventory.catalogStalled || readiness.scanFailed)
     ? t('Could not check local AI tools. Rescan to try again.') : '';
   const [dismissedOutcome, setDismissedOutcome] = useState<ChatState['turnOutcome']>();
   const recovery = chatRecovery({ outcome: required.state.turnOutcome, sample: required.sample, runtimes, selection, settings: required.state.settings?.settings, busy: required.busy, t, resolveName: required.resolveName,
@@ -75,7 +77,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     byokRuntime: { providerLabel: selected?.mode === 'cli' ? t('Server models') : selected?.name, model: byok?.id, models: choices,
       reasoning: { value: choice?.effort ?? required.state.settings?.settings.effort, options: effortOptions.map(option => ({ id: option.id, label: t(option.label) })) } },
     changeEffort, rescan: inventory.rescanAgents, scanning: inventory.scanningAgents, scanNotice, daemonOnline: required.available,
-    ...runtimeReadiness({ sample: required.sample, status: required.state.settings, selected, choice, t }) };
+    ...readiness };
 }
 
 type Choice = ReturnType<typeof runtimeChoice>;

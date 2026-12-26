@@ -141,3 +141,12 @@ it('refuses a draft whose ID already belongs to saved text', async () => {
     expect(await drafts.save({ context, operationId: 'shared-id', request: { text: 'Caption' } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
     expect(await drafts.list({ context })).toMatchObject({ ok: true, value: { items: [] } });
 });
+
+it('keeps the reviewed caption and local image together without a publishing destination', async () => {
+    const drafts = fixture();
+    const request = { text: 'Reviewed caption', mediaAssetIds: ['saved-image'] };
+    expect(await drafts.save({ context, operationId: 'image-draft', request })).toMatchObject({ ok: true });
+    expect(await drafts.list({ context })).toMatchObject({ value: { items: [
+        { draftId: 'image-draft', text: 'Reviewed caption', mediaAssetIds: ['saved-image'] },
+    ] } });
+});

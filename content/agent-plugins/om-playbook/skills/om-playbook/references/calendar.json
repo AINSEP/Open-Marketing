@@ -22,5 +22,5 @@
     "om_posts_image_destination_get",
     "om_posts_image_review"
   ],
-  "approval": "Deleting a calendar event opens an exact owner approval card. A due text post opens its own exact approval card before it can publish. A queued still-image review shows the image and caption but does not publish them. To publish an image, call the connected post tool and ask the owner to answer its approval card. Decline an open post card to stop publishing."
+  "approval": "Deleting a calendar event opens an exact owner approval card. A due text post opens its own exact approval card before it can publish. A queued still-image review shows the image and caption but does not publish them. To publish an image, check which input the connected post tool accepts. Never send the local preview URL. If the required public HTTPS URL is missing, keep a draft and say nothing was published. Otherwise ask the owner to answer the post tool’s approval card and check the published status. Decline an open post card to stop publishing."
 }
