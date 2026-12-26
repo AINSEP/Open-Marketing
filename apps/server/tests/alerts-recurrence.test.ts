@@ -65,3 +65,26 @@ it.each([undefined, 30 * 86_400_000])('keeps cadence %s through worker successio
         expect(pending.all()).toEqual([{ available_at: (slot + 3) * cadence, slot: slot + 3 }]);
     } finally { await worker.stop({}); native.close(); }
 });
+
+it.each([false, true])('reads alert evidence once in the current slot after downtime (boot seed: %s)', async bootSeed => {
+    const native = new Database(':memory:');
+    const input = fixture({ native });
+    const cadence = ALERT_EVALUATION_INTERVAL_MS;
+    const slot = Math.floor(now / cadence);
+    let reads = 0;
+    const worker = createFormWorkers({ ...input,
+        forms: { async accept() { throw new Error('Unexpected forms job'); } },
+        alerts: { async sources() { reads++; return { ok: true, value: { pendingCards: [], statuses: [], pacing: [] } }; } },
+        schedule() { throw new Error('Unexpected worker scheduling'); },
+    });
+    try {
+        expect(await enqueueAlertEvaluation({ ...input, slot })).toMatchObject({ ok: true });
+        const current = slot + 3;
+        input.advance({ to: current * cadence });
+        if (bootSeed) expect(await enqueueAlertEvaluation({ ...input, slot: current })).toMatchObject({ ok: true });
+        await worker.processOne();
+        await worker.processOne();
+        expect(reads).toBe(1);
+        expect(native.prepare("SELECT available_at FROM job WHERE state='pending'").all()).toEqual([{ available_at: (current + 1) * cadence }]);
+    } finally { await worker.stop({}); native.close(); }
+});
