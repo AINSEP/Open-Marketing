@@ -72,6 +72,8 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    outputs:
+      version_tag: ${{ steps.version.outputs.tag }}
     # Runners are pinned: macos-14 is retired, and windows-latest ships Visual Studio 2026, which node-gyp 11
     # cannot find, so better-sqlite3 failed to compile. windows-2022 carries Visual Studio 2022.
     strategy:
@@ -86,6 +88,7 @@ jobs:
           node-version: 24.2.0
       - run: corepack enable
       - name: Tag matches the desktop version
+        id: version
         env:
           PUBLISH: ${{ github.event.inputs.publish }}
         run: |
@@ -94,6 +97,7 @@ jobs:
           version_tag="$RELEASE_TAG"
           if [ "$PLATFORMS" = windows ] && [ "$PUBLISH" = false ]; then version_tag="${RELEASE_TAG%-win-test}"; fi
           test "$version_tag" = "desktop-v$version" || { echo "Tag $RELEASE_TAG does not match apps/desktop version $version" >&2; exit 1; }
+          echo "tag=desktop-v$version" >> "${GITHUB_OUTPUT:-/dev/null}"
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build
       - run: pnpm om:build-plugins
@@ -218,6 +222,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check the built release tag
+        env:
+          BUILT_TAG: ${{ needs.build.outputs.version_tag }}
+        run: |
+          if [ -z "$BUILT_TAG" ] || [ "$RELEASE_TAG" != "$BUILT_TAG" ]; then
+            echo "Release tag does not match this run's build" >&2
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -296,12 +308,20 @@ jobs:
           fi
   # Only here does the draft become the published, latest release that the updater and the website read.
   finalize:
-    needs: [publish, verify-mac]
+    needs: [publish, verify-mac, build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
+      - name: Check the built release tag
+        env:
+          BUILT_TAG: ${{ needs.build.outputs.version_tag }}
+        run: |
+          if [ -z "$BUILT_TAG" ] || [ "$RELEASE_TAG" != "$BUILT_TAG" ]; then
+            echo "Release tag does not match this run's build" >&2
+            exit 1
+          fi
       - name: Publish the draft as the latest release
         env:
           GH_TOKEN: ${{ github.token }}

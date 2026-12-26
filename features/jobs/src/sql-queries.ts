@@ -58,7 +58,7 @@ export async function enqueueSqlJob(required: { session: SqlSession; job: Outbox
         text: "INSERT INTO job (id, tenant_id, idempotency_key, request_digest, operation, payload, context_json, state, attempts, available_at, created_at, lease_token, lease_expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',0,$8,$9,NULL,NULL) ON CONFLICT (id) DO NOTHING RETURNING *",
         values: [job.id, job.tenantId, job.idempotencyKey, job.requestDigest, job.operation, job.payload, contextColumn({ context: job.context }), job.availableAt, job.createdAt],
     });
-    if (inserted.rows.length !== 1) throw new JobStoreError({ code: "conflict", message: "Generated job ID already exists" });
+    if (inserted.rows.length !== 1) throw new JobStoreError({ code: "conflict", message: "Job identity already exists" });
     const snapshot = sqlJob({ row: inserted.rows[0] });
     await appendTransition({ session: required.session, job: snapshot, event: "enqueue", now: job.createdAt });
     return { kind: "inserted", job: snapshot };

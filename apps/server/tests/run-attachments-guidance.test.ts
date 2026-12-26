@@ -55,3 +55,14 @@ it('reads the slide text, colors and fonts of an attached PowerPoint file', asyn
     expect(outcome).toContain('Colors: ');
     expect(outcome).toContain('Fonts: ');
 });
+
+it.each([
+    ['large.pdf', 'smaller page ranges'],
+    ['large.docx', 'separate smaller Word documents'],
+    ['large.pptx', 'needed slide ranges'],
+    ['large.csv', 'export the needed rows and columns'],
+    ['large.txt', 'breaking very long lines'],
+])('gives a usable next step when the extractor refuses %s', (name, step) => {
+    const outcome = runFileResult({ result: { ok: false, code: 'too_large', message: 'Reader limit reached.' }, attachmentId, name });
+    expect(outcome).toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: expect.stringContaining(step) } });
+});

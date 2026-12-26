@@ -48,7 +48,8 @@ export interface AssistantRuns {
 }
 interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'readPublishedAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[]; workspaceClock?: WorkspaceClock;
  /** Told when a turn is accepted and when it settles. It must not throw. */
- observeRun?(required: ObservedRun): void }
+ observeRun?(required: ObservedRun): void;
+ reportDeadline?(required: Record<string, never>): string }
 type RunRow = AssistantDatabase['om_assistant_runs'];
 type EventInput = { deps: Dependencies; context: CallContext; event: RunEvent };
 
@@ -96,7 +97,7 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { l
    const scope = { ...input.context.scope, runId: input.runId };
    let row = await required.eventReads.chatTurn(scope);
    if (row?.status === 'running' && row.expires_at <= required.clock.now({})) {
-    await interruptRun({ deps: required, ...input });
+    await interruptRun({ deps: required, ...input, expired: true });
     row = await required.eventReads.chatTurn(scope);
    }
    if (!row) return localFailure({ code: 'forbidden', message: 'Run unavailable in owner scope' });
@@ -303,12 +304,12 @@ async function findAcceptedDelivery(required: { deps: Dependencies; context: Cal
 
 // Compare the same masked text the durable store records. Attachment names and sizes
 // may have been canonicalized at acceptance, so compare their ordered asset identities.
-async function sameDelivery(required: StartInput & { previous: RunRow; frozen: AssistantContext }): Promise<boolean> {
+async function sameDelivery(required: StartInput & { messageId: string; attachmentsAtAcceptance: readonly { path: string }[] }): Promise<boolean> {
  const refs = required.attachments ?? [];
- const saved = required.frozen.attachments ?? [];
+ const saved = required.attachmentsAtAcceptance;
  if (refs.length !== saved.length || refs.some((ref, index) => ref.path !== saved[index]?.path)) return false;
  const attempt = await required.deps.kernel.run(db => db.selectFrom('assistant_run_attempts')
-  .select('accepted_json').where('message_id', '=', required.previous.message_id).executeTakeFirst());
+  .select('accepted_json').where('message_id', '=', required.messageId).executeTakeFirst());
  if (!attempt) return false;
  const request = z.object({ contextRef: z.string() }).parse(JSON.parse(attempt.accepted_json));
  const turn = z.object({ userMessage: z.object({ content: z.string() }), prompt: z.string().optional() }).parse(JSON.parse(request.contextRef));
@@ -324,15 +325,34 @@ async function replayAcceptedRun(required: StartInput & { previous: RunRow }): P
  if (required.conversationId && required.conversationId !== previous.conversation_id)
   return localFailure({ code: 'conflict', message: 'Conversation unavailable in owner scope' });
  const frozen = assistantContextSchema.parse(JSON.parse(previous.settings_json));
- if (!await sameDelivery({ ...required, frozen }))
+ if (!await sameDelivery({ ...required, messageId: previous.message_id, attachmentsAtAcceptance: frozen.attachments ?? [] }))
   return localFailure({ code: 'conflict', message: 'Delivery already used for a different message.' });
  return { ok: true, value: { receipt: { runId: previous.run_id, conversationId: previous.conversation_id,
   mode: frozen.settings.mode, status: 'pending', expiresAt: previous.expires_at } } };
 }
 
+type RetiredRun = { run_id: string; conversation_id: string; message_id: string; mode: LaunchInput['mode']; expires_at: number; attachments: string };
+
+async function retiredDelivery(required: StartInput & { deliveryId: string }): Promise<Outcome<AcceptedStart> | undefined> {
+ const { scope, correlationId } = required.context;
+ const [previous] = await required.deps.kernel.query(sql<RetiredRun>`SELECT run_id,conversation_id,message_id,mode,expires_at,attachments
+  FROM om_retired_run WHERE owner_id=${scope.ownerId} AND workspace_id=${scope.workspaceId} AND correlation_id=${correlationId}
+  ORDER BY (run_id=${required.deliveryId}) DESC LIMIT 1`);
+ if (!previous) return;
+ if (required.conversationId && required.conversationId !== previous.conversation_id)
+  return localFailure({ code: 'conflict', message: 'Conversation unavailable in owner scope' });
+ const attachmentsAtAcceptance = z.array(z.object({ path: z.string() })).parse(JSON.parse(previous.attachments));
+ if (!await sameDelivery({ ...required, messageId: previous.message_id, attachmentsAtAcceptance }))
+  return localFailure({ code: 'conflict', message: 'Delivery already used for a different message.' });
+ return { ok: true, value: { receipt: { runId: previous.run_id, conversationId: previous.conversation_id,
+  mode: previous.mode, status: 'pending', expiresAt: previous.expires_at } } };
+}
+
 async function acceptAssistantRun(required: StartInput & { deliveryId?: string }): Promise<Outcome<AcceptedStart>> {
  const previous = required.deliveryId ? await findAcceptedDelivery({ ...required, runId: required.deliveryId }) : undefined;
  if (previous) return replayAcceptedRun({ ...required, previous });
+ const retired = required.deliveryId ? await retiredDelivery({ ...required, deliveryId: required.deliveryId }) : undefined;
+ if (retired) return retired;
  const admission = required.beforeAccept?.();
  if (admission && !admission.ok) return admission;
  const prepared = await prepareRun({ deps: required.deps, context: required.context }, { requestedConversationId: required.conversationId, attachmentCount: required.attachments?.length });
@@ -506,11 +526,16 @@ async function attachmentFile(required: Parameters<ReadRunAttachmentFile>[0] & {
  const { context, signal, attachmentId, cursor, sheet } = required;
  if (signal?.aborted) return unavailableDocument();
  if (!await activeFileCaller(required)) return unavailableDocument();
+ let name: string | undefined;
  const result = await required.reader.read({ attachmentId, ...(cursor === undefined ? {} : { cursor }), ...(sheet === undefined ? {} : { sheet }) }, {
-  signal, attachments: { resolveAttachment: (input, options) => workspaceDocument({ ...required, ...input }, options) },
+  signal, attachments: { async resolveAttachment(input, options) {
+   const file = await workspaceDocument({ ...required, ...input }, options);
+   name = file?.name;
+   return file;
+  } },
  });
  if (signal?.aborted || !await activeFileCaller(required)) return unavailableDocument();
- return runFileResult({ result, attachmentId });
+ return runFileResult({ result, attachmentId, name });
 }
 
 /** Resolve opaque document IDs within the active caller's workspace, including published Library assets. */
@@ -606,15 +631,17 @@ function deltaText(required: { event: RunEvent }): string {
  if (required.event.kind !== 'delta') return '';
  return typeof payload === 'object' && payload !== null && !Array.isArray(payload) && typeof payload.text === 'string' ? payload.text : '';
 }
-async function interruptRun(required: { deps: Dependencies; context: CallContext; runId: string; detail?: string }): Promise<void> {
+async function interruptRun(required: { deps: Dependencies; context: CallContext; runId: string; detail?: string; expired?: true }): Promise<void> {
  const { runId } = required;
  await required.deps.kernel.transaction(async () => {
   await required.deps.kernel.lockKey('om-run:' + runId);
   const row = await ownedRun({ ...required, runId });
   if (row?.status !== 'running') return;
   const lastSequence = await required.deps.eventReads.lastSequence({ runId });
+  const incidentId = required.expired ? required.deps.reportDeadline?.({}) : undefined;
   const result = await appendEvent({ ...required, row, event: { protocolVersion: 1, eventId: required.deps.ids.next({}), runId,
-   sequence: lastSequence + 1, correlationId: required.context.correlationId, traceId: required.context.traceId, kind: 'error', payload: { code: 'unavailable', ...(required.detail ? { detail: required.detail } : {}) } } }, { lastSequence });
+   ...(incidentId ? { incidentId } : {}),
+   sequence: lastSequence + 1, correlationId: required.context.correlationId, traceId: required.context.traceId, kind: 'error', payload: { code: required.expired ? 'expired' : 'unavailable', ...(required.detail ? { detail: required.detail } : {}) } } }, { lastSequence });
   if (!result.ok) throw new Error('Interrupted run persistence failed');
  });
 }

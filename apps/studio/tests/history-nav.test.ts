@@ -25,6 +25,8 @@ it('steps back and forward through visited pages without losing the chat draft',
     fireEvent.change(screen.getByPlaceholderText(composer), { target: { value: 'Keep this draft' } });
     const start = currentRoute();
     await user.click(screen.getByRole('link', { name: 'Activity' }));
+    // The page loads on demand and records its first tab once it arrives.
+    await waitFor(() => expect(currentRoute()).toBe('#activity?tab=leads'));
     const activity = currentRoute();
     expect(activity).not.toBe(start);
     expect(back).toHaveProperty('disabled', false);
@@ -46,6 +48,8 @@ it('answers Cmd+[ and Cmd+] like the buttons', async () => {
     render(createElement(Shell, host.props));
     const start = currentRoute();
     await user.click(screen.getByRole('link', { name: 'Activity' }));
+    // The page loads on demand and records its first tab once it arrives.
+    await waitFor(() => expect(currentRoute()).toBe('#activity?tab=leads'));
     const activity = currentRoute();
     fireEvent.keyDown(document, { key: '[', metaKey: true });
     await waitFor(() => expect(currentRoute()).toBe(start));

@@ -136,9 +136,10 @@ it('discovers the bundled event tools and reports a healthy catalog on startup a
             const cookie = bootstrap.headers.get('set-cookie')?.split(';')[0] ?? '';
             const profile = await fetch(origin + '/api/tools?query=calendar&limit=100', { headers: { cookie } });
             const catalog = z.object({ ok: z.literal(true), value: toolPageSchema }).parse(await profile.json());
-            expect(catalog.value.items.map(item => item.name), launch).toEqual(expect.arrayContaining([
-                'om_calendar_list_events', expect.stringMatching(/^mcp_[a-f0-9]{16}_calendar_list_remote_events$/u),
-            ]));
+            const names = catalog.value.items.map(item => item.name);
+            expect(names, launch).toContain('om_calendar_list_events');
+            // No calendar account can be connected yet, so the online calendar tools must not be offered.
+            expect(names.filter(name => name.includes('remote')), launch).toEqual([]);
             const inventory = await fetch(origin + '/api/addons/v1/packages?kind=agent-plugin&limit=100', { headers: { cookie } });
             const body = await inventory.json();
             expect(body, launch).toMatchObject({ ok: true, value: { items: [{ id: calendarPluginId, enabled: true, builtIn: true }] } });
@@ -170,7 +171,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(native.pragma('journal_mode', { simple: true })).toBe('wal');
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
-        expect(migrationManifest.slice(-21)).toEqual([
+        expect(migrationManifest.slice(-24)).toEqual([
             { version: 28, feature: 'measure', local: 5, path: 'features/measure/migrations/0005_measurement_grants.sql' },
             { version: 29, feature: 'measure', local: 6, path: 'features/measure/migrations/0006_metrics_partition.sql' },
             { version: 30, feature: 'server', local: 7, path: 'apps/server/migrations/0007_workspace_account_identity.sql' },
@@ -192,6 +193,9 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
             { version: 46, feature: 'server', local: 18, path: 'apps/server/migrations/0018_text_erasure.sql' },
             { version: 47, feature: 'server', local: 19, path: 'apps/server/migrations/0019_saved_copy.sql' },
             { version: 48, feature: 'server', local: 20, path: 'apps/server/migrations/0020_chat_history.sql' },
+            { version: 49, feature: 'server', local: 21, path: 'apps/server/migrations/0021_tool_operation_receipts.sql' },
+            { version: 50, feature: 'server', local: 22, path: 'apps/server/migrations/0022_run_receipts.sql' },
+            { version: 51, feature: 'server', local: 23, path: 'apps/server/migrations/0023_record_retention.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
         expect(native.prepare('SELECT id FROM om_connector_vault_migrations').all()).toEqual([{ id: '0000_secrets_vault_schema' }]);

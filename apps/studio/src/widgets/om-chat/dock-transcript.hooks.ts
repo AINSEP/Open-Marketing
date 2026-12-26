@@ -149,8 +149,11 @@ export function savedMessages(required: { state: ChatState; sample?: boolean }):
 function savedMessageEvents({ message, sample }: { message: ChatState['messages'][number]; sample?: boolean }): AgentEvent[] | undefined {
   if (sample) return sampleUsage({ sample, message });
   const approvals = message.approvalCardIds?.map(id => ({ kind: 'ext' as const, name: 'om.approval', data: { id } })) ?? [];
-  if (!message.usage && !approvals.length) return;
-  return [{ kind: 'text', text: message.text }, ...(message.usage ? usageEvents({ usage: message.usage }) : []), ...approvals];
+  const tools = message.toolSteps?.map((step): AgentEvent => step.kind === 'request'
+    ? { kind: 'tool_use', id: step.operationId, name: step.name, input: {} }
+    : { kind: 'tool_result', toolUseId: step.operationId, content: '', isError: step.status !== 'completed' }) ?? [];
+  if (!message.usage && !approvals.length && !tools.length) return;
+  return [...tools, { kind: 'text', text: message.text }, ...(message.usage ? usageEvents({ usage: message.usage }) : []), ...approvals];
 }
 /** Sample presentation evidence is confined to sample mode; it never enters a server request. */
 function sampleUsage(required: { sample?: boolean; message: { role: string; text: string } }): AgentEvent[] | undefined {

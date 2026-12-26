@@ -5,7 +5,7 @@ import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { buildForkSeed, deriveConversationTitle } from '@jini-ai/chat';
 import type { ChatHistoryStore, ChatStore, ChatOwnerScope, ChatConversation } from '@jini-ai/chat/store';
 import { a2uiSurfacePayloadSchema, assistantContextSchema, assistantSettingsSchema, conversationListSchema, conversationSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
-import type { A2uiSurfacePayload, ClockPort, AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, ConversationDisposition, ConversationMove, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
+import type { A2uiSurfacePayload, ClockPort, ChatToolStep, AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, ConversationDisposition, ConversationMove, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { Integrations } from './integrations.js';
 import { readModelProviders, readProvider, selectedModel } from './model-providers.js';
@@ -42,7 +42,7 @@ export interface Conversations {
 interface Dependencies {
  closeLiveChat?(required: { context: CallContext; conversationId: string }): Promise<Outcome<void>>;
  storedCharts?: Pick<AssistantEventReads, 'chartOperations'> & { clock: ClockPort; ids: IdPort };
- eventReads: Pick<AssistantEventReads, 'usageEvidence' | 'approvalCardRefs'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
+ eventReads: Pick<AssistantEventReads, 'usageEvidence' | 'approvalCardRefs' | 'toolSteps'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
 /** Restore the newest charts that fit the browser's response limit, and name the runs whose charts did not.
  * @complexity O(saved chart operations), at most 100 restored charts. */
 async function conversationSurfaces({ storedCharts, context, conversationId, maxBytes }: {
@@ -67,6 +67,21 @@ async function conversationSurfaces({ storedCharts, context, conversationId, max
  }
  const omittedChartRunIds = runIds.filter(runId => omitted.has(runId));
  return { ...(surfaces.length ? { surfaces: surfaces.reverse() } : {}), ...(omittedChartRunIds.length ? { omittedChartRunIds } : {}) };
+}
+/** Give recent tool steps first claim on the room left in the saved transcript. */
+function withToolSteps<Message extends { role: string; runId?: string }>({ messages, steps, maxBytes }: {
+ messages: Message[]; steps: Map<string, ChatToolStep[]>; maxBytes: number;
+}) {
+ let remaining = maxBytes;
+ const result = messages.slice().reverse().map(message => {
+  const toolSteps = message.role === 'assistant' && message.runId ? steps.get(message.runId) : undefined;
+  if (!toolSteps) return message;
+  const bytes = Buffer.byteLength(JSON.stringify({ toolSteps }));
+  if (bytes > remaining) return message;
+  remaining -= bytes;
+  return { ...message, toolSteps };
+ });
+ return { messages: result.reverse(), remaining };
 }
 function restoredSurface({ storedCharts, origin, components }: { storedCharts: NonNullable<Dependencies['storedCharts']> }
  & ReturnType<ReturnType<typeof createLiveChartSurfaces>['snapshots']>[number]): A2uiSurfacePayload | undefined {
@@ -233,9 +248,12 @@ export function createConversations(required: Dependencies): Conversations {
      runId: message.runId, runStatus: message.runStatus,
      ...(message.runId && cardsByRun.has(message.runId) ? { approvalCardIds: cardsByRun.get(message.runId) } : {}),
      ...(message.role === 'assistant' && message.runId && message.events?.some(event => event.kind === 'usage') ? { usage: await readUsage({ eventReads: required.eventReads, runId: message.runId, ...input.context.scope }) } : {}) }))), cursor: page.nextCursor ?? null };
-   const charts = input.query.cursor ? {} : await conversationSurfaces({ ...input, storedCharts: required.storedCharts,
+   const steps = await required.eventReads.toolSteps({ ...input.context.scope, conversationId: input.conversationId, runIds });
+   const { messages, remaining } = withToolSteps({ messages: history.messages, steps,
     maxBytes: 256 * 1024 - Buffer.byteLength(JSON.stringify(history)) - 256 });
-   return parseBoundary({ schema: conversationSchema, input: { ...history, ...charts } });
+   const charts = input.query.cursor ? {} : await conversationSurfaces({ ...input, storedCharts: required.storedCharts,
+    maxBytes: remaining });
+   return parseBoundary({ schema: conversationSchema, input: { ...history, messages, ...charts } });
   } }),
   setSettings: input => boundary({ ...input, operation: 'assistant.settings.write', work: async () => {
    const parsed = parseBoundary({ schema: assistantSettingsSchema, input: input.settings });

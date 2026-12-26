@@ -1,5 +1,6 @@
 {
   "registryPackage": "@jini-ai/agent-plugins/calendar",
+  "includeMcp": false,
   "pages": [
     "ui"
   ],

@@ -1,6 +1,8 @@
 import { connectorGrantsPath } from '@open-marketing/contracts';
 import { createAgentCrashRecorder } from './crash-channel.js';
 import { databaseBackupPath, diagnosticRetentionPath } from '@open-marketing/contracts';
+import { newerDatabaseMessage } from './database-startup.js';
+import { isNewerDatabase } from '../platform/jini-compat/db/src/index.js';
 import type { createDiagnosticRetention } from './diagnostic-retention.js';
 import type { createDatabaseBackup } from './database-backup.js';
 import { failureCauseClass } from '../failure-detail.js';
@@ -109,6 +111,7 @@ import { bindReporting } from './reporting.js';
 import { bindSavedReports } from './saved-reports.js';
 import { bindAudience } from './audience-segments.js';
 import { bindAlerts } from './alerts.js';
+import { startFailureNotices } from '../alerts/failure-notices.js';
 import { bindBudgetPause } from './budget-pause.js';
 import { handleBudgetAlertsRequest } from '../inbound/budget-alerts.js';
 import { bindIdentity, createVisitTokens, localKey, observedCampaignMembership } from './identity.js';
@@ -230,7 +233,7 @@ export interface BootedServer { readonly studioUrl: string;
     /** For the process that started the server only. Never log or store the returned link. */
     renewSignInLink(required: Record<string, never>): string;
     stop(required: Record<string, never>): Promise<Outcome<void>> }
-interface BootResources { diagnosticRetention?: Awaited<ReturnType<typeof createDiagnosticRetention>>; databaseBackup?: ReturnType<typeof createDatabaseBackup>; stopHistoryCompaction?: () => Promise<void>; usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
+interface BootResources { stopFailureNotices?: () => Promise<void>; diagnosticRetention?: Awaited<ReturnType<typeof createDiagnosticRetention>>; databaseBackup?: ReturnType<typeof createDatabaseBackup>; stopHistoryCompaction?: () => Promise<void>; usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string; cause?: { error: unknown } }): void {
@@ -303,6 +306,7 @@ async function closeResources(required: { resources: BootResources }): Promise<O
     required.resources.recentEvents?.dispose({});
     await required.resources.usage?.dispose({});
     await required.resources.stopHistoryCompaction?.();
+    await required.resources.stopFailureNotices?.();
     await required.resources.trace?.dispose();
     await required.resources.databaseBackup?.stop();
     await required.resources.diagnosticRetention?.stop();
@@ -518,11 +522,6 @@ export async function bootServer(required: {
         const studioToken = required.io.randomToken({});
         const mcpToken = required.io.randomToken({});
         const auth = createLocalAuth({ mode: localAccess.mode, clock: required.clock, bootstrapToken, studioToken, mcpToken });
-        phase = phases.enter({ name: 'SQLite trace provider' });
-        resources.diagnosticRetention = await required.io.diagnosticRetention?.({ stateRoot: config.value.stateRoot, now: () => required.clock.now({}), schedule: required.io.schedule });
-        resources.trace = await bindObservability({ config: trace, traceMaxAgeMs: resources.diagnosticRetention?.traceMaxAgeMs, outbound: required.io.outbound, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
-            openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env }, { tracker: optional.tracker });
-        phase = phases.enter({ name: 'HTTP listener' });
         const safetyDb: SafetySqlDatabase = database.unit;
         const testSpendBudget = readTestSpendBudget(required);
         const testSelfApproval = testSpendBudget !== undefined;
@@ -536,6 +535,12 @@ export async function bootServer(required: {
                 return recorded.ok ? recordCampaignDeploymentCancel({ session, context, answer }) : recorded;
             } });
         resources.confirmations = withApprovalUsage({ confirmations: resources.confirmations, track: usage.track });
+        phase = phases.enter({ name: 'SQLite trace provider' });
+        resources.diagnosticRetention = await required.io.diagnosticRetention?.({ stateRoot: config.value.stateRoot, now: () => required.clock.now({}), schedule: required.io.schedule,
+            records: { context, unit: database.unit, confirmations: resources.confirmations } });
+        resources.trace = await bindObservability({ config: trace, traceMaxAgeMs: resources.diagnosticRetention?.traceMaxAgeMs, outbound: required.io.outbound, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
+            openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env }, { tracker: optional.tracker });
+        phase = phases.enter({ name: 'HTTP listener' });
         const campaignDb: CampaignSqlPort = database.workspace;
         const providers: OAuthProviderRegistry = Object.assign(new Map<string, IntegrationOAuthProvider>(), { generation: 0 });
         const addonsChanged = (input: { context: CallContext; pluginId?: string }) => {
@@ -627,7 +632,7 @@ export async function bootServer(required: {
         const eventLog = await createKernelSqliteEventLog({ kernel: chatKernel, clock: { nowMs: () => required.clock.now({}) } },
             { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
         const workspaceClock = { clock: { nowMs: () => required.clock.now({}) }, timeZone: config.value.timezone };
-        const persistence = createAssistantRuns({ observeRun: assistantRunUsage({ track: usage.track }), workspaceClock, eventReads, eventLog, kernel: chatKernel, conversations, media, exactSecrets, clock: required.clock, ids: required.ids, observer: required.observer,
+        const persistence = createAssistantRuns({ reportDeadline: resources.trace.assistant?.deadline, observeRun: assistantRunUsage({ track: usage.track }), workspaceClock, eventReads, eventLog, kernel: chatKernel, conversations, media, exactSecrets, clock: required.clock, ids: required.ids, observer: required.observer,
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         readWorkspaceDocument = persistence.readWorkspaceDocument;
@@ -772,7 +777,7 @@ export async function bootServer(required: {
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
         services.resultsProviders = bindResultsProviders({ plugins: pluginBackends, accounts: catalogScope.accountBindings });
         services.leadForms = bindLeadForms({ host: pluginBackends, manual: services.leadEntry! });
-        resources.tools = createOmTools({ store: withToolUsage({ track: usage.track, store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }) }), clock: required.clock, observer: required.observer,
+        resources.tools = createOmTools({ store: withToolUsage({ track: usage.track, store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit, clock: required.clock }), changed: resources.frontend.projectionChanged }) }), clock: required.clock, observer: required.observer,
             confirmations: resources.confirmations, testSelfApproval, isScheduledRun: input => !!resources.routines?.isScheduledRun(input), authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
         phase = phases.enter({ name: 'tool recovery' });
         await restoreTools({ tools: resources.tools, context });
@@ -804,6 +809,7 @@ export async function bootServer(required: {
         await resources.diagnosticRetention?.prepareCache();
         required.io.ready({ studioUrl });
         resources.diagnosticRetention?.start();
+        resources.stopFailureNotices = bindBootFailureNotices({ ...alertDependencies, context, resources });
         resources.databaseBackup?.start();
         timing.boot({ phases: phases.finish(), steps: phases.steps() });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
@@ -812,6 +818,14 @@ export async function bootServer(required: {
     } catch (error) {
         return failedBoot({ resources, context, observer: required.observer, phase, cause: error });
     }
+}
+
+function bindBootFailureNotices({ resources, ...required }: Omit<Parameters<typeof startFailureNotices>[0], 'countFailures' | 'enabled'> & {
+    resources: Pick<BootResources, 'trace' | 'diagnosticRetention'>;
+}) {
+    const countFailures = resources.trace?.failureCounts;
+    if (!countFailures) return undefined;
+    return startFailureNotices({ ...required, countFailures, enabled: async () => await resources.diagnosticRetention?.failureNoticesEnabled() ?? true });
 }
 
 /** An automatically selected port can be reused when the same workspace restarts. */
@@ -911,6 +925,7 @@ async function failedBoot(required: { resources: BootResources; context?: CallCo
     if (trace) keepError({ port: trace.port, operation: 'server.boot', error: required.cause }, { label: required.phase });
     await stopResources(required);
     if (required.context) observeBoot({ observer: required.observer, context: required.context, operation: 'server.boot', outcome: 'failed' });
+    if (isNewerDatabase({ cause: required.cause })) return localFailure({ message: newerDatabaseMessage });
     const cause = required.cause === undefined ? '' : ` (${bootFailureCause({ cause: required.cause })})`;
     return localFailure({ message: `Local server startup failed during ${required.phase}${cause}` });
 }

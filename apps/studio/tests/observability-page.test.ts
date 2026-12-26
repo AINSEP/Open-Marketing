@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ObservabilityGroup, ObservabilitySummary } from '@open-marketing/contracts';
+import { createObservabilityClient } from '@jini-ai/observability/client';
 import { ObservabilityPage } from '../src/pages/observability/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testStudio } from './support/studio.js';
@@ -141,4 +142,17 @@ it('does not submit the previous selection to a new trace reader', async () => {
   view.rerender(createElement(ObservabilityPage, { api: { ...props.api, observability }, runtime: props.runtime }));
   expect((await screen.findByRole('button', { name: 'first-page' })).getAttribute('aria-expanded')).toBe('false');
   expect(trace).not.toHaveBeenCalled();
+});
+
+it('opens the installed error and memory views through the diagnostics client', async () => {
+  const { props } = testStudio();
+  const fetch = vi.fn(async (_url: string) => Response.json({ rows: [], truncated: false }));
+  const diagnostics = createObservabilityClient({ baseUrl: 'http://localhost/api/observability/data', fetch },
+    { reads: ['readErrorGroups', 'readResourceSeries'] });
+  render(createElement(ObservabilityPage, { api: { ...props.api, diagnostics }, runtime: props.runtime }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Errors' }));
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/data/errors?'), expect.anything());
+  fireEvent.click(screen.getByRole('tab', { name: 'Resources' }));
+  expect(await screen.findByText('No memory readings in this time range.')).toBeTruthy();
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/data/resources/series?'), expect.anything());
 });

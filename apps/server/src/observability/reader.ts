@@ -210,7 +210,23 @@ export function createTraceReader(required: { open: () => Database.Database; now
         }
     }
 
-    return { summary, trace, close };
+    function failureCounts({ start, recent, end }: { start: number; recent: number; end: number }) {
+        try {
+            const counts = database()?.prepare<[number, number, number, number], { recent: number; baseline: number }>(`
+                SELECT COUNT(*) FILTER (WHERE started_at >= ?) AS recent,
+                       COUNT(*) FILTER (WHERE started_at < ?) AS baseline
+                FROM spans WHERE started_at >= ? AND started_at < ?
+                  AND failed <> 0 AND ended_at IS NOT NULL AND outcome IS NOT 'aborted'`)
+                .get(recent, recent, start, end);
+            warned = false;
+            return counts;
+        } catch (error) {
+            unreadable({ error });
+            return undefined;
+        }
+    }
+
+    return { summary, trace, failureCounts, close };
 }
 export type TraceReader = ReturnType<typeof createTraceReader>;
 

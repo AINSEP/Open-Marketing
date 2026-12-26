@@ -1,26 +1,20 @@
+import { Suspense } from 'react';
 import { DiagnosticRetentionSettings } from './DiagnosticRetentionSettings.js';
 import { DatabaseBackupSettings } from './DatabaseBackupSettings.js';
 import { useStudioTooltips } from './Tooltips.hooks.js';
 import { agentHandle } from '@jini-ai/core/agent-handles';
-import { TooltipLayer, useT } from '@jini-ai/ui';
+import { KitErrorBoundary, TooltipLayer, useT } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
 import type { StudioApiPort } from "../../shared/api/index.js";
 import { WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, PauseAllAds, Overview, BrandProfile } from "../../widgets/workspace-canvas/index.js";
-import { PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons, MessagingSettings, WorkspaceConnectorsPage } from "../../pages/addons/index.js";
-import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
-import { AgentRuntimes } from "../../pages/ai-agents/index.js";
-import { PlannedPage } from "../../pages/planned/index.js";
-import { CalendarPage } from "../../pages/calendar/index.js";
-import { AutomationsPage } from "../../pages/automations/index.js";
-import { OfficePage, useOfficeSaveNotice } from "../../pages/office/index.js";
-import { InboxPage } from "../../pages/inbox/index.js";
-import { AudiencePage } from "../../pages/audience/index.js";
-import { ReportsPage } from "../../pages/reports/index.js";
+
+import { useOfficeSaveNotice } from '../../pages/office/index.js';
+
 import type { AddonNavigationTarget, StudioNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
 import { BrandMark, type PageSection } from "../../shared/ui/index.js";
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
-import { alertChatOpener, useOperationReview, useShell } from "./Shell.hooks.js";
+import { alertChatOpener, useOperationReview, useRouteMounted, useShell } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { TopBar } from "./TopBar.js";
 import { StaleBuildNotice } from "@jini-ai/ui/build-identity";
@@ -30,17 +24,23 @@ import { LocalAccessSettings } from './LocalAccessSettings.js';
 import { UsageSharingSettings } from './UsageSharingSettings.js';
 import { Events } from "./Events.js";
 import { AdSpendCapSettings, BudgetAlertSettings, FormsSettings, PrivacySettings } from '../../pages/workspace-settings/index.js';
-import { ObservabilityPage } from '../../pages/observability/index.js';
+
 import { AppearancePicker } from "./AppearancePicker.js";
 import { ChartProviderPicker } from './ChartProviderPicker.js';
 import { useChartProviderPreference } from '../../features/chart-providers/index.js';
-import { TrackingPage } from "../../pages/tracking/index.js";
-import { LeadsPage } from "../../pages/leads/index.js";
-import { BrowserPage, BrowserStopButton } from "../../pages/browser/index.js";
+
+import { BrowserPage, BrowserStopButton } from '../../pages/browser/index.js';
 import { OwnerApprovalCard } from '../../features/approve/index.js';
-import { MeasurePage, ResultsOverview, SyncNotices } from "../../pages/measure/index.js";
-import { Playground } from "../../pages/playground/index.js";
-import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage } from "../../pages/sections/index.js";
+
+import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage } from '../../pages/sections/index.js';
+import {
+  PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons, MessagingSettings, WorkspaceConnectorsPage,
+  MarketplacePage, MarketplaceLink, AgentRuntimes, PlannedPage, CalendarPage, AutomationsPage,
+  OfficePage, InboxPage, AudiencePage, ReportsPage, ObservabilityPage, TrackingPage,
+  LeadsPage, MeasurePage, ResultsOverview, SyncNotices, Playground,
+} from './Shell.pages.js';
+
+function reloadPage() { window.location.reload(); }
 
 /** Pages that stay open when the workspace could not be loaded: they are where a person looks for the cause. */
 const worksWithoutWorkspace: ReadonlySet<StudioNavigationTarget> = new Set<StudioNavigationTarget>(['appearance', 'observability', 'settings']);
@@ -67,8 +67,13 @@ export function Shell(props: ShellProps) {
       <div className="canvas-content">
         {shell.error && shell.snapshot && <p role="alert" className="error-notice">{shell.error}</p>}
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
-        {shell.error && !shell.snapshot && !worksWithoutWorkspace.has(shell.target) ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={shell.error} retrying={shell.retrying} onRetry={shell.retry} />
-          : <CanvasPage shell={shell} host={props} chartPreference={chartPreference} onSaveFailed={officeSaves.onSaveFailed} />}
+        <Suspense fallback={<p role="status">{t('Opening your workspace…')}</p>}>
+          {shell.error && !shell.snapshot && !worksWithoutWorkspace.has(shell.target) ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={shell.error} retrying={shell.retrying} onRetry={shell.retry} />
+            : <KitErrorBoundary resetKey={shell.target} title={t('Studio could not display this screen. Reload to reopen the workspace.')} retryLabel={t('Try again')} onRetry={reloadPage}>
+              <CanvasPage shell={shell} host={props} chartPreference={chartPreference} onSaveFailed={officeSaves.onSaveFailed} />
+            </KitErrorBoundary>}
+          <RouteMounted target={shell.requestedTarget} navigation={props.navigation} />
+        </Suspense>
       </div>
       {props.connectorSignIn && <aside className="connector-sign-in-notice" role="status">
         <a href={props.connectorSignIn} target="_blank" rel="noreferrer">{t('Sign in to your connector')}</a>
@@ -81,6 +86,11 @@ export function Shell(props: ShellProps) {
       {review.browser && <BrowserStopButton stop={review.stop} disabled={review.stopping} />}
     </dialog>
   </div>;
+}
+/** Sits beside the page inside its loading boundary: a route counts as open only once an on-demand page is on screen. */
+function RouteMounted(required: Parameters<typeof useRouteMounted>[0]) {
+  useRouteMounted(required);
+  return null;
 }
 /** The page for the current address. When the workspace could not be loaded, only `worksWithoutWorkspace` pages show. */
 function CanvasPage({ shell, host, chartPreference, onSaveFailed }: {

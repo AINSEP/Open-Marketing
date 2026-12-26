@@ -186,7 +186,7 @@ function memoryStores(required: { now(): number }): ConversationStoreFactory {
   return store;
  };
 }
-async function fixture(required: { filename?: string; reopen?: boolean; adapter?: 'memory' | 'sqlite'; integrations?: Parameters<typeof createConversations>[0]['integrations']; addons?: Parameters<typeof createConversations>[0]['addons'] | null; cliInventory?: Parameters<typeof createConversations>[0]['cliInventory']; closeLiveChat?: Parameters<typeof createConversations>[0]['closeLiveChat']; beforeChatUpgrade?(required: { native: Database.Database }): void; observeRun?: Parameters<typeof createAssistantRuns>[0]['observeRun'] } = {}) {
+async function fixture(required: { filename?: string; reopen?: boolean; adapter?: 'memory' | 'sqlite'; integrations?: Parameters<typeof createConversations>[0]['integrations']; addons?: Parameters<typeof createConversations>[0]['addons'] | null; cliInventory?: Parameters<typeof createConversations>[0]['cliInventory']; closeLiveChat?: Parameters<typeof createConversations>[0]['closeLiveChat']; beforeChatUpgrade?(required: { native: Database.Database }): void; observeRun?: Parameters<typeof createAssistantRuns>[0]['observeRun']; reportDeadline?: Parameters<typeof createAssistantRuns>[0]['reportDeadline'] } = {}) {
  const addons = required.addons === null ? undefined : required.addons ?? modelAddons({ providers: providerDeclarations });
  return conversationRuntime({ ...required, context, addons, ...(required.adapter === 'memory' ? { stores: memoryStores({ now: () => 1000 }) } : {}) });
 }
@@ -384,6 +384,26 @@ async function drawnCharts({ f, count, rows }: { f: Awaited<ReturnType<typeof fi
  value({ result: await f.runs.record({ context, event: event({ runId, sequence: count * 2 + 1, kind: 'ended' }) }) });
  return { runId, history: value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 100 } }) }) };
 }
+it('reads saved tool steps after the engine event records are removed', async () => {
+ const f = await fixture();
+ try {
+  const { runId, conversationId } = await accepted({ f });
+  const operationId = 'read-records';
+  value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: 1, kind: 'tool_requested' }),
+   payload: { type: 'tool_requested', call: { operationId, name: 'read_records', input: {} } } } }) });
+  value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: 2, kind: 'tool_result' }),
+   payload: { type: 'tool_result', operationId, result: { status: 'completed', output: {} } } } }) });
+  value({ result: await f.runs.record({ context, event: event({ runId, sequence: 3, kind: 'ended' }) }) });
+  f.native.prepare('DELETE FROM jini_event_log_entries WHERE run_id = ?').run(runId);
+  f.native.prepare('DELETE FROM jini_event_log_runs WHERE run_id = ?').run(runId);
+  f.native.prepare('DELETE FROM om_assistant_runs WHERE run_id = ?').run(runId);
+  const history = value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 10 } }) });
+  expect(history.messages.at(-1)).toMatchObject({ toolSteps: [
+   { kind: 'request', operationId, name: 'read_records' },
+   { kind: 'result', operationId, status: 'completed' },
+  ] });
+ } finally { f.close(); }
+});
 it('restores all 30 charts of a long chat', async () => {
  const f = await fixture();
  try {
@@ -505,6 +525,27 @@ it('finds an accepted Studio delivery written before durable delivery keys', asy
  } finally { f.close(); }
 });
 
+it('replays an accepted Studio delivery after the engine rows have been retired', async () => {
+ const f = await fixture();
+ const context = restartTurnContext;
+ const launch = vi.fn(async (input: { runId: string; conversationId: string }) => ({ ok: true as const, value: { ...input, status: 'pending' as const } }));
+ const request = { context, prompt: 'Saved question', launch };
+ try {
+  const receipt = value({ result: await f.runs.start(request) });
+  const ended = { ...event({ runId: receipt.runId, sequence: 1, kind: 'ended' }), correlationId: context.correlationId, traceId: context.traceId };
+  value({ result: await f.runs.record({ context, event: ended }) });
+  f.native.prepare(`INSERT INTO om_retired_run SELECT run_id,owner_id,workspace_id,?,conversation_id,message_id,expires_at,'sandbox','[]'
+   FROM om_assistant_runs WHERE run_id=?`).run(context.correlationId, receipt.runId);
+  f.native.prepare('DELETE FROM jini_event_log_entries WHERE run_id=?').run(receipt.runId);
+  f.native.prepare('DELETE FROM jini_event_log_runs WHERE run_id=?').run(receipt.runId);
+  f.native.prepare('DELETE FROM om_assistant_runs WHERE run_id=?').run(receipt.runId);
+  expect(value({ result: await f.runs.start(request) })).toMatchObject({ runId: receipt.runId, conversationId: receipt.conversationId });
+  expect(await f.runs.start({ ...request, prompt: 'Different question' })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+  expect(value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) })).toMatchObject({ status: 'completed', events: [ended] });
+  expect(launch).toHaveBeenCalledOnce();
+ } finally { f.close(); }
+});
+
 it('commits the new chat and typed message to disk before dispatch', async () => {
  const directory = await mkdtemp(join(tmpdir(), 'om-chat-acceptance-'));
  const filename = join(directory, 'chat.sqlite');
@@ -552,7 +593,8 @@ it('interrupts a saved turn when dispatch throws and reuses it on resend', async
 });
 
 it('a run still runs past the old five minute limit and is interrupted at its one real deadline', async () => {
- const f = await fixture();
+ const reportDeadline = vi.fn(() => 'ERR-ABCD-ABCD-ABCD-ABCD');
+ const f = await fixture({ reportDeadline });
  try {
   const receipt = await accepted({ f });
   expect(receipt.expiresAt).toBe(1000 + runDeadlineMs); expect(runDeadlineMs).toBeLessThanOrEqual(3_600_000);
@@ -562,6 +604,10 @@ it('a run still runs past the old five minute limit and is interrupted at its on
   f.advance({ ms: runDeadlineMs });
   const page = value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) });
   expect(page.status).toBe('interrupted'); expect(page.events.map(item => item.kind)).toEqual(['started', 'error']);
+  expect(page.events.at(-1)).toMatchObject({ incidentId: 'ERR-ABCD-ABCD-ABCD-ABCD', payload: { code: 'expired' } });
+  const replayed = value({ result: await f.runs.events({ context, runId: receipt.runId, after: 1 }) });
+  expect(replayed.events).toEqual(page.events.slice(1));
+  expect(reportDeadline).toHaveBeenCalledTimes(1);
  } finally { f.close(); }
 });
 it('restart retains partial text/cursors, adds interruption and never relaunches a billed turn', async () => {
@@ -1404,5 +1450,25 @@ it('moves a deleted chat and its messages to scoped Trash', async () => {
   expect(value({ result: await list({ disposition: 'archived' }) }).items).toMatchObject([{ conversationId }]);
   expect(await f.conversations.move?.({ context, conversationId, move: 'restore_archive' })).toMatchObject({ ok: true });
   expect(value({ result: await f.conversations.read({ context, conversationId, query: { limit: 25 } }) }).messages).toMatchObject([{ text: 'Kept in trash' }]);
+ } finally { f.close(); }
+});
+
+it.each(['ended', 'cancelled'] as const)('saves all reply pieces when the run is %s and resumes at the stored cursor', async kind => {
+ const f = await fixture();
+ try {
+  const { runId, conversationId } = await accepted({ f });
+  const write = ({ sequence, kind, text }: { sequence: number; kind: RunEvent['kind']; text?: string }) =>
+   f.runs.record({ context, event: event({ runId, sequence, kind, text }) });
+  value({ result: await write({ sequence: 1, kind: 'started' }) });
+  value({ result: await write({ sequence: 2, kind: 'delta', text: 'A split wor' }) });
+  const before = value({ result: await f.runs.events({ context, runId, after: 0 }) });
+  value({ result: await write({ sequence: 3, kind: 'delta', text: 'd is intact.' }) });
+  value({ result: await write({ sequence: 4, kind }) });
+  const after = value({ result: await f.runs.events({ context, runId, after: before.events.at(-1)!.sequence }) });
+  expect(after.events.map(item => item.kind)).toEqual(['delta', kind]);
+  expect([...before.events, ...after.events].filter(item => item.kind === 'delta').map(item => item.payload))
+   .toEqual([{ text: 'A split wor' }, { text: 'd is intact.' }]);
+  const saved = value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 10 } }) });
+  expect(saved.messages.at(-1)?.text).toBe('A split word is intact.');
  } finally { f.close(); }
 });

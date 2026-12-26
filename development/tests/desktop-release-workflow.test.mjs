@@ -203,8 +203,8 @@ it('publishes the draft only after the mac verification passes, and only then', 
  expect(runs(verifyMac).join('\n')).toContain('gh release download "$RELEASE_TAG"');
  expect(runs(verifyMac).join('\n')).toContain('xcrun stapler validate "$dmg"');
  expect(runs(verifyMac).join('\n')).toContain('spctl -a -vvv -t open --context context:primary-signature "$dmg"');
- expect(finalize.needs).toEqual(['publish', 'verify-mac']);
- expect(runs(finalize)).toEqual(['gh release edit "$RELEASE_TAG" --draft=false --latest']);
+ expect(finalize.needs).toEqual(['publish', 'verify-mac', 'build']);
+ expect(runs(finalize).slice(1)).toEqual(['gh release edit "$RELEASE_TAG" --draft=false --latest']);
  const publishing = Object.entries(workflow.jobs).filter(([, job]) => runs(job).join('\n').includes('--draft=false')).map(([name]) => name);
  expect(publishing).toEqual(['finalize']);
 });
@@ -212,4 +212,25 @@ it('publishes the draft only after the mac verification passes, and only then', 
 it('keeps the update files in the release alongside the installers', () => {
  const release = runs(publish).join('\n');
  for (const name of ['latest-mac.yml', 'latest.yml', 'Open-Marketing-mac-arm64.zip.blockmap', 'Open-Marketing-windows-x64.exe.blockmap']) expect(release).toContain(name);
+});
+
+it.each(['publish', 'finalize'])('checks the build output before %s can modify a release', (name) => {
+ const { steps } = workflow.jobs[name];
+ const guard = steps[0];
+ expect(build.outputs.version_tag).toBe('${{ steps.version.outputs.tag }}');
+ expect(build.steps.find(({ id }) => id === 'version').run).toContain('tag=desktop-v$version');
+ expect(guard.env.BUILT_TAG).toBe('${{ needs.build.outputs.version_tag }}');
+ expect(steps.findIndex(({ run }) => /gh release (create|upload|edit)/.test(run ?? ''))).toBeGreaterThan(0);
+ for (const [built, requested, status] of [
+  ['desktop-v1.2.3', 'desktop-v1.2.3', 0],
+  ['desktop-v1.2.3', 'desktop-v1.2.3-win-test', 1],
+  ['desktop-v1.2.3', 'desktop-v1.2.4', 1],
+  ['', '', 1],
+ ]) {
+  const result = spawnSync('bash', ['-ec', guard.run], {
+   env: { ...process.env, BUILT_TAG: built, RELEASE_TAG: requested },
+  });
+  expect(result.status).toBe(status);
+ }
+ expect(JSON.stringify(workflow)).not.toMatch(/gh release delete/);
 });

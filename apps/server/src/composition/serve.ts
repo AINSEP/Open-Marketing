@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { newerDatabaseExitCode, newerDatabaseMessage } from './database-startup.js';
 import { createDiagnosticRetention } from './diagnostic-retention.js';
 import { createDatabaseBackup } from './database-backup.js';
 import { createTimeoutScheduler } from '@jini-ai/daemon/scheduler';
@@ -256,7 +257,7 @@ async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.P
         process.off('SIGTERM', onSignal);
         process.off('SIGINT', onSignal);
         process.stderr.write(result.error.message + '\n');
-        process.exitCode = 1;
+        process.exitCode = result.error.message === newerDatabaseMessage ? newerDatabaseExitCode : 1;
         return;
     }
     owned = result.value;

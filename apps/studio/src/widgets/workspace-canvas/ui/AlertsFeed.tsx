@@ -34,6 +34,7 @@ function AlertCard({ row }: { row: AlertRowProps }): ReactElement {
   const id = agentHandleSegment({ value: row.noticeId });
   return <article aria-label={row.title} tabIndex={0} data-agent-selection="row" data-agent-selection-id={row.noticeId} {...agentHandle({ handle: 'alert-row-' + id }, { label: row.title, role: 'region' })}>
     <h3>{row.title}</h3><p>{row.createdAt}</p>
+    {row.diagnostics && <p><a href="/diagnostics">{t("Open local diagnostics")}</a></p>}
     {row.lead && <LeadNotice lead={row.lead} id={id} />}
     {row.pause && <div><p>{row.pause.campaign}</p><p>{row.pause.text}</p></div>}
     {row.reminder && <div><p>{row.reminder.title}</p>{row.reminder.body !== row.reminder.title && <p>{row.reminder.body}</p>}</div>}
