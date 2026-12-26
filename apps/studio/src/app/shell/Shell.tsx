@@ -14,7 +14,7 @@ import type { AddonNavigationTarget, StudioNavigationTarget } from "@open-market
 import { NAV_ICONS, WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
 import { BrandMark, type PageSection } from "../../shared/ui/index.js";
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
-import { alertChatOpener, useOperationReview, useShell } from "./Shell.hooks.js";
+import { alertChatOpener, useOperationReview, useRouteMounted, useShell } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { TopBar } from "./TopBar.js";
 import { StaleBuildNotice } from "@jini-ai/ui/build-identity";
@@ -67,12 +67,13 @@ export function Shell(props: ShellProps) {
       <div className="canvas-content">
         {shell.error && shell.snapshot && <p role="alert" className="error-notice">{shell.error}</p>}
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
-        {shell.error && !shell.snapshot && !worksWithoutWorkspace.has(shell.target) ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={shell.error} retrying={shell.retrying} onRetry={shell.retry} />
-          : <KitErrorBoundary resetKey={shell.target} title={t('Studio could not display this screen. Reload to reopen the workspace.')} retryLabel={t('Try again')} onRetry={reloadPage}>
-            <Suspense fallback={<p role="status">{t('Opening your workspace…')}</p>}>
+        <Suspense fallback={<p role="status">{t('Opening your workspace…')}</p>}>
+          {shell.error && !shell.snapshot && !worksWithoutWorkspace.has(shell.target) ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={shell.error} retrying={shell.retrying} onRetry={shell.retry} />
+            : <KitErrorBoundary resetKey={shell.target} title={t('Studio could not display this screen. Reload to reopen the workspace.')} retryLabel={t('Try again')} onRetry={reloadPage}>
               <CanvasPage shell={shell} host={props} chartPreference={chartPreference} onSaveFailed={officeSaves.onSaveFailed} />
-            </Suspense>
-          </KitErrorBoundary>}
+            </KitErrorBoundary>}
+          <RouteMounted target={shell.requestedTarget} navigation={props.navigation} />
+        </Suspense>
       </div>
       {props.connectorSignIn && <aside className="connector-sign-in-notice" role="status">
         <a href={props.connectorSignIn} target="_blank" rel="noreferrer">{t('Sign in to your connector')}</a>
@@ -85,6 +86,11 @@ export function Shell(props: ShellProps) {
       {review.browser && <BrowserStopButton stop={review.stop} disabled={review.stopping} />}
     </dialog>
   </div>;
+}
+/** Sits beside the page inside its loading boundary: a route counts as open only once an on-demand page is on screen. */
+function RouteMounted(required: Parameters<typeof useRouteMounted>[0]) {
+  useRouteMounted(required);
+  return null;
 }
 /** The page for the current address. When the workspace could not be loaded, only `worksWithoutWorkspace` pages show. */
 function CanvasPage({ shell, host, chartPreference, onSaveFailed }: {

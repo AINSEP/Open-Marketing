@@ -277,15 +277,30 @@ function routeLandmark({ scope, route }) {
   return route === '/chat' ? scope.locator('#om-chat') : scope.getByRole('heading', { level: 1 });
 }
 
+// Diagnostics is the shared Jini page. Open Marketing's own timing views sit under the Details tab it adds.
+const diagnosticsTabs = ['Overview', 'Pages', 'Server', 'Database', 'AI', 'Outside services', 'Jobs', 'Errors', 'Resources', 'Start-up', 'Details'];
+const tabAreas = {
+  observability: async ({ scope, audit }) => {
+    const details = scope.getByRole('tab', { name: 'Details', exact: true });
+    await details.waitFor();
+    const shown = (await scope.getByRole('tab').allTextContents()).map(text => text.trim());
+    assert.deepEqual(shown, diagnosticsTabs, 'Diagnostics tab inventory differs');
+    if (audit) await audit({ scope, label: 'observability / overview' });
+    await details.click();
+    return scope.locator('.observability-page');
+  },
+};
+
 async function routeCoverage({ session: { page, origin }, audit, capture }, { route, tabs }) {
   const scope = page.locator('main[data-agent-page=' + JSON.stringify(aliases[route] ?? route) + ']');
   await page.goto(origin + '/#' + route);
   await routeLandmark({ scope, route }).waitFor();
-  await loadedTabs({ scope, expected: Object.keys(tabs), expectedNames: namedTabs[route] ?? [] });
+  const area = await tabAreas[route]?.({ scope, audit }) ?? scope;
+  await loadedTabs({ scope: area, expected: Object.keys(tabs), expectedNames: namedTabs[route] ?? [] });
   if (audit) await audit({ scope, label: route });
   if (capture) await capture({ scope, label: route });
   for (const [id, behavior] of Object.entries(tabs))
-    await coverTab({ scope, id, behavior, route, audit, capture });
+    await coverTab({ scope: area, id, behavior, route, audit, capture });
   if (!audit) await routeChecks[route]?.({ scope, page });
 }
 
