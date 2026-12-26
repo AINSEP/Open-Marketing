@@ -3045,3 +3045,16 @@ it('requires exact theme pack approval for removal only', async () => {
         expect(tool!.parse({ input: { action: 'remove', id: 'paper', json: '{}' } })).toMatchObject({ ok: false });
     } finally { await f.tools.dispose({}); }
 });
+
+it.each(['toolId', 'tool_id', 'name'])('uses named lookup for the describe alias %s', async key => {
+    const f = fixture({});
+    const definitions = vi.fn(async (_input: { name?: string }) => ({ ok: true as const, value: [f.definition] }));
+    const tools = createOmTools({ ...f, confirmations: f.services.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), definitions });
+    try {
+        const reply = await tools.model.call({ callContext: agent, operationId: f.call.operationId,
+            name: META_TOOLS.describe, input: { [key]: f.definition.name } });
+        expect(reply).toMatchObject({ content: [{ type: 'text', text: expect.stringContaining(f.definition.name) }] });
+        expect(definitions.mock.calls.map(([input]) => input.name)).toEqual([f.definition.name]);
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
