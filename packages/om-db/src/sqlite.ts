@@ -88,6 +88,9 @@ export function createSqlitePool(required: { database: Database.Database; kernel
                     if (released) throw new PgFoundationError({ code: 'connection_released', message: 'SQLite lease has ended' });
                     return required.kernel.run(() => {
                         if (released) throw new PgFoundationError({ code: 'connection_released', message: 'SQLite lease has ended' });
+                        // A statement can roll back SQLite before the kernel's transaction scope ends.
+                        if (required.kernel.inTransaction() && !checked.inTransaction)
+                            throw new PgFoundationError({ code: 'connection_released', message: 'SQLite transaction has ended' });
                         return query<Row>({ client: checked, ...input });
                     });
                 },
