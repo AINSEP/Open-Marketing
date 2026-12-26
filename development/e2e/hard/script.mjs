@@ -2,6 +2,7 @@ import { META_TOOLS, scriptedCall } from '@jini-ai/mcp';
 export const playbook = 'addon_agent_plugin_om_playbook_79bbca7f';
 export const playbookInput = { skill: 'om-playbook' };
 
+/** @param {{ name: string, input: Record<string, unknown>, after?: string, resultIncludes?: string[], readOnly?: boolean }} required */
 export function tool({ name, input, after, resultIncludes, readOnly }) {
   const call = scriptedCall(name, input);
   return { calls: [readOnly ? { ...call, name: META_TOOLS.executeReadonly } : call], after, resultIncludes };

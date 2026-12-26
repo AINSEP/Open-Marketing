@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { z } from 'zod';
 
-export const projectionSchema = z.enum(['campaigns', 'brand', 'local-access', 'media', 'language']);
+export const projectionSchema = z.enum(['campaigns', 'brand', 'local-access', 'media', 'language', 'assistant-settings']);
 export type WorkspaceProjection = z.infer<typeof projectionSchema>;
 
 function revisionSource() {
@@ -15,7 +15,7 @@ function revisionSource() {
 }
 
 export function createProjectionRevisions() {
-    return { campaigns: revisionSource(), brand: revisionSource(), 'local-access': revisionSource(), media: revisionSource(), language: revisionSource() };
+    return { campaigns: revisionSource(), brand: revisionSource(), 'local-access': revisionSource(), media: revisionSource(), language: revisionSource(), 'assistant-settings': revisionSource() };
 }
 
 export type ProjectionRevisions = Record<WorkspaceProjection, Pick<ReturnType<typeof revisionSource>, 'getSnapshot' | 'subscribe'>>;

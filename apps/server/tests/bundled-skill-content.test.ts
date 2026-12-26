@@ -221,3 +221,16 @@ it('shows a saved Media image in chat before asking for the post approval', () =
   expect(publish).toMatch(/media_import_file[\s\S]*displayUrl[\s\S]*assistant_render_ui[\s\S]*approval card/);
   expect(publish).toContain('When the owner only asks for a preview');
 });
+
+it('keeps a local preview URL out of publishing inputs and preserves a draft without a public source', () => {
+  const root = 'om-playbook/skills/om-playbook/';
+  const skill = read({ path: root + 'SKILL.md' });
+  const publish = skill.slice(skill.indexOf('### Publish a social image'), skill.indexOf('## Answer a rival’s ad'));
+  const creative = JSON.parse(read({ path: root + 'references/creative.json' }));
+  for (const guidance of [publish, creative.explanation]) {
+    expect(guidance).toMatch(/displayUrl[\s\S]*imageUrl[\s\S]*public HTTPS URL[\s\S]*same image/);
+    expect(guidance).toContain('Never send the local preview URL');
+    expect(guidance).toMatch(/om_posts_draft_save[\s\S]*text[\s\S]*mediaAssetIds[\s\S]*nothing was published/);
+    expect(guidance).toMatch(/approval card[\s\S]*published status/);
+  }
+});

@@ -174,9 +174,11 @@ async function verifySendApproval({ definitions, sent }: { definitions: readonly
     try {
         const draft = { operationId: 'draft-mail', name: definitions[1].name, input: { operationId: 'draft-mail', arguments: {} } };
         const send = { operationId: 'send-draft', name: definitions[3].name, input: { operationId: 'send-draft', arguments: {} } };
-        expect(await tools.dispatch({ context, call: draft })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        // The assistant saves a draft without a card; a send still waits for the owner.
+        const agent = { ...context, runId: 'agent-run', principal: { kind: 'agent' as const, runId: 'agent-run', agentInstanceId: 'agent' } };
+        expect(await tools.dispatch({ context: agent, call: draft })).toMatchObject({ ok: true, value: { status: 'completed' } });
         expect(await tools.card({ context, operationId: draft.operationId })).toEqual({ ok: true, value: null });
-        expect(await tools.dispatch({ context, call: send })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(await tools.dispatch({ context: agent, call: send })).toMatchObject({ ok: true, value: { status: 'pending' } });
         expect(sent.mock.calls.map(([name]) => name)).toEqual(['list_emails', 'draft_email']);
         const card = await tools.card({ context, operationId: send.operationId });
         expect(card).toMatchObject({ ok: true, value: { allowedChoices: ['allow', 'cancel'], arguments: { tool: send.name } } });

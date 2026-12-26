@@ -18,7 +18,7 @@ export interface BrowserHostEffects {
 }
 
 const tag = "browser";
-const partition = "persist:om-browser-default";
+export const browserPartition = "persist:om-browser-default";
 const allowedPermissions = new Set(["clipboard-sanitized-write", "fullscreen"]);
 const requestProtocols = new Set(["http:", "https:", "ws:", "wss:", "data:", "blob:", "about:"]);
 const commandSchema = z.discriminatedUnion("t", [
@@ -73,7 +73,7 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
  /** One hardened partition, set up once before any page loads. */
  function guestSession(): Session {
   if (session) return session;
-  const created = required.createSession({ partition });
+  const created = required.createSession({ partition: browserPartition });
   created.setUserAgent(strippedUserAgent({ userAgent: created.getUserAgent() }));
   created.setPermissionRequestHandler((_contents, permission, callback) => callback(allowedPermissions.has(permission)));
   created.setPermissionCheckHandler((_contents, permission) => allowedPermissions.has(permission));

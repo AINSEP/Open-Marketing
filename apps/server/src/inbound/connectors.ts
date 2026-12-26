@@ -1,6 +1,9 @@
 import { z } from 'zod';
-import { boundedJsonSchema, type CallContext, type ObserverPort } from '@open-marketing/contracts';
+import { connectorGrantListSchema, connectorGrantRequestSchema, connectorGrantRevokedSchema, boundedJsonSchema, type CallContext, type ObserverPort } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
+import type { ConnectorInstaller } from '@jini-ai/connectors/ports';
+import { respond } from './owner.js';
+import { localFailure } from '../composition/local-auth.js';
 import type { OmTools } from '../om-tool-types.js';
 import { connectorOAuthPath, type bindHostedConnectors } from '../composition/hosted-connectors.js';
 import { connectorFailure } from '../om-tools/connectors.js';
@@ -25,6 +28,35 @@ export async function handleConnectorAction({ request, context, tools, operation
     if (!parsed.success) return { status: 400, body: { ok: false, error: { code: 'invalid_input', message: 'Invalid connector request.', retryable: false } } };
     const response = await tools.dispatch({ context, call: { name, input: parsed.data, operationId }, signal: request.signal });
     return { status: response.ok ? 200 : response.error.code === 'invalid_input' ? 400 : 409, body: response, headers: { 'cache-control': 'no-store' } };
+}
+
+export async function handleConnectorGrantRequest(input: {
+    request: HttpRequest; context: CallContext; grants?: OmTools['connectorGrants']; installer?: Pick<ConnectorInstaller, 'list'>;
+}): Promise<HttpResponse> {
+    const response = await connectorGrantResponse(input);
+    return { ...response, headers: { ...response.headers, 'cache-control': 'no-store' } };
+}
+
+async function connectorGrantResponse({ request, context, grants, installer }: Parameters<typeof handleConnectorGrantRequest>[0]): Promise<HttpResponse> {
+    if (context.principal.kind !== 'owner') return { status: 403, body: localFailure({ code: 'forbidden', message: 'Connector grants require owner authority' }) };
+    if (!grants || !installer) return { status: 503, body: localFailure({ message: 'Connector grants are unavailable' }) };
+    try {
+        if (request.method === 'GET')
+            return respond({ schema: connectorGrantListSchema, outcome: await grants.list({ context, connectors: await installer.list() }) });
+        if (request.method === 'POST') return await revokeConnectorGrant({ request, context, grants, installer });
+        return { status: 405, headers: { allow: 'GET, POST' }, body: localFailure({ code: 'invalid_input', message: 'Unsupported connector grant request' }) };
+    } catch (error) { return { status: 503, body: connectorFailure({ error }) }; }
+}
+
+async function revokeConnectorGrant({ request, context, grants, installer }: {
+    request: HttpRequest; context: CallContext; grants: NonNullable<OmTools['connectorGrants']>; installer: Pick<ConnectorInstaller, 'list'>;
+}): Promise<HttpResponse> {
+    const body = request.readBody ? await request.readBody({}) : { ok: true as const, value: request.body };
+    if (!body.ok) return { status: 400, body };
+    const parsed = connectorGrantRequestSchema.safeParse(body.value);
+    if (!parsed.success) return { status: 400, body: localFailure({ code: 'invalid_input', message: 'Invalid connector grant request' }) };
+    return respond({ schema: connectorGrantRevokedSchema,
+        outcome: await grants.revoke({ context, connectors: await installer.list(), operationId: parsed.data.operationId }) });
 }
 
 export async function beginConnectorBrowserSignIn({ request, hosted, randomToken }: {

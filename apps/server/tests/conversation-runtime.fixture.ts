@@ -29,7 +29,7 @@ async function prepareDatabase(required: { native: Database.Database; beforeChat
  };
  await apply({ files: ['0001_assistant.sql', '0005_chat_backend.sql', '0006_alerts.sql'] });
  required.beforeChatUpgrade?.({ native });
- await apply({ files: ['0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql'] });
+ await apply({ files: ['0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql', '0020_chat_history.sql'] });
 }
 
 export async function conversationRuntime(required: {
@@ -64,6 +64,6 @@ export async function conversationRuntime(required: {
  const runs = createAssistantRuns({ observeRun: required.observeRun, kernel, eventLog, eventReads, conversations, clock, ids, observer,
   media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) },
   durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
- return { conversations, runs, eventReads, kernel, native, sql, addons,
+ return { conversations, runs, eventReads, kernel, native, sql, addons, unit: db.unit,
   advance(required: { ms?: number } = {}) { now += required.ms ?? 8000; }, close() { native.close(); } };
 }

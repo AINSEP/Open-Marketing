@@ -310,7 +310,7 @@ async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes
     const f = fixture({});
     const native = new Database(':memory:');
     for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0006_alerts.sql',
-        '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql']) {
+        '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql', '0020_chat_history.sql']) {
         native.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'));
     }
     const database = bindServerDatabase({ native, context: owner, observer: f.observer });
@@ -1094,7 +1094,7 @@ it('saved results Load completes while external discovery is stalled', async () 
     }
 }, 45000);
 
-it('checks every Playbook tool reference against the composed catalog', async () => {
+it('checks guide references and composed catalog coverage in both directions', async () => {
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-playbook-'));
     const studioRoot = join(directory, 'studio');
     let server: BootedServer | undefined;
@@ -1102,8 +1102,9 @@ it('checks every Playbook tool reference against the composed catalog', async ()
         await fs.mkdir(studioRoot);
         await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Playbook fixture</title>');
         const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
+        const catalog: { name: string; packageId?: string }[] = [];
         const io = { ...createNodeBootIo({ projectRoot, studioRoot, ready() {} }), calendar: await bundledCalendar({ projectRoot }), office: await bundledOffice({ projectRoot }),
-            routines: await bundledScheduler({ projectRoot }) };
+            routines: await bundledScheduler({ projectRoot }), async catalogEvidence({ rows }) { catalog.push(...rows); } } satisfies Parameters<typeof bootServer>[0]['io'];
         server = value({ result: await bootServer({ env: { OM_STATE_ROOT: join(directory, 'state') }, io,
             clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} } }) });
         const bootstrap = await fetch(server.studioUrl, { redirect: 'manual' });
@@ -1120,15 +1121,23 @@ it('checks every Playbook tool reference against the composed catalog', async ()
         }
         const references = join(projectRoot, 'content/agent-plugins/om-playbook/skills/om-playbook/references');
         const discrepancies: string[] = [];
+        const covered = new Set<string>();
         const files = readdirSync(references, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.json'));
         for (const file of files) {
             const raw = readFileSync(join(references, file), 'utf8');
             const { tools = [] } = JSON.parse(raw) as { tools?: string[] };
+            tools.forEach(name => covered.add(name));
             const mentioned = raw.match(/\b(?:om_|addons_|integrations_|media_|page\.|navigation\.)[a-z0-9_.]+\b/g) ?? [];
             const unknown = [...new Set([...tools, ...mentioned])].filter(name => !names.has(name));
             discrepancies.push(...unknown.map(name => file + ': unknown tool ' + name));
         }
         expect(discrepancies).toEqual([]);
+        expect(catalog.some(({ packageId }) => packageId)).toBe(true);
+        const addonWorkflow = JSON.parse(readFileSync(join(references, 'addons/agent-plugins.json'), 'utf8')) as { tools: string[] };
+        expect(addonWorkflow.tools).toEqual(expect.arrayContaining([META_TOOLS.search, META_TOOLS.describe]));
+        // Installed packages and connections use the discovery workflow because their commands are generated per workspace.
+        const builtIn = catalog.filter(({ name, packageId }) => !packageId && !/^mcp_[a-f0-9]{16}_/.test(name));
+        expect(builtIn.filter(({ name }) => !covered.has(name)).map(({ name }) => name)).toEqual([]);
     } finally {
         await server?.stop({});
         await removeStateRoot({ path: directory });
@@ -2461,6 +2470,34 @@ it('persists an explicit owner measurement grant without a card', async () => {
 });
 
 
+it.each<{ name: string; input: ToolCall['input'] }>([
+    { name: 'om_database_backup_set', input: { enabled: false, keep: 2 } },
+    { name: 'om_diagnostic_retention_set', input: { enabled: false, days: 90 } },
+])('requires an exact owner card before the assistant changes $name', async ({ name, input }) => {
+    const f = fixture({});
+    const backup = { enabled: true, keep: 3, status: 'waiting' as const, lastBackupDay: null };
+    const cleanup = { enabled: true, days: 60, traceRestartRequired: false };
+    const setBackup = vi.fn(async () => ({ ok: true as const, value: backup }));
+    const setCleanup = vi.fn(async () => ({ ok: true as const, value: cleanup }));
+    f.services.databaseBackup = { read: async () => ({ ok: true, value: backup }), set: setBackup };
+    f.services.diagnosticRetention = { read: async () => ({ ok: true, value: cleanup }), set: setCleanup };
+    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), definitions: request => buildOmToolDefinitions({ ...request, services: f.services }) });
+    try {
+        const call = { name, operationId: 'change-local-storage', input };
+        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'pending' } });
+        expect(setBackup).not.toHaveBeenCalled();
+        expect(setCleanup).not.toHaveBeenCalled();
+        const card = value({ result: await tools.card({ context: owner, operationId: call.operationId }) });
+        if (!card) throw new Error('Expected exact storage settings approval');
+        expect(card).toMatchObject({ arguments: { tool: call.name, input }, allowedChoices: ['allow', 'cancel'] });
+        expect(await tools.answer({ context: owner, approver: f.services.approver!,
+            response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
+        if (name === 'om_database_backup_set') expect(setBackup).toHaveBeenCalledExactlyOnceWith(input);
+        else expect(setCleanup).toHaveBeenCalledExactlyOnceWith({ settings: input });
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
 it('reads conversion settings and requires exact approval only for delegated replacements', async () => {
     const f = fixture({}); const addons = addonFixture(); const writes: CallContext[] = [];
     const status = { pluginId: 'fixture-conversions', declaration: null, values: null };
@@ -3063,4 +3100,33 @@ it.each(['toolId', 'tool_id', 'name'])('uses named lookup for the describe alias
         expect(reply).toMatchObject({ content: [{ type: 'text', text: expect.stringContaining(f.definition.name) }] });
         expect(definitions.mock.calls.map(([input]) => input.name)).toEqual([f.definition.name]);
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
+it('lists reusable connector approvals and stops their reuse after the owner revokes them', async () => {
+    const f = fixture({});
+    Object.assign(f.definition, { effects: ['write'], delegatedOwnerApproval: true });
+    // The fixture uses the same stable tool prefix as the installed connection.
+    const prefix = createHash('sha256').update(JSON.stringify('connector:fixture')).digest('hex').slice(0, 16);
+    Object.assign(f.definition, { name: 'mcp_' + prefix + '_save_draft' });
+    f.call.name = f.definition.name;
+    const dispatch = ({ operationId }: { operationId: string }) => f.tools.dispatch({ context: agent, call: { ...f.call, operationId } });
+    expect(await dispatch({ operationId: f.call.operationId })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    expect((await f.answer({ choice: 'always_allow' })).status).toBe(200);
+    expect(await dispatch({ operationId: 'before-revoke' })).toMatchObject({ ok: true, value: { status: 'completed' } });
+
+    const grants = f.tools.connectorGrants!;
+    const connectors = [{ id: 'fixture', title: 'Fixture connector' }];
+    const target = { connectors, operationId: f.call.operationId };
+    expect(await grants.list({ context: owner, connectors })).toMatchObject({
+        ok: true, value: [{ operationId: f.call.operationId, connector: 'Fixture connector', tool: 'save_draft' }],
+    });
+    expect(await grants.revoke({ context: agent, ...target })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    const otherOwner: CallContext = { ...owner, scope: { ...owner.scope, ownerId: 'other' }, principal: { kind: 'owner', ownerId: 'other' } };
+    expect(await grants.revoke({ context: otherOwner, ...target })).toMatchObject({ ok: false });
+    expect(await dispatch({ operationId: 'after-refused-revoke' })).toMatchObject({ ok: true, value: { status: 'completed' } });
+
+    expect(await grants.revoke({ context: owner, ...target })).toEqual({ ok: true, value: { revoked: true } });
+    expect(await grants.list({ context: owner, connectors })).toEqual({ ok: true, value: [] });
+    expect(await dispatch({ operationId: 'after-owner-revoke' })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    expect(f.effects).toHaveLength(3);
 });

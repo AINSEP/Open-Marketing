@@ -20,6 +20,9 @@
 @import "./pages/addons/connectors.css" layer(host-match);
 @import "./host-match.css" layer(host-match);
 
+/* The table injects unlayered styles. Keep the report card's border and fill as the only frame. */
+.om-report [data-chart-fallback] { background: transparent; border: 0; border-radius: 0 }
+
 :root {
   font-family:var(--jini-font-body);
   font-size:16px;

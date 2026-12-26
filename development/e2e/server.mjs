@@ -19,6 +19,8 @@ import { installPickerInventory } from './picker-fixture.mjs';
 import { createNodeAgentEffects } from '../../apps/server/dist/composition/agent.js';
 import { bootServer } from '../../apps/server/dist/composition/index.js';
 import { bundledCalendar, bundledOffice, bundledScheduler, createNodeBootIo } from '../../apps/server/dist/composition/serve.js';
+import { createDatabaseBackup } from '../../apps/server/dist/composition/database-backup.js';
+import { createDiagnosticRetention } from '../../apps/server/dist/composition/diagnostic-retention.js';
 import { processChannel } from '../../apps/server/dist/composition/desktop-bridge.js';
 
 const configuration = z.object({
@@ -299,6 +301,8 @@ async function main() {
     calendar: await bundledCalendar({ projectRoot: root }),
     routines: await bundledScheduler({ projectRoot: root }),
     office: await bundledOffice({ projectRoot: root }),
+    // The same local storage services the product server wires; without them their settings tabs cannot load.
+    databaseBackup: createDatabaseBackup, diagnosticRetention: createDiagnosticRetention,
     ...(config.fixture === 'hard3-creative' ? { renderSandboxImage: fixtureCreativeRenderer() } : {}) };
   io.connectorRegistryFetch = async () => Response.json({ servers: config.scenario === '82-connectors' ? [{ server: {
     name: 'org.example/gmail', version: '1.0.0', description: 'Fixture email service',

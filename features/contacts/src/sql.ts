@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { epochSchema, idSchema, parseBoundary } from "@open-marketing/contracts";
+import { audienceEmailQuerySchema, audienceEmailRowsSchema, epochSchema, idSchema, parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, Outcome, ServiceContext, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { ContactRepoPort } from "./ports.js";
 import type { Identifier, RetainedDigest, Subject, SubjectPage } from "./types.js";
@@ -79,6 +79,29 @@ export function createSqlContactRepo(required: { uow: UnitOfWork }): ContactRepo
       return sqlCall({ uow: required.uow, work: async ({ session }) => list({ session, input: parsed.value }) }, options);
     },
   };
+}
+
+/** Read one saved email per active subject for the owner table. A stable choice keeps merged
+ * contacts with several addresses to one cell. Ordinary contact lists never read these values.
+ * @complexity At most 200 IDs and 100 merge hops per ID, in one scoped lookup. */
+export function readSqlContactEmails(required: { uow: UnitOfWork; context: CallContext; subjectIds: string[] }, options?: CallOptions) {
+  const input = parseBoundary({ schema: audienceEmailQuerySchema, input: { subjectIds: required.subjectIds } });
+  if (!input.ok || required.context.principal.kind !== "owner")
+    return Promise.resolve(input.ok ? failure({ code: "forbidden", message: "Contact email addresses require owner access" }) : input);
+  return sqlCall({ uow: required.uow, work: async ({ session }) => {
+    const result = await session.query({
+      text: `WITH roots AS (${rootsSql})
+        SELECT roots.startId AS subjectId, MIN(identifier.normalized_value) AS email
+        FROM roots JOIN contact_subject AS subject
+          ON subject.owner_id=$1 AND subject.workspace_id=$2 AND subject.subject_id=roots.rootId AND subject.erased=0
+        JOIN contact_identifier AS identifier
+          ON identifier.owner_id=$1 AND identifier.workspace_id=$2 AND identifier.subject_id=subject.subject_id
+          AND identifier.kind='email' AND identifier.normalized_value IS NOT NULL
+        GROUP BY roots.startId`,
+      values: [...scopeValues(required), JSON.stringify(input.value.subjectIds)],
+    });
+    return parseBoundary({ schema: audienceEmailRowsSchema, input: result.rows });
+  } }, options);
 }
 
 async function find(required: { session: SqlSession; input: Parameters<ContactRepoPort["findByDigest"]>[0] }): Promise<Outcome<Subject | null>> {

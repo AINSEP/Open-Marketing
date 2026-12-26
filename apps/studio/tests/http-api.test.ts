@@ -7,6 +7,24 @@ import { createHttpStudioApi, createSampleStudioApi, instrumentStudioApi, parseS
 import type { StudioSnapshot, StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 
+it('shares concurrent catalog reads for equivalent queries', async () => {
+    const { runtime } = testRuntime();
+    const requests: URL[] = [];
+    const api = createHttpStudioApi({ runtime, baseUrl: 'http://fixture.test', observer: { observe() {} },
+        async fetch(url) {
+            requests.push(new URL(String(url)));
+            return Response.json({ ok: true, value: { items: [], cursor: null } });
+        } });
+    const addons = api.addons!;
+    const results = await Promise.all([
+        addons.list({ query: { kind: 'agent-plugin', limit: 100 } }),
+        addons.list({ query: { limit: 100, kind: 'agent-plugin' } }),
+        addons.list({ query: { kind: 'agent-plugin', limit: 100, cursor: 'next' } }),
+    ]);
+    expect(results).toEqual(Array(3).fill({ ok: true, value: { items: [], cursor: null } }));
+    expect(requests.map(url => url.searchParams.get('cursor'))).toEqual([null, 'next']);
+});
+
 it('bounds raw attachment reads without requiring Content-Length', async () => {
     const { runtime } = testRuntime();
     const chunk = new Uint8Array(1024 * 1024);

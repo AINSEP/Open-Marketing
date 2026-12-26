@@ -8,12 +8,15 @@ const chartSeed = [['chartjs', false], ['recharts', false], ['echarts', true]].m
 
 const clicks = [{ campaign: 'Tune-up', clicks: 23 }, { campaign: 'Winter check', clicks: 7 }];
 const labels = [{ label: 'Tune-up', value: 23 }, { label: 'Winter check', value: 7 }];
+const chartTitle = 'Campaign clicks';
+const originalNote = 'Note: compare again next month.';
+const chartSource = 'Source: fixture campaign report';
 const report = { id: 'root', component: 'Column', children: ['title', 'clicks', 'note', 'source'] };
 const components = [report,
-  { id: 'title', component: 'Text', text: 'Campaign clicks' },
+  { id: 'title', component: 'Text', text: chartTitle },
   { id: 'clicks', component: 'chart.spec', spec: { kind: 'bar', data: clicks, categoryKey: 'campaign', series: [{ key: 'clicks' }] } },
-  { id: 'note', component: 'Text', text: 'Note: compare again next month.' },
-  { id: 'source', component: 'Text', text: 'Source: fixture campaign report' }];
+  { id: 'note', component: 'Text', text: originalNote },
+  { id: 'source', component: 'Text', text: chartSource }];
 
 /** The edit and undo keep one inline card: three rendered receipts share one surface ID. */
 export const chartEdit = {
@@ -21,16 +24,17 @@ export const chartEdit = {
   why: 'A chart correction and its undo in later turns reuse the original inline card and renderer.',
   guards: 'Scripted model responses and no vendor writes or approval cards.',
   seed: chartSeed,
+  // Live models do not see the scripted initial render. Give them the same content and edit order.
   steps: [
-    { do: 'prompt', text: 'Show the fixture clicks (Tune-up 23 and Winter check 7) inline, keep the source, and remove the provisional comparison note before you finish.',
+    { do: 'prompt', text: `First render an inline bar chart headed "${chartTitle}" for Tune-up (23 clicks) and Winter check (7 clicks). Include "${chartSource}" and "${originalNote}" on that card. Then remove only the note from that same chart and keep the source.`,
       reply: 'The corrected chart is inline with the source.' },
-    { do: 'visible', target: { css: '.a2ui-surface-card:has-text("Campaign clicks") .jini-chart-host', within: '#om-chat' } },
-    { do: 'hidden', target: { text: 'Note: compare again next month.', within: '#om-chat' } },
-    { do: 'visible', target: { text: 'Source: fixture campaign report', within: '#om-chat' } },
+    { do: 'visible', target: { css: `.a2ui-surface-card:has-text("${chartTitle}") .jini-chart-host`, within: '#om-chat' } },
+    { do: 'hidden', target: { text: originalNote, within: '#om-chat' } },
+    { do: 'visible', target: { text: chartSource, within: '#om-chat' } },
     { do: 'chartMarks', chart: '#om-chat .jini-chart-host', labels },
     { do: 'prompt', text: 'Undo that chart edit and restore the original note.', reply: 'I restored the note on the original chart.' },
-    { do: 'visible', target: { text: 'Note: compare again next month.', within: '#om-chat' } },
-    { do: 'visible', target: { text: 'Source: fixture campaign report', within: '#om-chat' } },
+    { do: 'visible', target: { text: originalNote, within: '#om-chat' } },
+    { do: 'visible', target: { text: chartSource, within: '#om-chat' } },
     { do: 'chartMarks', chart: '#om-chat .jini-chart-host', labels },
   ],
   modelTurns: [

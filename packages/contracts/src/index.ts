@@ -20,6 +20,7 @@ export { assistantRunFieldMessage, assistantRunRequestError } from './api/run-re
 export { localeSchema, OM_LOCALES, supportedLocales, workspaceLanguagePath, workspaceLanguageSchema, type Locale } from "./values/index.js";
 export { addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, calendarPageSchema, schedulerPageSchema, officePageSchema, officeCommandSchema, officeReplySchema, chatAttachmentSchema, studioNavigationTargetSchema, studioScreenSchema, replyLengthSchema, boundedJsonSchema, assistantSettingsSchema, assistantSettingsStatusSchema, assistantRunRequestSchema, excludedAgentPluginIdsSchema, excludedAgentPluginLimit, conversationSummarySchema, conversationCursorSchema, conversationListSchema, conversationSchema, conversationReadSchema, assistantContextSchema, toolDescriptorSchema, toolSchemaDocumentSchema, toolSearchSchema, toolPageSchema, toolCallSchema, toolResultSchema, toolOperationSchema, toolResultOutputSchema, fileToolOutputMaxBytes } from "./api/index.js";
 export type { AddonNavigationTarget, MarketplaceNavigationTarget, PlannedNavigationTarget, CalendarPage, SchedulerPage, OfficePage, OfficeCommand, OfficeReply, ChatAttachmentRef, StudioNavigationTarget, StudioScreen, AssistantSettings, AssistantSettingsStatus, AssistantRunRequest, ConversationSummary, ConversationList, Conversation, AssistantContext, ToolDescriptor, ToolSearch, ToolPage, ToolCall, ToolResult, ToolOperation } from "./api/index.js";
+export { audienceEmailQuerySchema, audienceEmailRowsSchema, audienceEmailsSchema, type AudienceEmails } from './api/index.js';
 export { toolImageOutputSchema, type ToolImageOutput } from "./api/index.js";
 export { conversationNavigationSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, watchPreferenceSchema } from "./api/index.js";
 export { agentPluginsPayloadSchema, agentPluginUsageItemSchema, agentPluginUsageLimit, toolDisplayNameSchema, toolRequestedPayloadSchema, toolFailureReasons, phoneValidationReason, studioToolFailureText, toolFailureDetails, browserDownloadMessage, localImportFailureText, unsentRequestDetail, schedulerRefusalDetail, calendarRefusalDetail, toolFailureDetailSchema, toolResultPayloadSchema, approvalPayloadSchema, operationPollSchema, frontendInvocationSchema, frontendResultSchema, a2uiSurfacePayloadSchema, surfaceAcknowledgementSchema } from "./agent/index.js";
@@ -117,4 +118,10 @@ export type { ConversationDisposition, ConversationMove } from './api/index.js';
 
 export { themePackActionSchema, themePackCapability, themePackIdSchema, themePackJsonLimit } from './api/theme-packs.js';
 export { campaignMissingItemSchema } from "./launch/index.js";
+export { connectorGrantsPath, connectorGrantRequestSchema, connectorGrantListSchema, connectorGrantRevokedSchema,
+    type ConnectorGrant } from './api/connector-grants.js';
 export * from './observability/index.js';
+export { databaseBackupPath, databaseBackupSettingsSchema, databaseBackupViewSchema } from './api/database-backup.js';
+export type { DatabaseBackupSettings, DatabaseBackupView } from './api/database-backup.js';
+export { diagnosticRetentionPath, diagnosticRetentionSettingsSchema, diagnosticRetentionViewSchema } from './api/diagnostic-retention.js';
+export type { DiagnosticRetentionSettings, DiagnosticRetentionView } from './api/diagnostic-retention.js';

@@ -1,4 +1,6 @@
-import type { AssistantRunRequest } from '@open-marketing/contracts';
+import type { AssistantRunRequest, ConnectorGrant } from '@open-marketing/contracts';
+import type { DiagnosticRetentionSettings, DiagnosticRetentionView } from '@open-marketing/contracts';
+import type { DatabaseBackupSettings, DatabaseBackupView } from '@open-marketing/contracts';
 import type { ConversationDisposition, ConversationMove } from '@open-marketing/contracts';
 import type { ProductUsageSettings } from '@open-marketing/contracts';
 import type { VoiceInputSource } from '@jini-ai/voice';
@@ -71,6 +73,7 @@ export type ApprovalQueueItem = Pick<ConfirmationCard, 'cardId' | 'reviewTitle' 
 /** Fixture and future HTTP adapters implement this boundary. Writes are never implicitly retried. */
 export interface StudioApiPort {
   readonly toolOperations?: StudioToolOperations;
+  audienceEmails?(required: { subjectIds: string[]; signal: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').AudienceEmails>>;
   readonly projections?: ProjectionRevisions;
   /** Cleared when the server says something changed, so nobody joins a request that started before it. */
   readonly sharedReads?: Pick<SharedReads, 'clear'>;
@@ -102,6 +105,10 @@ export interface StudioApiPort {
   syncProblems?(required: { signal?: AbortSignal }): Promise<Outcome<{ problems: SyncProblem[] }>>;
   tool?(required: { call: ToolCall; signal?: AbortSignal; trace?: StudioTrace; runId?: string; frontendSessionId?: string; watchToken?: string }): Promise<Outcome<ToolResult>>;
   operation?(required: { operationId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import("@open-marketing/contracts").ToolOperation>>;
+  connectorGrants?: {
+    list(input: { signal?: AbortSignal }): Promise<Outcome<ConnectorGrant[]>>;
+    revoke(input: { operationId: string; signal?: AbortSignal }): Promise<Outcome<{ revoked: true }>>;
+  };
   approvalQueue?(required: { cursor?: string; signal?: AbortSignal }): Promise<Outcome<{ items: ApprovalQueueItem[]; cursor: string | null }>>;
   approvalCard?(required: { cardId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<ConfirmationCard>>;
   /** Owner acknowledgement; the server supplies approver identity. */
@@ -145,6 +152,14 @@ export interface StudioApiPort {
     read(required: { signal: AbortSignal }): Promise<Outcome<{ localAccess: LocalAccess }>>;
     lock(required: Record<string, never>): Promise<Outcome<{ localAccess: 'locked'; mcpToken: string }>>;
     requestOpen(required: Record<string, never>): Promise<Outcome<{ localAccess: LocalAccess }>>;
+  };
+  readonly diagnosticRetention?: {
+    read(input: { signal: AbortSignal }): Promise<Outcome<DiagnosticRetentionView>>;
+    write(input: DiagnosticRetentionSettings): Promise<Outcome<DiagnosticRetentionView>>;
+  };
+  readonly databaseBackup?: {
+    read(input: { signal: AbortSignal }): Promise<Outcome<DatabaseBackupView>>;
+    write(input: DatabaseBackupSettings): Promise<Outcome<DatabaseBackupView>>;
   };
   readonly usageSharing?: {
     read(required: { signal: AbortSignal }): Promise<Outcome<ProductUsageSettings>>;

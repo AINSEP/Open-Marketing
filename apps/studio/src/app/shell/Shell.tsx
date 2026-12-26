@@ -1,3 +1,5 @@
+import { DiagnosticRetentionSettings } from './DiagnosticRetentionSettings.js';
+import { DatabaseBackupSettings } from './DatabaseBackupSettings.js';
 import { useStudioTooltips } from './Tooltips.hooks.js';
 import { agentHandle } from '@jini-ai/core/agent-handles';
 import { TooltipLayer, useT } from '@jini-ai/ui';
@@ -23,6 +25,7 @@ import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { TopBar } from "./TopBar.js";
 import { StaleBuildNotice } from "@jini-ai/ui/build-identity";
 import { useToggleSlot } from "./TopBar.hooks.js";
+import { AgentBehaviorSettings } from './AgentBehaviorSettings.js';
 import { LocalAccessSettings } from './LocalAccessSettings.js';
 import { UsageSharingSettings } from './UsageSharingSettings.js';
 import { Events } from "./Events.js";
@@ -121,6 +124,21 @@ function DedicatedSettings({ shell, host }: { shell: ReturnType<typeof useShell>
   }
 }
 
+function storageSettings({ host, connected, t }: { host: ShellProps; connected: boolean; t: ReturnType<typeof useT> }) {
+  const { api, runtime } = host;
+  if (!connected) return [];
+  const contributions = [];
+  if (api.databaseBackup) contributions.push({
+    id: 'database-backup', label: t('Database backups'),
+    content: <DatabaseBackupSettings api={api.databaseBackup} runtime={runtime} />,
+  });
+  if (api.diagnosticRetention) contributions.push({
+    id: 'diagnostic-retention', label: t('Local cleanup'),
+    content: <DiagnosticRetentionSettings api={api.diagnosticRetention} runtime={runtime} />,
+  });
+  return contributions;
+}
+
 function ShellSettings({ shell, host, chartPreference }: {
   shell: ReturnType<typeof useShell>; host: ShellProps; chartPreference: ReturnType<typeof useChartProviderPreference>;
 }) {
@@ -137,6 +155,10 @@ function ShellSettings({ shell, host, chartPreference }: {
     id: 'local-access', label: t('Local access'), content: <LocalAccessSettings api={host.api} runtime={host.runtime} />,
   }];
   contributions.push({ id: 'privacy', label: t('Privacy'), content: <PrivacySettings api={host.api} runtime={host.runtime} openPrompt={shell.openPrompt} /> });
+  contributions.push(...storageSettings({ host, connected: shell.mode === 'connected', t }));
+  if (host.api.audienceEmails) contributions.push({
+    id: 'agent-behavior', label: t('Agent behavior'), content: <AgentBehaviorSettings session={host.session} projections={host.api.projections} />,
+  });
   if (host.api.usageSharing) contributions.push({
     id: 'usage-sharing', label: t('Usage data'), content: <UsageSharingSettings api={host.api} runtime={host.runtime} />,
   });

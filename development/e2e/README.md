@@ -21,6 +21,24 @@ Standalone attempts use a fresh home, profile and database. The runner deletes
 scratch files after taking evidence. Reports and replays are under
 `test-results/e2e/`.
 
+## Cross-page checks
+
+Run the five scripted cases separately so each starts with fresh state.
+
+```sh
+for scenario in 31 32 33 34 35; do
+  node development/e2e/run.mjs --surface web --scenario "$scenario" || exit
+done
+```
+
+The cases verify saved-result navigation, staying on the current page after a
+settings change, lead creation through chat and the page, scheduling and
+cancelling a local post review, and approval of a post review followed by a
+separate posting-account change. The scheduling case cancels the review before
+approval. The approval case uses a fake account and forbids browser writes.
+The harness answers only when a card matches exactly one declared decision,
+using the card's issued ID, operation ID and argument digest.
+
 ## Named web batches in Codex Cloud
 
 The 12-18 owner rule groups 15–30 AI or stress cases in one session. Pass

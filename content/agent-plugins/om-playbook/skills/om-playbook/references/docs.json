@@ -2,7 +2,7 @@
   "id": "docs",
   "title": "Docs",
   "summary": "Write and edit documents stored in this workspace.",
-  "explanation": "Open Docs for written documents. List them with om_doc_list and read one with om_doc_read before changing it. Create with om_doc_create, then change parts with om_doc_replace_section, om_doc_replace_text or om_doc_insert. Export with om_doc_export. To put a document on screen use navigation.open with page docs and item set to its ID. Changes can be reversed with om_doc_undo.",
+  "explanation": "Open Docs for written documents. List them with om_doc_list and read one with om_doc_read before changing it. Create with om_doc_create, then change parts with om_doc_replace_section, om_doc_replace_text or om_doc_insert. Export with om_doc_export. To put a document on screen use navigation.open with page docs and item set to its ID. Changes can be reversed with om_doc_undo. Import source files into the workspace before editing. Accept reviewed edits when requested or restore a trashed document through its saved record.",
   "tools": [
     "om_doc_list",
     "om_doc_read",
@@ -16,7 +16,10 @@
     "om_doc_duplicate",
     "om_doc_undo",
     "om_doc_export",
-    "om_doc_trash"
+    "om_doc_trash",
+    "om_doc_accept",
+    "om_doc_import_files",
+    "om_doc_restore"
   ],
   "approval": "Editing and undo need no approval. Deleting shows a card."
 }

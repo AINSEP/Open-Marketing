@@ -20,7 +20,9 @@ import { assistantSettingsStatusSchema, boundedJsonSchema, modelProviderSchema }
 import { readCliRuntimes, selectedCli, selectedProviderEnv } from '../src/cli-runtimes.js';
 import type { CliInventory, AssistantSettings } from '@open-marketing/contracts';
 import { emptyUsage } from '../src/model-protocols.js';
-import { compactChatHistoryOnStartup, createConversations, nameConversation } from '../src/conversations.js';
+import { readSqlContactEmails } from '@open-marketing/contacts';
+import { bindAudienceEmails } from '../src/composition/audience-emails.js';
+import { compactChatHistoryOnStartup, createConversations, nameConversation, readAudienceEmailVisibility } from '../src/conversations.js';
 import { writeOwnerLanguage } from '../src/owner-language.js';
 import type { createAssistantRuns } from '../src/runs.js';
 import { assistantRunUsage } from '../src/product-usage/capture.js';
@@ -57,6 +59,48 @@ it('merges chat behavior across assistant and older settings writes', async () =
    chatBehavior: { alwaysOn: true, stopOnClose: true, compactHistory: false, multipleAgents: false } } });
   expect(await change.invoke({ context: agent, input: { ...defaults, cliCapabilities: { subagents: true } } }))
    .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+ } finally { f.close(); }
+});
+
+it('shows scoped audience emails only while the saved preference is enabled', async () => {
+ const f = await fixture({ beforeChatUpgrade({ native }) {
+  native.exec(readFileSync(new URL('../../../features/contacts/migrations/0001_contacts.sql', import.meta.url), 'utf8'));
+  native.exec(`
+   INSERT INTO contact_subject (owner_id,workspace_id,subject_id,created_at,erased) VALUES
+      ('owner','workspace','canonical',0,0), ('owner','workspace','erased',0,1), ('owner','other','foreign',0,0);
+   INSERT INTO contact_subject (owner_id,workspace_id,subject_id,created_at,merged_into) VALUES
+      ('owner','workspace','merged',0,'canonical');
+   INSERT INTO contact_identifier (owner_id,workspace_id,identifier_id,subject_id,kind,normalized_value,normalization_version,identifier_digest,key_version) VALUES
+      ('owner','workspace','email','canonical','email','contact@example.test','v1','first','v1'),
+      ('owner','workspace','other-email','canonical','email','second@example.test','v1','second','v1'),
+      ('owner','workspace','retired','canonical','email',NULL,'v1','retired','v1'),
+      ('owner','workspace','erased-email','erased','email','erased@example.test','v1','erased','v1'),
+      ('owner','other','foreign-email','foreign','email','foreign@example.test','v1','foreign','v1');`);
+ } });
+ const agent: CallContext = { ...context, principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'fixture' } };
+ const read = vi.fn<Parameters<typeof bindAudienceEmails>[0]['read']>((input, options) => readSqlContactEmails({ ...input, uow: f.unit }, options));
+ const audienceEmails = bindAudienceEmails({ visible: input => readAudienceEmailVisibility({ ...input, db: f.sql }), read });
+ const services = { conversations: f.conversations, audienceEmails } as OwnerServices;
+ const set = ownerSettingsDefinition({ services });
+ const get = assistantReadDefinitions({ services }).find(tool => tool.name === 'om_assistant_settings_get')!;
+ const request = { method: 'POST', path: '/api/audience/emails', body: { subjectIds: ['merged', 'erased', 'foreign', 'missing'] } } as const;
+ const display = () => handleOwnerRequest({ context, services, request });
+ try {
+  const { settings } = value({ result: await f.conversations.settings({ context }) });
+  expect(await display()).toMatchObject({ status: 200, body: { ok: true, value: { enabled: false } } });
+  expect(read).not.toHaveBeenCalled();
+
+  const input = { ...settings, behaviorOnly: true, chatBehavior: { showContactEmails: true } };
+  value({ result: await set.invoke({ context: agent, input }) });
+  expect(await get.invoke({ context: agent, input: {} })).toMatchObject({ ok: true, value: { settings: { chatBehavior: { showContactEmails: true } } } });
+  expect(await display()).toMatchObject({ status: 200, headers: { 'cache-control': 'private, no-store' },
+   body: { ok: true, value: { enabled: true, items: [{ subjectId: 'merged', email: 'contact@example.test' }] } } });
+  expect(await handleOwnerRequest({ context: agent, services, request })).toMatchObject({ status: 403 });
+  expect(read).toHaveBeenCalledTimes(1);
+
+  value({ result: await set.invoke({ context: agent, input: { ...input, chatBehavior: { showContactEmails: false } } }) });
+  expect(await display()).toMatchObject({ body: { ok: true, value: { enabled: false } } });
+  expect(read).toHaveBeenCalledTimes(1);
  } finally { f.close(); }
 });
 
@@ -309,6 +353,21 @@ it('returns the saved chart on conversation read and scopes the source events', 
   ] })]);
  } finally { f.close(); }
 });
+it('still opens a saved chat and replays its chart after engine records are removed', async () => {
+ const f = await fixture();
+ try {
+  const { runId, history } = await drawnCharts({ f, count: 1, rows: 1 });
+  expect(history.surfaces).toHaveLength(1);
+  f.native.prepare('DELETE FROM jini_event_log_entries WHERE run_id=?').run(runId);
+  f.native.prepare('DELETE FROM om_assistant_runs WHERE run_id=?').run(runId);
+  const saved = await f.conversations.read({ context, conversationId: history.conversation.conversationId, query: { limit: 100 } });
+  expect(saved).toEqual({ ok: true, value: history });
+  expect(await f.runs.events({ context, runId, after: 0 })).toMatchObject({
+   ok: true, value: { status: 'completed', events: [expect.anything(), expect.anything(), expect.anything()] },
+  });
+ } finally { f.close(); }
+});
+
 /** Draw charts in one accepted run, the way the live run records them. */
 async function drawnCharts({ f, count, rows }: { f: Awaited<ReturnType<typeof fixture>>; count: number; rows: number }) {
  const { runId, conversationId } = await accepted({ f });

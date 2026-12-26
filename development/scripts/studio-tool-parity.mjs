@@ -10,11 +10,16 @@ const ingress = new Map([
   ['POST /api/attachments', ['upload', 'uploadFolder']], ['POST /api/media/upload', ['upload']], ['DELETE /api/attachments', ['rollback']],
   ['POST /api/runs', ['start']], ['POST /api/runs/:id/surfaces', ['acknowledgeSurface']],
   ['POST /api/safety/approvals/:id/answer', ['approve']],
+  ['POST /api/connectors/grants', ['revoke']],
   ['POST /api/addons/v1/integrations/token', ['connect']], ['POST /api/addons/v1/integrations/token-paste', ['tokenPaste']],
   // The owner types a private notification link; the server lists this route as secret-once too.
   ['POST /api/addons/v1/budget-alerts/link', ['setLink']],
   // Office page reads: a POST only because an unsaved slide is too long for a URL. Edits run the om_* tools.
   ['POST /api/addons/v1/office-command', ['officeCommand']],
+  ['POST /api/audience/emails', ['audienceEmails']],
+  // Signed owner settings saves; the assistant changes the same settings through om_*_set tools behind approval cards.
+  ['POST /api/storage/diagnostic-retention', ['write']],
+  ['POST /api/storage/database-backup', ['write']],
 ]);
 const connectorTools = new Map([
   ['POST /api/connectors/connect', 'connect_connector'],
@@ -154,7 +159,8 @@ function validSaveImport({ element, binding }) {
 export function studioWriteOccurrences({ file, source }) {
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const constants = new Map([['workspaceLanguagePath', ['/api/workspace/language']], ['localAccessPath', ['/api/settings/local-access']],
-    ['usageSharingPath', ['/api/workspace/usage-sharing']]]);
+    ['usageSharingPath', ['/api/workspace/usage-sharing']], ['connectorGrantsPath', ['/api/connectors/grants']],
+    ['diagnosticRetentionPath', ['/api/storage/diagnostic-retention']], ['databaseBackupPath', ['/api/storage/database-backup']]]);
   const occurrences = [];
   const fetchAliases = new Set();
   const requestAliases = new Map();

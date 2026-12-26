@@ -1,5 +1,11 @@
+import { diagnosticRetentionPath, diagnosticRetentionSettingsSchema, diagnosticRetentionViewSchema } from '@open-marketing/contracts';
+import type { DiagnosticRetention } from '../composition/diagnostic-retention.js';
+import { databaseBackupPath, databaseBackupSettingsSchema, databaseBackupViewSchema } from '@open-marketing/contracts';
+import type { DatabaseBackup } from '../composition/database-backup.js';
 import { conversationDispositionSchema, conversationMoveSchema, conversationSeedSchema } from '@open-marketing/contracts';
 import type { ObservabilityService } from '../observability/service.js';
+import { audienceEmailQuerySchema, audienceEmailsSchema } from '@open-marketing/contracts';
+import type { bindAudienceEmails } from '../composition/audience-emails.js';
 import { handleObservabilityRequest } from './observability.js';
 import { matchesRoute } from './route-match.js';
 import { handleAddonRequest } from './addons.js';
@@ -44,6 +50,8 @@ import type { bindAlerts } from '../composition/alerts.js';
 
 /** Existing owning repositories/exchange; tests inject the same public memory adapters. */
 export interface OwnerServices {
+    databaseBackup?: DatabaseBackup;
+    diagnosticRetention?: DiagnosticRetention;
     readonly contributions?: readonly StudioContribution[];
     /** Trusted composition identity, never populated from HTTP bodies or agent credentials. */
     readonly approver?: ApproverRef;
@@ -68,6 +76,7 @@ export interface OwnerServices {
     media?: Pick<MediaLibrary, 'uploadImage'> & Partial<Pick<ChatMedia, 'uploadAttachment' | 'rollbackAttachments' | 'uploadPackage'>>;
     mediaLibrary?: OwnerMedia;
     conversations?: Conversations;
+    audienceEmails?: ReturnType<typeof bindAudienceEmails>;
     ownerLanguage?: ReturnType<typeof bindOwnerLanguage>;
     /** The anonymous usage switch. */
     usage?: UsageSwitch;
@@ -394,10 +403,36 @@ async function usageSharing(required: OwnerInput): Promise<HttpResponse> {
     return respond({ outcome: parsed.ok ? { ok: true, value: await usage.setSettings(parsed.value) } : parsed, schema });
 }
 
+async function databaseBackupSettings(required: OwnerInput): Promise<HttpResponse> {
+    const { request, services: { databaseBackup } } = required;
+    const schema = databaseBackupViewSchema;
+    if (!databaseBackup) return respond({ outcome: localFailure<never>({ message: 'Database backups unavailable' }), schema });
+    if (request.method === 'GET') return respond({ outcome: await databaseBackup.read(), schema });
+    const body = await requestBody(required);
+    const parsed = body.ok ? parseBoundary({ schema: databaseBackupSettingsSchema, input: body.value }) : body;
+    return respond({ outcome: parsed.ok ? await databaseBackup.set(parsed.value) : parsed, schema });
+}
+
+async function diagnosticRetentionSettings(required: OwnerInput): Promise<HttpResponse> {
+    const { request, services: { diagnosticRetention } } = required;
+    const schema = diagnosticRetentionViewSchema;
+    if (!diagnosticRetention) return respond({ outcome: localFailure<never>({ message: 'Diagnostic cleanup unavailable' }), schema });
+    if (request.method === 'GET') return respond({ outcome: await diagnosticRetention.read(), schema });
+    const body = await requestBody(required);
+    const parsed = body.ok ? parseBoundary({ schema: diagnosticRetentionSettingsSchema, input: body.value }) : body;
+    return respond({ outcome: parsed.ok ? await diagnosticRetention.set({ settings: parsed.value }) : parsed, schema });
+}
+
 function ownerMediaRequest(required: OwnerInput): Promise<HttpResponse> | HttpResponse {
     const media = required.services.mediaLibrary;
     if (!media) return mediaUnavailable();
     return required.request.method === 'POST' ? uploadOwnerMedia({ ...required, media }) : listOwnerMedia({ ...required, media });
+}
+
+function storageRoute(required: OwnerInput): Promise<HttpResponse> | undefined {
+    if (!['GET', 'POST'].includes(required.request.method)) return;
+    if (required.request.path === databaseBackupPath) return databaseBackupSettings(required);
+    if (required.request.path === diagnosticRetentionPath) return diagnosticRetentionSettings(required);
 }
 
 /** Route families that own everything under their prefix. */
@@ -406,6 +441,8 @@ function prefixRoute(required: OwnerInput): Promise<HttpResponse> | HttpResponse
         ? required.services.ui.sessions.handle(required) : { status: 503, body: localFailure({ message: 'Frontend transport unavailable' }) };
     if (required.request.path === '/api/tools' || required.request.path.startsWith('/api/tools/')) return ownerToolRequest(required);
     if (required.request.path.startsWith('/api/addons/v1/')) return addonOwnerRequest(required);
+    const storage = storageRoute(required);
+    if (storage) return storage;
     if (required.request.path.startsWith('/api/observability/')) return handleObservabilityRequest(required);
     return undefined;
 }
@@ -444,6 +481,7 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         case 'POST ' + workspaceLanguagePath: return workspaceLanguage(required);
         case 'GET /api/workspace/usage-sharing':
         case 'POST /api/workspace/usage-sharing': return usageSharing(required);
+        case 'POST /api/audience/emails': return handleAudienceEmails(required);
         case 'GET /api/assistant/settings': return assistantSettings(required);
         case 'POST /api/assistant/settings': return assistantSettingsWrite(required);
         case 'POST /api/leads/stage': return setLeadStage(required);
@@ -642,6 +680,18 @@ async function conversationRead(required: OwnerInput): Promise<HttpResponse> {
  const outcome = required.services.conversations ? await required.services.conversations.read({ context: required.context, conversationId: id.value, query: query.value }) : localFailure({ message: 'Conversation storage unavailable' });
  return respond({ outcome, schema: routes.conversation.schema });
 }
+/** Keep the owner projection out of catalog responses and persisted tool receipts. */
+export async function handleAudienceEmails(required: OwnerInput): Promise<HttpResponse> {
+    const body = await requestBody(required);
+    const query = body.ok ? parseBoundary({ schema: audienceEmailQuerySchema, input: body.value }) : body;
+    const outcome = query.ok
+        ? await required.services.audienceEmails?.({ context: required.context, subjectIds: query.value.subjectIds }, { signal: required.request.signal })
+            ?? localFailure({ message: 'Contact email addresses unavailable' })
+        : query;
+    const response = respond({ outcome, schema: audienceEmailsSchema });
+    return { ...response, headers: { ...response.headers, 'cache-control': 'private, no-store' } };
+}
+
 async function assistantSettings(required: OwnerInput): Promise<HttpResponse> {
  const query = parseBoundary({ schema: z.strictObject({ refresh: z.enum(['true', 'false']).optional() }), input: required.request.query ?? {} });
  if (!query.ok) return respond({ outcome: query, schema: routes.assistantSettings.schema });

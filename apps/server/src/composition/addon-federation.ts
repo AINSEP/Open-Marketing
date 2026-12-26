@@ -1,3 +1,4 @@
+import { federatedToolPrefix } from '../connector-tool-name.js';
 import { observeFailureCause } from '../failure-detail.js';
 /** External-MCP lifecycle binding; tool authority remains with the server federation host. */
 import { z } from 'zod';
@@ -297,7 +298,7 @@ async function discoverDefinitions(required: Parameters<typeof bindingDefinition
 /** The one entry shown for a connection whose commands are not known yet. */
 function unreachableDefinition(required: Parameters<typeof bindingDefinitions>[0]): OmToolDefinition {
     const message = 'MCP discovery unavailable; retry discovery shortly';
-    return { name: 'mcp_' + sha({ value: required.binding.connection.connectionId }).slice(0, 16) + '_unavailable',
+    return { name: federatedToolPrefix(required.binding.connection) + 'unavailable',
       description: `Report that the external MCP server's commands could not be discovered.
 Use when: A catalog entry indicates that this connection needs another discovery attempt.
 Don't use when: You need to check the connected integration inventory — use integrations_list instead.
@@ -361,7 +362,7 @@ type McpInput = Parameters<typeof federationDefinitions>[0] & { binding: Binding
 function mcpDefinition(required: McpInput): OmToolDefinition {
   const { binding, tool, constraint } = required;
   const effects = addonToolEffectsSchema.parse(required.effects);
-  const name = 'mcp_' + sha({ value: binding.connection.connectionId }).slice(0, 16) + '_' + tool.name;
+  const name = federatedToolPrefix(binding.connection) + tool.name;
   const schema = z.strictObject({ operationId: idSchema, arguments: z.record(z.string(), boundedJsonSchema) });
   const inputSchema = z.toJSONSchema(schema);
   let argumentSchema = tool.inputSchema;

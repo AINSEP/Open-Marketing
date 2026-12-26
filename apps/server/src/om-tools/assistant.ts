@@ -12,15 +12,15 @@ const conversationCursor = conversationCursorSchema.optional().describe('Continu
 export function assistantReadDefinitions({ services }: { services: OwnerServices }) {
     return [
         { ...serviceDefinition({ name: 'om_assistant_settings_get', capability: `Show the selected assistant model, runtimes and saved chat behavior.
-Use when: You need to check which assistant is configured or see which runtimes are installed.
+Use when: You need to check the configured assistant, installed runtimes, or saved behavior preferences such as audience email visibility.
 Don't use when: You want to change the saved model — use om_assistant_settings_set instead.
 Arguments: Pass refresh: true to detect installed runtimes again.
-Returns: Saved settings and runtime choices. If omitted, stop-on-close defaults off and Always on, history compaction and multiple agents default on. Owner CLI permissions still apply.
+Returns: Saved settings and runtime choices. If omitted, stop-on-close and audience email visibility default off. Always on, history compaction and multiple agents default on. Owner CLI permissions still apply.
 Side effects: None; read-only.
 Fails when: The assistant settings store or settings service cannot be read (unavailable)`, schema: z.strictObject({ refresh: z.boolean().optional().describe('Rediscover installed runtimes before returning settings.') }), policy: 'read', ownerRoute: 'assistantSettings', outputSchema: routes.assistantSettings.schema,
             invoke: async ({ context, value }) => services.conversations?.settings({ context, ...value }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
             search: { keywords: ['assistant model', 'available runtimes', 'which assistant'],
-                queries: ['What assistant am I using?', 'Can you check which runtimes are installed now?'] } },
+                queries: ['What assistant am I using?', 'Can you check which runtimes are installed now?', 'Are email addresses shown in the audience table?'] } },
         { ...serviceDefinition({ name: 'om_assistant_cli_launches', capability: `Read recent redacted command-line launches by the assistant.
 Use when: You want to identify the last CLI process started or inspect recent launch diagnostics.
 Don't use when: You only need the current model selection — use om_assistant_settings_get instead.
@@ -91,7 +91,7 @@ Fails when: The selection is invalid (invalid_input) or a non-owner attempts to 
             : { settings: value.settings, ready: value.ready, status: value.status }),
         invoke: async ({ context, value: { ifUnset, behaviorOnly, ...settings } }) => required.services.conversations?.setSettings({ context, settings, ifUnset, behaviorOnly }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
         search: { keywords: ['switch assistant', 'choose model', 'assistant preferences', 'model selection'],
-            queries: ['Can you change my assistant selection?', 'Use this assistant for my next chat.'] } };
+            queries: ['Can you change my assistant selection?', 'Use this assistant for my next chat.', 'Show contact email addresses in the audience table.'] } };
 }
 
 export function assistantDefinitions({ services }: { services: OwnerServices }) {

@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { LocalAccess, Outcome, Scope, SqlSession } from '@open-marketing/contracts';
 import { join } from 'node:path';
+import { readOwnerSetting, writeOwnerSetting } from '../storage/owner-settings-store.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from './local-auth.js';
 
 const key = 'localAccess';
@@ -53,17 +54,13 @@ function readMode({ raw, ...required }: Omit<Storage, 'db'> & { raw: unknown }):
 
 async function persist({ db, scope, ownerKey, localAccess }: Storage & { localAccess: LocalAccess }): Promise<void> {
     const value = JSON.stringify({ localAccess, seal: seal({ scope, ownerKey, localAccess }) });
-    await db.query({ text: `INSERT INTO om_owner_settings(owner_id,workspace_id,key,value_json) VALUES ($1,$2,$3,$4)
-        ON CONFLICT(owner_id,workspace_id,key) DO UPDATE SET value_json=excluded.value_json`,
-        values: [scope.ownerId, scope.workspaceId, key, value] });
+    await writeOwnerSetting({ db, scope, key, value });
 }
 
 /** Load once before listening. Only a successfully saved transition changes live admission. */
 export async function bindLocalAccessSettings(required: Storage & { sealFile: SealFile }): Promise<LocalAccessSettings> {
     const { db, scope } = required;
-    const result = await db.query({ text: 'SELECT value_json FROM om_owner_settings WHERE owner_id=$1 AND workspace_id=$2 AND key=$3',
-        values: [scope.ownerId, scope.workspaceId, key] });
-    const stored = result.rows[0];
+    const stored = await readOwnerSetting({ db, scope, key });
     let launchSeal = await required.sealFile.read();
     const currentStorage = () => ({ ...required, ownerKey: required.ownerKey + (launchSeal ?? '') });
     let mode: LocalAccess = stored ? readMode({ ...currentStorage(), raw: stored.value_json }) : launchSeal ? 'locked' : 'open';

@@ -10,7 +10,7 @@
   },
   "scripts": {
     "lint:ox": "oxlint -c .oxlintrc.json",
-    "om:lint": "pnpm lint:ox && node --max-old-space-size=8192 development/scripts/lint.mjs",
+    "om:lint": "pnpm lint:ox && node --max-old-space-size=6144 development/scripts/lint.mjs",
     "om:boundaries": "node development/scripts/boundaries.mjs && node development/scripts/jini-first.mjs",
     "om:typecheck": "pnpm -r --no-bail typecheck",
     "check:quick": "node development/scripts/jini-first.mjs && pnpm lint:ox && pnpm om:typecheck",

@@ -1,4 +1,6 @@
-import { chatDocumentMaxBytes, conversationMoveSchema } from '@open-marketing/contracts';
+import { diagnosticRetentionPath, diagnosticRetentionViewSchema } from '@open-marketing/contracts';
+import { databaseBackupPath, databaseBackupViewSchema } from '@open-marketing/contracts';
+import { audienceEmailsSchema, connectorGrantListSchema, connectorGrantRevokedSchema, connectorGrantsPath, chatDocumentMaxBytes, conversationMoveSchema } from '@open-marketing/contracts';
 import { observabilitySummaryPath, observabilitySummarySchema, observabilityTracesPath, observabilityWindowSchema, traceDetailSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccessStatusSchema, memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
@@ -281,6 +283,18 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
                 parse: value => parseBoundary({ schema: localAccessLockSchema, input: value.input }) }),
             requestOpen: () => action({ name: localAccessSetTool, input: { localAccess: 'open' }, schema: localAccessStatusSchema }),
         },
+        diagnosticRetention: {
+            read: ({ signal }) => request({ dependencies: required, origin, path: diagnosticRetentionPath, method: 'GET', signal,
+                parse: value => parseBoundary({ schema: diagnosticRetentionViewSchema, input: value.input }) }),
+            write: body => request({ dependencies: required, origin, path: diagnosticRetentionPath, method: 'POST', body,
+                parse: value => parseBoundary({ schema: diagnosticRetentionViewSchema, input: value.input }) }),
+        },
+        databaseBackup: {
+            read: ({ signal }) => request({ dependencies: required, origin, path: databaseBackupPath, method: 'GET', signal,
+                parse: value => parseBoundary({ schema: databaseBackupViewSchema, input: value.input }) }),
+            write: body => request({ dependencies: required, origin, path: databaseBackupPath, method: 'POST', body,
+                parse: value => parseBoundary({ schema: databaseBackupViewSchema, input: value.input }) }),
+        },
         usageSharing: {
             read: ({ signal }) => request({ dependencies: required, origin, path: usageSharingPath, method: 'GET', signal,
                 parse: value => parseBoundary({ schema: productUsageSettingsSchema, input: value.input }) }),
@@ -306,6 +320,8 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
         browserBackend: input => request({ dependencies: required, origin, path: '/api/browser/backend?pluginId=' + encodeURIComponent(input.pluginId), method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserBackendFormSchema, input: value.input }) }),
         browserCommand: input => action({ ...input, ...browserAction({ command: input.command }) }),
+        audienceEmails: ({ subjectIds, signal }) => request({ dependencies: required, origin, path: '/api/audience/emails', method: 'READ_POST',
+            body: { subjectIds }, signal, parse: value => parseBoundary({ schema: audienceEmailsSchema, input: value.input }) }),
         setLeadStage: ({ request: stage, ...options }) => {
             const parsed = parseBoundary({ schema: leadStageRequestSchema, input: stage });
             return parsed.ok ? action({ ...options, name: 'om_leads_set_stage', input: parsed.value,
@@ -343,6 +359,12 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
                 return result.value.operationId === input.operationId && isSafeUiValue({ value: result.value, maxCharacters: 262144 }) ? result
                     : failure({ code: 'protocol_mismatch', message: 'Operation identity or display data rejected' });
             }),
+        connectorGrants: {
+            list: input => request({ dependencies: required, origin, path: connectorGrantsPath, method: 'GET', signal: input.signal,
+                parse: value => parseBoundary({ schema: connectorGrantListSchema, input: value.input }) }),
+            revoke: ({ operationId, signal }) => request({ dependencies: required, origin, path: connectorGrantsPath, method: 'POST',
+                body: { operationId }, signal, parse: value => parseBoundary({ schema: connectorGrantRevokedSchema, input: value.input }) }),
+        },
         approvalQueue: input => addonRead({ dependencies: required, origin, path: '/api/safety/approvals', schema: approvalQueueSchema,
             querySchema: pageQuerySchema, query: { limit: approvalQueuePageSize, cursor: input.cursor }, signal: input.signal }),
         approvalCard: input => request({ dependencies: required, origin, path: '/api/safety/approvals/' + encodeURIComponent(input.cardId), method: 'GET', signal: input.signal, trace: input.trace,
@@ -371,8 +393,8 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
             oauthStatus: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations/oauth/status', schema: pluginOAuthStatusSchema, querySchema: oauthStatusQuerySchema, ...input }),
             setPluginSecret: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/integrations/plugin-secret', schema: pluginSecretStatusSchema, inputSchema: pluginSecretSaveSchema }),
             pluginSecretStatus: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations/plugin-secret', schema: pluginSecretStatusSchema, querySchema: pluginSecretQuerySchema, query: { pluginId: input.pluginId }, signal: input.signal, trace: input.trace }),
-            list: input => sharedAddonRead({ dependencies: required, origin, path: '/api/addons/v1/packages', schema: addonListSchema, querySchema: addonListRequestSchema, ...input }),
-            integrations: input => sharedAddonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations', schema: integrationListSchema, querySchema: pageQuerySchema, ...input }),
+            list: input => addonRead({ share: true, dependencies: required, origin, path: '/api/addons/v1/packages', schema: addonListSchema, querySchema: addonListRequestSchema, ...input }),
+            integrations: input => addonRead({ share: true, dependencies: required, origin, path: '/api/addons/v1/integrations', schema: integrationListSchema, querySchema: pageQuerySchema, ...input }),
             connect: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/integrations/token', schema: integrationSummarySchema, inputSchema: connectIntegrationTokenSchema }),
         },
         snapshot: input => request({ dependencies: required, origin, path: '/api/studio/snapshot', method: 'GET', signal: input.signal, trace: input.trace, parse: parseStudioSnapshot }),
@@ -545,18 +567,16 @@ async function waitForRunPage(required: PollInput): Promise<Outcome<void>> {
  return { ok: true, value: undefined };
 }
 
-/** Add-on reads validate query and response using I-0; one bounded request, no retry. */
-async function addonRead<T>(required: { dependencies: Connected; origin: Outcome<string>; path: string; schema: z.ZodType<T>; querySchema: z.ZodType; query: unknown; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<T>> {
+/** Validate once and use the same request address for concurrent readers. */
+async function addonRead<T>(required: { dependencies: Connected; origin: Outcome<string>; path: string; schema: z.ZodType<T>; querySchema: z.ZodType; query: unknown; signal?: AbortSignal; trace?: StudioTrace; share?: true }): Promise<Outcome<T>> {
     const query = parseBoundary({ schema: required.querySchema, input: required.query });
     if (!query.ok) return query;
     const search = new URLSearchParams();
     for (const [key, value] of Object.entries(query.value as Record<string, unknown>)) if (value !== undefined) search.set(key, String(value));
-    return request({ ...required, path: required.path + '?' + search, method: 'GET', parse: input => parseBoundary({ schema: required.schema, input: input.input }) });
-}
-/** A list several parts of the opening page ask for at once. */
-function sharedAddonRead<T>(required: Parameters<typeof addonRead<T>>[0]): Promise<Outcome<T>> {
-    return required.dependencies.sharedReads.read({ key: required.path + '?' + JSON.stringify(required.query), signal: required.signal,
-        run: ({ signal }) => addonRead({ ...required, signal }) });
+    const path = required.path + '?' + search;
+    const run = ({ signal }: { signal?: AbortSignal }) => request({ ...required, path, signal, method: 'GET',
+        parse: input => parseBoundary({ schema: required.schema, input: input.input }) });
+    return required.share ? required.dependencies.sharedReads.read({ key: path, signal: required.signal, run }) : run(required);
 }
 /** Owner mutations are validated before dispatch; plaintext is never copied into diagnostics. */
 async function addonWrite<T>(required: { dependencies: Connected; origin: Outcome<string>; path: string; schema: z.ZodType<T>; inputSchema: z.ZodType; request: unknown; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<T>> {

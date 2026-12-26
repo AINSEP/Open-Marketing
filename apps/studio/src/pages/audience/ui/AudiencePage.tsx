@@ -13,7 +13,7 @@ import './audience.css';
 
 type Audience = ReturnType<typeof useAudience>;
 
-/** Contacts and leads in one table. Contacts never show addresses: contacts keeps them write-only. */
+/** Contacts and leads in one table. Email visibility follows the current owner preference. */
 export function AudiencePage(props: AudienceProps) {
   const t = useT();
   const audience = useAudience(props);
@@ -31,11 +31,7 @@ export function AudiencePage(props: AudienceProps) {
     <SaveSegment onSave={audience.onSaveSegment} busy={audience.busy} />
     <Status audience={audience} />
     {audience.actions && <SegmentActions actions={audience.actions} busy={audience.busy} api={props.api} runtime={props.runtime} />}
-    {empty ? <EmptyPeople filters={audience.filters} /> : <div className="measure-table-scroll" role="region" aria-label={t('People')} tabIndex={0}>
-      <table className="measure-table"><thead><tr>
-        <th scope="col">{t('Full name')}</th><th scope="col">{t('Source')}</th><th scope="col">{t('Stage')}</th><th scope="col">{t('Tags')}</th><th scope="col">{t('Added')}</th>
-      </tr></thead><tbody>{audience.rows.map(renderRow)}</tbody></table>
-    </div>}
+    {empty ? <EmptyPeople filters={audience.filters} /> : <PeopleTable rows={audience.rows} emails={audience.emails} />}
     {audience.contact && <ContactDetail contact={audience.contact} heading={heading} />}
     {audience.detail && <Detail detail={audience.detail} busy={audience.busy} heading={heading} />}
   </section>;
@@ -65,6 +61,17 @@ function renderRowTag({ tag }: { tag: string }) {
   return <span className="audience-tag" key={tag}>{tag}</span>;
 }
 
+function PeopleTable({ rows, emails }: { rows: AudienceRowView[]; emails: Audience['emails'] }) {
+  const t = useT();
+  return <div className="measure-table-scroll" role="region" aria-label={t('People')} tabIndex={0}>
+    {emails.failed && <p role="status">{t('Contact email addresses could not be loaded.')}</p>}
+    <table className="measure-table"><thead><tr>
+      <th scope="col">{t('Full name')}</th>{emails.bySubject && <th scope="col">{t('Email')}</th>}
+      <th scope="col">{t('Source')}</th><th scope="col">{t('Stage')}</th><th scope="col">{t('Tags')}</th><th scope="col">{t('Added')}</th>
+    </tr></thead><tbody>{rows.map(renderRow)}</tbody></table>
+  </div>;
+}
+
 function Row({ row }: { row: AudienceRowView }) {
   const { t, locale } = useI18n();
   const added = row.added ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(row.added) : '';
@@ -72,6 +79,7 @@ function Row({ row }: { row: AudienceRowView }) {
   return <tr className="audience-person" onClick={row.onSelect} data-agent-selection="row" data-agent-selection-id={row.id}>
     <th scope="row"><button type="button" className="link-button" title={name}
       {...agentHandle({ handle: 'audience-row-' + agentHandleSegment({ value: row.id }) }, { label: name, role: 'button' })}>{name}</button></th>
+    {row.email !== undefined && <td>{row.email}</td>}
     <td>{row.source}</td><td>{row.stage ? t(row.stage) : ''}</td><td><div className="audience-tags">{row.tags.map(renderRowTag)}</div></td><td>{added}</td>
   </tr>;
 }
