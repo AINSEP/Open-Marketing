@@ -66,6 +66,7 @@ it('builds the desktop snapshot the way desktop-build.yml does, then packages an
  const commands = runs(build);
  expect(commands).toContain('pnpm install --frozen-lockfile');
  expect(commands).toContain('pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build');
+ expect(commands).toContain('pnpm om:build-charts');
  expect(commands).toContain('pnpm om:build-plugins');
  expect(commands.join('\n').includes('pnpm om:package -- --node-dir')).toBe(true);
  const smoke = build.steps.find(({ run }) => run?.includes('desktop-smoke.mjs'));

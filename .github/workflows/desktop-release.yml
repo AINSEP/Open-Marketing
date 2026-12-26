@@ -100,6 +100,7 @@ jobs:
           echo "tag=desktop-v$version" >> "${GITHUB_OUTPUT:-/dev/null}"
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build
+      - run: pnpm om:build-charts
       - run: pnpm om:build-plugins
       - name: Provision Electron
         run: pnpm --filter @open-marketing/desktop exec install-electron
