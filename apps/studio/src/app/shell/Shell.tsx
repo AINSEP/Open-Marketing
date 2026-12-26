@@ -1,21 +1,15 @@
+import { lazy, Suspense } from 'react';
 import { DiagnosticRetentionSettings } from './DiagnosticRetentionSettings.js';
 import { DatabaseBackupSettings } from './DatabaseBackupSettings.js';
 import { useStudioTooltips } from './Tooltips.hooks.js';
 import { agentHandle } from '@jini-ai/core/agent-handles';
-import { TooltipLayer, useT } from '@jini-ai/ui';
+import { KitErrorBoundary, TooltipLayer, useT } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
 import type { StudioApiPort } from "../../shared/api/index.js";
 import { WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, PauseAllAds, Overview, BrandProfile } from "../../widgets/workspace-canvas/index.js";
-import { PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons, MessagingSettings, WorkspaceConnectorsPage } from "../../pages/addons/index.js";
-import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
-import { AgentRuntimes } from "../../pages/ai-agents/index.js";
-import { PlannedPage } from "../../pages/planned/index.js";
-import { CalendarPage } from "../../pages/calendar/index.js";
-import { AutomationsPage } from "../../pages/automations/index.js";
-import { OfficePage, useOfficeSaveNotice } from "../../pages/office/index.js";
-import { InboxPage } from "../../pages/inbox/index.js";
-import { AudiencePage } from "../../pages/audience/index.js";
-import { ReportsPage } from "../../pages/reports/index.js";
+
+import { useOfficeSaveNotice } from '../../pages/office/index.js';
+
 import type { AddonNavigationTarget, StudioNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
 import { BrandMark, type PageSection } from "../../shared/ui/index.js";
@@ -30,17 +24,41 @@ import { LocalAccessSettings } from './LocalAccessSettings.js';
 import { UsageSharingSettings } from './UsageSharingSettings.js';
 import { Events } from "./Events.js";
 import { AdSpendCapSettings, BudgetAlertSettings, FormsSettings, PrivacySettings } from '../../pages/workspace-settings/index.js';
-import { ObservabilityPage } from '../../pages/observability/index.js';
+
 import { AppearancePicker } from "./AppearancePicker.js";
 import { ChartProviderPicker } from './ChartProviderPicker.js';
 import { useChartProviderPreference } from '../../features/chart-providers/index.js';
-import { TrackingPage } from "../../pages/tracking/index.js";
-import { LeadsPage } from "../../pages/leads/index.js";
-import { BrowserPage, BrowserStopButton } from "../../pages/browser/index.js";
+
+import { BrowserPage, BrowserStopButton } from '../../pages/browser/index.js';
 import { OwnerApprovalCard } from '../../features/approve/index.js';
-import { MeasurePage, ResultsOverview, SyncNotices } from "../../pages/measure/index.js";
-import { Playground } from "../../pages/playground/index.js";
-import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage } from "../../pages/sections/index.js";
+
+import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage } from '../../pages/sections/index.js';
+
+const PluginsPage = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.PluginsPage })));
+const AgentPluginsPage = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.AgentPluginsPage })));
+const SkillsPage = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.SkillsPage })));
+const InstalledAgentAddons = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.InstalledAgentAddons })));
+const MessagingSettings = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.MessagingSettings })));
+const WorkspaceConnectorsPage = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.WorkspaceConnectorsPage })));
+const MarketplacePage = lazy(() => import('../../pages/marketplace/index.js').then(module => ({ default: module.MarketplacePage })));
+const MarketplaceLink = lazy(() => import('../../pages/marketplace/index.js').then(module => ({ default: module.MarketplaceLink })));
+const AgentRuntimes = lazy(() => import('../../pages/ai-agents/index.js').then(module => ({ default: module.AgentRuntimes })));
+const PlannedPage = lazy(() => import('../../pages/planned/index.js').then(module => ({ default: module.PlannedPage })));
+const CalendarPage = lazy(() => import('../../pages/calendar/index.js').then(module => ({ default: module.CalendarPage })));
+const AutomationsPage = lazy(() => import('../../pages/automations/index.js').then(module => ({ default: module.AutomationsPage })));
+const OfficePage = lazy(() => import('../../pages/office/index.js').then(module => ({ default: module.OfficePage })));
+const InboxPage = lazy(() => import('../../pages/inbox/index.js').then(module => ({ default: module.InboxPage })));
+const AudiencePage = lazy(() => import('../../pages/audience/index.js').then(module => ({ default: module.AudiencePage })));
+const ReportsPage = lazy(() => import('../../pages/reports/index.js').then(module => ({ default: module.ReportsPage })));
+const ObservabilityPage = lazy(() => import('../../pages/observability/index.js').then(module => ({ default: module.ObservabilityPage })));
+const TrackingPage = lazy(() => import('../../pages/tracking/index.js').then(module => ({ default: module.TrackingPage })));
+const LeadsPage = lazy(() => import('../../pages/leads/index.js').then(module => ({ default: module.LeadsPage })));
+const MeasurePage = lazy(() => import('../../pages/measure/index.js').then(module => ({ default: module.MeasurePage })));
+const ResultsOverview = lazy(() => import('../../pages/measure/index.js').then(module => ({ default: module.ResultsOverview })));
+const SyncNotices = lazy(() => import('../../pages/measure/index.js').then(module => ({ default: module.SyncNotices })));
+const Playground = lazy(() => import('../../pages/playground/index.js').then(module => ({ default: module.Playground })));
+
+function reloadPage() { window.location.reload(); }
 
 /** Pages that stay open when the workspace could not be loaded: they are where a person looks for the cause. */
 const worksWithoutWorkspace: ReadonlySet<StudioNavigationTarget> = new Set<StudioNavigationTarget>(['appearance', 'observability', 'settings']);
@@ -68,7 +86,11 @@ export function Shell(props: ShellProps) {
         {shell.error && shell.snapshot && <p role="alert" className="error-notice">{shell.error}</p>}
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
         {shell.error && !shell.snapshot && !worksWithoutWorkspace.has(shell.target) ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={shell.error} retrying={shell.retrying} onRetry={shell.retry} />
-          : <CanvasPage shell={shell} host={props} chartPreference={chartPreference} onSaveFailed={officeSaves.onSaveFailed} />}
+          : <KitErrorBoundary resetKey={shell.target} title={t('Studio could not display this screen. Reload to reopen the workspace.')} retryLabel={t('Try again')} onRetry={reloadPage}>
+            <Suspense fallback={<p role="status">{t('Opening your workspace…')}</p>}>
+              <CanvasPage shell={shell} host={props} chartPreference={chartPreference} onSaveFailed={officeSaves.onSaveFailed} />
+            </Suspense>
+          </KitErrorBoundary>}
       </div>
       {props.connectorSignIn && <aside className="connector-sign-in-notice" role="status">
         <a href={props.connectorSignIn} target="_blank" rel="noreferrer">{t('Sign in to your connector')}</a>
