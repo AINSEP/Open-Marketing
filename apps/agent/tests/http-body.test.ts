@@ -18,3 +18,15 @@ it('delivers a maximum length prompt even when JSON needs six bytes for each esc
   expect(await response.json()).toEqual({ matches: true });
  } finally { await listener.stop({}); }
 });
+
+it('settles start and closes the server when stop is called before it binds', async () => {
+ const listener = createAgentHttpListener({ createServer, token: 'control' });
+ const start = listener.start({ async handle() { return { status: 200, body: {} }; } });
+ try {
+  const stop = listener.stop({});
+  await expect(stop).resolves.toEqual({ ok: true, value: undefined });
+  await expect(start).resolves.toEqual({ ok: true, value: undefined });
+  expect(listener.origin({})).toBeNull();
+  await expect(listener.start({ async handle() { return { status: 200, body: {} }; } })).resolves.toMatchObject({ ok: true });
+ } finally { await listener.stop({}); }
+});
