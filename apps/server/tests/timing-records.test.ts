@@ -184,6 +184,21 @@ describe('reader', () => {
         expect(traceDetailSchema.parse(reader.trace({ traceId })).spans).toContainEqual(expect.objectContaining({ durationMs: 7_200_000 }));
         reader.close();
     });
+
+    it('summarizes only spans that started within the reported window', async () => {
+        const db = spans();
+        const now = 8_000_000;
+        const from = now - 3_600_000;
+        const add = db.prepare("INSERT INTO spans VALUES (?,?,NULL,'operation','page.open',?,?,'ok',0,'{}')");
+        for (const [index, at] of [from - 1, from, now, now + 1].entries()) {
+            add.run(traceId, '1'.repeat(15) + index, at, at);
+        }
+        const reader = createTraceReader({ open: () => db, now: () => now });
+        try {
+            expect(await reader.summary({ window: '1h' })).toMatchObject({ from, to: now,
+                groups: [{ name: 'page.open', count: 2, slowest: [{ startedAt: now }, { startedAt: from }] }] });
+        } finally { reader.close(); }
+    });
 });
 
 describe('unreadable trace file', () => {

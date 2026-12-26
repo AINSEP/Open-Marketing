@@ -800,6 +800,24 @@ it('uploads fresh CMS PNGs through both published and provisional attachment rou
     } finally { await f.close(); }
 });
 
+it('downloads a published document larger than the image limit', async () => {
+    const f = await documentFixture();
+    try {
+        const bytes = Buffer.alloc(chatImageMaxBytes + 1, 'a');
+        const upload = await fetch(f.origin + '/api/attachments?name=large.txt', {
+            method: 'POST', headers: { authorization: 'Bearer ' + f.token }, body: bytes,
+        });
+        expect(upload.status).toBe(200);
+        const ref = value<ChatAttachmentRef>({ result: await upload.json() });
+        expect(ref).toMatchObject({ kind: 'file', size: bytes.byteLength });
+
+        const download = await f.get({ path: '/api/media/' + ref.path + '/content' });
+        expect(download.status).toBe(200);
+        expect(download.headers.get('content-disposition')).toBe("attachment; filename*=UTF-8''large.txt");
+        expect(Buffer.from(await download.arrayBuffer()).equals(bytes)).toBe(true);
+    } finally { await f.close(); }
+});
+
 it('refuses a damaged PDF at upload and keeps a readable PDF', async () => {
     const f = await documentFixture();
     try {

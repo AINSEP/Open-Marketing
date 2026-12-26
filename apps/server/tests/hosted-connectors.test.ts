@@ -56,8 +56,19 @@ it('stores a hosted connector, uses Jini DCR and signs in through a browser-boun
         const invalid = await completeConnectorBrowserSignIn({ hosted, request: { ...browserRequest, query: { ...browserRequest.query, state: 'invalid' } }, context, observer });
         expect(invalid).toMatchObject({ status: 400, body: expect.stringMatching(/^OAUTH_INVALID_STATE: /), contentType: 'text/plain; charset=utf-8' });
         expect(observer.observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'connector.oauth.callback', outcome: 'OAUTH_INVALID_STATE' }));
-        const callback = await completeConnectorBrowserSignIn({ hosted, request: browserRequest, context, observer });
+        const retry = await beginConnectorBrowserSignIn({ hosted, randomToken: () => 'b'.repeat(64),
+            request: { method: 'GET', path: new URL(start.authUrl).pathname } });
+        expect(retry.status).toBe(303);
+        const retryCookie = retry.headers!['set-cookie'].split(';', 1)[0];
+        const oldTab = { ...browserRequest, headers: { cookie: retryCookie } };
+        const stale = await completeConnectorBrowserSignIn({ hosted, request: oldTab, context, observer });
+        expect(stale.status).toBe(400);
+        expect(stale.headers?.['set-cookie']).toBeUndefined();
+        const retryState = new URL(retry.headers!.location).searchParams.get('state')!;
+        const callback = await completeConnectorBrowserSignIn({ hosted,
+            request: { ...oldTab, query: { ...oldTab.query, state: retryState } }, context, observer });
         expect(callback.status).toBe(303);
+        expect(callback.headers?.['set-cookie']).toContain('Max-Age=0');
         expect(await hosted.oauth.tokenResolver.resolveAccessToken({ serverId: start.serverId })).toBe('fixture-token');
         expect(await hosted.installer.list()).toMatchObject([{ id: start.serverId, status: 'connected' }]);
         await hosted.admit({ serverId: start.serverId, names: ['list_emails', 'draft_email', 'send_email'] });
