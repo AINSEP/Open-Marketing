@@ -118,3 +118,5 @@ export type { ConversationDisposition, ConversationMove } from './api/index.js';
 export { themePackActionSchema, themePackCapability, themePackIdSchema, themePackJsonLimit } from './api/theme-packs.js';
 export { campaignMissingItemSchema } from "./launch/index.js";
 export * from './observability/index.js';
+export { databaseBackupPath, databaseBackupSettingsSchema, databaseBackupViewSchema } from './api/database-backup.js';
+export type { DatabaseBackupSettings, DatabaseBackupView } from './api/database-backup.js';

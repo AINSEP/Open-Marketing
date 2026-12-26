@@ -1,3 +1,4 @@
+import type { createDatabaseBackup } from './database-backup.js';
 import { failureCauseClass } from '../failure-detail.js';
 import { composeBootConnectors, migrateBootConnectorDatabase } from './boot-connectors.js';
 import type { RegistryFetch } from '@jini-ai/connectors/ports';
@@ -174,6 +175,7 @@ export interface ServerBootIo extends HttpEffects {
     readonly memoryFiles?: NoteStoreFilesystemPort;
     readonly projectRoot: string;
     readonly studioRoot: string;
+    readonly databaseBackup?: typeof createDatabaseBackup;
     readonly openSqlite: (required: { path: string }) => Database.Database;
     readonly randomToken: (required: Record<string, never>) => string;
     readonly ready: (required: { studioUrl: string }) => void;
@@ -216,7 +218,7 @@ export interface BootedServer { readonly studioUrl: string;
     /** For the process that started the server only. Never log or store the returned link. */
     renewSignInLink(required: Record<string, never>): string;
     stop(required: Record<string, never>): Promise<Outcome<void>> }
-interface BootResources { stopHistoryCompaction?: () => Promise<void>; usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
+interface BootResources { databaseBackup?: ReturnType<typeof createDatabaseBackup>; stopHistoryCompaction?: () => Promise<void>; usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string; cause?: { error: unknown } }): void {
@@ -290,6 +292,7 @@ async function closeResources(required: { resources: BootResources }): Promise<O
     await required.resources.usage?.dispose({});
     await required.resources.stopHistoryCompaction?.();
     await required.resources.trace?.dispose();
+    await required.resources.databaseBackup?.stop();
     try { if (required.resources.native?.open) required.resources.native.close(); }
     catch { return localFailure({ message: 'SQLite cleanup failed' }); }
     return result;
@@ -532,6 +535,7 @@ export async function bootServer(required: {
         const services: OwnerServices & OmFeatureServices = {
             contributions: composeStudioContributions(),
             usage,
+            databaseBackup: resources.databaseBackup = required.io.databaseBackup?.({ appDb, native: resources.native, now: () => required.clock.now({}) }),
             recentEvents: resources.recentEvents = createRecentEvents({}, { captured: ({ event }) => {
                 keepPageError({ port: resources.trace!.port, event });
                 trackRecentEvent({ event, track: usage.track });
@@ -765,6 +769,7 @@ export async function bootServer(required: {
         if (required.io.catalogEvidence) await required.io.catalogEvidence(await projectToolCatalog({ context, definitions }));
         const studioUrl = auth.studioUrl({ origin });
         required.io.ready({ studioUrl });
+        resources.databaseBackup?.start();
         timing.boot({ phases: phases.finish(), steps: phases.steps() });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
         return { ok: true, value: { studioUrl, observability: resources.trace.port, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),

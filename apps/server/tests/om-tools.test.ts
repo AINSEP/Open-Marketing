@@ -2433,6 +2433,28 @@ it('persists an explicit owner measurement grant without a card', async () => {
 });
 
 
+it('requires an exact owner card before the assistant disables daily backups', async () => {
+    const f = fixture({});
+    const settings = { enabled: true, keep: 3, status: 'waiting' as const, lastBackupDay: null };
+    const set = vi.fn(async (input: Pick<typeof settings, 'enabled' | 'keep'>) =>
+        ({ ok: true as const, value: { ...settings, ...input } }));
+    f.services.databaseBackup = { read: async () => ({ ok: true, value: settings }), set };
+    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), definitions: input => buildOmToolDefinitions({ ...input, services: f.services }) });
+    const input = { enabled: false, keep: 2 };
+    try {
+        const call = { name: 'om_database_backup_set', operationId: 'disable-daily-backup', input };
+        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'pending' } });
+        expect(set).not.toHaveBeenCalled();
+        const card = value({ result: await tools.card({ context: owner, operationId: call.operationId }) });
+        if (!card) throw new Error('Expected exact backup settings approval');
+        expect(card).toMatchObject({ arguments: { tool: call.name, input }, allowedChoices: ['allow', 'cancel'] });
+        expect(await tools.answer({ context: owner, approver: f.services.approver!,
+            response: { cardId: card.cardId, operationId: call.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
+        expect(set).toHaveBeenCalledExactlyOnceWith(input);
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
 it('reads conversion settings and requires exact approval only for delegated replacements', async () => {
     const f = fixture({}); const addons = addonFixture(); const writes: CallContext[] = [];
     const status = { pluginId: 'fixture-conversions', declaration: null, values: null };

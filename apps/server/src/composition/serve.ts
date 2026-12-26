@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createDatabaseBackup } from './database-backup.js';
 import { createTimeoutScheduler } from '@jini-ai/daemon/scheduler';
 import { parseDocument } from 'yaml';
 import { createLogObserver } from './log-observer.js';
@@ -230,7 +231,7 @@ async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.P
     const channel = processChannel({ process });
     // The browser launcher uses the channel for sign-in links only; it has no in-app browser to drive.
     const desktop = launcher ? undefined : channel;
-    const result = await bootServer({ env, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), routines: await bundledScheduler({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
+    const result = await bootServer({ env, io: { ...io, databaseBackup: createDatabaseBackup, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), routines: await bundledScheduler({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
         { desktop });
     if (!result.ok) {
         process.off('SIGTERM', onSignal);

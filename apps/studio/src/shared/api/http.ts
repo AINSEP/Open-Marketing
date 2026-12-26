@@ -1,3 +1,4 @@
+import { databaseBackupPath, databaseBackupViewSchema } from '@open-marketing/contracts';
 import { chatDocumentMaxBytes, conversationMoveSchema } from '@open-marketing/contracts';
 import { observabilitySummaryPath, observabilitySummarySchema, observabilityTracesPath, observabilityWindowSchema, traceDetailSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
@@ -280,6 +281,12 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
             lock: () => request({ dependencies: required, origin, path: localAccessPath, method: 'POST', body: { localAccess: 'locked' },
                 parse: value => parseBoundary({ schema: localAccessLockSchema, input: value.input }) }),
             requestOpen: () => action({ name: localAccessSetTool, input: { localAccess: 'open' }, schema: localAccessStatusSchema }),
+        },
+        databaseBackup: {
+            read: ({ signal }) => request({ dependencies: required, origin, path: databaseBackupPath, method: 'GET', signal,
+                parse: value => parseBoundary({ schema: databaseBackupViewSchema, input: value.input }) }),
+            write: body => request({ dependencies: required, origin, path: databaseBackupPath, method: 'POST', body,
+                parse: value => parseBoundary({ schema: databaseBackupViewSchema, input: value.input }) }),
         },
         usageSharing: {
             read: ({ signal }) => request({ dependencies: required, origin, path: usageSharingPath, method: 'GET', signal,

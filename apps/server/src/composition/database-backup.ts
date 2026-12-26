@@ -1,0 +1,128 @@
+import { constants } from 'node:fs';
+import * as fs from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import Database from 'better-sqlite3';
+import { checkStorageSpace } from '@jini-ai/core/primitives/errors';
+import { listMigrationCopies, quickCheckSqliteCopy, selectDatabaseCopiesToPrune } from '@jini-ai/db/sqlite';
+import { createRetentionRunner, type RetentionScheduler } from '@jini-ai/platform/retention';
+import { databaseBackupSettingsSchema, type DatabaseBackupSettings, type DatabaseBackupView } from '@open-marketing/contracts';
+import { localFailure } from './local-auth.js';
+import { storagePreference, storageScheduler } from './storage-preference.js';
+
+const hour = 60 * 60 * 1000;
+const defaults = { enabled: true, keep: 3 };
+const noRemoval = { removed: 0, freedBytes: 0 };
+const copyName = /^backup-(\d{4}-\d{2}-\d{2})\.sqlite$/;
+
+function copyTimestamp({ name }: { name: string }): number | null {
+    const stamp = copyName.exec(name)?.[1];
+    const ms = Date.parse(stamp ?? '');
+    return Number.isFinite(ms) ? ms : null;
+}
+
+function utcDay({ now }: { now: number }): string {
+    return new Date(now).toISOString().slice(0, 10);
+}
+
+type BackupInput = {
+    appDb: string; native: Pick<Database.Database, 'backup' | 'pragma'>; now(): number;
+    scheduler?: RetentionScheduler;
+    checkSpace?: (input: { requiredBytes: number; probe(): Promise<import("node:fs").StatsFs> }) => Promise<{ ok: boolean }>;
+};
+
+export function createDatabaseBackup(required: BackupInput) {
+    const root = dirname(required.appDb);
+    const opsDir = join(root, 'database-backups');
+    const preference = storagePreference({ fs, filePath: join(root, 'database-backup.json'),
+        schema: databaseBackupSettingsSchema, defaults });
+    const state: Pick<DatabaseBackupView, 'status' | 'lastBackupDay'> = { status: 'waiting', lastBackupDay: null };
+
+    const runner = createRetentionRunner({ clock: { now: required.now }, scheduler: required.scheduler ?? storageScheduler,
+        reportError: () => { state.status = 'failed'; },
+        policies: [{ id: 'database-backup', kind: 'old-copy', measure: async () => ({ bytes: null }),
+            sweep: ({ now }) => preference.exclusive({ run: async () => {
+                const settings = await preference.read();
+                if (!settings.enabled) return noRemoval;
+                const result = await backUp({ ...required, opsDir, now, keep: settings.keep });
+                Object.assign(state, result.view);
+                return result.sweep;
+            } }),
+        }],
+    }, { intervalMs: hour, scheduledDryRun: false });
+
+    async function read() {
+        try { return { ok: true as const, value: { ...await preference.read(), ...state } }; }
+        catch { return localFailure<never>({ message: 'Backup setting could not be read' }); }
+    }
+
+    async function set(settings: DatabaseBackupSettings) {
+        const result = await preference.write({ value: settings });
+        return result.ok ? read() : result;
+    }
+
+    return { read, set, start: runner.start, stop: runner.stop, runOnce: () => runner.runOnce({ dryRun: false }) };
+}
+
+export type DatabaseBackup = Pick<ReturnType<typeof createDatabaseBackup>, 'read' | 'set'>;
+
+async function backUp(required: Omit<BackupInput, "now"> & { opsDir: string; now: number; keep: number }) {
+    const { opsDir, now, keep } = required;
+    await fs.mkdir(opsDir, { recursive: true, mode: 0o700 });
+    const directory = await fs.lstat(opsDir);
+    if (!directory.isDirectory() || (process.platform !== 'win32' && (directory.mode & 0o077) !== 0))
+        throw new Error('Backup directory must be private');
+    const list = () => listMigrationCopies({ opsDir, fs, recognizeTimestamp: name => copyTimestamp({ name }) });
+    const copies = await list();
+    const last = copies[0];
+    const day = utcDay({ now });
+    const path = join(opsDir, 'backup-' + day + '.sqlite');
+    if (last && last.createdAt >= Date.parse(day))
+        return await retainCopies({ copies, keep, verify: true });
+    const status = await publishCopy({ ...required, path });
+    if (status !== 'saved') return { view: { status, lastBackupDay: last ? utcDay({ now: last.createdAt }) : null }, sweep: noRemoval };
+    return retainCopies({ copies: await list(), keep, verify: false });
+}
+
+async function retainCopies({ copies, keep, verify }: {
+    copies: Awaited<ReturnType<typeof listMigrationCopies>>; keep: number; verify: boolean;
+}) {
+    const latest = copies[0];
+    if (!latest || (verify && copies.length > keep && !await verifyCopy({ path: latest.filePath })))
+        return { view: { status: 'failed' as const, lastBackupDay: null }, sweep: noRemoval };
+    const excess = selectDatabaseCopiesToPrune({ copies, verifiedNewest: latest.filePath }, { keep });
+    for (const { filePath } of excess) await fs.unlink(filePath);
+    return { view: { status: 'saved' as const, lastBackupDay: utcDay({ now: latest.createdAt }) },
+        sweep: { removed: excess.length, freedBytes: null } };
+}
+
+function verifyCopy({ path }: { path: string }) {
+    return quickCheckSqliteCopy({ path, open: (file, options) => new Database(file, options) });
+}
+
+async function publishCopy(required: Omit<BackupInput, "now"> & { opsDir: string; path: string }): Promise<'saved' | 'low-space'> {
+    const { native, path, opsDir, checkSpace = checkStorageSpace } = required;
+    const bytes = Number(native.pragma('page_count', { simple: true })) * Number(native.pragma('page_size', { simple: true }));
+    // The live file can lag its WAL. Page count includes committed WAL pages that the online copy will contain.
+    const requiredBytes = Math.ceil(bytes * 1.2) + 50 * 1024 * 1024;
+    const available = await checkSpace({ requiredBytes, probe: () => fs.statfs(opsDir) });
+    if (!available.ok) return 'low-space';
+    const staged = join(opsDir, '.backup-pending');
+    // The settings file lock spans staging, publication and pruning. A previous killed run may leave staging behind.
+    await removeStaging({ path: staged });
+    try {
+        await (await fs.open(staged, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600)).close();
+        await native.backup(staged);
+        if (!await verifyCopy({ path: staged })) throw new Error('Backup copy verification failed');
+        const file = await fs.open(staged, 'r+');
+        try { await file.sync(); } finally { await file.close(); }
+        await fs.rename(staged, path);
+        return 'saved';
+    } catch (error) {
+        if (['ENOSPC', 'SQLITE_FULL'].includes((error as NodeJS.ErrnoException).code ?? '')) return 'low-space';
+        throw error;
+    } finally { await removeStaging({ path: staged }); }
+}
+
+async function removeStaging({ path }: { path: string }): Promise<void> {
+    await Promise.all(['', '-journal', '-wal', '-shm'].map(suffix => fs.rm(path + suffix, { force: true })));
+}

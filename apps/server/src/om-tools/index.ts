@@ -1,3 +1,4 @@
+import { databaseBackupDefinitions } from './database-backup.js';
 import { swipeLibraryDefinitions } from './swipe-library.js';
 import { workspaceMemoryDefinitions } from './workspace-memory.js';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
@@ -71,6 +72,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...conversionSettingsDefinitions({ integrations: required.addons?.integrations }),
         ...assistantDefinitions(required),
         ...workspaceSettingsDefinitions(required),
+        ...databaseBackupDefinitions({ backup: required.services.databaseBackup }),
         ...localAccessDefinitions({ settings: services.localAccess }),
         ...runDefinitions(required),
         ...attachments,

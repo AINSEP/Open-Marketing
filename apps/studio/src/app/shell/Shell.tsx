@@ -1,3 +1,4 @@
+import { DatabaseBackupSettings } from './DatabaseBackupSettings.js';
 import { useStudioTooltips } from './Tooltips.hooks.js';
 import { agentHandle } from '@jini-ai/core/agent-handles';
 import { TooltipLayer, useT } from '@jini-ai/ui';
@@ -119,6 +120,14 @@ function DedicatedSettings({ shell, host }: { shell: ReturnType<typeof useShell>
   }
 }
 
+function storageSettings({ host, connected, t }: { host: ShellProps; connected: boolean; t: ReturnType<typeof useT> }) {
+  const { api, runtime } = host;
+  return connected && api.databaseBackup ? [{
+    id: 'database-backup', label: t('Database backups'),
+    content: <DatabaseBackupSettings api={api.databaseBackup} runtime={runtime} />,
+  }] : [];
+}
+
 function ShellSettings({ shell, host, chartPreference }: {
   shell: ReturnType<typeof useShell>; host: ShellProps; chartPreference: ReturnType<typeof useChartProviderPreference>;
 }) {
@@ -134,6 +143,7 @@ function ShellSettings({ shell, host, chartPreference }: {
   const contributions: PageSection[] = [{
     id: 'local-access', label: t('Local access'), content: <LocalAccessSettings api={host.api} runtime={host.runtime} />,
   }];
+  contributions.push(...storageSettings({ host, connected: shell.mode === 'connected', t }));
   if (host.api.usageSharing) contributions.push({
     id: 'usage-sharing', label: t('Usage data'), content: <UsageSharingSettings api={host.api} runtime={host.runtime} />,
   });

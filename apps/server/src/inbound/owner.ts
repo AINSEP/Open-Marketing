@@ -1,3 +1,5 @@
+import { databaseBackupPath, databaseBackupSettingsSchema, databaseBackupViewSchema } from '@open-marketing/contracts';
+import type { DatabaseBackup } from '../composition/database-backup.js';
 import { conversationDispositionSchema, conversationMoveSchema, conversationSeedSchema } from '@open-marketing/contracts';
 import type { ObservabilityService } from '../observability/service.js';
 import { handleObservabilityRequest } from './observability.js';
@@ -44,6 +46,7 @@ import type { bindAlerts } from '../composition/alerts.js';
 
 /** Existing owning repositories/exchange; tests inject the same public memory adapters. */
 export interface OwnerServices {
+    databaseBackup?: DatabaseBackup;
     readonly contributions?: readonly StudioContribution[];
     /** Trusted composition identity, never populated from HTTP bodies or agent credentials. */
     readonly approver?: ApproverRef;
@@ -394,6 +397,16 @@ async function usageSharing(required: OwnerInput): Promise<HttpResponse> {
     return respond({ outcome: parsed.ok ? { ok: true, value: await usage.setSettings(parsed.value) } : parsed, schema });
 }
 
+async function databaseBackupSettings(required: OwnerInput): Promise<HttpResponse> {
+    const { request, services: { databaseBackup } } = required;
+    const schema = databaseBackupViewSchema;
+    if (!databaseBackup) return respond({ outcome: localFailure<never>({ message: 'Database backups unavailable' }), schema });
+    if (request.method === 'GET') return respond({ outcome: await databaseBackup.read(), schema });
+    const body = await requestBody(required);
+    const parsed = body.ok ? parseBoundary({ schema: databaseBackupSettingsSchema, input: body.value }) : body;
+    return respond({ outcome: parsed.ok ? await databaseBackup.set(parsed.value) : parsed, schema });
+}
+
 function ownerMediaRequest(required: OwnerInput): Promise<HttpResponse> | HttpResponse {
     const media = required.services.mediaLibrary;
     if (!media) return mediaUnavailable();
@@ -406,6 +419,8 @@ function prefixRoute(required: OwnerInput): Promise<HttpResponse> | HttpResponse
         ? required.services.ui.sessions.handle(required) : { status: 503, body: localFailure({ message: 'Frontend transport unavailable' }) };
     if (required.request.path === '/api/tools' || required.request.path.startsWith('/api/tools/')) return ownerToolRequest(required);
     if (required.request.path.startsWith('/api/addons/v1/')) return addonOwnerRequest(required);
+    if (required.request.path === databaseBackupPath && ['GET', 'POST'].includes(required.request.method))
+        return databaseBackupSettings(required);
     if (required.request.path.startsWith('/api/observability/')) return handleObservabilityRequest(required);
     return undefined;
 }
