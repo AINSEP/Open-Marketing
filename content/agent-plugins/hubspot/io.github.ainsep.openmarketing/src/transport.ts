@@ -82,6 +82,10 @@ async function send(required: { dependencies: HubspotDependencies; prepared: Pre
     const response = await dependencies.fetch(required.url, { method: request.method, redirect: "error", signal,
       headers: { Authorization: buildAuthorizationHeader({ connection: { token: required.accessToken }, schemes: [] }), "Content-Type": "application/json" },
       ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }) });
+    if (response.status === 207 && prepared.input.command.kind === "contacts_bulk_upsert") {
+      await response.body?.cancel();
+      return { ok: false, error: { code: "unavailable", message: "HubSpot only completed part of the batch. Check the records before retrying.", retryable: false } };
+    }
     if (!response.ok) { await response.body?.cancel(); return failure({ code: statusCode({ status: response.status }) }); }
     const body = await readBody({ response });
     signal.throwIfAborted();
