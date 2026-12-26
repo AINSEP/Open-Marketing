@@ -12,7 +12,7 @@ export function DiagnosticRetentionSettings(props: { api: RetentionApi; runtime:
     <h2 id="local-cleanup-title">{t('Local cleanup')}</h2>
     <p>{t('Clears old logs, traces, temporary files, caches and crash dumps.')}</p>
     {view && <RetentionForm key={JSON.stringify([view.enabled, view.days, view.failureNotices, view.recordsEnabled, view.recordsDays, view.recordTableLimitMb, view.recordTotalLimitMb])} view={view} busy={busy} save={save} />}
-    {view?.recordsApproval === 'pending' && <p role="status">{t('Approve the first cleanup in Activity.')} <a href="/activity">{t('Activity')}</a></p>}
+    {view?.recordsApproval === 'pending' && <p role="status">{t('Approve the first cleanup in Activity.')} <a href="#activity?tab=alerts">{t('Activity')}</a></p>}
     {view?.recordsApproval === 'declined' && <p role="status">{t('Cleanup approval was declined. Turn internal cleanup off and back on to request approval again.')}</p>}
     {view?.traceRestartRequired && <p role="status">{t('Restart the app to apply the new trace policy.')}</p>}
     {loadFailed && <p role="alert">{t('Cleanup settings could not be loaded.')}</p>}

@@ -6,9 +6,12 @@ import { recordCandidatesSql, recordTargetsSql } from './record-retention-sql.js
 const candidateSchema = z.object({
     kind: retentionTableSchema,
     key: z.string(), cursor: z.number(),
+    /** Stored content size. A lower bound on what deleting the row can free. */
+    bytes: z.number(),
 });
 type Candidate = z.infer<typeof candidateSchema>;
-const batchSize = 32;
+// Finding candidates reads every internal table, so take enough per transaction to finish a large first sweep.
+const batchSize = 200;
 
 type Selection = { session: SqlSession; scope: Scope; before: number; now: number };
 

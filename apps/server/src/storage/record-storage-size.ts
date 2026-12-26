@@ -42,10 +42,14 @@ export async function measureRecordStorage({ session }: { session: SqlSession })
 
 export function storagePressure({ size, limits }: { size: Size; limits: RecordLimits }) {
     const tables: RetentionTable[] = [];
+    let excessBytes = Math.max(0, (size.recordsBytes ?? 0) - limits.totalBytes);
+    const total = excessBytes > 0;
     for (const row of size.tables ?? []) {
         if (row.bytes <= limits.tableBytes) continue;
         const name = retentionTableSchema.safeParse(row.name);
-        if (name.success) tables.push(name.data);
+        if (!name.success) continue;
+        tables.push(name.data);
+        excessBytes = Math.max(excessBytes, row.bytes - limits.tableBytes);
     }
-    return { tables, total: size.recordsBytes !== null && size.recordsBytes > limits.totalBytes };
+    return { tables, total, excessBytes };
 }

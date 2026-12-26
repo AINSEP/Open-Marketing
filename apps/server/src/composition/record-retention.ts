@@ -20,8 +20,22 @@ async function candidatesForPass({ now, days, limits, session, scope, preview }:
     if (age.length) return age;
     const pressure = storagePressure({ size: await measureRecordStorage({ session }), limits });
     if (!pressure.total && !pressure.tables.length) return [];
-    // Recheck the page budget after the oldest eligible record, before taking the next one.
-    return recordCandidates({ session, scope, now, before: now + 1, tables: pressure.total ? undefined : pressure.tables, limit: 1 });
+    const oldest = await recordCandidates({ session, scope, now, before: now + 1,
+        tables: pressure.total ? undefined : pressure.tables, limit: preview ? 1 : undefined });
+    return leadingRows({ candidates: oldest, bytes: pressure.excessBytes });
+}
+
+/** Only as many of the oldest rows as cover the excess; the budget is measured again before the next batch.
+ * Measuring after every row instead would keep a large first sweep running for hours. */
+function leadingRows<T extends { bytes: number }>({ candidates, bytes }: { candidates: readonly T[]; bytes: number }) {
+    const rows: T[] = [];
+    let remaining = bytes;
+    for (const candidate of candidates) {
+        rows.push(candidate);
+        remaining -= candidate.bytes;
+        if (remaining <= 0) break;
+    }
+    return rows;
 }
 
 export function bindRecordRetention(required: RecordRetentionInput) {

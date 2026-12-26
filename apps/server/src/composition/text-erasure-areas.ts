@@ -174,4 +174,5 @@ export const textAreas: readonly TextArea[] = [
     runLogs({ runs: 'om_chat_turns', table: 'om_chat_turn_events' }),
     tableArea({ table: 'om_chat_turns', where: owned, columns: { runtime_id: plain, model: plain } }),
     tableArea({ table: 'om_retired_tool_operation', where: owned, columns: { payload: json } }),
+    tableArea({ table: 'om_retired_run', where: owned, columns: { attachments: json } }),
 ];
