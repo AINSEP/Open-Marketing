@@ -38,7 +38,7 @@ const groupedLaunchSchema = z.object({ tool: z.literal('om_campaign_deploy_pause
     gender: z.enum(['female', 'male']).optional(), interests: z.array(z.string().min(1).max(200)).min(1).max(10).optional(),
     specialCategory: z.enum(['housing', 'employment', 'financial_services', 'politics']).optional(),
     geography: z.string().min(1).max(1400) }).nullable()).max(4).default([]) });
-export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly connection: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly gender?: string; readonly interests?: string; readonly specialCategory?: string; readonly geography?: string; readonly nativeLeadForm?: string; readonly validation?: string }
+export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly connection: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly gender?: string; readonly interests?: string; readonly specialCategory?: string; readonly geography?: string; readonly nativeLeadForm?: string; readonly formPage?: string; readonly validation?: string }
 
 function scheduleDates({ window, timezone, locale }: { window: { start: number; end: number }; timezone: string; locale: string }) {
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: timezone });
@@ -47,6 +47,13 @@ function scheduleDates({ window, timezone, locale }: { window: { start: number; 
 
 const specialCategoryText = { housing: 'Special ad category: housing', employment: 'Special ad category: jobs',
   financial_services: 'Special ad category: financial products and services', politics: 'Special ad category: elections and social issues' } as const;
+
+function requestedGeography({ countries, localTargeting }: z.infer<typeof neutralCampaignLaunchSchema>['audience']) {
+  if (!localTargeting) return countries.join(', ');
+  if (localTargeting.kind === 'postal') return countries.join(', ') + ' · ' + localTargeting.codes.join(', ');
+  const { latitude, longitude, radiusKm } = localTargeting;
+  return countries.join(', ') + ' · ' + latitude + ', ' + longitude + ' · ' + radiusKm + ' km';
+}
 
 function audienceLabels({ review, t }: { review: { gender?: 'female' | 'male'; interests?: string[]; specialCategory?: keyof typeof specialCategoryText } | null | undefined; t: ReturnType<typeof useApprovalText> }) {
   return {
@@ -100,8 +107,9 @@ export function useLaunchSummary(required: { card: unknown; compact?: boolean })
         state: t(review?.state === 'draft' ? 'Draft · non-serving' : review?.state === 'paused' ? 'Paused · non-serving' : 'Paused or draft · non-serving'),
         ages: audience.ages ? t('Ages {ages}', { ages: numbers.format(audience.ages.min) + '–' + numbers.format(audience.ages.max) }) : undefined,
         ...audienceLabels({ review: audience, t }),
-        geography: review?.geography ? t('Geography: {geography}', { geography: review.geography }) : undefined,
+        geography: t('Geography: {geography}', { geography: review?.geography ?? requestedGeography(campaign.audience) }),
         nativeLeadForm: target.nativeLeadForm && t('Lead form: {form} ({id})', { form: target.nativeLeadForm.formName, id: target.nativeLeadForm.formId }),
+        formPage: target.nativeLeadForm && t('Form page ID: {id}', { id: target.nativeLeadForm.pageId }),
         validation: validationLabel({ evidence: validation[index], compact: required.compact, t }) };
     }),
   };

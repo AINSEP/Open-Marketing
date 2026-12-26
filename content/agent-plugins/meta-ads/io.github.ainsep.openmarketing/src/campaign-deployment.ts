@@ -223,12 +223,12 @@ function matchesForm({ story, leadForm }: { story: z.infer<typeof creativeStory>
 async function verifyDestination(required: { input: Checked; ad: Ad }, optional?: CallOptions): Promise<Outcome<void>> {
   const { input, ad } = required;
   if (!("creativeId" in ad)) return { ok: true, value: undefined };
-  const response = await graph({ input, method: "GET", path: ad.creativeId, parameters: { fields: "account_id,object_story_spec,asset_feed_spec" } }, optional);
+  const response = await graph({ input, method: "GET", path: ad.creativeId, parameters: { fields: "id,account_id,object_story_spec,asset_feed_spec" } }, optional);
   if (!response.ok) return response;
-  const creative = z.object({ account_id: vendorIdSchema, asset_feed_spec: z.undefined().optional(),
+  const creative = z.object({ id: vendorIdSchema, account_id: vendorIdSchema, asset_feed_spec: z.undefined().optional(),
     object_story_spec: creativeStory,
   }).safeParse(response.value);
-  if (!creative.success || creative.data.account_id !== input.accountId || creative.data.object_story_spec.link_data.link !== ad.destinationUrl)
+  if (!creative.success || creative.data.id !== ad.creativeId || creative.data.account_id !== input.accountId || creative.data.object_story_spec.link_data.link !== ad.destinationUrl)
     return failure({ code: "conflict", message: "Meta creative cannot verify the requested destination" });
   if (!matchesForm({ story: creative.data.object_story_spec, leadForm: input.plan.nativeLeadForm }))
     return failure({ code: "conflict", message: "The creative does not use the reviewed lead form destination." });
