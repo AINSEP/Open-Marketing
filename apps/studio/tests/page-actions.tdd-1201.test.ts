@@ -111,7 +111,7 @@ it('saves only the three Watch preferences through page.fill in a live bound doc
 it('admits only exact bound chat controls and keeps the operator draft private', async () => {
   const f = page();
   f.root.insertAdjacentHTML('beforeend', '<aside id="om-chat"><section class="jini-chat-pane">'
-    + '<div style="display:contents"><div style="display:contents"><div class="jini-chat-pane__header">'
+    + '<div class="jini-chat-pane__header" data-jini-chat-header style="display:contents"><div style="display:contents"><div class="jini-chat-pane__header">'
     + '<button class="jini-conv-trigger" aria-expanded="false">Chat history</button></div></div></div>'
     + '<div class="jini-chat-pane__body"><div class="jini-chat-pane__controls">'
     + '<textarea data-agent-element="chat-composer-draft">Operator draft</textarea>'

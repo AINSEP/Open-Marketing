@@ -3,9 +3,9 @@ import type { PageDriver } from '@jini-ai/agentic';
 import { chatWatchPreferenceHandle, mayHoldToken } from '@open-marketing/contracts';
 import { frontmostModal, renderedOnPage } from '../../../shared/ui/page-visibility.js';
 
-// Jini keeps one header across chats and moves it into each pane inside two unnamed, layout-less wrappers.
-// Every wrapper in the transcript body has a class, so nothing there can pose as the header.
-const header = '.jini-chat-pane > div:not([class]) > div:not([class]) > .jini-chat-pane__header';
+// Jini keeps one header across chats and moves it into each pane's header slot, inside one unnamed wrapper.
+// Only the slot is a direct child of the pane with Jini's header marker, so the transcript cannot pose as the header.
+const header = '.jini-chat-pane > [data-jini-chat-header] > div:not([class]) > .jini-chat-pane__header';
 const composer = '.jini-chat-pane__body > .jini-chat-pane__controls';
 const editable = 'input:not([type]), input[type="search"], input[type="text"], textarea';
 const aliases = new Map([
