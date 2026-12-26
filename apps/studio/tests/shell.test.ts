@@ -265,7 +265,8 @@ it("refreshes the open add-on view on reattachment and preserves the search and 
     await user.type(screen.getByRole("searchbox", { name: "Search add-ons" }), "Sample key");
     offline = true; view.rerender(createElement(Shell, { ...props, online: false }));
     expect(screen.getByText("Reconnecting to server")).toBeDefined();
-    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    // Coming back to the window reads the list again.
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     await screen.findByText("Fixture server offline");
     offline = false; view.rerender(createElement(Shell, { ...props, online: true, reconnectVersion: 1 }));
     await waitFor(() => expect(screen.queryByText("Fixture server offline")).toBeNull());
