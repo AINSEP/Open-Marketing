@@ -6,9 +6,9 @@ import { ingestWebhook, verifyWebhookChallenge, whatsappWebhookEventSchema } fro
 import { resourceBinding as binding } from "./fixtures.js";
 const card = { accessToken: "fixture-token", wabaId: binding.wabaId, phoneNumberId: binding.phoneNumberId, appSecret: "fixture-app-secret" };
 /** Server-shaped configuration and fresh credentials; settings cannot select a foreign asset. */
-function dependencies(required: { card?: Record<string, unknown>; workspaceId?: string } = {}): PluginCapabilityDependencies {
+function dependencies(required: { card?: Record<string, unknown>; workspaceId?: string; settings?: Record<string, unknown> } = {}): PluginCapabilityDependencies {
   return { configuration: pluginConfigurationSchema.parse({ scope: { ...binding.scope, workspaceId: required.workspaceId ?? binding.scope.workspaceId },
-    connectionId: "connection", accountId: binding.wabaId, pluginDigest: "a".repeat(64), settings: {} }),
+    connectionId: "connection", accountId: binding.wabaId, pluginDigest: "a".repeat(64), settings: required.settings ?? {} }),
     credentials: { access: vi.fn(async () => ({ ok: true as const, value: { accessToken: JSON.stringify(required.card ?? card) } })) },
     fetch: vi.fn(async () => { throw new Error("No egress"); }), clock: { now: () => 1000 }, observer: { observe() {} }, wait: async () => ({ ok: true, value: undefined }) };
 }
@@ -66,6 +66,18 @@ it.each(["START", "HELP", "don't stop", "unstoppable", "stop promotions please",
   expect(await ingestWebhook(webhook({ entries: [{ id: binding.wabaId, changes: [{ field: "messages", value: value({ body }) }] }] })))
     .toEqual({ ok: true, value: { events: [reply] } });
   expect(whatsappWebhookEventSchema.parse(reply)).toEqual(reply);
+});
+it("adds configured whole-message opt-outs while preserving built-in words", async () => {
+  const v = value({ count: 3 });
+  const texts = [" Pause offers! ", "STOP", "Can you pause offers tomorrow?"];
+  const messages = v.messages.map((message, index) => ({ ...message, text: { body: texts[index] } }));
+  const event = webhook({ entries: [{ id: binding.wabaId, changes: [{ field: "messages", value: { ...v, messages } }] }] });
+  const result = await ingestWebhook({ ...event, dependencies: dependencies({ settings: { optOutWords: ["pause-offers"] } }) });
+  expect(result).toMatchObject({ ok: true, value: { events: [
+    { kind: "stop", eventId: "wamid.incoming-0:stop" },
+    { kind: "stop", eventId: "wamid.incoming-1:stop" },
+    { kind: "reply", text: texts[2] },
+  ] } });
 });
 it("skips non-text replies even when a text field is present", async () => {
   const v = value({ body: "Ordinary reply" });

@@ -9,6 +9,10 @@ import { vendorIdSchema } from "./commands.js";
 /** Trusted installation binding; tokens/verify-token are not webhook signing secrets. */
 export const whatsappWebhookConfigurationSchema = z.strictObject({ scope: scopeSchema, wabaId: vendorIdSchema, phoneNumberId: vendorIdSchema });
 export type WhatsAppWebhookConfiguration = z.infer<typeof whatsappWebhookConfigurationSchema>;
+const optOutWordsSchema = z.array(z.string().min(1).max(128)).max(100);
+const builtInOptOutWords = new Set([
+  "STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "REVOKE", "OPTOUT", "STOPPROMOTIONS", "DETENERPROMOCIONES",
+]);
 const phone = z.string().regex(/^[1-9][0-9]{7,14}$/);
 const identifier = z.string().min(1).max(512);
 const timestamp = z.string().regex(/^[0-9]{1,12}$/).refine(value => Number(value) <= 253402300799);
@@ -48,7 +52,8 @@ export async function ingestWebhook(required: { dependencies: PluginCapabilityDe
     const { appSecret } = binding.value.card;
     if (!appSecret || !authentic({ rawBody: required.rawBody, signature: required.headers["x-hub-signature-256"], secret: appSecret })) return failure({ code: "unauthenticated" });
     const payload = payloadSchema.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(required.rawBody)));
-    const events = project({ configuration: binding.value.configuration, payload });
+    const events = project({ configuration: binding.value.configuration, payload,
+      optOutWords: configuredOptOutWords({ configuration: required.dependencies.configuration }) });
     if (!events) return failure({ code: "forbidden" });
     return { ok: true, value: { events: events.map(event => ({ ...event, channel: "whatsapp" as const })) } };
   } catch { return failure({ code: "invalid_input" }); }
@@ -97,7 +102,7 @@ function authentic(required: { rawBody: Uint8Array; signature: string | undefine
   return timingSafeEqual(actual, expected);
 }
 /** Validate all assets and total count before returning events; a late foreign/invalid item rejects all. */
-function project(required: { configuration: WhatsAppWebhookConfiguration; payload: z.infer<typeof payloadSchema> }): readonly WhatsAppWebhookEvent[] | null {
+function project(required: { configuration: WhatsAppWebhookConfiguration; payload: z.infer<typeof payloadSchema>; optOutWords: ReadonlySet<string> }): readonly WhatsAppWebhookEvent[] | null {
   const { configuration: c, payload } = required;
   if (payload.entry.some(e => e.id !== c.wabaId)) return null;
   const changes = payload.entry.flatMap(e => e.changes);
@@ -107,17 +112,17 @@ function project(required: { configuration: WhatsAppWebhookConfiguration; payloa
   const total = values.reduce((sum, v) => sum + (v.messages?.length ?? 0) + (v.statuses?.length ?? 0), 0)
     + preferences.reduce((sum, v) => sum + v.user_preferences.length, 0);
   if (total > 100) return null;
-  return [...values.flatMap(value => eventsFor({ value })), ...preferences.flatMap(value => preferenceEvents({ configuration: c, value }))];
+  return [...values.flatMap(value => eventsFor({ value, optOutWords: required.optOutWords })), ...preferences.flatMap(value => preferenceEvents({ configuration: c, value }))];
 }
 /** Skip future status variants; validate known receipts before projecting the signed batch. */
-function eventsFor(required: { value: z.infer<typeof valueSchema> }): WhatsAppWebhookEvent[] {
+function eventsFor(required: { value: z.infer<typeof valueSchema>; optOutWords: ReadonlySet<string> }): WhatsAppWebhookEvent[] {
   const value = required.value;
   const receipts: WhatsAppWebhookEvent[] = (value.statuses ?? []).filter(s => status.safeParse(s.status).success).map(s => deliveryStatusSchema.parse(s)).map(s => ({ kind: "delivery", eventId: s.id + ":" + s.status,
     providerMessageId: s.id, recipient: "+" + s.recipient_id, occurredAt: new Date(Number(s.timestamp) * 1000).toISOString(), status: s.status }));
-  return [...receipts, ...(value.messages ?? []).flatMap(message => incomingEvents({ message }))];
+  return [...receipts, ...(value.messages ?? []).flatMap(message => incomingEvents({ message, optOutWords: required.optOutWords }))];
 }
 type IncomingMessage = NonNullable<z.infer<typeof valueSchema>["messages"]>[number];
-function incomingEvents(required: { message: IncomingMessage }): WhatsAppWebhookEvent[] {
+function incomingEvents(required: { message: IncomingMessage; optOutWords: ReadonlySet<string> }): WhatsAppWebhookEvent[] {
   const m = required.message;
   const occurredAt = new Date(Number(m.timestamp) * 1000).toISOString();
   if (isOptOut(required)) return [{ kind: "stop", eventId: m.id + ":stop", waId: m.from, providerMessageId: m.id, recipient: "+" + m.from, occurredAt }];
@@ -135,12 +140,22 @@ function preferenceEvents(required: { configuration: WhatsAppWebhookConfiguratio
       eventId: createHash("sha256").update(JSON.stringify([c.scope.ownerId, c.scope.workspaceId, c.wabaId, c.phoneNumberId, p.wa_id !== undefined ? "wa_id" : "user_id", p.wa_id ?? p.user_id, p.category, p.value, p.timestamp])).digest("hex"),
       occurredAt: new Date(p.timestamp * 1000).toISOString() }));
 }
-/** OM's bounded whole-value opt-out vocabulary; button text and payload are independent signals.
- * Punctuation/case/spacing variants match, while START, HELP and sentences never opt in. */
-function isOptOut(required: { message: IncomingMessage }): boolean {
+function normalizeOptOutWord(required: { value?: string | undefined }): string {
+  return required.value?.toUpperCase().replace(/[\p{P}\s]/gu, "") ?? "";
+}
+
+/** Invalid settings leave the built-in withdrawals available. Normalize once per batch. */
+function configuredOptOutWords(required: { configuration: PluginCapabilityDependencies["configuration"] }): ReadonlySet<string> {
+  const parsed = optOutWordsSchema.safeParse(required.configuration.settings.optOutWords);
+  const words = (parsed.data ?? []).map(value => normalizeOptOutWord({ value })).filter(Boolean);
+  return new Set([...builtInOptOutWords, ...words]);
+}
+
+/** Match whole normalized values; button text and payload are independent signals. */
+function isOptOut(required: { message: IncomingMessage; optOutWords: ReadonlySet<string> }): boolean {
   const m = required.message;
   const values = m.type === "button" ? [m.button?.text, m.button?.payload] : [m.type === "text" ? m.text?.body : undefined];
-  return values.some(value => /^(STOP|STOPALL|UNSUBSCRIBE|CANCEL|END|QUIT|REVOKE|OPTOUT|STOPPROMOTIONS|DETENERPROMOCIONES)$/.test(value?.toUpperCase().replace(/[\p{P}\s]/gu, "") ?? ""));
+  return values.some(value => required.optOutWords.has(normalizeOptOutWord({ value })));
 }
 function failure(required: { code: "invalid_input" | "forbidden" | "unauthenticated" | "cancelled" | "limit_exceeded" }): Outcome<never> {
   return { ok: false, error: { code: required.code, message: "WhatsApp webhook " + required.code, retryable: false } };
