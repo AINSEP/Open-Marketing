@@ -255,7 +255,17 @@ it('pages a 300 KiB tool schema through describe_tool so no schema is cut and no
         async dispatch() { return { ok: true, value: { status: 'completed', output: {} } }; },
     });
     const host = { callContext, operationId: context.operationId };
+    const discover = async () => {
+        const reply = await binding.call({ ...host, name: META_TOOLS.search,
+            input: { query: 'Read the next page of a saved tool result.', limit: 3 } });
+        expect(reply.isError).not.toBe(true);
+        const block = reply.content[0];
+        if (block.type !== 'text') throw new Error('Expected search results');
+        return (JSON.parse(block.text) as { id: string }[]).map(hit => hit.id);
+    };
+    expect(await discover()).not.toContain('read_result_page');
     const first = await binding.call({ ...host, name: META_TOOLS.describe, input: { id: definition.name } });
+    expect(await discover()).toContain('read_result_page');
     let page = JSON.parse(first.content[0].type === 'text' ? first.content[0].text : '') as { resultId: string; nextOffset: number | null; text: string };
     let text = page.text;
     while (page.nextOffset !== null) {

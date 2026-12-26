@@ -30,3 +30,21 @@ it('drops the host path inside a split fenced block while keeping generic exampl
  const result = chunks.map(text => filter.push({ text })).join('') + filter.flush();
  expect(result).toBe('```text\nReport: ""\nExample: ~/report.pdf\n```\nDone');
 });
+
+it('filters the configured home after assignments at every stream boundary', () => {
+ const localHome = ['', 'fixture', 'sample user'].join('/');
+ const text = '~~~text\nroot=' + localHome + '\noutput=' + localHome + '/report\nexample=' + localHome + '-example/report\n~~~';
+ for (let index = 0; index <= text.length; index++) {
+  const filter = createReplyFilter({ tools: [], localHome });
+  const result = filter.push({ text: text.slice(0, index) }) + filter.push({ text: text.slice(index) }) + filter.flush();
+  expect(result).toBe('~~~text\nroot=\noutput=\nexample=' + localHome + '-example/report\n~~~');
+ }
+});
+
+it('filters a file URL using slash separators for a drive-based home', () => {
+ const localHome = ['Z:', 'fixture', 'sample'].join('\\');
+ const filter = createReplyFilter({ tools: [], localHome });
+ const url = 'file:///' + localHome.replaceAll('\\', '/') + '/report';
+ const result = [...('~~~text\n' + url + '\n~~~')].map(text => filter.push({ text })).join('') + filter.flush();
+ expect(result).toBe('~~~text\n\n~~~');
+});
