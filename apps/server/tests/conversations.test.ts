@@ -1406,3 +1406,23 @@ it('moves a deleted chat and its messages to scoped Trash', async () => {
   expect(value({ result: await f.conversations.read({ context, conversationId, query: { limit: 25 } }) }).messages).toMatchObject([{ text: 'Kept in trash' }]);
  } finally { f.close(); }
 });
+
+it.each(['ended', 'cancelled'] as const)('saves all reply pieces when the run is %s and resumes at the stored cursor', async kind => {
+ const f = await fixture();
+ try {
+  const { runId, conversationId } = await accepted({ f });
+  const write = ({ sequence, kind, text }: { sequence: number; kind: RunEvent['kind']; text?: string }) =>
+   f.runs.record({ context, event: event({ runId, sequence, kind, text }) });
+  value({ result: await write({ sequence: 1, kind: 'started' }) });
+  value({ result: await write({ sequence: 2, kind: 'delta', text: 'A split wor' }) });
+  const before = value({ result: await f.runs.events({ context, runId, after: 0 }) });
+  value({ result: await write({ sequence: 3, kind: 'delta', text: 'd is intact.' }) });
+  value({ result: await write({ sequence: 4, kind }) });
+  const after = value({ result: await f.runs.events({ context, runId, after: before.events.at(-1)!.sequence }) });
+  expect(after.events.map(item => item.kind)).toEqual(['delta', kind]);
+  expect([...before.events, ...after.events].filter(item => item.kind === 'delta').map(item => item.payload))
+   .toEqual([{ text: 'A split wor' }, { text: 'd is intact.' }]);
+  const saved = value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 10 } }) });
+  expect(saved.messages.at(-1)?.text).toBe('A split word is intact.');
+ } finally { f.close(); }
+});
