@@ -301,7 +301,11 @@ async function start(): Promise<void> {
  const composed = composeDesktop({
   env,
   partition: studioPartition,
-  showError,
+  showError: error => {
+   // Closing Studio after a server crash must leave the failure window available.
+   studioStarted = false;
+   showError(error);
+  },
   onStartupCleanupFailure: error => log.error({ message: `startup cleanup failed [${error.code}]: ${error.message}` }),
   server: {
    platform: process.platform,

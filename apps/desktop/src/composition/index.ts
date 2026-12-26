@@ -8,7 +8,7 @@ import { createBrowserHost, type BrowserHostEffects } from "../browser-host.js";
 import { requestSignInLink } from "../sign-in-link.js";
 
 const success: Outcome<void> = { ok: true, value: undefined };
-const cancelled: Outcome<void> = { ok: false, error: { code: "cancelled", message: "Desktop startup was stopped", retryable: false } };
+const cancelled: Outcome<never> = { ok: false, error: { code: "cancelled", message: "Desktop startup was stopped", retryable: false } };
 const remoteUrl = z.url().max(2048).refine(value => {
  if (!URL.canParse(value)) return false;
  const url = new URL(value);
@@ -78,6 +78,7 @@ export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?:
  async function startLocal(input: { children: ChildSupervisorPort }): Promise<Outcome<string>> {
   const ready = await input.children.start({ child: "server" });
   if (!ready.ok) return ready;
+  if (stopped) return cancelled;
   // The in-app browser is driven only by the owned local server, over its IPC channel.
   channel = ready.value.channel;
   if (ready.value.channel && required.attachBrowser) browser = required.attachBrowser({ channel: ready.value.channel });

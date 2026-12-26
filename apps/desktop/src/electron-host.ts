@@ -21,6 +21,7 @@ export interface ElectronEffects {
 }
 
 const success: Outcome<void> = { ok: true, value: undefined };
+const windowClosed: Outcome<never> = { ok: false, error: { code: "cancelled", message: "Desktop window is closed", retryable: false } };
 const studioUrlSchema = z.url().max(2048).refine(value => {
  if (!URL.canParse(value)) return false;
  const url = new URL(value);
@@ -181,16 +182,19 @@ export function createElectronHost(required: ElectronEffects & { partition: stri
 
  return {
   open(input) {
-   if (closed) return Promise.resolve({ ok: false, error: { code: "cancelled", message: "Desktop window is closed", retryable: false } });
+   if (closed) return Promise.resolve(windowClosed);
    lastInput = input;
    opening ??= openNow(input);
    return opening;
   },
   /** A macOS dock click after the window was closed: build a fresh window against the same Studio URL. */
   async reopen() {
-   if (closed || !lastInput) return { ok: false, error: { code: "cancelled", message: "Desktop window is closed", retryable: false } };
+   if (closed || !lastInput) return windowClosed;
+   const previous = opening;
+   await previous;
+   if (closed) return windowClosed;
+   if (opening && opening !== previous) return opening;
    if (window && !window.isDestroyed()) { window.show(); window.focus(); return success; }
-   await opening;
    opening = openNow(lastInput);
    return opening;
   },
