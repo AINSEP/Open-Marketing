@@ -1336,6 +1336,29 @@ it('remembers a workspace fact in OM and reads it back', async () => {
     } finally { await f.close(); }
 });
 
+it('continues listing workspace facts beyond the first 100 topics', async () => {
+    const f = await fixture();
+    try {
+        const savedIds: string[] = [];
+        for (let index = 0; index < 101; index++) {
+            const saved = await f.call({ name: 'om_memory_save', input: { name: 'Fixture topic ' + index, fact: 'Fixture fact' } });
+            if (saved.status !== 'completed') throw new Error('Fixture fact was not saved');
+            savedIds.push(z.object({ id: z.string() }).parse(saved.output).id);
+        }
+        const page = z.object({ items: z.array(z.object({ id: z.string() })), cursor: z.string().nullable().optional() });
+        const first = await f.call({ name: 'om_memory_list', input: {} });
+        if (first.status !== 'completed') throw new Error('First page did not complete');
+        const { items, cursor } = page.parse(first.output);
+        expect(items).toHaveLength(100);
+        expect(cursor).toEqual(expect.any(String));
+        const next = await f.call({ name: 'om_memory_list', input: { cursor } });
+        if (next.status !== 'completed') throw new Error('Second page did not complete');
+        const last = page.parse(next.output);
+        expect(last.cursor).toBeNull();
+        expect([...items, ...last.items].map(item => item.id).sort()).toEqual(savedIds.sort());
+    } finally { await f.close(); }
+});
+
 it('lists the scoped organic schedule without posting', async () => {
     const f = await fixture();
     try {
