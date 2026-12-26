@@ -44,7 +44,7 @@ export function editFields({ row }: { row: StudioRow }): EditFields {
     end: schedule ? dateValue({ epoch: schedule.window.end, timezone }) : '' };
 }
 
-/** Calendar dates are midnight in the selected IANA zone. Unchanged dates retain their exact stored epoch. */
+/** Calendar dates are midnight in the selected IANA zone. */
 function midnight({ day, timezone }: { day: string; timezone: string }) {
   const target = Date.parse(day + 'T00:00:00Z');
   let epoch = target;
@@ -58,11 +58,12 @@ function midnight({ day, timezone }: { day: string; timezone: string }) {
 }
 
 function schedulePatch({ row, original, fields }: { row: StudioRow; original: EditFields; fields: EditFields }) {
-  if (!row.schedule || (fields.start === original.start && fields.end === original.end && fields.timezone === original.timezone)) return;
+  const sameZone = fields.timezone === original.timezone;
+  if (!row.schedule || (fields.start === original.start && fields.end === original.end && sameZone)) return;
   const originalWindow = row.schedule.window;
   return { timezone: fields.timezone, window: {
-    start: fields.start === original.start ? originalWindow.start : midnight({ day: fields.start, timezone: fields.timezone }),
-    end: fields.end === original.end ? originalWindow.end : midnight({ day: fields.end, timezone: fields.timezone }),
+    start: sameZone && fields.start === original.start ? originalWindow.start : midnight({ day: fields.start, timezone: fields.timezone }),
+    end: sameZone && fields.end === original.end ? originalWindow.end : midnight({ day: fields.end, timezone: fields.timezone }),
   } };
 }
 
