@@ -169,7 +169,16 @@ it("populates a separate exclusion audience in the bound account before ad creat
   ]);
   expect(JSON.parse(writes[1].body.payload)).toEqual({ schema: "EMAIL_SHA256", data: [emailSha256] });
   expect(JSON.parse(writes[3].body.targeting).excluded_custom_audiences).toEqual([{ id: "201" }, { id: "901" }]);
+  expect(f.calls.map(call => [call.method, new URL(call.url).pathname])).toContainEqual(["GET", "/v26.0/201"]);
   expect(JSON.stringify(f.checkpoints)).not.toContain(emailSha256);
+});
+
+it("stops a saved exclusion before uploading when the new audience belongs to another account", async () => {
+  const f = fixture({ readId: "201", change: { account_id: "999" } });
+  f.input.plan = { ...plan, savedAudienceExclusion: true };
+  f.input.exclusionMembers = { send: ({ add }) => add({ emailSha256: "e".repeat(64) }) };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(f.calls.filter(call => call.method === "POST").map(call => new URL(call.url).pathname)).toEqual(["/v26.0/act_123/customaudiences"]);
 });
 
 it("recovers the uniquely marked ad set after a committed 503 without creating again", async () => {

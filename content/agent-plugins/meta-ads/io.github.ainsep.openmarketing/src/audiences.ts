@@ -10,7 +10,7 @@ import type { MetaInstagramDispatch } from "./instagram.js";
 import { boundContext } from "./evidence.js";
 
 const inputSchema = capabilityCatalog["audience.member.add.v1"].input.extend({ audienceId: vendorIdSchema, emailSha256: sha256 });
-const audienceSchema = z.object({ account_id: vendorIdSchema, subtype: z.string().min(1).max(100) });
+const audienceSchema = z.object({ account_id: vendorIdSchema, subtype: z.string().min(1).max(100), name: z.string().optional() });
 const receiptSchema = z.object({ audience_id: vendorIdSchema, num_received: z.number().int().nonnegative(), num_invalid_entries: z.number().int().nonnegative() });
 type Result = CapabilityOutput<"audience.member.add.v1">;
 type Request = { configuration: PluginConfiguration; dispatch: MetaInstagramDispatch; context: CallContext; input: CapabilityInput<"audience.member.add.v1"> };
@@ -42,14 +42,25 @@ async function addMember(required: Pick<Request, "configuration" | "dispatch"> &
     if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Meta audience upload cancelled" });
     const request = { ...required, context: context.value, input: input.value };
     const ownership = await requestAudience({ ...request, method: "GET" }, optional);
-    if (!ownership.ok) return ownership;
-    const audience = parse({ schema: audienceSchema, input: ownership.value });
-    if (!audience.ok) return audience;
-    if (audience.value.account_id !== accountId || audience.value.subtype !== "CUSTOM") return failure({ code: "forbidden", message: "Meta audience ownership or subtype mismatch" });
+    const checked = verifyCustomAudience({ ownership, accountId });
+    if (!checked.ok) return checked;
     if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Meta audience upload cancelled" });
     const receipt = await requestAudience({ ...request, method: "POST" }, optional);
     return decodeAudienceReceipt({ audienceId: input.value.audienceId, receipt });
   } catch { return failure({ code: "unavailable", message: "Meta audience boundary unavailable" }); }
+}
+
+/** Both upload paths require a custom audience on the bound account. A newly created
+ * campaign exclusion also proves it is the audience created by this operation. */
+export function verifyCustomAudience({ ownership, accountId, name }: { ownership: Outcome<unknown>; accountId: string; name?: string }): Outcome<void> {
+  if (!ownership.ok) return ownership;
+  const audience = parse({ schema: audienceSchema, input: ownership.value });
+  if (!audience.ok) return audience;
+  if (audience.value.account_id !== accountId || audience.value.subtype !== "CUSTOM")
+    return failure({ code: "forbidden", message: "Meta audience ownership or subtype mismatch" });
+  if (name !== undefined && name !== audience.value.name)
+    return failure({ code: "forbidden", message: "The exclusion audience does not match the created audience" });
+  return { ok: true, value: undefined };
 }
 
 /** Shared one-contact payload. A retry must never invent a fresh upload session. */

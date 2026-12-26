@@ -131,7 +131,7 @@ async function createDeployment(required: Deployment & { job: CampaignDeployment
   if (!destination.ok) return destination;
   if (input.plan.savedAudienceExclusion) {
     const exclusion = await populateSavedExclusion({ job, references,
-      post: (request, options) => graph({ input, method: "POST", ...request }, options) }, optional);
+      request: (request, options) => graph({ input, ...request }, options) }, optional);
     if (!exclusion.ok) return exclusion;
   }
   for (const step of creationSteps(input)) {
