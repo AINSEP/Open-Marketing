@@ -37,11 +37,17 @@ Fails when: The topic or fact is invalid.`,
         { ...serviceDefinition({ name: 'om_memory_list', policy: 'read',
             capability: `List saved business fact topics in this Open Marketing workspace.
 Use when: You need to find the ID of a remembered fact.
-Returns: Up to 100 saved topics in this workspace.
+Arguments: Pass the cursor from the previous page to continue.
+Returns: Up to 100 saved topics in this workspace and a cursor when more topics remain.
 Fails when: The workspace note store cannot be read.`,
-            schema: z.strictObject({}), async invoke({ context: { scope } }) {
+            schema: z.strictObject({ cursor: z.string().max(16).regex(/^[1-9][0-9]*$/)
+                .refine(value => Number.isSafeInteger(Number(value))).optional().describe('Continuation from the previous page.') }),
+            async invoke({ context: { scope }, value }) {
                 const entries = await notes.listActiveEntries({ dataDir: workspaceRoot({ stateRoot, scope }) });
-                return { ok: true, value: { items: entries.slice(0, 100) } };
+                const start = Number(value.cursor ?? 0);
+                const items = entries.slice(start, start + 100);
+                const next = start + items.length;
+                return { ok: true, value: { items, cursor: next < entries.length ? String(next) : null } };
             } }),
             search: { keywords: ['list remembered facts', 'browse workspace memory', 'saved business notes'],
                 queries: ['Show me everything you remember about my business.'] } },

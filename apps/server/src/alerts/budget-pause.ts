@@ -45,8 +45,9 @@ function noticeFigures({ evidence }: { evidence: PacingEvidence | null }) {
     return { budgetMicros: limitMicros, currency, ...(spend?.currency === currency ? { spendMicros: spend.micros } : {}) };
 }
 function money({ micros, currency }: { micros: string; currency: string }): string {
-    const cents = (BigInt(micros) + 5000n) / 10000n;
-    return `${cents / 100n}.${String(cents % 100n).padStart(2, '0')} ${currency}`;
+    const amount = BigInt(micros);
+    const fraction = String(amount % 1_000_000n).padStart(6, '0').replace(/0+$/, '').padEnd(2, '0');
+    return `${amount / 1_000_000n}.${fraction} ${currency}`;
 }
 function messageText({ notice, now }: { notice: Notice; now: number }): string {
     const name = notice.campaignName ?? 'campaign ' + notice.campaign.vendorCampaignId;

@@ -1336,6 +1336,29 @@ it('remembers a workspace fact in OM and reads it back', async () => {
     } finally { await f.close(); }
 });
 
+it('continues listing workspace facts beyond the first 100 topics', async () => {
+    const f = await fixture();
+    try {
+        const savedIds: string[] = [];
+        for (let index = 0; index < 101; index++) {
+            const saved = await f.call({ name: 'om_memory_save', input: { name: 'Fixture topic ' + index, fact: 'Fixture fact' } });
+            if (saved.status !== 'completed') throw new Error('Fixture fact was not saved');
+            savedIds.push(z.object({ id: z.string() }).parse(saved.output).id);
+        }
+        const page = z.object({ items: z.array(z.object({ id: z.string() })), cursor: z.string().nullable().optional() });
+        const first = await f.call({ name: 'om_memory_list', input: {} });
+        if (first.status !== 'completed') throw new Error('First page did not complete');
+        const { items, cursor } = page.parse(first.output);
+        expect(items).toHaveLength(100);
+        expect(cursor).toEqual(expect.any(String));
+        const next = await f.call({ name: 'om_memory_list', input: { cursor } });
+        if (next.status !== 'completed') throw new Error('Second page did not complete');
+        const last = page.parse(next.output);
+        expect(last.cursor).toBeNull();
+        expect([...items, ...last.items].map(item => item.id).sort()).toEqual(savedIds.sort());
+    } finally { await f.close(); }
+});
+
 it('lists the scoped organic schedule without posting', async () => {
     const f = await fixture();
     try {
@@ -1483,6 +1506,35 @@ it('reschedules and cancels organic work, and the one due post waits for its exa
         expect(await f.call({ name: 'om_posts_list', input: {} })).toMatchObject({ output: { items: expect.arrayContaining([
             expect.objectContaining({ scheduleId: 'organic-first', state: 'published' }),
         ]) } });
+    } finally { await f.close(); }
+});
+
+it('shows an organic review cancelled through the jobs tool and frees its draft to be scheduled again', async () => {
+    const tool = 'vendor_fixture_organic_publish_v1';
+    const publish = vi.fn();
+    const f = await fixture({ publisher: {
+        name: tool, description: 'Fixture organic publisher', capability: 'Organic publish', typedCapability: 'organic.publish.v1',
+        effects: ['publish'], policy: 'write', revision: 'fixture-a', ownerOnly: true, inputSchema: { type: 'object' },
+        parse: ({ input }) => ({ ok: true, value: input }), invoke: publish,
+    } });
+    try {
+        const drafts = bindPostDrafts({ unit: f.database.unit, clock: f.clock });
+        const draft = value({ result: await drafts.save({ context: f.owner, operationId: 'fixture-draft', request: { text: 'Fixture caption' } }) });
+        const publisher = { tool, connectionId: 'fixture-connection', accountId: 'fixture-account', arguments: { text: 'Fixture caption' } };
+        const input = { draftId: draft.draftId, publisher, scheduledAt: f.clock.now({}) + 60_000, timeZone: 'UTC' };
+        expect(await f.call({ name: 'om_posts_schedule', operationId: 'first-review', input })).toMatchObject({ status: 'completed' });
+        const jobs = await f.call({ name: 'om_jobs_list', input: { limit: 100 } });
+        if (jobs.status !== 'completed') throw new Error('Expected the review job');
+        const { items } = z.object({ items: z.array(z.object({ jobId: z.string(), handler: z.string() })) }).parse(jobs.output);
+        const jobId = items.find(item => item.handler === 'organic.review')!.jobId;
+        expect(await f.call({ name: 'om_jobs_cancel', input: { jobId } })).toMatchObject({ status: 'completed', output: { cancelled: true } });
+
+        expect.soft(await f.call({ name: 'om_posts_list', input: {} })).toMatchObject({ status: 'completed', output: { items: [
+            expect.objectContaining({ scheduleId: 'first-review', state: 'cancelled' }),
+        ] } });
+        expect(await f.tools.dispatch({ context: f.agent, call: { name: 'om_posts_schedule', operationId: 'second-review', input } }))
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { scheduleId: 'second-review', state: 'scheduled' } } });
+        expect(publish).not.toHaveBeenCalled();
     } finally { await f.close(); }
 });
 

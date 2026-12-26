@@ -88,16 +88,15 @@ function future(input: { deps: Dependencies; scheduledAt: number }): Outcome<voi
         : localFailure({ code: 'invalid_input', message: 'Choose a future scheduled time.' });
 }
 
-type ReviewedPost = { scheduleId: string; state: string };
+type ReviewedPost = { scheduleId: string; revision: number; state: string };
 
-/** What became of the post a draft is linked to. Stored state stays `awaiting_approval` after the card is
- * answered, so ask the owning operation, before the transaction that queues a new post. */
+/** Read the job or approval outcome for a draft's linked post before queuing a new post. */
 export async function draftLink(input: ScopeInput & { deps: Dependencies; draftId: string }): Promise<ReviewedPost | undefined> {
     const linked = await input.deps.unit.transaction({ work: async ({ session }) => {
         const draft = await readDraft({ ...input, session });
         return draft?.scheduleId ? readSchedule({ ...input, session, scheduleId: draft.scheduleId }) : null;
     } });
-    return linked ? withReviewStatus({ item: publicSchedule({ row: linked }), context: input.context, deps: input.deps }) : undefined;
+    return linked ? withReviewStatus({ row: linked, context: input.context, deps: input.deps }) : undefined;
 }
 
 /** Review states that say the earlier post is over: not sent, or sent. */
@@ -110,8 +109,10 @@ export async function draftProblem(input: Parameters<typeof readDraft>[0] & { re
     const linked = draft.scheduleId ? await readSchedule({ ...input, scheduleId: draft.scheduleId }) : null;
     if (!linked) return undefined;
     // A link made after the review was read has not been checked yet.
-    const reviewed = input.reviewed?.scheduleId === linked.scheduleId ? input.reviewed.state : undefined;
-    return queuedProblem({ state: linked.state === 'awaiting_approval' ? reviewed ?? 'status_unavailable' : linked.state });
+    const reviewed = input.reviewed?.scheduleId === linked.scheduleId && input.reviewed.revision === linked.revision ? input.reviewed.state : undefined;
+    if (linked.state === 'awaiting_approval') return queuedProblem({ state: reviewed ?? 'status_unavailable' });
+    if (linked.state === 'scheduled' && reviewed === 'cancelled') return undefined;
+    return queuedProblem({ state: linked.state });
 }
 
 function queuedProblem({ state }: { state: string }) {
@@ -179,7 +180,7 @@ export function bindOrganicSchedules(deps: Dependencies) {
     async function list(input: ScopeInput & { limit?: number; cursor?: string }) {
         const page = await deps.unit.transaction({ work: ({ session }) =>
             listSchedules({ ...input, session, limit: input.limit ?? 20, cursor: input.cursor ?? '' }) });
-        const items = await Promise.all(page.items.map(row => withReviewStatus({ item: publicSchedule({ row }), context: input.context, deps })));
+        const items = await Promise.all(page.items.map(row => withReviewStatus({ row, context: input.context, deps })));
         return { ok: true as const, value: { items, cursor: page.cursor } };
     }
     async function offerReview(input: ScopeInput & { key: ScheduleKey }) {
@@ -202,9 +203,15 @@ export function bindOrganicSchedules(deps: Dependencies) {
     };
 }
 
-/** Query the owning operation after releasing the schedule transaction. Never infer a publish from the job. */
-async function withReviewStatus(input: ScopeInput & { item: ReturnType<typeof publicSchedule>; deps: Dependencies }) {
-    const { item, context, deps } = input;
+/** Query the owning job or operation after releasing the schedule transaction. */
+async function withReviewStatus(input: ScopeInput & { row: Parameters<typeof publicSchedule>[0]['row']; deps: Dependencies }) {
+    const { row, context, deps } = input;
+    const item = publicSchedule({ row });
+    if (item.state === 'scheduled') {
+        const job = await createSqlScopedJobs({ ...deps, database: deps.unit }).get({ context, jobId: row.jobId });
+        if (!job.ok) return { ...item, state: 'status_unavailable' };
+        return job.value?.state === 'cancelled' ? { ...item, state: 'cancelled' } : item;
+    }
     if (item.state !== 'awaiting_approval') return item;
     const result = await deps.operation({ context, operationId: item.reviewOperationId });
     if (!result.ok) return { ...item, state: 'status_unavailable' };
@@ -215,9 +222,8 @@ async function withReviewStatus(input: ScopeInput & { item: ReturnType<typeof pu
         case 'interrupted': return { ...item, state: 'review_unavailable' };
         case 'unknown': return { ...item, state: 'unknown' };
         case 'completed': {
-            if (item.image) return { ...item, state: 'reviewed' };
-            const posted = capabilityCatalog[organicCapability].output.safeParse(result.value.output);
-            return { ...item, state: posted.success ? posted.data.status : 'unknown' };
+            const state = item.image ? 'reviewed' : capabilityCatalog[organicCapability].output.safeParse(result.value.output).data?.status;
+            return { ...item, state: state ?? 'unknown' };
         }
     }
 }

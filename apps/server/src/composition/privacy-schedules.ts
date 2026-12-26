@@ -26,9 +26,13 @@ export async function namesOf(required: Sources & Subject): Promise<Outcome<stri
         const answers = await required.subjects.answers({ context: required.context, subjectId });
         if (!answers.ok) return answers;
         names.push(...answers.value.flatMap(answeredNames));
-        const leads = await required.leads.list({ context: required.context, query: { subjectId, page: { limit: 100 } } });
-        if (!leads.ok) return leads;
-        names.push(...leads.value.items.flatMap(lead => lead.manual ? [lead.manual.name] : []));
+        let cursor: string | undefined;
+        do {
+            const leads = await required.leads.list({ context: required.context, query: { subjectId, page: { limit: 100, cursor } } });
+            if (!leads.ok) return leads;
+            names.push(...leads.value.items.flatMap(lead => lead.manual ? [lead.manual.name] : []));
+            cursor = leads.value.cursor ?? undefined;
+        } while (cursor);
     }
     return { ok: true, value: names };
 }

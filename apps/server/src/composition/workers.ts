@@ -28,7 +28,7 @@ import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import type { bindBudgetPause } from './budget-pause.js';
 import type { TextErasure } from './text-erasure.js';
 import { budgetPauseJob, budgetPausePayloadSchema } from '../alerts/index.js';
-import { alertEvaluationJob, alertEvaluationPayloadSchema, evaluateAlerts, alertEmailJob, alertEmailPayloadSchema, dispatchAlertEmail,
+import { ALERT_EVALUATION_INTERVAL_MS, alertEvaluationJob, alertEvaluationPayloadSchema, enqueueAlertEvaluation, evaluateAlerts, alertEmailJob, alertEmailPayloadSchema, dispatchAlertEmail,
     appendAlerts, resolveAlertSender, weeklyReportJob, weeklyReportPayloadSchema, generateWeeklyReport, type AlertEmailDependencies } from '../alerts/index.js';
 
 const idlePollMs = 5000;
@@ -249,7 +249,12 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
         ...(alerts ? [{ name: 'alerts.evaluate', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<JobResult> {
             const payload = alertEvaluationPayloadSchema.parse(input.job.payload);
             const email = await alertSender({ ...required, context: input.context });
-            const result = await evaluateAlerts({ ...required, intervalMs: alerts.intervalMs, context: input.context, ...payload, sources: alerts.sources, email });
+            const intervalMs = alerts.intervalMs ?? ALERT_EVALUATION_INTERVAL_MS;
+            const currentSlot = Math.floor(required.clock.now({}) / intervalMs);
+            const work = { ...required, context: input.context, intervalMs };
+            // Missed slots have no historical evidence. Only the current slot's job reads live data.
+            const result = payload.slot < currentSlot ? await enqueueAlertEvaluation({ ...work, slot: currentSlot })
+                : await evaluateAlerts({ ...work, ...payload, sources: alerts.sources, email });
             return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'unavailable' ? 'transient' : 'permanent', error: result.error };
         } }] : []),
         ...(halt ? [{ name: 'agent-plugin.halt-stop', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<JobResult> {

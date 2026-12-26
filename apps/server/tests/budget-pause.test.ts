@@ -65,6 +65,14 @@ it('pauses an overspending campaign, records it and sends one message with no li
     expect(fake.seen.messages[0]).not.toContain('http');
 });
 
+it('preserves three-decimal currency amounts in the budget pause message', async () => {
+    const figures: Evidence = { ...evidence({ spent: '3000', currency: 'KWD' }),
+        budget: { kind: 'daily', currency: 'KWD', dailyMicros: '1000', elapsedMonthMicros: null } };
+    const fake = ports({ readings: [reading({ evidence: figures })] });
+    expect(await run(fake.value)).toEqual({ ok: true, value: undefined });
+    expect(fake.seen.messages[0]).toContain('Spend: 0.003 KWD. Budget: 0.001 KWD.');
+});
+
 it('alerts on and pauses a campaign whose budget sits on its ad set', async () => {
     const binding = { scope: context.scope, accountId: '1234567890', connectionId: 'connection' };
     const account = { account_id: binding.accountId };
