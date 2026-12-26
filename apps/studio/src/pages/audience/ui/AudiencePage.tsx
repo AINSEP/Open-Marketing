@@ -6,7 +6,7 @@ import { useAudience, useDetailHeading } from '../model/audience.hooks.js';
 import type { AudienceProps, AudienceRowView, Segment } from '../model/audience.hooks.js';
 import { useSendTarget } from '../model/send-target.hooks.js';
 import { connectionOptions, keepSelected, AccountLink, AccountCheck, AdChoiceField } from '../../../entities/integrations/index.js';
-import { RetryButton } from '../../../shared/ui/RetryButton.js';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { selectChange } from '../../../shared/ui/select-change.js';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import './audience.css';
@@ -51,8 +51,7 @@ function Status({ audience }: { audience: Audience }) {
   const t = useT();
   return <>
     {audience.busy && <p role="status">{t('Loading audience…')}</p>}
-    {audience.error && <p role="alert">{t(audience.error)}</p>}
-    {audience.retry && <RetryButton onRetry={audience.retry} />}
+    {audience.error && (audience.retry ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t(audience.error)} onRetry={audience.retry} /> : <p role="alert">{t(audience.error)}</p>)}
     {audience.notice && <p role="status">{t('Sent to the ad platform: {accepted} accepted, {skipped} skipped.', { accepted: String(audience.notice.accepted), skipped: String(audience.notice.skipped) })}</p>}
   </>;
 }
@@ -133,7 +132,7 @@ function SegmentActions({ actions, busy, api, runtime }: AudienceProps & { actio
   return <div className="audience-segment">
     <form onSubmit={actions.onSend} aria-label={t('Send this list to an ad platform')}>
       <h3>{t('Send this list to an ad platform')}</h3>
-      {send.failed && <><p role="alert">{t('Connections could not be loaded.')}</p><RetryButton onRetry={send.retry} /></>}
+      {send.failed && <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Connections could not be loaded.')} onRetry={send.retry} />}
       {empty ? <p><InlineCopy template={t('No connections available. {link} to connect an account, then return here.')} values={{ '{link}': <AgentPluginsLink /> }} /></p> : <SendFields send={send} />}
       <button type="submit" disabled={busy || !send.target || !send.accountId || !send.audienceId}>{t('Send to audience')}</button>
     </form>

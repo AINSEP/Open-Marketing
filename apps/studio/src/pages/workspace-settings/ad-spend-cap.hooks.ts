@@ -57,6 +57,7 @@ export function useAdSpendCap(host: SettingsHost) {
   const [attempt, setAttempt] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [message, setMessage] = useState('');
+  const [reading, setReading] = useState(false);
   const generation = useRef(0);
   const run = useRef(operation.run);
   run.current = operation.run;
@@ -70,12 +71,13 @@ export function useAdSpendCap(host: SettingsHost) {
     let active = true;
     setCurrent(undefined);
     setDraft(undefined);
-    setLoadFailed(false);
+    setReading(true);
     setMessage('');
     void run.current({ name: 'om_ad_spend_cap_get', input: {}, schema: readReply }).catch(() => undefined).then(result => {
       if (!active) return;
+      setReading(false);
+      setLoadFailed(!result?.ok);
       if (result?.ok) show(result.value);
-      else setLoadFailed(true);
     });
     return () => { active = false; generation.current++; };
   }, [host.api, host.runtime, attempt]);
@@ -96,7 +98,7 @@ export function useAdSpendCap(host: SettingsHost) {
   const change = ({ key, limit }: { key: keyof Draft; limit: number }) => ({ value }: { value: string }) => {
     if (value.length <= limit) setDraft(previous => previous && { ...previous, [key]: value });
   };
-  return { draft, canSave, message, loadFailed, waiting: operation.waiting, loading: !draft && !loadFailed,
+  return { draft, canSave, message, loadFailed, reading, waiting: operation.waiting, loading: !draft && !loadFailed,
     reload: () => setAttempt(count => count + 1),
     currency: change({ key: 'currency', limit: 3 }), daily: change({ key: 'daily', limit: 20 }),
     weekly: change({ key: 'weekly', limit: 20 }), monthly: change({ key: 'monthly', limit: 20 }),

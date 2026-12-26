@@ -37,9 +37,8 @@ export function useFormsSettings(host: SettingsHost) {
   useEffect(() => {
     const active = host.runtime.abort();
     setLoading(true);
-    setError('');
     void read({ ...host, name: 'om_forms_list', schema: formsList, signal: active.signal }).then(
-      value => { if (!active.signal.aborted) { setItems(value); setLoading(false); } },
+      value => { if (!active.signal.aborted) { setItems(value); setError(''); setLoading(false); } },
       () => { if (!active.signal.aborted) { setError('Could not load your forms.'); setLoading(false); } },
     );
     return () => active.abort();

@@ -197,7 +197,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   const force = changed ? true : input.force;
   // Jini queues its forced probes behind in-flight probes. Superseded snapshots must not win, but the
   // rows this probe fetched still belong to its caller. Each runtime settles on its own probe.
-  const pending = startCliDiscovery({ agentIds, detect: query => required.native.detectAgents(query,
+  const pending = startCliDiscovery({ agentIds, preferredRuntimeId, detect: query => required.native.detectAgents(query,
    { force, ...preferredProbe({ runtimeId: preferredRuntimeId }), ...configuredProbeEnv({ values: input.prepared.values }) }) });
   pending.all.then(value => {
    if (detecting === pending) { detected = value; discoveryFailed = false; }
@@ -239,8 +239,9 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   return { ok: true, value: cliInventorySchema.parse({ runtimes, launches }) };
  }
  async function inventory(input: { refresh?: boolean; providerEnv?: ProviderSelection; preferredRuntimeId?: string }): Promise<Outcome<CliInventory>> {
-  // The server sends names only when it read the saved settings, so the same call says which agent is selected.
-  if (input.providerEnv) { lastSelection = normalizedSelection({ selection: input.providerEnv }); preferredRuntimeId = input.preferredRuntimeId; selectionSeq++; }
+  // A settings snapshot also clears an absent preference. A preference alone keeps the provider names.
+  if (input.providerEnv) { lastSelection = normalizedSelection({ selection: input.providerEnv }); selectionSeq++; }
+  if (input.providerEnv || input.preferredRuntimeId) preferredRuntimeId = input.preferredRuntimeId;
   const seq = selectionSeq;
   const prepared = await prepare({ selection: lastSelection, deps: required });
   // A newer selection arrived while values were resolving: this result is stale and must not reach discovery.

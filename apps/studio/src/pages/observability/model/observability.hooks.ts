@@ -31,7 +31,7 @@ function useRead<T>(required: { runtime: StudioRuntime; key: string; read: Read<
   }, [request]);
   const current = state?.request === request;
   const sameRead = state?.request.read === read && state?.request.runtime === runtime && state?.request.key === key;
-  return { value: sameRead && state?.result?.ok ? state.result.value : undefined, failed: Boolean(key) && (!read || (current && !state?.result?.ok)),
+  return { value: sameRead && state?.result?.ok ? state.result.value : undefined, failed: Boolean(key) && (!read || (sameRead && !state?.result?.ok)),
     loading: Boolean(key && read) && !current, retry: () => setAttempt(count => count + 1) };
 }
 

@@ -472,6 +472,31 @@ it('honors Rescan requested during a passive cold discovery', async () => {
  } finally { first.resolve([]); forced.resolve([f.detection]); await f.close(); }
 });
 
+it('honors a runtime preference without requiring provider names', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ const detect = vi.fn<typeof f.native.detectAgents>(async () => [f.detection]);
+ f.native.detectAgents = detect;
+ try {
+  await f.cli.inventory({ preferredRuntimeId: 'codex' });
+  expect(detect).toHaveBeenCalledWith({ agentIds: ['codex'] }, { force: undefined, preferredAgentIds: ['codex'] });
+ } finally { await f.close(); }
+});
+
+it('dispatches the selected probe first without reordering the inventory', async () => {
+ const f = await cliFixture({ adapter: 'structural', agentIds: ['codex', 'claude'] });
+ const probed: (readonly string[] | undefined)[] = [];
+ f.native.detectAgents = (async (query?: { agentIds?: readonly string[] }) => {
+  probed.push(query?.agentIds);
+  return [{ ...f.detection, id: query?.agentIds?.[0] ?? 'codex' }];
+ }) as typeof f.native.detectAgents;
+ try {
+  await f.cli.inventory({ providerEnv: {}, preferredRuntimeId: 'claude' });
+  expect(probed).toEqual([['claude'], ['codex']]);
+  await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true,
+   value: { runtimes: [{ runtimeId: 'codex', discoveryPending: false }, { runtimeId: 'claude', discoveryPending: false }] } }));
+ } finally { await f.close(); }
+});
+
 it('cold start: the selected CLI is ready and runs while a slower CLI is still probing', async () => {
  const f = await cliFixture({ adapter: 'structural', agentIds: ['codex', 'claude'] });
  const slow = Promise.withResolvers<void>();

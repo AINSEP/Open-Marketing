@@ -4,7 +4,7 @@ import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { LeadEntryForm } from './LeadEntryForm.js';
 import { leadConsentCopy } from '../model/lead-entry.js';
 import { useLeads } from '../model/leads.hooks.js';
-import { RetryButton } from '../../../shared/ui/RetryButton.js';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { ListFilter } from '../../../shared/ui/ListFilter.js';
 import { useListFilter } from '../../../shared/ui/list-filter.hooks.js';
 import type { FilterableItem } from '../../../shared/ui/list-filter.rules.js';
@@ -29,8 +29,7 @@ export function LeadsPage(props: LeadsProps) {
     </form>
     {!inbox.scoped && <LeadEntryForm busy={inbox.busy} onSubmit={inbox.add} />}
     {inbox.busy && <p role="status">{t("Loading leads…")}</p>}
-    {inbox.error && <p role="alert">{inbox.error}</p>}
-    {inbox.retry && <RetryButton onRetry={inbox.retry} />}
+    {inbox.error && (inbox.retry ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={inbox.error} onRetry={inbox.retry} /> : <p role="alert">{inbox.error}</p>)}
     {!inbox.busy && !inbox.error && inbox.rows.length === 0 && <p className="leads-empty">{t("No leads yet.")}</p>}
     <ul aria-label={t("Leads")}>{visible.map(renderLead)}</ul>
   </section>;

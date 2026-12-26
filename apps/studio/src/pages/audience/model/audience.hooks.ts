@@ -112,14 +112,14 @@ export function useAudience(required: AudienceProps) {
     return () => { controller.abort(); active.current = null; };
   }, [api, runtime, filters.query, filters.segmentId]);
 
-  async function load(input: { signal: AbortSignal }) {
-    setBusy(true); setError('');
+  async function load(input: { signal: AbortSignal; retry?: boolean }) {
+    setBusy(true); if (!input.retry) setError('');
     const next = await readAudience({ api, runtime, filters, signal: input.signal });
     if (input.signal.aborted) return;
     setBusy(false);
-    if (next) setSnapshot(next); else setError('Audience unavailable.');
+    if (next) { setSnapshot(next); setError(''); } else setError('Audience unavailable.');
   }
-  const retry = () => { if (active.current) void load({ signal: active.current.signal }); };
+  const retry = async () => { if (active.current && !busy) await load({ signal: active.current.signal, retry: true }); };
   async function changeTag(input: { lead: AudienceLead; tag: string; present: boolean }) {
     const controller = active.current;
     if (busy || !controller || !input.tag) return;

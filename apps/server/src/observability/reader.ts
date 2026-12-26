@@ -16,7 +16,7 @@ const maxTraceSpans = 500;
 type Row = { row: number; kind: string; name: string; trace_id: string; started_at: number; ended_at: number; outcome: string | null; failed: number; attributes: string };
 type DetailRow = Omit<Row, 'row' | 'ended_at'> & { span_id: string; parent_span_id: string | null; ended_at: number | null };
 /** `calls` is above one for a row the store folded repeats into. */
-type Sample = { durationMs: number; calls: number; traceId: string; startedAt: number; failed: boolean; left: boolean };
+type Sample = { peakMs: number; durationMs: number; calls: number; traceId: string; startedAt: number; failed: boolean; left: boolean };
 
 /** The person moved on before it finished. Never a failure, also for rows stored as one before. */
 function wasLeft({ outcome }: { outcome: string | null }): boolean {
@@ -69,22 +69,24 @@ function group({ key, samples }: { key: { name: string; label: string }; samples
     const sorted = ascending.map(sample => sample.durationMs);
     const calls = ascending.map(sample => sample.calls);
     const at = ({ rank }: { rank: number }): number => percentile({ sorted, rank }, { calls });
-    const slowest = [...timed].sort((left, right) => right.durationMs - left.durationMs).slice(0, 5);
+    const slowest = [...timed].sort((left, right) => right.peakMs - left.peakMs).slice(0, 5);
     return { ...key, count: total({ values: samples.map(sample => sample.calls) }),
         failures: total({ values: samples.filter(sample => sample.failed).map(sample => sample.calls) }),
         p50Ms: at({ rank: 50 }), p90Ms: at({ rank: 90 }), p95Ms: at({ rank: 95 }), p99Ms: at({ rank: 99 }),
-        slowest: slowest.map(({ traceId, startedAt, durationMs, failed }) => ({ traceId, startedAt, durationMs, failed })) };
+        slowest: slowest.map(({ traceId, startedAt, peakMs: durationMs, failed }) => ({ traceId, startedAt, durationMs, failed })) };
 }
 
 type Groups = Map<string, { key: { name: string; label: string }; samples: Sample[] }>;
 
 /** A folded row stands for `repeat.count` calls, each counted at their mean duration. */
-function timing({ row, attributes }: { row: Row; attributes: TraceSpan['attributes'] }): { calls: number; durationMs: number } {
+function timing({ row, attributes }: { row: Row; attributes: TraceSpan['attributes'] }): { calls: number; durationMs: number; peakMs: number } {
     const repeat = attributes['repeat.count'];
     const calls = typeof repeat === 'number' && repeat > 1 ? repeat : 1;
     const spent = attributes['repeat.total_ms'];
     const measured = typeof spent === 'number' ? Math.round(spent / calls) : attributes['om.duration_ms'];
-    return { calls, durationMs: Math.max(0, typeof measured === 'number' ? measured : row.ended_at - row.started_at) };
+    const durationMs = Math.max(0, typeof measured === 'number' ? measured : row.ended_at - row.started_at);
+    const peak = attributes['repeat.max_ms'];
+    return { calls, durationMs, peakMs: calls > 1 && typeof peak === 'number' ? Math.max(durationMs, peak) : durationMs };
 }
 
 function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): void {
