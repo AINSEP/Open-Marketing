@@ -1,7 +1,7 @@
 import type { ChatMessage } from '@jini-ai/chat';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { IconButton } from '@jini-ai/ui-kit/react';
-import { savedTextInput } from '../../features/saved-text/model.js';
+import { savedTextInput } from '../../features/saved-text/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { useSaveReply } from './save-reply.hooks.js';
 

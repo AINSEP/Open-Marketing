@@ -14,7 +14,7 @@ import { JobControls } from "./JobControls.js";
 import { MediaSharing } from "./MediaSharing.js";
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
-import { SavedText } from '../../../features/saved-text/SavedText.js';
+import { SavedText } from '../../../features/saved-text/index.js';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 import { CampaignDetail } from './CampaignDetail.js';
 import { campaignDates, campaignHref, campaignsHref, dailyAmount, objectives } from './CampaignDetail.rules.js';

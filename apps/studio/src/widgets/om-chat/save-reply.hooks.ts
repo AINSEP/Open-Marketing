@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
-import { savedText, type savedTextInput } from '../../features/saved-text/model.js';
+import { savedText, type savedTextInput } from '../../features/saved-text/index.js';
 
 export function useSaveReply({ api, runtime, input }: { api: StudioApiPort; runtime: StudioRuntime; input: ReturnType<typeof savedTextInput.parse> }) {
   const [status, setStatus] = useState<'saving' | 'saved' | 'failed'>();
