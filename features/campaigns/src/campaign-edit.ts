@@ -62,7 +62,7 @@ export async function duplicateCampaign({ dependencies, input }: Edit<CampaignDu
   if (!found.value) return fail({ code: "forbidden", message: "Campaign unavailable in scope" });
   const { campaign, localState, dailySpendCap, targetCostPerLead, offer } = found.value;
   if (campaign.operationId === operationId) return fail({ code: "conflict", message: "Copying requires a fresh operation ID" });
-  const name = parsed.value.name ?? campaign.name.slice(0, 193) + " (copy)";
+  const name = parsed.value.name ?? campaign.name.slice(0, 193).replace(/[\uD800-\uDBFF]$/u, "") + " (copy)";
   const saved = await saveLocalCampaign({ dependencies, input: { context, campaign: { ...campaign, operationId, name }, localState, dailySpendCap, targetCostPerLead, offer } }, optional);
   return saved.ok ? success({ value: editReceipt(saved.value) }) : saved;
 }

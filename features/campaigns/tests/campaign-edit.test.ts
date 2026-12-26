@@ -59,6 +59,15 @@ it("keeps a sent campaign unchanged but lets it be copied under a new operation"
     .toMatchObject({ ok: true, value: { campaign: { name: "Spring (copy)", operationId: "edit-copy" } } });
 });
 
+it("keeps the derived copy name well-formed when its length limit falls inside an emoji", async () => {
+  const { service, campaignId } = await savedCampaign({ localState: "paused" });
+  const prefix = "a".repeat(192);
+  value({ outcome: await service.updateLocal({ context, campaignId, expectedRevision: 0, patch: { name: prefix + "🌱 sale" } }) });
+  const copy = value({ outcome: await service.duplicateLocal({ context, campaignId, operationId: "emoji-copy" }) });
+  expect(await service.getLocal({ context, campaignId: copy.campaignId }))
+    .toMatchObject({ ok: true, value: { campaign: { name: prefix + " (copy)" } } });
+});
+
 it("deletes an unsent campaign", async () => {
   const { service, campaignId, read } = await savedCampaign({});
   expect(await service.deleteLocal({ context, campaignId, expectedRevision: 0 })).toMatchObject({ ok: true, value: { campaignId } });
