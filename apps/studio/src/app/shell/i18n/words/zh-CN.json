@@ -1,4 +1,7 @@
 {
+  "More failures than usual": "More failures than usual",
+  "Open local diagnostics": "Open local diagnostics",
+  "Show a notice when failures rise": "Show a notice when failures rise",
   "(OM-verified)": "（经 OM 验证）",
   "(reported by platform)": "（平台报告）",
   "A campaign is paused only after it has spent past its budget: more than twice its daily budget today, or more than its total budget. If you turn it back on the same day, it stays on.": "只有在支出超出预算后才会暂停广告系列：当天超过每日预算的两倍，或超过总预算。如果您当天重新开启，它将保持开启。",

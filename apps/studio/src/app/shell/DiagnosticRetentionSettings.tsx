@@ -11,7 +11,7 @@ export function DiagnosticRetentionSettings(props: { api: RetentionApi; runtime:
   return <section className="settings-card" aria-labelledby="local-cleanup-title">
     <h2 id="local-cleanup-title">{t('Local cleanup')}</h2>
     <p>{t('Clears old logs, traces, temporary files, caches and crash dumps.')}</p>
-    {view && <RetentionForm key={String(view.enabled) + view.days} view={view} busy={busy} save={save} />}
+    {view && <RetentionForm key={String(view.enabled) + view.days + String(view.failureNotices)} view={view} busy={busy} save={save} />}
     {view?.traceRestartRequired && <p role="status">{t('Restart the app to apply the new trace policy.')}</p>}
     {loadFailed && <p role="alert">{t('Cleanup settings could not be loaded.')}</p>}
     {saveFailed && <p role="alert">{t('Not saved. Try again.')}</p>}
@@ -27,6 +27,7 @@ function RetentionForm({ view, busy, save }: { view: DiagnosticRetentionView; bu
       <label><input type="checkbox" checked={form.enabled} onChange={form.changeEnabled} />{t('Clear old local diagnostics automatically')}</label>
       <label>{t('Days to keep')}
         <input type="number" min={1} max={3650} step={1} required value={form.days} onChange={form.changeDays} /></label>
+      <label><input type="checkbox" checked={form.failureNotices} onChange={form.changeFailureNotices} />{t('Show a notice when failures rise')}</label>
       <button type="submit">{t('Save cleanup settings')}</button>
     </fieldset>
   </form>;

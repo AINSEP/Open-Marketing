@@ -20,7 +20,7 @@ const weeklySchema = z.object({ days: z.object({ start: z.iso.date(), end: z.iso
   workspaceUnattributed: leadCountSchema.optional() });
 /** Only displayed fields are projected; approver identities stay opaque. */
 const noticeSchema = z.object({ noticeId: idSchema, createdAt: epochSchema,
-  candidate: z.discriminatedUnion('kind', [z.object({ kind: z.enum(['approval_waiting', 'ad_disapproved', 'pacing', 'weekly_pacing']) }),
+  candidate: z.discriminatedUnion('kind', [z.object({ kind: z.enum(['approval_waiting', 'ad_disapproved', 'pacing', 'weekly_pacing', 'failure_burst']) }),
     z.object({ kind: z.literal('weekly_report'), report: weeklySchema }),
     z.object({ kind: z.literal('budget_pause'), outcome: z.enum(['paused', 'not_paused']), reason: z.string().max(40).optional(),
       campaignName: z.string().max(200).optional(), campaign: z.object({ vendorCampaignId: idSchema }) }),
@@ -33,6 +33,7 @@ type Notice = z.infer<typeof noticeSchema>;
 export interface AlertsFeedProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime;
   openChat?(required: { conversationId: string }): void }
 const titles: Record<Notice['candidate']['kind'], string> = {
+  failure_burst: 'More failures than usual',
   approval_waiting: 'Approval waiting', ad_disapproved: 'Ad disapproved', pacing: 'Overspend / pacing',
   weekly_pacing: 'Spend is ahead of the weekly cap pace', weekly_report: 'Weekly report', new_lead: 'New lead', budget_pause: 'Budget pause', reminder: 'Reminder',
 };
@@ -181,6 +182,7 @@ export function useAlertsFeed(required: AlertsFeedProps) {
     createdAt: date.format(item.createdAt), acknowledged: item.acknowledgement !== null, busy,
     onAcknowledge: item.acknowledgement === null && required.api.acknowledgeAlert
       ? (): void => { void acknowledge({ noticeId: item.noticeId }); } : undefined,
+    diagnostics: item.candidate.kind === 'failure_burst',
     lead: item.candidate.kind === 'new_lead' ? leadDisplay({ candidate: item.candidate, t }) : null,
     pause: item.candidate.kind === 'budget_pause' ? pauseDisplay({ candidate: item.candidate, t }) : null,
     reminder: item.candidate.kind === 'reminder' ? item.candidate : null,

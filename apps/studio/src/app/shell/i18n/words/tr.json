@@ -1,4 +1,7 @@
 {
+  "More failures than usual": "More failures than usual",
+  "Open local diagnostics": "Open local diagnostics",
+  "Show a notice when failures rise": "Show a notice when failures rise",
   "(OM-verified)": "(OM doğrulamalı)",
   "(reported by platform)": "(platformun bildirdiği)",
   "A campaign is paused only after it has spent past its budget: more than twice its daily budget today, or more than its total budget. If you turn it back on the same day, it stays on.": "Bir kampanya yalnızca bütçesini aştıktan sonra duraklatılır: bugün günlük bütçesinin iki katından fazlası ya da toplam bütçesinden fazlası harcandığında. Aynı gün yeniden açarsanız açık kalır.",

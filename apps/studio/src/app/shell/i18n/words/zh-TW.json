@@ -1,4 +1,7 @@
 {
+  "More failures than usual": "More failures than usual",
+  "Open local diagnostics": "Open local diagnostics",
+  "Show a notice when failures rise": "Show a notice when failures rise",
   "(OM-verified)": "（經 OM 驗證）",
   "(reported by platform)": "（平台回報）",
   "A campaign is paused only after it has spent past its budget: more than twice its daily budget today, or more than its total budget. If you turn it back on the same day, it stays on.": "只有在支出超出預算後才會暫停廣告活動：當天超過每日預算的兩倍，或超過總預算。如果您當天重新開啟，它會保持開啟。",

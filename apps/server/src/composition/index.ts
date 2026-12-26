@@ -108,6 +108,7 @@ import { bindReporting } from './reporting.js';
 import { bindSavedReports } from './saved-reports.js';
 import { bindAudience } from './audience-segments.js';
 import { bindAlerts } from './alerts.js';
+import { startFailureNotices } from '../alerts/failure-notices.js';
 import { bindBudgetPause } from './budget-pause.js';
 import { handleBudgetAlertsRequest } from '../inbound/budget-alerts.js';
 import { bindIdentity, createVisitTokens, localKey, observedCampaignMembership } from './identity.js';
@@ -229,7 +230,7 @@ export interface BootedServer { readonly studioUrl: string;
     /** For the process that started the server only. Never log or store the returned link. */
     renewSignInLink(required: Record<string, never>): string;
     stop(required: Record<string, never>): Promise<Outcome<void>> }
-interface BootResources { diagnosticRetention?: Awaited<ReturnType<typeof createDiagnosticRetention>>; databaseBackup?: ReturnType<typeof createDatabaseBackup>; stopHistoryCompaction?: () => Promise<void>; usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
+interface BootResources { stopFailureNotices?: () => Promise<void>; diagnosticRetention?: Awaited<ReturnType<typeof createDiagnosticRetention>>; databaseBackup?: ReturnType<typeof createDatabaseBackup>; stopHistoryCompaction?: () => Promise<void>; usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string; cause?: { error: unknown } }): void {
@@ -302,6 +303,7 @@ async function closeResources(required: { resources: BootResources }): Promise<O
     required.resources.recentEvents?.dispose({});
     await required.resources.usage?.dispose({});
     await required.resources.stopHistoryCompaction?.();
+    await required.resources.stopFailureNotices?.();
     await required.resources.trace?.dispose();
     await required.resources.databaseBackup?.stop();
     await required.resources.diagnosticRetention?.stop();
@@ -798,6 +800,12 @@ export async function bootServer(required: {
         await resources.diagnosticRetention?.prepareCache();
         required.io.ready({ studioUrl });
         resources.diagnosticRetention?.start();
+        const countFailures = resources.trace?.failureCounts;
+        if (countFailures) resources.stopFailureNotices = startFailureNotices({ ...alertDependencies,
+            context, countFailures, enabled: async () => {
+                const settings = await resources.diagnosticRetention?.read();
+                return settings === undefined || (settings.ok && settings.value.failureNotices !== false);
+            } });
         resources.databaseBackup?.start();
         timing.boot({ phases: phases.finish(), steps: phases.steps() });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });

@@ -1,4 +1,7 @@
 {
+  "More failures than usual": "More failures than usual",
+  "Open local diagnostics": "Open local diagnostics",
+  "Show a notice when failures rise": "Show a notice when failures rise",
   "(OM-verified)": "(проверено OM)",
   "(reported by platform)": "(по данным платформы)",
   "A campaign is paused only after it has spent past its budget: more than twice its daily budget today, or more than its total budget. If you turn it back on the same day, it stays on.": "Кампания приостанавливается только после превышения бюджета: сегодня потрачено больше двух дневных бюджетов или больше общего бюджета. Если вы снова включите её в тот же день, она останется включённой.",

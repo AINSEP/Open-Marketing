@@ -1,4 +1,7 @@
 {
+  "More failures than usual": "More failures than usual",
+  "Open local diagnostics": "Open local diagnostics",
+  "Show a notice when failures rise": "Show a notice when failures rise",
   "(OM-verified)": "(OM 검증)",
   "(reported by platform)": "(플랫폼 보고)",
   "A campaign is paused only after it has spent past its budget: more than twice its daily budget today, or more than its total budget. If you turn it back on the same day, it stays on.": "캠페인은 예산을 초과해 지출한 뒤에만 일시중지됩니다. 오늘 지출이 일일 예산의 두 배를 넘거나 총예산을 넘는 경우입니다. 같은 날 다시 켜면 계속 켜진 상태로 유지됩니다.",

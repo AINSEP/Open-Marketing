@@ -44,10 +44,12 @@ export function useLocalStorageSettings<T extends { enabled: boolean }, V>({ api
 export function useAgeSettings({ view, save }: { view: DiagnosticRetentionSettings; save(input: DiagnosticRetentionSettings): Promise<void> }) {
   const [enabled, setEnabled] = useState(view.enabled);
   const [days, setDays] = useState(String(view.days));
+  const [failureNotices, setFailureNotices] = useState(view.failureNotices ?? true);
   return {
-    enabled, days,
+    enabled, days, failureNotices,
+    changeFailureNotices: (event: ChangeEvent<HTMLInputElement>) => setFailureNotices(event.currentTarget.checked),
     changeEnabled: (event: ChangeEvent<HTMLInputElement>) => setEnabled(event.currentTarget.checked),
     changeDays: (event: ChangeEvent<HTMLInputElement>) => setDays(event.currentTarget.value),
-    submit: (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void save({ enabled, days: Number(days) }); },
+    submit: (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void save({ enabled, days: Number(days), failureNotices }); },
   };
 }

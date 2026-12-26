@@ -14,7 +14,7 @@ type Input = { stateRoot: string; now(): number; desktop?: DesktopDiagnosticPath
 
 export async function createDiagnosticRetention(required: Input) {
     const { stateRoot, desktop, now } = required;
-    const preference = storagePreference({ fs, filePath: join(stateRoot, 'diagnostic-retention.json'),
+    const preference = storagePreference<DiagnosticRetentionSettings>({ fs, filePath: join(stateRoot, 'diagnostic-retention.json'),
         schema: diagnosticRetentionSettingsSchema, defaults });
     // Invalid or unreadable preferences pause deletion rather than resetting an owner's policy.
     const applied = await preference.read().catch(() => ({ ...defaults, enabled: false }));
@@ -48,7 +48,9 @@ export async function createDiagnosticRetention(required: Input) {
     }
 
     async function set({ settings: value }: { settings: DiagnosticRetentionSettings }) {
-        const saved = await preference.write({ value });
+        const previous = await read();
+        const failureNotices = value.failureNotices ?? (previous.ok ? previous.value.failureNotices : undefined);
+        const saved = await preference.write({ value: { ...value, failureNotices } });
         return saved.ok ? read() : saved;
     }
 

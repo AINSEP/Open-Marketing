@@ -1,4 +1,7 @@
 {
+  "More failures than usual": "More failures than usual",
+  "Open local diagnostics": "Open local diagnostics",
+  "Show a notice when failures rise": "Show a notice when failures rise",
   "(OM-verified)": "（OM 検証済み）",
   "(reported by platform)": "（プラットフォーム報告）",
   "A campaign is paused only after it has spent past its budget: more than twice its daily budget today, or more than its total budget. If you turn it back on the same day, it stays on.": "キャンペーンは予算を超えて支出した場合にのみ一時停止します（当日の支出が日予算の2倍超、または総予算超過）。同じ日に再開した場合は、そのまま配信を続けます。",
