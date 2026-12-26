@@ -94,6 +94,7 @@ function reportFailure(required: SandboxExecution & { error: Pick<AppError, 'cod
 /** Retain the fixed wire error for polling and log a failed publication separately. */
 async function recordFailure(required: SandboxExecution): Promise<void> {
     if (required.state.terminal) return;
+    required.state.terminal = true;
     try {
         const result = await emit({ ...required, kind: 'error', payload: { code: 'unavailable' } });
         if (!result.ok) reportFailure({ ...required, error: result.error });
