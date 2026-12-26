@@ -197,6 +197,7 @@ it('shows requested audience filters on the initial paused deployment card', () 
   const liveReview = { ...card, arguments: { ...card.arguments, destinationReviews: [],
     campaign: { ...campaign, audience: { ...campaign.audience, ageRange: { min: 24, max: 43 }, gender: 'female', interests: ['Gardening'] } } } };
   render(createElement(ApprovalCard, { card: liveReview, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  expect(screen.getAllByText('Geography: US')).toHaveLength(campaign.targets.length);
   expect(screen.getAllByText('Ages 24–43')).toHaveLength(campaign.targets.length);
   expect(screen.getAllByText('Women only')).toHaveLength(campaign.targets.length);
   expect(screen.getAllByText('Interests: Gardening')).toHaveLength(campaign.targets.length);

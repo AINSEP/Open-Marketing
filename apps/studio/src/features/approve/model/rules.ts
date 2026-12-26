@@ -48,6 +48,13 @@ function scheduleDates({ window, timezone, locale }: { window: { start: number; 
 const specialCategoryText = { housing: 'Special ad category: housing', employment: 'Special ad category: jobs',
   financial_services: 'Special ad category: financial products and services', politics: 'Special ad category: elections and social issues' } as const;
 
+function requestedGeography({ countries, localTargeting }: z.infer<typeof neutralCampaignLaunchSchema>['audience']) {
+  if (!localTargeting) return countries.join(', ');
+  if (localTargeting.kind === 'postal') return countries.join(', ') + ' · ' + localTargeting.codes.join(', ');
+  const { latitude, longitude, radiusKm } = localTargeting;
+  return countries.join(', ') + ' · ' + latitude + ', ' + longitude + ' · ' + radiusKm + ' km';
+}
+
 function audienceLabels({ review, t }: { review: { gender?: 'female' | 'male'; interests?: string[]; specialCategory?: keyof typeof specialCategoryText } | null | undefined; t: ReturnType<typeof useApprovalText> }) {
   return {
     specialCategory: review?.specialCategory ? t(specialCategoryText[review.specialCategory]) : undefined,
@@ -100,7 +107,7 @@ export function useLaunchSummary(required: { card: unknown; compact?: boolean })
         state: t(review?.state === 'draft' ? 'Draft · non-serving' : review?.state === 'paused' ? 'Paused · non-serving' : 'Paused or draft · non-serving'),
         ages: audience.ages ? t('Ages {ages}', { ages: numbers.format(audience.ages.min) + '–' + numbers.format(audience.ages.max) }) : undefined,
         ...audienceLabels({ review: audience, t }),
-        geography: review?.geography ? t('Geography: {geography}', { geography: review.geography }) : undefined,
+        geography: t('Geography: {geography}', { geography: review?.geography ?? requestedGeography(campaign.audience) }),
         nativeLeadForm: target.nativeLeadForm && t('Lead form: {form} ({id})', { form: target.nativeLeadForm.formName, id: target.nativeLeadForm.formId }),
         validation: validationLabel({ evidence: validation[index], compact: required.compact, t }) };
     }),
