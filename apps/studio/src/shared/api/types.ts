@@ -1,4 +1,4 @@
-import type { AssistantRunRequest } from '@open-marketing/contracts';
+import type { AssistantRunRequest, ConnectorGrant } from '@open-marketing/contracts';
 import type { ConversationDisposition, ConversationMove } from '@open-marketing/contracts';
 import type { ProductUsageSettings } from '@open-marketing/contracts';
 import type { VoiceInputSource } from '@jini-ai/voice';
@@ -102,6 +102,10 @@ export interface StudioApiPort {
   syncProblems?(required: { signal?: AbortSignal }): Promise<Outcome<{ problems: SyncProblem[] }>>;
   tool?(required: { call: ToolCall; signal?: AbortSignal; trace?: StudioTrace; runId?: string; frontendSessionId?: string; watchToken?: string }): Promise<Outcome<ToolResult>>;
   operation?(required: { operationId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import("@open-marketing/contracts").ToolOperation>>;
+  connectorGrants?: {
+    list(input: { signal?: AbortSignal }): Promise<Outcome<ConnectorGrant[]>>;
+    revoke(input: { operationId: string; signal?: AbortSignal }): Promise<Outcome<{ revoked: true }>>;
+  };
   approvalQueue?(required: { cursor?: string; signal?: AbortSignal }): Promise<Outcome<{ items: ApprovalQueueItem[]; cursor: string | null }>>;
   approvalCard?(required: { cardId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<ConfirmationCard>>;
   /** Owner acknowledgement; the server supplies approver identity. */

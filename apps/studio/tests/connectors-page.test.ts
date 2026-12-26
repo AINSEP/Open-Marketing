@@ -145,3 +145,21 @@ it('lists a saved connector that waits for sign-in, with a way to sign in again 
   fireEvent.click(await within(row).findByRole('button', { name: 'Sign in' }));
   expect(connect).toHaveBeenCalledTimes(1);
 });
+
+it('opens the grant panel and refreshes it after revocation', async () => {
+  const { runtime } = testRuntime();
+  const item = { operationId: 'approval-operation', connector: 'Fixture connector', tool: 'save_draft',
+    choice: 'always_allow' as const, expiresAt: 301000 };
+  let revoked = false;
+  const grants = {
+    list: vi.fn(async () => ({ ok: true as const, value: revoked ? [] : [item] })),
+    revoke: vi.fn(async () => { revoked = true; return { ok: true as const, value: { revoked: true as const } }; }),
+  };
+  const api = { ...createSampleStudioApi({ runtime }), connectorGrants: grants };
+  render(createElement(WorkspaceConnectorsPage, { host: { api, runtime } }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Connector grants' }));
+  expect(await screen.findByText(item.connector)).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Revoke save_draft' }));
+  expect(await screen.findByText('No active connector grants.')).toBeDefined();
+  expect(grants.revoke).toHaveBeenCalledWith(expect.objectContaining({ operationId: item.operationId }));
+});

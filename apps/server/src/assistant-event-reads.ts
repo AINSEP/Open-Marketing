@@ -3,9 +3,13 @@ import type { KyselyKernel } from '@jini-ai/db/kernel';
 import type { Scope } from '@open-marketing/contracts';
 
 export type UsageScope = Scope & { runId: string };
+export type ChatTurnHistory = {
+ run_id: string; status: 'running' | 'completed' | 'cancelled' | 'interrupted'; expires_at: number; mode: 'sandbox' | 'model' | 'cli' | null;
+};
 
 /** Scoped event consumers get bounded pages or the evidence needed for their own decisions. */
 export interface AssistantEventReads {
+ chatTurn(required: UsageScope): Promise<ChatTurnHistory | undefined>;
  page(required: { runId: string; after: number }): Promise<readonly { data: string }[]>;
  lastSequence(required: { runId: string }): Promise<number>;
  byIdentity(required: { runId: string; sequence: number; eventId: string }): Promise<string | undefined>;
@@ -19,7 +23,12 @@ export interface AssistantEventReads {
 export function bindAssistantEventReads(required: { kernel: Pick<KyselyKernel<unknown>, 'query'> }): AssistantEventReads {
  const { kernel } = required;
  return {
-  page: input => kernel.query(sql<{ data: string }>`SELECT data FROM jini_event_log_entries
+  async chatTurn({ runId, ownerId, workspaceId }) {
+   const [turn] = await kernel.query(sql<ChatTurnHistory>`SELECT run_id,status,expires_at,mode FROM om_chat_turns
+    WHERE run_id=${runId} AND owner_id=${ownerId} AND workspace_id=${workspaceId}`);
+   return turn;
+  },
+  page: input => kernel.query(sql<{ data: string }>`SELECT data FROM om_chat_turn_events
    WHERE run_id=${input.runId} AND cursor>${input.after} ORDER BY cursor LIMIT 128`),
   async lastSequence(input) {
    const [last] = await kernel.query(sql<{ cursor: number }>`SELECT cursor FROM jini_event_log_entries
@@ -33,19 +42,19 @@ export function bindAssistantEventReads(required: { kernel: Pick<KyselyKernel<un
   },
   async latestCliEvent(required) {
    const [row] = await kernel.query(sql<{ data: string }>`SELECT e.data
-   FROM ai_chat_messages m JOIN om_assistant_runs r ON r.run_id = m.run_id AND r.message_id = m.id
-   JOIN jini_event_log_entries e ON e.run_id = r.run_id
+   FROM ai_chat_messages m JOIN om_chat_turns r ON r.run_id = m.run_id AND r.message_id = m.id
+   JOIN om_chat_turn_events e ON e.run_id = r.run_id
    WHERE m.id = ${required.messageId} AND m.run_status = 'succeeded' AND r.conversation_id = ${required.conversationId}
      AND r.owner_id = ${required.ownerId} AND r.workspace_id = ${required.workspaceId} AND r.status = 'completed'
-     AND json_extract(r.settings_json, '$.settings.runtimeId') = ${required.runtimeId}
-     AND json_extract(r.settings_json, '$.settings.model') = ${required.model}
+     AND r.runtime_id = ${required.runtimeId}
+     AND r.model = ${required.model}
    ORDER BY e.cursor DESC LIMIT 1`);
    return row?.data;
   },
   async approvalCardRefs({ runIds, ownerId, workspaceId }) {
    if (!runIds.length) return [];
    return kernel.query(sql<{ runId: string; cardId: string }>`SELECT e.run_id AS runId, json_extract(e.data,'$.payload.card.cardId') AS cardId
-    FROM jini_event_log_entries e JOIN om_assistant_runs r ON r.run_id=e.run_id
+    FROM om_chat_turn_events e JOIN om_chat_turns r ON r.run_id=e.run_id
     WHERE r.owner_id=${ownerId} AND r.workspace_id=${workspaceId} AND e.run_id IN (${sql.join(runIds)})
     AND e.event='tool_requested' AND json_extract(e.data,'$.payload.type')='confirmation'
     GROUP BY e.run_id, cardId ORDER BY r.expires_at DESC, MAX(e.cursor) DESC LIMIT 50`);
@@ -53,9 +62,9 @@ export function bindAssistantEventReads(required: { kernel: Pick<KyselyKernel<un
   async chartOperations({ ownerId, workspaceId, conversationId }) {
    const rows = await kernel.query(sql<{ call: string; result: string }>`SELECT
     json_extract(request.data, '$.payload.call') AS call, json_extract(receipt.data, '$.payload.result') AS result
-    FROM om_assistant_runs r JOIN ai_chat_messages m ON m.id = r.message_id
-    JOIN jini_event_log_entries request ON request.run_id = r.run_id
-    JOIN jini_event_log_entries receipt ON receipt.run_id = r.run_id AND receipt.cursor > request.cursor
+    FROM om_chat_turns r JOIN ai_chat_messages m ON m.id = r.message_id
+    JOIN om_chat_turn_events request ON request.run_id = r.run_id
+    JOIN om_chat_turn_events receipt ON receipt.run_id = r.run_id AND receipt.cursor > request.cursor
      AND json_extract(receipt.data, '$.payload.operationId') = json_extract(request.data, '$.payload.call.operationId')
     WHERE r.owner_id = ${ownerId} AND r.workspace_id = ${workspaceId} AND r.conversation_id = ${conversationId}
       AND request.event = 'tool_requested' AND receipt.event = 'tool_result'
@@ -65,13 +74,10 @@ export function bindAssistantEventReads(required: { kernel: Pick<KyselyKernel<un
     ORDER BY m.position DESC, receipt.cursor DESC LIMIT 500`);
    return rows.reverse().map(row => ({ call: JSON.parse(row.call) as unknown, result: JSON.parse(row.result) as unknown }));
   },
-  usageEvidence: required => kernel.query(sql<Record<string, unknown>>`SELECT r.run_id, json_extract(r.settings_json,'$.settings.mode') AS mode,
- SUM(u.input_tokens) AS input_tokens, SUM(u.output_tokens) AS output_tokens,
+  usageEvidence: required => kernel.query(sql<Record<string, unknown>>`SELECT r.run_id, r.mode, r.input_tokens, r.output_tokens,
  m.ended_at-COALESCE(m.started_at,m.created_at) AS duration,
- (SELECT e.data FROM jini_event_log_entries e WHERE e.run_id=r.run_id AND e.event IN ('ended','cancelled','error') ORDER BY e.cursor DESC LIMIT 1) AS terminal
- FROM om_assistant_runs r LEFT JOIN ai_chat_messages m ON m.id=r.message_id
- LEFT JOIN om_model_usage u ON u.run_id=r.run_id AND u.owner_id=r.owner_id AND u.workspace_id=r.workspace_id
- WHERE r.run_id=${required.runId} AND r.owner_id=${required.ownerId} AND r.workspace_id=${required.workspaceId}
- GROUP BY r.run_id,m.position`),
+ (SELECT e.data FROM om_chat_turn_events e WHERE e.run_id=r.run_id AND e.event IN ('ended','cancelled','error') ORDER BY e.cursor DESC LIMIT 1) AS terminal
+ FROM om_chat_turns r LEFT JOIN ai_chat_messages m ON m.id=r.message_id
+ WHERE r.run_id=${required.runId} AND r.owner_id=${required.ownerId} AND r.workspace_id=${required.workspaceId}`),
  };
 }

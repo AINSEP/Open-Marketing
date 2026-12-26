@@ -1,3 +1,4 @@
+import { bindConnectorGrants } from './connector-grants.js';
 import { failureCauseClass } from '../failure-detail.js';
 import { campaignActivationName, approvalResponseSchema, approverRefSchema, callContextSchema, parseBoundary, toolCallSchema,
     type AppError, type CallContext, type ClockPort, type Outcome, type ToolCall, type ToolResult, type ObserverPort, type WatchMessage } from '@open-marketing/contracts';
@@ -46,7 +47,7 @@ export function createOmTools(required: Dependencies): OmTools {
         authorize: input => required.authorize(input), admitted,
     });
     const { checkPreflight, invoke, invoked, prepareFinancial } = createToolInvocation({
-        admitted, beginDispatch, interrupt, operationSignal, persist, observer: required.observer, trace: required.trace, toolFaults: required.toolFaults,
+        confirmations: required.confirmations, admitted, beginDispatch, interrupt, operationSignal, persist, observer: required.observer, trace: required.trace, toolFaults: required.toolFaults,
     });
     const { useRetainedGrant, present, answer } = createToolApproval({ clock: required.clock,
         confirmations: required.confirmations, testSelfApproval: required.testSelfApproval, isScheduledRun: required.isScheduledRun, trace: required.trace, admitted, catalog, interrupt, invoke, operations, owned, persist, state,
@@ -238,6 +239,7 @@ export function createOmTools(required: Dependencies): OmTools {
             const definitions = result.value.filter(tool => !names || names.includes(tool.name));
             return listOmTools({ ...input, definitions, clock: required.clock });
         } }),
+        connectorGrants: bindConnectorGrants({ operations, confirmations: required.confirmations, clock: required.clock, admitted }),
         model: createOmCommandBinding({ catalog, unknownTool, refusedTool, dispatch: modelDispatch }),
         describe: input => boundary({ ...input, operation: 'om.tools.describe', run: async () => {
             const result = await catalog(input);

@@ -128,8 +128,8 @@ async function cleanLog({ rows, scrub }: { rows: readonly LogRow[]; scrub: Scrub
 }
 
 /** A run's log is saved whole: half of a joined reply would repeat the other half. */
-async function cleanRun({ unit, scrub, runId }: Access & { runId: unknown }): Promise<number> {
-    const table = 'jini_event_log_entries';
+type LogTable = 'jini_event_log_entries' | 'om_chat_turn_events';
+async function cleanRun({ unit, scrub, runId, table }: Access & { runId: unknown; table: LogTable }): Promise<number> {
     const found = await query({ unit, text: `SELECT rowid AS position, data FROM ${table} WHERE run_id=$1 ORDER BY cursor`, values: [runId] });
     const rows = found.rows.map(row => ({ position: row.position, data: String(row.data), event: parsed({ text: String(row.data) }) }));
     const cleaned = await cleanLog({ rows, scrub });
@@ -138,18 +138,20 @@ async function cleanRun({ unit, scrub, runId }: Access & { runId: unknown }): Pr
     } });
     return rows.reduce((total, row) => total + row.data.length, 0);
 }
-const runLogs: TextArea = async required => {
-    const page = await query({ unit: required.unit, values: pageValues(required), text: `SELECT rowid AS position, run_id FROM om_assistant_runs
-        WHERE owner_id=$1 AND workspace_id=$2 AND rowid>$6 ORDER BY rowid LIMIT ${pageRuns}` });
-    let position: number | null = null;
-    let read = 0;
-    for (const row of page.rows) {
-        read += await cleanRun({ ...required, runId: row.run_id });
-        position = Number(row.position);
-        if (read > pageLength) break;
-    }
-    return position;
-};
+function runLogs({ runs, table }: { runs: 'om_assistant_runs' | 'om_chat_turns'; table: LogTable }): TextArea {
+    return async required => {
+        const page = await query({ unit: required.unit, values: pageValues(required), text: `SELECT rowid AS position, run_id FROM ${runs}
+            WHERE owner_id=$1 AND workspace_id=$2 AND rowid>$6 ORDER BY rowid LIMIT ${pageRuns}` });
+        let position: number | null = null;
+        let read = 0;
+        for (const row of page.rows) {
+            read += await cleanRun({ ...required, table, runId: row.run_id });
+            position = Number(row.position);
+            if (read > pageLength) break;
+        }
+        return position;
+    };
+}
 
 const owned = 't.owner_id=$1 AND t.workspace_id=$2';
 /** Active, archived and trashed chats. */
@@ -162,10 +164,13 @@ export const textAreas: readonly TextArea[] = [
     tableArea({ table: 'ai_chat_messages', where: `t.conversation_id IN (SELECT id FROM ai_chats WHERE ${ownedChat})`,
         columns: { content: plain, events_json: json, attachments_json: json } }),
     tableArea({ table: 'om_assistant_runs', where: owned, columns: { settings_json: json } }),
-    runLogs,
+    runLogs({ runs: 'om_assistant_runs', table: 'jini_event_log_entries' }),
     tableArea({ table: 'server_email_draft', where: owned, columns: { payload: emailDraft } }),
     tableArea({ table: 'server_post_draft', where: owned, columns: { payload: json } }),
     tableArea({ table: 'server_saved_report', where: owned, columns: { payload: json } }),
     tableArea({ table: 'server_tool_operations', where: `${owned} AND t.status NOT IN ('pending','dispatching')`, columns: { payload: json } }),
     tableArea({ table: 'safety_confirmations', where: `${owned} AND t.expires_at<$5`, columns: { payload: json } }),
+    // Add areas at the end so existing erasure cursors still refer to the same records.
+    runLogs({ runs: 'om_chat_turns', table: 'om_chat_turn_events' }),
+    tableArea({ table: 'om_chat_turns', where: owned, columns: { runtime_id: plain, model: plain } }),
 ];

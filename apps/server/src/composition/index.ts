@@ -1,3 +1,4 @@
+import { connectorGrantsPath } from '@open-marketing/contracts';
 import { failureCauseClass } from '../failure-detail.js';
 import { composeBootConnectors, migrateBootConnectorDatabase } from './boot-connectors.js';
 import type { RegistryFetch } from '@jini-ai/connectors/ports';
@@ -355,7 +356,7 @@ function isPublicPath({ path }: Pick<BootRequestInput['request'], 'path'>): bool
 async function handleAuthenticatedBootRequest(required: BootRequestInput & { origin: string }): Promise<HttpResponse> {
     const { origin } = required;
     const bearerOnly = required.request.path === '/api/mcp' ? true : undefined;
-    const requireCredentials = required.request.method === 'POST' && /^\/api\/safety\/approvals\/[^/]+\/answer$/.test(required.request.path);
+    const requireCredentials = required.request.path === connectorGrantsPath || required.request.method === 'POST' && /^\/api\/safety\/approvals\/[^/]+\/answer$/.test(required.request.path);
     const authenticated = required.auth.verify({ request: required.request, origin, bearerOnly, requireCredentials });
     if (!authenticated.ok) return authenticated.error.code === 'forbidden' ? { status: 403, body: authenticated }
         : crossSiteSignInLanding(required) ?? ownerSignInRequired({ request: required.request, message: authenticated.error.message });

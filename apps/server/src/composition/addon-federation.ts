@@ -1,3 +1,4 @@
+import { federatedToolPrefix } from '../connector-tool-name.js';
 import { observeFailureCause } from '../failure-detail.js';
 /** External-MCP lifecycle binding; tool authority remains with the server federation host. */
 import { z } from 'zod';
@@ -297,7 +298,7 @@ async function discoverDefinitions(required: Parameters<typeof bindingDefinition
 /** The one entry shown for a connection whose commands are not known yet. */
 function unreachableDefinition(required: Parameters<typeof bindingDefinitions>[0]): OmToolDefinition {
     const message = 'MCP discovery unavailable; retry discovery shortly';
-    return { name: 'mcp_' + sha({ value: required.binding.connection.connectionId }).slice(0, 16) + '_unavailable',
+    return { name: federatedToolPrefix(required.binding.connection) + 'unavailable',
       description: `Report that the external MCP server's commands could not be discovered.
 Use when: A catalog entry indicates that this connection needs another discovery attempt.
 Don't use when: You need to check the connected integration inventory — use integrations_list instead.
@@ -358,10 +359,15 @@ function isDraftTool({ name }: { name: string }): boolean {
 
 type McpInput = Parameters<typeof federationDefinitions>[0] & { binding: Binding; tool: RemoteTool; packageLabel: string | null; sourcePackage?: OmToolDefinition['sourcePackage']; effects: string[];
   unavailable?: string; constraint?: ArgumentConstraint; generation?: ToolGeneration };
+// Delegated draft writes use the host approval lifecycle. Direct owner actions remain immediate.
+function hostedDraftApproval({ policy, connectionId }: { policy: OmToolDefinition['policy']; connectionId: string }): Pick<OmToolDefinition, 'delegatedOwnerApproval'> {
+  return connectionId.startsWith('connector:') && policy === 'write' ? { delegatedOwnerApproval: true } : {};
+}
+
 function mcpDefinition(required: McpInput): OmToolDefinition {
   const { binding, tool, constraint } = required;
   const effects = addonToolEffectsSchema.parse(required.effects);
-  const name = 'mcp_' + sha({ value: binding.connection.connectionId }).slice(0, 16) + '_' + tool.name;
+  const name = federatedToolPrefix(binding.connection) + tool.name;
   const schema = z.strictObject({ operationId: idSchema, arguments: z.record(z.string(), boundedJsonSchema) });
   const inputSchema = z.toJSONSchema(schema);
   let argumentSchema = tool.inputSchema;
@@ -386,6 +392,7 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
   const description = attachmentAware(tool)
     ? label.replace('\nArguments:', '\nArguments: For a workspace file, pass attachment:<file ID> as jiniAttachmentId.') : label;
   const definition: OmToolDefinition = { name, description, displayName: required.sourcePackage?.name ?? binding.connection.connectionId,
+    ...hostedDraftApproval({ policy, connectionId: binding.connection.connectionId }),
     sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
       + (host ? ':' + sha({ value: required.generation }).slice(0, 16) : ''),

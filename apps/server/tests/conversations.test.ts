@@ -309,6 +309,21 @@ it('returns the saved chart on conversation read and scopes the source events', 
   ] })]);
  } finally { f.close(); }
 });
+it('still opens a saved chat and replays its chart after engine records are removed', async () => {
+ const f = await fixture();
+ try {
+  const { runId, history } = await drawnCharts({ f, count: 1, rows: 1 });
+  expect(history.surfaces).toHaveLength(1);
+  f.native.prepare('DELETE FROM jini_event_log_entries WHERE run_id=?').run(runId);
+  f.native.prepare('DELETE FROM om_assistant_runs WHERE run_id=?').run(runId);
+  const saved = await f.conversations.read({ context, conversationId: history.conversation.conversationId, query: { limit: 100 } });
+  expect(saved).toEqual({ ok: true, value: history });
+  expect(await f.runs.events({ context, runId, after: 0 })).toMatchObject({
+   ok: true, value: { status: 'completed', events: [expect.anything(), expect.anything(), expect.anything()] },
+  });
+ } finally { f.close(); }
+});
+
 /** Draw charts in one accepted run, the way the live run records them. */
 async function drawnCharts({ f, count, rows }: { f: Awaited<ReturnType<typeof fixture>>; count: number; rows: number }) {
  const { runId, conversationId } = await accepted({ f });

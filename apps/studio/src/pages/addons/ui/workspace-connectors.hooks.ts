@@ -1,8 +1,10 @@
-import { useEffect, useMemo } from 'react';
+import { createElement, useEffect, useMemo } from 'react';
 import type { useT } from '@jini-ai/ui';
-import { useConnectorCatalog, useConnectorInstaller, type ConnectorErrorText, type ConnectorUiPorts } from '@jini-ai/connectors/react';
+import { defaultConnectorsTabs, useConnectorCatalog, useConnectorInstaller, type ConnectorErrorText, type ConnectorUiPorts } from '@jini-ai/connectors/react';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { bindStudioConnectorCatalog, bindStudioConnectorInstaller } from './connector-catalog-api.js';
+
+import { ConnectorGrantsPanel } from "./ConnectorGrantsPanel.js";
 
 type ConnectorPorts = Pick<ConnectorUiPorts, 'catalog' | 'installer'>;
 
@@ -76,7 +78,11 @@ export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPo
     },
   };
   const latest = installation.lastConnect?.result ?? installation.urlConnect?.result;
-  return { uiPorts, useCatalog: () => catalog, useInstaller: () => installation, errorText: connectorErrorWords,
+  const grants = api?.connectorGrants;
+  const tabs = grants ? [...defaultConnectorsTabs, {
+    id: 'grants', label: t('Connector grants'), render: () => createElement(ConnectorGrantsPanel, { grants }),
+  }] : undefined;
+  return { uiPorts, tabs, useCatalog: () => catalog, useInstaller: () => installation, errorText: connectorErrorWords,
     signInReady: latest?.status === 'needs_auth' && Boolean(latest.authUrl) };
 }
 

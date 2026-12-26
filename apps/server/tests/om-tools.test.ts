@@ -310,7 +310,7 @@ async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes
     const f = fixture({});
     const native = new Database(':memory:');
     for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0006_alerts.sql',
-        '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql']) {
+        '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql', '0020_chat_history.sql']) {
         native.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'));
     }
     const database = bindServerDatabase({ native, context: owner, observer: f.observer });
@@ -3072,4 +3072,33 @@ it.each(['toolId', 'tool_id', 'name'])('uses named lookup for the describe alias
         expect(reply).toMatchObject({ content: [{ type: 'text', text: expect.stringContaining(f.definition.name) }] });
         expect(definitions.mock.calls.map(([input]) => input.name)).toEqual([f.definition.name]);
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
+it('lists reusable connector approvals and stops their reuse after the owner revokes them', async () => {
+    const f = fixture({});
+    Object.assign(f.definition, { effects: ['write'], delegatedOwnerApproval: true });
+    // The fixture uses the same stable tool prefix as the installed connection.
+    const prefix = createHash('sha256').update(JSON.stringify('connector:fixture')).digest('hex').slice(0, 16);
+    Object.assign(f.definition, { name: 'mcp_' + prefix + '_save_draft' });
+    f.call.name = f.definition.name;
+    const dispatch = ({ operationId }: { operationId: string }) => f.tools.dispatch({ context: agent, call: { ...f.call, operationId } });
+    expect(await dispatch({ operationId: f.call.operationId })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    expect((await f.answer({ choice: 'always_allow' })).status).toBe(200);
+    expect(await dispatch({ operationId: 'before-revoke' })).toMatchObject({ ok: true, value: { status: 'completed' } });
+
+    const grants = f.tools.connectorGrants!;
+    const connectors = [{ id: 'fixture', title: 'Fixture connector' }];
+    const target = { connectors, operationId: f.call.operationId };
+    expect(await grants.list({ context: owner, connectors })).toMatchObject({
+        ok: true, value: [{ operationId: f.call.operationId, connector: 'Fixture connector', tool: 'save_draft' }],
+    });
+    expect(await grants.revoke({ context: agent, ...target })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    const otherOwner: CallContext = { ...owner, scope: { ...owner.scope, ownerId: 'other' }, principal: { kind: 'owner', ownerId: 'other' } };
+    expect(await grants.revoke({ context: otherOwner, ...target })).toMatchObject({ ok: false });
+    expect(await dispatch({ operationId: 'after-refused-revoke' })).toMatchObject({ ok: true, value: { status: 'completed' } });
+
+    expect(await grants.revoke({ context: owner, ...target })).toEqual({ ok: true, value: { revoked: true } });
+    expect(await grants.list({ context: owner, connectors })).toEqual({ ok: true, value: [] });
+    expect(await dispatch({ operationId: 'after-owner-revoke' })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    expect(f.effects).toHaveLength(3);
 });
