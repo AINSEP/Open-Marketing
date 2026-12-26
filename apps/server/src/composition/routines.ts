@@ -83,7 +83,7 @@ export async function openRoutines(required: RoutinesInput) {
         service,
         isScheduledRun: agentRuns.isScheduledRun,
         erase: ((input) => eraseFromSchedules({ matcher: input.matcher,
-            scheduler: { store, persistence, service, deleted: () => deletedSchedules({ db, scope }) } })) satisfies ScheduleErasurePort,
+            scheduler: { store, persistence, service, deleted: () => deletedSchedules({ scope, query: ({ text, values }) => db.prepare(text).all(...values) }) } })) satisfies ScheduleErasurePort,
         start() { service.start(); },
         async stop(_required: Record<string, never>): Promise<Outcome<void>> {
             try {
