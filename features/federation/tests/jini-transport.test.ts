@@ -190,6 +190,22 @@ describe("Published Jini transport safety and lifecycle", () => {
     } finally { await port.dispose({ connectionId: "fixture" }); }
   });
 
+  it("preserves structured output at the 100-block limit", async () => {
+    const content = Array.from({ length: 100 }, (_, index) => ({ type: "text", text: `Item ${index + 1}` }));
+    const { port } = httpSystem({ respond: ({ request }) => {
+      if (request.message?.method === "tools/call") return { body: { jsonrpc: "2.0", id: request.message.id,
+        result: { content, structuredContent: { ready: true } } } };
+      const reply = protocolReply({ request: request.message as Parameters<typeof protocolReply>[0]["request"] });
+      return reply === null ? { status: 202 } : { body: reply };
+    } });
+    try {
+      expect(await port.invoke(outbound({}))).toEqual({ ok: true, value: { operationId: "operation", status: "succeeded", content: [
+        ...content.slice(0, 98), { type: "text", text: "Some result items were omitted to fit the content limit." },
+        { type: "json", data: { ready: true } },
+      ] } });
+    } finally { await port.dispose({ connectionId: "fixture" }); }
+  });
+
   it("keeps later small blocks when valid files fill the combined output budget", async () => {
     const audio = { type: "audio", mimeType: "audio/wav", data: "AAAA".repeat(11000) };
     const next = { ...audio, data: "AAAA".repeat(7500) };
