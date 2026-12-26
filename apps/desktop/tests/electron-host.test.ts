@@ -78,6 +78,36 @@ it("is inert and applies secure preferences and session guards before loading", 
  expect(adapter.window.destroy).toHaveBeenCalledOnce();
 });
 
+it("opens only one replacement window when dock activations overlap", async () => {
+ const adapter = fixture();
+ const replacement = fixture();
+ expect(await adapter.host.open(opening)).toEqual(success);
+ adapter.window.destroy();
+ const load = Promise.withResolvers<void>();
+ replacement.window.loadURL.mockReturnValue(load.promise);
+ adapter.createWindow.mockImplementation(() => replacement.createWindow({}));
+
+ const first = adapter.host.reopen();
+ const second = adapter.host.reopen();
+ await Promise.resolve();
+ expect(replacement.window.show).not.toHaveBeenCalled();
+ load.resolve();
+ expect(await Promise.all([first, second])).toEqual([success, success]);
+ expect(replacement.createWindow).toHaveBeenCalledOnce();
+ expect(replacement.window.show).toHaveBeenCalledOnce();
+});
+
+it("does not create a replacement window when quit overtakes a dock activation", async () => {
+ const adapter = fixture();
+ expect(await adapter.host.open(opening)).toEqual(success);
+ adapter.window.destroy();
+
+ const reopening = adapter.host.reopen();
+ expect(await adapter.host.close({})).toEqual(success);
+ expect(await reopening).toMatchObject({ ok: false, error: { code: "cancelled" } });
+ expect(adapter.createWindow).toHaveBeenCalledOnce();
+});
+
 it("exposes the native directory dialog only to the local Studio top frame", async () => {
  const pending = Promise.withResolvers<string | null>();
  const pickFolder = vi.fn(() => pending.promise);
