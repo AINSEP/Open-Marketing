@@ -125,7 +125,7 @@ it('sends the effective targeting frozen in the job', async () => {
     const campaign = { ...fixtureCampaign, targets: [target], audience: { countries: ['US'], ageRange } };
     const f = await fixture({ campaign });
     const rows = new Map<string, unknown>();
-    rows.set('987', { account_id: '1', object_story_spec: { link_data: { link: campaign.ads[0].destinationUrl } } });
+    rows.set('987', { id: '987', account_id: '1', object_story_spec: { link_data: { link: campaign.ads[0].destinationUrl } } });
     let targeting: unknown;
     const dependencies: PluginCapabilityDependencies = { ...f.ports,
         configuration: pluginConfigurationSchema.parse({ scope: context.scope, connectionId: target.connectionId, accountId: target.accountId, pluginDigest: f.calls[0].pluginDigest, settings: {} }),
