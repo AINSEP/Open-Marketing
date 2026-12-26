@@ -336,6 +336,31 @@ it('uses the distinguishing part of crowded campaign names while retaining the t
   instance.destroy({});
 });
 
+it('never cuts a day or a word in half on a narrow axis', () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(700);
+  const days = Array.from({ length: 14 }, (_, index) => 'Dec ' + (index + 1));
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'bar', categoryKey: 'day', series: [{ key: 'spend', label: 'Spend (USD)' }],
+    data: days.map(day => ({ day, spend: 98.15 })),
+  } }) });
+  expect(days.map(vendor.setOption.mock.lastCall![0].xAxis.axisLabel.formatter)).toEqual(days);
+  instance.destroy({});
+});
+
+it.each([
+  { names: ['Product launch week 10', 'Product launch week 11'], ticks: ['…10', '…11'] },
+  { names: ['Retargeting visitors', 'Retargeting viewers'], ticks: ['…visitors', '…viewers'] },
+  { names: ['ProspectingAudience1', 'ProspectingAudience2'], ticks: ['…1', '…2'] },
+])('drops only whole words from crowded labels like $names', ({ names, ticks }) => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(185);
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'bar', categoryKey: 'campaign', series: [{ key: 'spend', label: 'Spend (USD)' }],
+    data: names.map(campaign => ({ campaign, spend: 98.15 })),
+  } }) });
+  expect(names.map(vendor.setOption.mock.lastCall![0].xAxis.axisLabel.formatter)).toEqual(ticks);
+  instance.destroy({});
+});
+
 it('distinguishes labels that also share a longer prefix with one neighbor', () => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(185);
   const campaigns = ['Brand awareness | Prospecting | Western region | France',
