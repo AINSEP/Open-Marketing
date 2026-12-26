@@ -1,12 +1,14 @@
 /** @vitest-environment jsdom */
 import { createElement } from 'react';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Shell } from '../src/app/shell/Shell.js';
 import { AudiencePage } from '../src/pages/audience/index.js';
 import { ReportsPage } from '../src/pages/reports/index.js';
 import { createSampleStudioApi, createStudioToolOperations } from '../src/shared/api/index.js';
+import type { AssistantSettingsStatus } from '@open-marketing/contracts';
+import { createProjectionRevisions } from '../src/shared/api/projections.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from './support/runtime.js';
@@ -136,6 +138,54 @@ it('lists leads and lead-less contacts in one table, searches, filters by segmen
       input: { segmentId: 'seg', pluginId: 'example-ads', connectionId: 'conn', accountId: 'acct', audienceId: 'aud' } }));
     expect(f.tool).not.toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_audience_segment_send' }) }));
   } finally { f.toolOperations.dispose(); }
+});
+
+it('toggles the Audience email column from Agent behavior and refreshes after a settings change', async () => {
+  const host = testStudio({ hashRoutes: true });
+  const api = host.props.api;
+  const projections = createProjectionRevisions();
+  const address = 'fixture@example.test';
+  let status: AssistantSettingsStatus = { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, ready: true, status: 'sandbox' };
+  const f = setup({ outputs: {
+    om_leads_list: () => ({ items: [lead({ id: 'a', name: 'Fixture' })], cursor: null }),
+    om_contacts_list: () => ({ items: [], cursor: null }),
+    om_audience_segments_list: () => ({ items: [], cursor: null }),
+  } });
+  api.tool = f.tool;
+  api.settings = async () => ({ ok: true, value: status });
+  api.setSettings = vi.fn<NonNullable<StudioApiPort['setSettings']>>(async ({ settings }) => {
+    status = { ...status, settings };
+    return { ok: true, value: status };
+  });
+  api.audienceEmails = vi.fn<NonNullable<StudioApiPort['audienceEmails']>>(async () => ({ ok: true, value: status.settings.chatBehavior?.showContactEmails
+    ? { enabled: true, items: [{ subjectId: 'subject-a', email: address }] } : { enabled: false } }));
+  try {
+    const user = userEvent.setup();
+    window.location.hash = '#/audience';
+    render(createElement(Shell, { ...host.props, api: { ...api, projections } }));
+    await screen.findByRole('row', { name: /Fixture/ });
+    await waitFor(() => expect(api.audienceEmails).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('columnheader', { name: 'Email' })).toBeNull();
+    expect(screen.queryByText(address)).toBeNull();
+
+    await act(async () => { window.location.hash = '#settings'; });
+    await user.click(await screen.findByRole('tab', { name: 'Agent behavior' }));
+    const toggle = screen.getByRole('switch', { name: 'Show contact email addresses' }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    await user.click(toggle);
+    await waitFor(() => expect(api.setSettings).toHaveBeenCalledWith(expect.objectContaining({
+      behaviorOnly: true, settings: expect.objectContaining({ chatBehavior: { showContactEmails: true } }),
+    })));
+
+    await user.click(screen.getByRole('link', { name: 'Audience' }));
+    expect(await screen.findByRole('cell', { name: address })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Email' })).toBeTruthy();
+
+    status = { ...status, settings: { ...status.settings, chatBehavior: { showContactEmails: false } } };
+    act(() => projections['assistant-settings'].invalidate());
+    await waitFor(() => expect(screen.queryByRole('columnheader', { name: 'Email' })).toBeNull());
+    expect(screen.queryByText(address)).toBeNull();
+  } finally { host.dispose(); f.toolOperations.dispose(); }
 });
 
 it('saves a segment from the filled-in filters and chooses it', async () => {

@@ -4,6 +4,8 @@ import { databaseBackupPath, databaseBackupSettingsSchema, databaseBackupViewSch
 import type { DatabaseBackup } from '../composition/database-backup.js';
 import { conversationDispositionSchema, conversationMoveSchema, conversationSeedSchema } from '@open-marketing/contracts';
 import type { ObservabilityService } from '../observability/service.js';
+import { audienceEmailQuerySchema, audienceEmailsSchema } from '@open-marketing/contracts';
+import type { bindAudienceEmails } from '../composition/audience-emails.js';
 import { handleObservabilityRequest } from './observability.js';
 import { matchesRoute } from './route-match.js';
 import { handleAddonRequest } from './addons.js';
@@ -74,6 +76,7 @@ export interface OwnerServices {
     media?: Pick<MediaLibrary, 'uploadImage'> & Partial<Pick<ChatMedia, 'uploadAttachment' | 'rollbackAttachments' | 'uploadPackage'>>;
     mediaLibrary?: OwnerMedia;
     conversations?: Conversations;
+    audienceEmails?: ReturnType<typeof bindAudienceEmails>;
     ownerLanguage?: ReturnType<typeof bindOwnerLanguage>;
     /** The anonymous usage switch. */
     usage?: UsageSwitch;
@@ -478,6 +481,7 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         case 'POST ' + workspaceLanguagePath: return workspaceLanguage(required);
         case 'GET /api/workspace/usage-sharing':
         case 'POST /api/workspace/usage-sharing': return usageSharing(required);
+        case 'POST /api/audience/emails': return handleAudienceEmails(required);
         case 'GET /api/assistant/settings': return assistantSettings(required);
         case 'POST /api/assistant/settings': return assistantSettingsWrite(required);
         case 'POST /api/leads/stage': return setLeadStage(required);
@@ -676,6 +680,18 @@ async function conversationRead(required: OwnerInput): Promise<HttpResponse> {
  const outcome = required.services.conversations ? await required.services.conversations.read({ context: required.context, conversationId: id.value, query: query.value }) : localFailure({ message: 'Conversation storage unavailable' });
  return respond({ outcome, schema: routes.conversation.schema });
 }
+/** Keep the owner projection out of catalog responses and persisted tool receipts. */
+export async function handleAudienceEmails(required: OwnerInput): Promise<HttpResponse> {
+    const body = await requestBody(required);
+    const query = body.ok ? parseBoundary({ schema: audienceEmailQuerySchema, input: body.value }) : body;
+    const outcome = query.ok
+        ? await required.services.audienceEmails?.({ context: required.context, subjectIds: query.value.subjectIds }, { signal: required.request.signal })
+            ?? localFailure({ message: 'Contact email addresses unavailable' })
+        : query;
+    const response = respond({ outcome, schema: audienceEmailsSchema });
+    return { ...response, headers: { ...response.headers, 'cache-control': 'private, no-store' } };
+}
+
 async function assistantSettings(required: OwnerInput): Promise<HttpResponse> {
  const query = parseBoundary({ schema: z.strictObject({ refresh: z.enum(['true', 'false']).optional() }), input: required.request.query ?? {} });
  if (!query.ok) return respond({ outcome: query, schema: routes.assistantSettings.schema });

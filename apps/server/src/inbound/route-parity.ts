@@ -3,7 +3,7 @@ import { browserHandoffBodySchema, browserHandoffInput } from '../browser-handof
 import { modelProtocols } from '../model-protocols.js';
 
 /** Exact mounted route and input dispositions for the catalog parity gate. */
-type Reason = 'auth-session' | 'streaming-transport' | 'binary-ingress' | 'bytes-download' | 'inbound-callback' | 'secret-once' | 'human-act' | 'public-page' | 'health';
+type Reason = 'auth-session' | 'streaming-transport' | 'binary-ingress' | 'bytes-download' | 'inbound-callback' | 'secret-once' | 'owner-private-read' | 'human-act' | 'public-page' | 'health';
 type Disposition = { kind: 'tool'; name: string; input: unknown } | { kind: 'catalog-transport' } | { kind: 'exempt'; reason: Reason; detail: string };
 
 // Representative tool arguments after translating path params, query and payload.
@@ -102,6 +102,7 @@ const exempt = [
         'POST /api/addons/v1/integrations/plugin-secret [values=object]', 'POST /api/addons/v1/integrations/oauth/client [client=object]',
         'POST /api/addons/v1/budget-alerts/link']],
     ['human-act', 'Authenticated owner reads or withdraws a retained connector approval', ['GET ' + connectorGrantsPath, 'POST ' + connectorGrantsPath]],
+    ['owner-private-read', 'Contact email addresses are an opt-in owner display without tool receipts', ['POST /api/audience/emails']],
     ['human-act', 'Authenticated owner answers an exact approval card', ['POST /api/safety/approvals/:id/answer']],
     ['inbound-callback', 'Plugin verifies the signed messaging callback', ['POST /hooks/agent-plugins/:pluginId/:connectionId/:accountId']],
     ['inbound-callback', 'Authenticated Studio diagnostics enter the bounded boot-local Developer buffer', ['POST /api/dev/events']],

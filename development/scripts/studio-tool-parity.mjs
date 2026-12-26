@@ -16,6 +16,7 @@ const ingress = new Map([
   ['POST /api/addons/v1/budget-alerts/link', ['setLink']],
   // Office page reads: a POST only because an unsaved slide is too long for a URL. Edits run the om_* tools.
   ['POST /api/addons/v1/office-command', ['officeCommand']],
+  ['POST /api/audience/emails', ['audienceEmails']],
 ]);
 const connectorTools = new Map([
   ['POST /api/connectors/connect', 'connect_connector'],

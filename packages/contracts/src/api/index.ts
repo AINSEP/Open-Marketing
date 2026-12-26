@@ -266,11 +266,22 @@ export const assistantSettingsSchema = z.strictObject({ mode: z.enum(["sandbox",
   alwaysOn: z.boolean().optional().describe('Keep supported CLI chat sessions available between replies. Default on.'),
   compactHistory: z.boolean().optional().describe('Compact finished chat history at server startup. Default on.'),
   multipleAgents: z.boolean().optional().describe('Use subagents when the runtime and owner permissions allow it. Default on.'),
+  showContactEmails: z.boolean().optional().describe('Show contact email addresses in the owner audience table. Default off.'),
  }).optional().describe('Chat behavior preferences. Supply only the ones to change.'),
  cliCapabilities: nativeCliCapabilities.partial().optional().describe("Per-capability owner preferences for native CLI tools."),
  nativeBrowserExtensions: boundedJsonSchema.pipe(z.record(idSchema, z.boolean())).optional().describe("Saved native browser extension settings keyed by runtime."),
  cliProviderKeys: boundedJsonSchema.pipe(z.record(idSchema, z.array(cliProviderIdSchema).max(16))).optional().describe("Owner opt-ins listing provider names per runtime. Values are names only.") }).refine(value => value.mode !== 'cli' || Boolean(value.runtimeId && value.provider && value.connectionId === null), "CLI identity required");
 export type AssistantSettings = z.infer<typeof assistantSettingsSchema>;
+
+/** The Audience page can display up to 100 leads and 100 contacts. */
+const audienceEmailLimit = 200;
+export const audienceEmailQuerySchema = z.strictObject({ subjectIds: z.array(idSchema).max(audienceEmailLimit) });
+export const audienceEmailRowsSchema = z.array(z.strictObject({ subjectId: idSchema, email: z.string().min(1).max(254) })).max(audienceEmailLimit);
+export const audienceEmailsSchema = z.discriminatedUnion('enabled', [
+ z.strictObject({ enabled: z.literal(false) }),
+ z.strictObject({ enabled: z.literal(true), items: audienceEmailRowsSchema }),
+]);
+export type AudienceEmails = z.infer<typeof audienceEmailsSchema>;
 /** Server-configured model choices; optional for compatibility with existing settings responses. */
 export const assistantSettingsStatusSchema = z.strictObject({ settings: assistantSettingsSchema, ready: z.boolean(), status: z.enum(["sandbox", "ready", "reconnect_required", "disconnected", "unavailable"]), models: z.array(assistantModelSchema).max(64).optional(), runtimes: z.array(assistantRuntimeSchema).max(32).optional() });
 export type AssistantSettingsStatus = z.infer<typeof assistantSettingsStatusSchema>;

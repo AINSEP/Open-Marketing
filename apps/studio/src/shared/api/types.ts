@@ -73,6 +73,7 @@ export type ApprovalQueueItem = Pick<ConfirmationCard, 'cardId' | 'reviewTitle' 
 /** Fixture and future HTTP adapters implement this boundary. Writes are never implicitly retried. */
 export interface StudioApiPort {
   readonly toolOperations?: StudioToolOperations;
+  audienceEmails?(required: { subjectIds: string[]; signal: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').AudienceEmails>>;
   readonly projections?: ProjectionRevisions;
   /** Cleared when the server says something changed, so nobody joins a request that started before it. */
   readonly sharedReads?: Pick<SharedReads, 'clear'>;

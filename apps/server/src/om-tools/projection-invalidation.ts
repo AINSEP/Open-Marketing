@@ -2,10 +2,10 @@ import { campaignActivationName, localAccessSetTool, type CallContext } from '@o
 import type { ToolOperationStore } from '../tool-operations.js';
 import type { StoredToolOperation } from '../om-tool-types.js';
 
-export type WorkspaceProjection = 'campaigns' | 'brand' | 'local-access' | 'media' | 'language';
+export type WorkspaceProjection = 'campaigns' | 'brand' | 'local-access' | 'media' | 'language' | 'assistant-settings';
 const completedWrites = new Map<string, WorkspaceProjection>([
     [localAccessSetTool, 'local-access'], ['om_brand_save_draft', 'brand'], ['om_brand_confirm', 'brand'],
-    ['om_workspace_language_set', 'language'],
+    ['om_workspace_language_set', 'language'], ['om_assistant_settings_set', 'assistant-settings'],
 ]);
 const campaignWrites = new Set(['om_campaign_create_paused', 'om_campaign_save_local', 'om_campaign_deploy_paused',
     'om_campaign_update', 'om_campaign_duplicate', 'om_campaign_delete', 'om_campaign_pause', campaignActivationName, 'om_campaign_reconcile_deployment']);

@@ -64,6 +64,6 @@ export async function conversationRuntime(required: {
  const runs = createAssistantRuns({ observeRun: required.observeRun, kernel, eventLog, eventReads, conversations, clock, ids, observer,
   media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) },
   durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
- return { conversations, runs, eventReads, kernel, native, sql, addons,
+ return { conversations, runs, eventReads, kernel, native, sql, addons, unit: db.unit,
   advance(required: { ms?: number } = {}) { now += required.ms ?? 8000; }, close() { native.close(); } };
 }
