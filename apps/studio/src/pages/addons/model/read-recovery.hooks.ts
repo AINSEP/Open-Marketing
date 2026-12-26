@@ -27,9 +27,10 @@ export function useRereadFailedCatalog({ runtime, failed, idle, reread }: {
 }) {
   const [attempt, setAttempt] = useState(0);
   const read = useEffectEvent(reread);
+  // Reset while rendering, so the next failure starts again at 1 s.
+  if (!failed && attempt > 0) setAttempt(0);
   useEffect(() => {
-    if (!failed) { setAttempt(0); return; }
-    if (!idle) return;
+    if (!failed || !idle) return;
     // A read that fails leaves the rows as they are and counts as one more attempt.
     const settled = (): void => setAttempt(count => count + 1);
     const handle = runtime.timers.schedule({ delayMs: 1000 * 2 ** Math.min(attempt, 5), callback: () => { void read().then(settled, settled); } });
