@@ -7,7 +7,7 @@ export function useLocalStorageSettings<T extends { enabled: boolean }, V>({ api
   runtime: StudioRuntime;
 }) {
   const [view, setView] = useState<V>();
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [failedAttempt, setFailedAttempt] = useState<number>();
   const [saveFailed, setSaveFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -16,9 +16,9 @@ export function useLocalStorageSettings<T extends { enabled: boolean }, V>({ api
     const controller = runtime.abort();
     void api.read({ signal: controller.signal }).then(result => {
       if (controller.signal.aborted) return;
-      setLoadFailed(!result.ok);
+      setFailedAttempt(result.ok ? undefined : attempt);
       if (result.ok) setView(result.value);
-    }, () => { if (!controller.signal.aborted) setLoadFailed(true); });
+    }, () => { if (!controller.signal.aborted) setFailedAttempt(attempt); });
     return () => controller.abort();
   }, [api, runtime, attempt]);
 
@@ -34,11 +34,11 @@ export function useLocalStorageSettings<T extends { enabled: boolean }, V>({ api
   }
 
   function refresh() {
-    setLoadFailed(false);
     setAttempt(value => value + 1);
   }
 
-  return { view, loadFailed, saveFailed, busy, save, refresh };
+  // A failure belongs to the read that hit it, so a refresh clears it.
+  return { view, loadFailed: failedAttempt === attempt, saveFailed, busy, save, refresh };
 }
 
 export function useAgeSettings({ view, save }: { view: DiagnosticRetentionSettings; save(input: DiagnosticRetentionSettings): Promise<void> }) {
