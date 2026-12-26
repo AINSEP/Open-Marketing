@@ -48,3 +48,23 @@ it('filters a file URL using slash separators for a drive-based home', () => {
  const result = [...('~~~text\n' + url + '\n~~~')].map(text => filter.push({ text })).join('') + filter.flush();
  expect(result).toBe('~~~text\n\n~~~');
 });
+
+it('drops every argument group of a leaked call at every stream boundary', () => {
+ const call = 'visualize{}{"path":"/Users/someone/work/chart.html"}{}';
+ const text = 'Drawing it. ' + call + ' Done {kept}.';
+ for (let index = 0; index <= text.length; index++) {
+  const filter = createReplyFilter({ tools: [] });
+  const result = filter.push({ text: text.slice(0, index) }) + filter.push({ text: text.slice(index) }) + filter.flush();
+  expect(result).toBe('Drawing it.  Done {kept}.');
+ }
+});
+
+it('drops a directive wrapped in private-use characters and stops an unclosed one at its line', () => {
+ const directive = '\uE200visualize\uE202{"path":"/Users/someone/work/chart.html"}\uE201';
+ const text = 'Drawing it. ' + directive + ' Done.\n\uE200visualize\uE202unclosed\nNext line.';
+ for (let index = 0; index <= text.length; index++) {
+  const filter = createReplyFilter({ tools: [] });
+  const result = filter.push({ text: text.slice(0, index) }) + filter.push({ text: text.slice(index) }) + filter.flush();
+  expect(result).toBe('Drawing it.  Done.\n\nNext line.');
+ }
+});

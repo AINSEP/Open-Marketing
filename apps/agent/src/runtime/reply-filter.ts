@@ -5,6 +5,9 @@ const toolNamespaces = ['om_', 'vendor_', 'mcp_', 'media_', 'page.', 'navigation
 const localStarts = ['file://', '/Users/', '~/'];
 const pathStart = String.raw`(?:file:\/\/|\/Users\/|~\/|[A-Za-z]?:[\\/]Users[\\/])`;
 const fenceStart = '`{3,}|~{3,}';
+// Some models wrap a renderer directive in private-use characters. Studio cannot draw it.
+const directiveStart = '\uE200';
+const directiveStop = /[\uE201\n]/u;
 
 function jsonCharacter({ cursor, char }: { cursor: JsonCursor; char: string }) {
  if (cursor.escape) { cursor.escape = false; return; }
@@ -63,19 +66,36 @@ export function createReplyFilter({ tools, localHome }: { tools: readonly string
  const explicitNames = names.map(name => name.replaceAll('.', '\\.'));
  const delegatedNames = toolNamespaces.map(prefix => prefix.replaceAll('.', '\\.') + '[\\w.-]+');
  const calls = [...explicitNames, ...delegatedNames].join('|');
- const marker = new RegExp(`(${fenceStart})|(?<![\\w/:])(${paths})|(?<![\\w.-])(?:${calls})\\{`);
+ const marker = new RegExp(`(${fenceStart})|(?<![\\w/:])(${paths})|${directiveStart}|(?<![\\w.-])(?:${calls})\\{`);
  const prefixes = [...names, ...toolNamespaces, ...localStarts, ':\\users\\', ':/users/'].map(value => value.toLowerCase());
  let pending = '';
  let fence = '';
  let skippingPath = false;
  let json: JsonCursor | undefined;
+ let adjoining = false;
+ let directive = false;
+
+ // A leaked call can carry further argument groups, written with no space between them.
+ function openAdjoining({ text }: { text: string }) {
+  if (adjoining && text.startsWith('{')) json = { depth: 0, quoted: false, escape: false };
+  adjoining = false;
+ }
+
+ // An unclosed directive ends with its line, so it cannot swallow the rest of a reply.
+ function afterDirective({ text }: { text: string }): string {
+  const end = text.search(directiveStop);
+  directive = end === -1;
+  if (directive) return '';
+  return text.slice(text[end] === '\n' ? end : end + 1);
+ }
 
  function skip({ text }: { text: string }): string {
   if (json) {
    const end = afterJson({ cursor: json, text });
-   if (json.depth === 0) json = undefined;
+   if (json.depth === 0) { json = undefined; adjoining = true; }
    return text.slice(end);
   }
+  if (directive) return afterDirective({ text });
   const end = text.search(/[\s<>"'`)\]]/u);
   skippingPath = end === -1;
   return skippingPath ? '' : text.slice(end);
@@ -93,6 +113,7 @@ export function createReplyFilter({ tools, localHome }: { tools: readonly string
    return true;
   }
   if (match[2]) skippingPath = true;
+  else if (match[0] === directiveStart) directive = true;
   else json = { depth: 1, quoted: false, escape: false };
   return false;
  }
@@ -111,7 +132,8 @@ export function createReplyFilter({ tools, localHome }: { tools: readonly string
   pending = '';
   const parts: string[] = [];
   while (rest) {
-   if (json || skippingPath) { rest = skip({ text: rest }); continue; }
+   openAdjoining({ text: rest });
+   if (json || skippingPath || directive) { rest = skip({ text: rest }); continue; }
    const match = matchMarker({ text: rest });
    if (!match || (!finish && incomplete({ match, rest }))) {
     parts.push(copySafeTail({ rest, finish, markerLength: match?.[0].length }));
@@ -130,6 +152,8 @@ export function createReplyFilter({ tools, localHome }: { tools: readonly string
    const result = scan({ text: '', finish: true });
    json = undefined;
    skippingPath = false;
+   adjoining = false;
+   directive = false;
    fence = '';
    return result;
   },
