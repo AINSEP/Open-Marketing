@@ -25,11 +25,11 @@
     "@jini-ai/core": "0.7.53",
     "@jini-ai/db": "0.7.53",
     "@open-marketing/contracts": "workspace:*",
-    "better-sqlite3": "13.0.3"
+    "better-sqlite3": "13.2.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "9.6.0",
-    "kysely": "0.29.6",
+    "kysely": "0.29.9",
     "vitest": "4.1.12"
   }
 }

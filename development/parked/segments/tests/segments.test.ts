@@ -120,7 +120,7 @@ describe("validation and resource bounds", () => {
         expect(() => compileSegment({ ...input(), workspaceId: scope })).toThrow(SegmentCompileError);
     });
     it("bounds nesting and handles cycles without stack exhaustion", () => {
-        let condition = leaf;
+        let condition: SegmentCondition = leaf;
         for (let i = 0; i < 15; i++)
             condition = { kind: "not", condition };
         expect(compileSegment(input(condition)).params).toEqual(["t1", "w1", 18]);
