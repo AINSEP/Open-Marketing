@@ -9,6 +9,7 @@ import type { CallContext } from '@open-marketing/contracts';
 import { expect, it } from 'vitest';
 import { bootServer } from '../src/composition/index.js';
 import { bindOmCommandSurface, type SurfaceCommand } from '../src/composition/om-command-surface.js';
+import { createResultPages } from '../src/composition/om-result-pages.js';
 import { bundledCalendar, bundledOffice, bundledScheduler, createNodeBootIo } from '../src/composition/serve.js';
 
 import { readRunAttachmentToolName } from '../src/om-tools/run-attachments.js';
@@ -188,13 +189,15 @@ it('ranks the intended built-in commands in the top three of the boot catalog', 
     withBootCatalog({ async check({ commands }) {
         expect(commands.some(({ id }) => id.startsWith('vendor_'))).toBe(true);
         expect(commands.map(({ id }) => id)).toEqual(expect.arrayContaining(queries.map(([, id]) => id)));
+        // The continuation command appears only after a large reply, outside the boot catalog.
+        const searchable = [...commands, createResultPages({}).command];
         const surface = bindOmCommandSurface({
-            commands,
+            commands: searchable,
             dispatch() { throw new Error('Discovery must not dispatch'); },
         });
         await expectIntendedInTopThree({ surface });
-        expect.soft(commandsWithoutQueries({ commands })).toEqual([]);
-        expect.soft(await declaredExampleMisses({ surface, commands })).toEqual([]);
+        expect.soft(commandsWithoutQueries({ commands: searchable })).toEqual([]);
+        expect.soft(await declaredExampleMisses({ surface, commands: searchable })).toEqual([]);
     } }), 120000);
 
 it('prefers the first-party tool for the same action before applying the search limit', async () => {

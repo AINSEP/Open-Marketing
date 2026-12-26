@@ -72,6 +72,7 @@ function pageOf(required: { resultId: string; text: string; offset: number }): P
 
 function pageCommand() {
     return { id: resultPageCommandId, readOnly: true, revision: '1',
+        metadata: { search: { queries: ['Read the next page of a saved tool result.'] } },
         description: 'Read the next page of a large describe_tool or search_tools reply. Use the resultId and offset from the previous page.',
         input: { type: 'object', additionalProperties: false, required: ['resultId'], properties: {
             resultId: { type: 'string', description: 'resultId from the previous page.' },

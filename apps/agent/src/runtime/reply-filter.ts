@@ -41,12 +41,14 @@ export function createReplyFilter({ tools, localHome }: { tools: readonly string
  const homePrefix = home ? home + (home.includes('\\') ? '\\' : '/') : '';
  const escapedHome = homePrefix.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
  const paths = homePrefix ? '(?:' + escapedHome + '|' + pathStart + ')' : pathStart;
+ // Keep fenced examples, but redact the actual home there too, including file URLs.
+ const fencedPath = homePrefix ? '|(?<![\\w/:])((?:file://)?' + escapedHome + ')' : '';
  const names = [...new Set(['visualize', ...tools.filter(name => /^[\w.-]+$/.test(name))])];
  const explicitNames = names.map(name => name.replaceAll('.', '\\.'));
  const delegatedNames = toolNamespaces.map(prefix => prefix.replaceAll('.', '\\.') + '[\\w.-]+');
  const calls = [...explicitNames, ...delegatedNames].join('|');
  const marker = new RegExp(`(${fenceStart})|(?<![\\w/:])(${paths})|(?<![\\w.-])(?:${calls})\\{`);
- const prefixes = [...names, ...toolNamespaces, ...localStarts, homePrefix, ':\\users\\', ':/users/'].map(value => value.toLowerCase());
+ const prefixes = [...names, ...toolNamespaces, ...localStarts, homePrefix, 'file://' + homePrefix, ':\\users\\', ':/users/'].map(value => value.toLowerCase());
  let pending = '';
  let fence = '';
  let skippingPath = false;
@@ -70,7 +72,7 @@ export function createReplyFilter({ tools, localHome }: { tools: readonly string
  }
 
  function keepMarker({ match }: { match: RegExpExecArray }): boolean {
-  if (fence || match[1]) {
+  if (match[1]) {
    fence = fence ? '' : match[0];
    return true;
   }
@@ -80,7 +82,7 @@ export function createReplyFilter({ tools, localHome }: { tools: readonly string
  }
 
  function matchMarker({ text }: { text: string }) {
-  return fence ? new RegExp(fence[0] + '{' + fence.length + ',}').exec(text) : marker.exec(text);
+  return fence ? new RegExp('(' + fence[0] + '{' + fence.length + ',})' + fencedPath).exec(text) : marker.exec(text);
  }
 
  function scan({ text, finish }: { text: string; finish: boolean }): string {
