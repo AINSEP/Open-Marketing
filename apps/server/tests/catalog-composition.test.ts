@@ -1509,6 +1509,35 @@ it('reschedules and cancels organic work, and the one due post waits for its exa
     } finally { await f.close(); }
 });
 
+it('shows an organic review cancelled through the jobs tool and frees its draft to be scheduled again', async () => {
+    const tool = 'vendor_fixture_organic_publish_v1';
+    const publish = vi.fn();
+    const f = await fixture({ publisher: {
+        name: tool, description: 'Fixture organic publisher', capability: 'Organic publish', typedCapability: 'organic.publish.v1',
+        effects: ['publish'], policy: 'write', revision: 'fixture-a', ownerOnly: true, inputSchema: { type: 'object' },
+        parse: ({ input }) => ({ ok: true, value: input }), invoke: publish,
+    } });
+    try {
+        const drafts = bindPostDrafts({ unit: f.database.unit, clock: f.clock });
+        const draft = value({ result: await drafts.save({ context: f.owner, operationId: 'fixture-draft', request: { text: 'Fixture caption' } }) });
+        const publisher = { tool, connectionId: 'fixture-connection', accountId: 'fixture-account', arguments: { text: 'Fixture caption' } };
+        const input = { draftId: draft.draftId, publisher, scheduledAt: f.clock.now({}) + 60_000, timeZone: 'UTC' };
+        expect(await f.call({ name: 'om_posts_schedule', operationId: 'first-review', input })).toMatchObject({ status: 'completed' });
+        const jobs = await f.call({ name: 'om_jobs_list', input: { limit: 100 } });
+        if (jobs.status !== 'completed') throw new Error('Expected the review job');
+        const { items } = z.object({ items: z.array(z.object({ jobId: z.string(), handler: z.string() })) }).parse(jobs.output);
+        const jobId = items.find(item => item.handler === 'organic.review')!.jobId;
+        expect(await f.call({ name: 'om_jobs_cancel', input: { jobId } })).toMatchObject({ status: 'completed', output: { cancelled: true } });
+
+        expect.soft(await f.call({ name: 'om_posts_list', input: {} })).toMatchObject({ status: 'completed', output: { items: [
+            expect.objectContaining({ scheduleId: 'first-review', state: 'cancelled' }),
+        ] } });
+        expect(await f.tools.dispatch({ context: f.agent, call: { name: 'om_posts_schedule', operationId: 'second-review', input } }))
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { scheduleId: 'second-review', state: 'scheduled' } } });
+        expect(publish).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
+
 it('stores a TSV attachment with its original filename and bytes', async () => {
     const f = await fixture();
     try {
