@@ -55,7 +55,7 @@ const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 function boundedString({ value, max }: {
     value: unknown;
     max: number;
-}): asserts value is string {
+}): void {
     if (typeof value !== "string")
         throw new RenderError({ code: "INVALID_INPUT", message: "Expected a string" });
     if (value.length > max)
