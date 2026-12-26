@@ -283,7 +283,7 @@ const tabAreas = {
   observability: async ({ scope, audit }) => {
     const details = scope.getByRole('tab', { name: 'Details', exact: true });
     await details.waitFor();
-    const shown = (await scope.getByRole('tab').allTextContents()).map(text => text.trim());
+    const shown = await scope.getByRole('tab').allTextContents();
     assert.deepEqual(shown, diagnosticsTabs, 'Diagnostics tab inventory differs');
     if (audit) await audit({ scope, label: 'observability / overview' });
     await details.click();
