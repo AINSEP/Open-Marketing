@@ -2011,6 +2011,8 @@ it('authenticates the real frontend stream and carries its binding through a san
         const foreign = await fetch(origin + '/api/runs', { method: 'POST', headers,
             body: JSON.stringify({ ...body, frontendBindToken: 'stale-fixture-token' }) });
         expect(foreign.status).toBe(403);
+        const catalog = await fetch(origin + '/api/addons/v1/packages?kind=agent-plugin&limit=1', { headers });
+        expect(value({ result: await catalog.json() as Outcome<AddonList> }).items).toEqual([]);
     } finally {
         await reader?.cancel(); if (server?.ok) await server.value.stop({}); await removeStateRoot({ path: stateRoot }); await fs.rm(directory, { recursive: true, force: true });
     }
