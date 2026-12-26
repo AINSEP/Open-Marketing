@@ -1523,5 +1523,8 @@
   "{period}; timezone: {timezone}": "{period} · เขตเวลา: {timezone}",
   "{start} to {end} (end exclusive)": "{start} ถึง {end} (ไม่รวมวันสิ้นสุด)",
   "{status} · Review: {review}": "{status} · การตรวจสอบ: {review}",
-  "{title} preview": "ตัวอย่าง {title}"
+  "{title} preview": "ตัวอย่าง {title}",
+  "Share qualified and won lead conversions": "Share qualified and won lead conversions",
+  "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
 }

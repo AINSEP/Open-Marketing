@@ -1528,5 +1528,8 @@
   "{period}; timezone: {timezone}": "{period}؛ المنطقة الزمنية: {timezone}",
   "{start} to {end} (end exclusive)": "من {start} إلى {end} (دون يوم الانتهاء)",
   "{status} · Review: {review}": "{status} · المراجعة: {review}",
-  "{title} preview": "معاينة {title}"
+  "{title} preview": "معاينة {title}",
+  "Share qualified and won lead conversions": "Share qualified and won lead conversions",
+  "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
 }

@@ -98,7 +98,7 @@
       "capabilityId": "conversion.deliver.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "0153b8631c5beb43635f70ec3a6158349618d9cf81fee3b3ee2256ae44dc9dbe",
+      "schemaFingerprint": "85b1013401209fc260ba105286daf21f15d3d18322ac885acaf50d0a17a79302",
       "admitted": true,
       "effects": [
         "conversion"

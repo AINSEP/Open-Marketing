@@ -18,6 +18,7 @@ import type { LeadAddresses } from './lead-edit.js';
 import type { bindTracking } from '../composition/tracking.js';
 import type { bindLeadForms } from '../composition/lead-forms.js';
 import type { pauseSentCampaign } from '../composition/campaign-pause.js';
+import type { bindLeadConversions } from '../composition/lead-conversions.js';
 import type { bindMeasurementGrants } from '../composition/conversions.js';
 import type { WebEventService } from '@open-marketing/web-events';
 import type { PrivacyService } from '@open-marketing/privacy';
@@ -73,6 +74,7 @@ export interface OmFeatureServices {
     workspaces?: WorkspaceListing;
     jobs?: ScopedJobs;
     paidSending?: PaidSendingAllowances;
+    leadConversions?: ReturnType<typeof bindLeadConversions>['settings'];
     measurementGrants?: ReturnType<typeof bindMeasurementGrants>;
     browser?: BrowserToolBinding;
     collections?: CollectionsHost;

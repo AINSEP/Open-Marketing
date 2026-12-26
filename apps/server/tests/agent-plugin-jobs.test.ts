@@ -1,3 +1,8 @@
+import { bindLeadConversions } from '../src/composition/lead-conversions.js';
+import { createLeadsService, createSqlLeadsRepo } from '@open-marketing/leads';
+import { createSqlWorkspaceRepo, rememberWorkspaceConnection } from '@open-marketing/workspaces';
+import { bindMeasurementGrants } from '../src/composition/conversions.js';
+import { createMemoryPlatformReporting, createMemoryTrackedLink } from '@open-marketing/measure';
 import { createEgressLane } from '../src/composition/egress-lane.js';
 import { isDeepStrictEqual } from 'node:util';
 import { createSqlContactRepo } from '@open-marketing/contacts';
@@ -58,7 +63,7 @@ function fixtureCapabilities(required: { pluginId: string; admitted: boolean }) 
         pluginId: required.pluginId, version: 1, schemaFingerprint: 'b'.repeat(64), admitted: required.admitted }));
 }
 
-async function fixture(required: { pluginId?: string; module?: object; clock?: ClockPort; mode?: 'production' | 'paused_campaigns'; wait?: (input: { milliseconds: number }, options?: { signal?: AbortSignal }) => Promise<Outcome<void>>; onFetch?(): Promise<void> } = {}) {
+async function fixture(required: { leadSwitch?: true; pluginId?: string; module?: object; clock?: ClockPort; mode?: 'production' | 'paused_campaigns'; wait?: (input: { milliseconds: number }, options?: { signal?: AbortSignal }) => Promise<Outcome<void>>; onFetch?(): Promise<void> } = {}) {
     const fixtureClock = required.clock ?? clock;
     const selectedPlugin = required.pluginId ?? 'linkedin-ads';
     const native = new Database(':memory:');
@@ -94,10 +99,10 @@ async function fixture(required: { pluginId?: string; module?: object; clock?: C
             return required.module ?? sourceFor({ pluginId: selectedPlugin });
         },
         async wait(input, options) { return required.wait ? required.wait(input, options) : { ok: true, value: undefined }; },
-        async state({ pluginId }) { return pluginId === selectedPlugin ? { enabled, admitted: true, bundled: true, entryUrl: 'file:///fixture/' + pluginId + '/io.github.ainsep.openmarketing/dist/index.mjs', revision: 'a'.repeat(64), capabilities: fixtureCapabilities({ pluginId: selectedPlugin, admitted: true }), metadata: { conversionConfiguration: {
-            accountId: '123', purpose: 'measurement', payloadSchema: 'om.conversion',
-            conversionRules: { purchase: 'urn:lla:llaPartnerConversion:456' },
-        } } } : null; },
+        async state({ pluginId }) { return pluginId === selectedPlugin ? { enabled, admitted: true, bundled: true, entryUrl: 'file:///fixture/' + pluginId + '/io.github.ainsep.openmarketing/dist/index.mjs', revision: 'a'.repeat(64), capabilities: fixtureCapabilities({ pluginId: selectedPlugin, admitted: true }), metadata: { conversionConfiguration: required.leadSwitch
+            ? { accountId: '123', conversionRuleIds: { qualified: '456', won: '457' } }
+            : { accountId: '123', purpose: 'measurement', payloadSchema: 'om.conversion', conversionRules: { purchase: 'urn:lla:llaPartnerConversion:456' } }
+        } } : null; },
         accounts: { async find({ externalAccountId }) { await bindingCallback(); return { ok: true, value: { id: 'binding', scope: context.scope, connectionId: 'connection', externalAccountId } }; } },
         integrations: { async access({ pluginId }) { credentials.push(pluginId); await tokenCallback(); return { ok: true, value: { accessToken: 'fixture-only-token' } }; } },
         fetch: async (url, options) => {
@@ -995,4 +1000,48 @@ it('acquires the safety barrier before entering the conversion egress lane', asy
         expect(f.lockOrder.indexOf('safety')).toBeLessThan(f.lockOrder.indexOf('lane'));
         expect(f.calls).toHaveLength(1);
     } finally { f.close(); }
+});
+
+it.each([
+    { sharing: false, consent: true, stage: 'qualified', queued: 0, disableBeforeDispatch: false },
+    { sharing: true, consent: false, stage: 'qualified', queued: 0, disableBeforeDispatch: false },
+    { sharing: true, consent: true, stage: 'qualified', queued: 1, disableBeforeDispatch: false },
+    { sharing: true, consent: true, stage: 'won', queued: 1, disableBeforeDispatch: false },
+    { sharing: true, consent: true, stage: 'won', queued: 1, disableBeforeDispatch: true },
+])('processes $stage with sharing=$sharing, consent=$consent and disableBeforeDispatch=$disableBeforeDispatch', async ({ sharing, consent, stage, queued, disableBeforeDispatch }) => {
+    const f = await fixture({ leadSwitch: true });
+    const db = f.database.workspace;
+    const leads = createLeadsService({ ...f, repo: createSqlLeadsRepo({ unitOfWork: f.database.unit }) });
+    const binding = bindLeadConversions({ ...f, database: db, leads, observer, host: f.backend,
+        reports: createMemoryPlatformReporting({}), links: createMemoryTrackedLink({}) });
+    const workers = createFormWorkers({ unit: f.database.unit, clock, ids: f.ids, observer, context, conversions: binding.worker,
+        forms: { async accept() { throw new Error('Unexpected forms job'); } }, schedule() { throw new Error('Manual worker only'); } });
+    try {
+        expect(value({ result: await binding.settings({ context }) })).toEqual({ enabled: false, hasAccountAccess: false });
+        await rememberWorkspaceConnection({ db, scope: context.scope, connectionId: grant.connectionId });
+        value({ result: await createSqlWorkspaceRepo({ db }).bind({ context, binding: { id: 'binding', scope: context.scope,
+            pluginId: f.pluginId, connectionId: grant.connectionId, externalAccountId: grant.accountId } }) });
+        value({ result: await bindMeasurementGrants({ ...f, database: db, observer }).grant({ context, grant: {
+            grantId: grant.grantId, connectionId: grant.connectionId, accountId: grant.accountId, definitionIds: ['qualified', 'won'],
+            destination: f.pluginId, purpose: grant.purpose, expiresAt: grant.expiresAt,
+        } }) });
+        if (sharing) expect(value({ result: await binding.settings({ context, enabled: true }) })).toEqual({ enabled: true, hasAccountAccess: true });
+        if (consent) value({ result: await f.identity.policy.appendEvidence({ context, evidence: {
+            id: 'lead-consent', scope: context.scope, subjectId: event.subjectId, kind: 'consent', recordedAt: 1000, sourceId: 'fixture',
+            consent: { scope: 'destination', target: f.pluginId, purpose: grant.purpose, status: 'granted', start: 1000, end: 100000 },
+        } }) });
+        const lead = value({ result: await leads.capture({ context, subjectId: event.subjectId, source: { kind: 'form', ref: 'submission' },
+            occurredAt: 1000, attribution: { campaign: null, touchId: null, touchedAt: null, modelVersion: 'last_paid_touch_30d.v1' } }) });
+        const change = { context, leadId: lead.leadId, to: stage === 'won' ? 'won' as const : 'qualified' as const, expectedRevision: lead.revision, changeId: 'first-stage' };
+        const qualified = value({ result: await binding.leads.setStage(change) });
+        expect(value({ result: await binding.leads.setStage(change) })).toEqual(qualified);
+        const disqualified = value({ result: await binding.leads.setStage({ ...change, to: 'disqualified', expectedRevision: qualified.revision, changeId: 'disqualified' }) });
+        value({ result: await binding.leads.setStage({ ...change, expectedRevision: disqualified.revision, changeId: 'same-stage-again' }) });
+        expect(f.native.prepare('SELECT count(*) AS count FROM measure_conversion_event').get()).toEqual({ count: queued });
+        if (disableBeforeDispatch) value({ result: await binding.settings({ context, enabled: false }) });
+        const state = disableBeforeDispatch ? 'denied' : 'succeeded';
+        expect(await workers.processOne()).toMatchObject(queued ? { kind: 'completed', state } : { kind: 'idle' });
+        expect(await workers.processOne()).toEqual({ kind: 'idle' });
+        expect(f.calls.filter(call => call.options?.method === 'POST')).toHaveLength(disableBeforeDispatch ? 0 : queued);
+    } finally { await workers.stop({}); f.close(); }
 });

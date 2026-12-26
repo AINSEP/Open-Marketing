@@ -33,6 +33,11 @@
             "hint": "Numeric dataset ID for conversion events",
             "kind": "string",
             "format": "decimal-id"
+          },
+          {
+            "name": "leadEventNames", "label": "Lead stage event names",
+            "hint": "Defaults to QualifiedLead and WonLead. Enter qualified or won = event name to change it.",
+            "kind": "string-map", "format": "code", "optional": true
           }
         ]
       },
@@ -187,7 +192,7 @@
           "capabilityId": "conversion.signup-trial.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "701b41444c81cefa2fe56155344c1fc71ff0446360d99b6067ce071b3a0f9471",
+          "schemaFingerprint": "afe102014d02cb37e300eea40779e409eef2ab8e184cdc0c06b06ceffef072df",
           "admitted": true,
           "effects": [
             "conversion"

@@ -190,11 +190,22 @@ function validateConversionSettings(required: { declaration: ConversionSettingsD
     if (Buffer.byteLength(JSON.stringify(values.data)) > 4096) return integrationFailure({ code: 'limit_exceeded' });
     if (!Object.keys(values.data).length) return { ok: true, value: {} };
     const fields = Object.fromEntries(required.declaration.fields.map(field => {
-        const value = z.string().min(1).max(128).regex(field.format === 'decimal-id' ? /^[1-9][0-9]*$/ : /^[A-Za-z0-9_-]+$/);
-        return [field.name, field.kind === 'string' ? value : z.record(idSchema, value).refine(map => Object.keys(map).length <= 100)];
+        const value = conversionField({ format: field.format });
+        const fieldSchema = field.kind === 'string' ? value : z.record(idSchema, value).refine(map => Object.keys(map).length <= 100);
+        return [field.name, field.optional ? fieldSchema.optional() : fieldSchema];
     }));
     const parsed = z.strictObject(fields).safeParse(values.data);
     return parsed.success ? { ok: true, value: values.data } : integrationFailure({ code: 'invalid_input' });
+}
+
+/** Text fields preserve named destinations while rejecting control characters. */
+function conversionField({ format }: { format: ConversionSettingsDeclaration['fields'][number]['format'] }) {
+    const value = z.string().min(1).max(128);
+    switch (format) {
+        case 'decimal-id': return value.regex(/^[1-9][0-9]*$/);
+        case 'code': return value.regex(/^[A-Za-z0-9_-]+$/);
+        case 'text': return value.regex(/^[^\p{Cc}]+$/u);
+    }
 }
 
 /** One scoped indexed read. Corrupt/obsolete rows are ignored; database errors reach the boundary.
