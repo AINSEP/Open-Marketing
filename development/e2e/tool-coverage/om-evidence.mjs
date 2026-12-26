@@ -38,7 +38,7 @@ async function exerciseDiagnosticExport({ ctx }) {
   const off = { enabled: false };
   const on = { enabled: true, target: { endpoint: 'http://127.0.0.1:4318', credentialRef: null }, kinds: ['metric'],
     aiFields: { model: false, toolNames: false, tokens: false } };
-  const setting = { ctx, tool: 'om_diagnostic_export', saved: output => output.settings };
+  const setting = { ctx, tool: 'om_diagnostic_export', saved: ({ output }) => output.settings };
   await exerciseStorageSetting({ ...setting, defaults: off, change: on });
   await exerciseStorageSetting({ ...setting, defaults: on, change: off });
 }
@@ -116,13 +116,13 @@ async function exerciseSwipeLibrary({ ctx }) {
 }
 
 /** Read a local storage setting, then change it: nothing is saved until the exact card is allowed. */
-async function exerciseStorageSetting({ ctx, tool, defaults, change, saved = output => output }) {
+async function exerciseStorageSetting({ ctx, tool, defaults, change, saved = ({ output }) => output }) {
   const call = ({ name, operationId = randomUUID(), input }) =>
     ctx.api({ path: '/api/tools/call', body: { name, operationId, input } });
   const current = async () => {
     const read = await call({ name: tool + '_get', input: {} });
     assert.equal(read.status, 'completed');
-    return saved(read.output);
+    return saved({ output: read.output });
   };
   assert(matches({ value: await current(), expected: defaults }), 'Unexpected default for ' + tool);
   const operationId = randomUUID();
