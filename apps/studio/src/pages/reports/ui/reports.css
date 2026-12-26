@@ -2,6 +2,7 @@
 .settings-card.reports-page { background:transparent; border:0; box-shadow:none; padding:0 }
 .reports-page .report-list { display:grid; grid-template-columns:minmax(0, 1fr); gap:var(--jini-space-8, 48px); margin:0 }
 .reports-page .report-card { border-top:0; padding:0; display:grid; grid-template-columns:minmax(0, 1fr); gap:var(--jini-space-3, 12px); min-width:0 }
+.reports-page .report-card .om-report { border:0 }
 .reports-page .report-card > * { margin:0 }
 .reports-page .report-actions { display:flex; flex-wrap:wrap; gap:var(--jini-space-3, 12px) }
 .reports-page .report-actions button { margin:0 }

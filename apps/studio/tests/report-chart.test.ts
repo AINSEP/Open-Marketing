@@ -41,6 +41,11 @@ it.each(['bar', 'combo'])('mounts the provider for a %s spec and shows exactly o
     expect(totals).toEqual(['Total$416.16772']);
 });
 
+it('omits the shared chart outline inside saved reports', () => {
+    const css = readFileSync('src/pages/reports/ui/reports.css', 'utf8');
+    expect(css).toMatch(/\.reports-page \.report-card \.om-report\s*\{\s*border:\s*0\s*\}/);
+});
+
 const accepted = ['schemaVersion', 'kind', 'provider', 'title', 'description', 'data', 'categoryKey', 'series', 'axes', 'format'];
 /** Keep a strict provider fixture that rejects host-only totals and unknown keys. */
 function strictMount(input: { element: HTMLElement; spec: Record<string, unknown> }) {
