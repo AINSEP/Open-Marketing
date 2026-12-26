@@ -14,7 +14,7 @@ import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js'
 import { readInstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
 import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { goToRoute } from '../../../shared/ui/route-location.js';
-import { useRetryRecoveredRead, type AddonReadConnection } from './read-recovery.hooks.js';
+import { useRereadFailedCatalog, useRetryRecoveredRead, type AddonReadConnection } from './read-recovery.hooks.js';
 
 export interface PackagePageProps extends AddonReadConnection { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; hasOtherSkills?: boolean; otherError?: string; retryOther?: () => void; onOpenChat?: () => void; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
 export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionLogo?: ReactNode; connectionBadge?: ReactNode; connectionButton?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; retryCatalog?(): void; setEnabled?(required: { addon: AddonSummary }): Promise<void>; uninstall?(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
@@ -108,6 +108,14 @@ export function usePackages(required: PackagePageProps) {
     // As with manual refresh, the read epoch guards against unmount and superseding loads.
     retry() { void load({ cursor: pageCursor.current, preserveOrder: true }); },
   });
+  /** Quiet read behind a Failed row: no loading state, and any newer read wins. */
+  const reread = async (): Promise<void> => {
+    const epoch = readEpoch.current;
+    const result = await readInstalledAddons({ api: required.api, kind: required.kind, cursor: pageCursor.current });
+    if (!result.ok || epoch !== readEpoch.current) return;
+    setItems(previous => orderPackages({ items: result.value.items, previous })); setCursor(result.value.cursor);
+  };
+  useRereadFailedCatalog({ runtime: required.runtime, failed: items.some(addon => addon.catalogFailed), idle: !loading && !busy && !readError, reread });
   const mutate = async <T>(input: { run: () => Promise<Outcome<T>>; message: (input: { value: T }) => string }): Promise<void> => {
     if (lock.current || reading.current) return;
     lock.current = true; setBusy(true); setError(''); setNotice('');

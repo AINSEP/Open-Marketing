@@ -279,6 +279,24 @@ it('explains a failed add-on and reloads its status when the owner tries again',
   expect(list).toHaveBeenCalledTimes(2);
 });
 
+it('reads a failed add-on again by itself, waiting longer each time, until it loads', async () => {
+  const enabled = { ...addOn, enabled: true };
+  const failed = pluginList({ items: [{ ...enabled, catalogFailed: true, catalogFailure: 'tools' }] });
+  const list = vi.fn<List>().mockImplementationOnce(failed).mockImplementationOnce(failed).mockImplementation(pluginList({ items: [enabled] }));
+  const props = fixture({ list });
+  render(createElement(PluginsPage, props));
+  expect(await screen.findByText('Failed')).toBeTruthy();
+  await act(async () => props.advance({ ms: 1000 }));
+  expect(list).toHaveBeenCalledTimes(2);
+  await act(async () => props.advance({ ms: 1000 }));
+  expect(list).toHaveBeenCalledTimes(2);
+  await act(async () => props.advance({ ms: 1000 }));
+  expect(await screen.findByText('Enabled')).toBeTruthy();
+  expect(screen.queryByText('Failed')).toBeNull();
+  await act(async () => props.advance({ ms: 60000 }));
+  expect(list).toHaveBeenCalledTimes(3);
+});
+
 it('reloads the open package files dialog when Studio reconnects', async () => {
   type ReadFiles = NonNullable<Addons['packageFiles']>;
   const packageFiles = vi.fn<ReadFiles>()
