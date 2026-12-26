@@ -191,12 +191,14 @@ async function modelRequest<T>(required: {
  const signal = AbortSignal.any([required.signal, timeout.signal]);
  let outcome = 'unavailable';
  let cause: ReturnType<typeof failureCause> | undefined;
+ let status: number | undefined;
  try {
   const response = await required.fetch(required.serverOrigin + modelPath(required), {
    method: required.operation === 'events' || required.operation === 'mcp' ? 'POST' : 'GET', redirect: 'error', signal,
    headers: callbackHeaders(required),
    ...(required.body === undefined ? {} : { body: JSON.stringify(required.body) }),
   });
+  status = response.status;
   const result = await readCallbackResponse({ response, schema: required.schema, maxResponseBytes: callbackResponseLimit({ operation: required.operation, toolCall }), envelope: required.operation === 'mcp' ? 'rpc' : 'outcome' });
   if (signal.aborted) return { ok: false, error: { code: 'cancelled', message: 'OM callback interrupted', retryable: false } };
   outcome = result.ok ? 'ok' : result.error.code;
@@ -208,7 +210,7 @@ async function modelRequest<T>(required: {
  finally {
   timeout.dispose();
   try { required.observer.observe({ operation: 'agent.om.' + required.operation, outcome, runId: required.run.runId,
-   correlationId: required.run.context.correlationId, traceId: required.run.context.traceId, ...(cause ? { vendorMessage: cause } : {}) }); }
+   correlationId: required.run.context.correlationId, traceId: required.run.context.traceId, status, vendorMessage: cause }); }
   catch { /* Diagnostics cannot replace the callback outcome. */ }
  }
 }

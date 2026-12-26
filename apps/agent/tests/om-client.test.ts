@@ -244,3 +244,16 @@ it('returns a safe cause when a callback transport throws', async () => {
     expect(observe).toHaveBeenCalledWith(expect.objectContaining({ vendorMessage: 'TypeError' }));
     expect(JSON.stringify([result, observe.mock.calls])).not.toContain('private response content');
 });
+
+it('reports the HTTP status when a callback success envelope conflicts with it', async () => {
+    const observe = vi.fn();
+    const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe },
+        deadline: () => ({ signal: new AbortController().signal, dispose() {} }),
+        async fetch() { return Response.json({ ok: true, value: { recorded: true } }, { status: 503, statusText: 'fixture status text' }); } });
+    const result = await client.publish({ run, signal: new AbortController().signal, event: { protocolVersion: 1,
+        eventId: 'ended', runId: run.runId, sequence: 1, correlationId: run.context.correlationId, traceId: run.context.traceId,
+        kind: 'ended', payload: {} } });
+    expect(result).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+    expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'agent.om.events', outcome: 'unavailable', status: 503 }));
+    expect(JSON.stringify(observe.mock.calls)).not.toMatch(/recorded|fixture status text/);
+});
