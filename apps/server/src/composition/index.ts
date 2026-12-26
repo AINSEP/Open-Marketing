@@ -803,9 +803,7 @@ export async function bootServer(required: {
         await resources.diagnosticRetention?.prepareCache();
         required.io.ready({ studioUrl });
         resources.diagnosticRetention?.start();
-        const countFailures = resources.trace?.failureCounts;
-        if (countFailures) resources.stopFailureNotices = startFailureNotices({ ...alertDependencies,
-            context, countFailures, enabled: async () => await resources.diagnosticRetention?.failureNoticesEnabled() ?? true });
+        resources.stopFailureNotices = bindBootFailureNotices({ ...alertDependencies, context, resources });
         resources.databaseBackup?.start();
         timing.boot({ phases: phases.finish(), steps: phases.steps() });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
@@ -814,6 +812,14 @@ export async function bootServer(required: {
     } catch (error) {
         return failedBoot({ resources, context, observer: required.observer, phase, cause: error });
     }
+}
+
+function bindBootFailureNotices({ resources, ...required }: Omit<Parameters<typeof startFailureNotices>[0], 'countFailures' | 'enabled'> & {
+    resources: Pick<BootResources, 'trace' | 'diagnosticRetention'>;
+}) {
+    const countFailures = resources.trace?.failureCounts;
+    if (!countFailures) return undefined;
+    return startFailureNotices({ ...required, countFailures, enabled: async () => await resources.diagnosticRetention?.failureNoticesEnabled() ?? true });
 }
 
 /** An automatically selected port can be reused when the same workspace restarts. */

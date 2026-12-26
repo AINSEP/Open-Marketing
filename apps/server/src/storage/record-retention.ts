@@ -1,22 +1,32 @@
 import { z } from 'zod';
-import type { Scope, SqlSession } from '@open-marketing/contracts';
+import { retentionTableSchema, type RetentionTable, type Scope, type SqlSession } from '@open-marketing/contracts';
 import { compactToolOperation, decodeToolOperation } from '../tool-operations.js';
-import { recordCandidatesSql } from './record-retention-sql.js';
+import { recordCandidatesSql, recordTargetsSql } from './record-retention-sql.js';
 
 const candidateSchema = z.object({
-    kind: z.enum(['job', 'job_attempt', 'server_tool_operations', 'jini_event_log_entries', 'jini_event_log_runs', 'om_assistant_runs']),
+    kind: retentionTableSchema,
     key: z.string(), cursor: z.number(),
 });
 type Candidate = z.infer<typeof candidateSchema>;
-export type RetentionTable = Candidate['kind'];
 const batchSize = 32;
 
-export async function recordCandidates(required: { session: SqlSession; scope: Scope; before: number; now: number; limit?: number }) {
-    const { scope, session, before, now } = required;
+type Selection = { session: SqlSession; scope: Scope; before: number; now: number };
+
+function selectionValues({ scope, before, now }: Selection) {
+    return [scope.ownerId, scope.workspaceId, JSON.stringify([scope.ownerId, scope.workspaceId]), before, now];
+}
+
+export async function recordCandidates(required: Selection & { limit?: number; tables?: readonly RetentionTable[] }) {
+    const { session, tables } = required;
     const { rows } = await session.query({ text: recordCandidatesSql, values: [
-        scope.ownerId, scope.workspaceId, JSON.stringify([scope.ownerId, scope.workspaceId]), before, required.limit ?? batchSize, now,
+        ...selectionValues(required), tables ? JSON.stringify(tables) : null, required.limit ?? batchSize,
     ] });
     return candidateSchema.array().parse(rows);
+}
+
+export async function recordTargets(required: Selection) {
+    const { rows } = await required.session.query({ text: recordTargetsSql, values: selectionValues(required) });
+    return new Set(z.array(z.object({ name: retentionTableSchema })).parse(rows).map(({ name }) => name));
 }
 
 type Deletion = { session: SqlSession; scope: Scope; candidate: Candidate };

@@ -1,14 +1,16 @@
 import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { createRetentionRunner, type RetentionPolicy } from '@jini-ai/platform/retention';
-import { diagnosticRetentionSettingsSchema, type DiagnosticRetentionSettings, type DiagnosticRetentionView, type Outcome } from '@open-marketing/contracts';
+import { defaultRecordTableLimitMb, defaultRecordTotalLimitMb, diagnosticRetentionSettingsSchema, type DiagnosticRetentionSettings, type DiagnosticRetentionView, type Outcome } from '@open-marketing/contracts';
+import { recordLimits } from '../storage/record-storage-size.js';
 import { localFailure } from './local-auth.js';
 import { pruneCaches, pruneDumps, pruneLogs, pruneScratch, type DesktopDiagnosticPaths } from './diagnostic-files.js';
 import { bindRecordRetention, sweepRecordBatches, type RecordRetentionInput } from './record-retention.js';
 import { intervalScheduler, storagePreference, type Schedule } from './storage-preference.js';
 
 const dayMs = 24 * 60 * 60 * 1000;
-const defaults = { enabled: true, days: 60 };
+const defaults = { enabled: true, days: 60, recordsEnabled: true, recordsDays: 60,
+    recordTableLimitMb: defaultRecordTableLimitMb, recordTotalLimitMb: defaultRecordTotalLimitMb, failureNotices: true };
 
 type Input = { stateRoot: string; now(): number; desktop?: DesktopDiagnosticPaths; schedule: Schedule; records?: RecordRetentionInput;
     reportError?(input: { policyId?: string }): void };
@@ -35,16 +37,16 @@ export async function createDiagnosticRetention(required: Input) {
     function recordPolicy(): RetentionPolicy[] {
         if (!records) return [];
         return [{
-            id: 'internal-records', kind: 'derived', measure: async () => ({ bytes: null }),
+            id: 'internal-records', kind: 'derived', measure: records.measure,
             async sweep({ now: time }) {
                 const started = await preference.exclusive({ run: async () => {
                     const settings = await preference.read();
-                    return settings.recordsEnabled !== false && records.begin({ now: time, days: settings.recordsDays ?? 60 });
+                    return settings.recordsEnabled !== false && records.begin({ now: time, days: settings.recordsDays ?? 60, limits: recordLimits({ settings }) });
                 } });
                 if (!started) return { removed: 0, freedBytes: null };
                 return sweepRecordBatches({ stopped: () => stopped, runBatch: () => preference.exclusive({ run: async () => {
                     const settings = await preference.read();
-                    return settings.recordsEnabled === false ? 0 : records.batch({ now: time, days: settings.recordsDays ?? 60 });
+                    return settings.recordsEnabled === false ? 0 : records.batch({ now: time, days: settings.recordsDays ?? 60, limits: recordLimits({ settings }) });
                 } }) });
             },
         }];
@@ -66,7 +68,8 @@ export async function createDiagnosticRetention(required: Input) {
             const settings = await preference.read();
             const traceRestartRequired = (settings.enabled ? settings.days * dayMs : null) !== maxAge;
             const recordsApproval = await records?.approvalStatus({ now: now() });
-            return { ok: true as const, value: { ...settings, traceRestartRequired, recordsApproval } };
+            const recordStorage = await records?.storage({ now: now(), limits: recordLimits({ settings }) });
+            return { ok: true as const, value: { ...defaults, ...settings, traceRestartRequired, recordsApproval, recordStorage } };
         } catch { return localFailure<never>({ message: 'Cleanup settings could not be read' }); }
     }
 
@@ -90,8 +93,8 @@ export async function createDiagnosticRetention(required: Input) {
 
 function priorSettings({ previous }: { previous?: DiagnosticRetentionSettings }) {
     if (!previous) return {};
-    const { failureNotices, recordsEnabled, recordsDays } = previous;
-    return { failureNotices, recordsEnabled, recordsDays };
+    const { failureNotices, recordsEnabled, recordsDays, recordTableLimitMb, recordTotalLimitMb } = previous;
+    return { failureNotices, recordsEnabled, recordsDays, recordTableLimitMb, recordTotalLimitMb };
 }
 
 export type DiagnosticRetention = Pick<Awaited<ReturnType<typeof createDiagnosticRetention>>, 'read' | 'set'>;

@@ -123,5 +123,5 @@ export { connectorGrantsPath, connectorGrantRequestSchema, connectorGrantListSch
 export * from './observability/index.js';
 export { databaseBackupPath, databaseBackupSettingsSchema, databaseBackupViewSchema } from './api/database-backup.js';
 export type { DatabaseBackupSettings, DatabaseBackupView } from './api/database-backup.js';
-export { diagnosticRetentionPath, diagnosticRetentionSettingsSchema, diagnosticRetentionViewSchema } from './api/diagnostic-retention.js';
-export type { DiagnosticRetentionSettings, DiagnosticRetentionView } from './api/diagnostic-retention.js';
+export { diagnosticRetentionPath, diagnosticRetentionSettingsSchema, diagnosticRetentionViewSchema, retentionTableSchema, storageTableSchema, recordStorageViewSchema, defaultRecordTableLimitMb, defaultRecordTotalLimitMb } from './api/diagnostic-retention.js';
+export type { DiagnosticRetentionSettings, DiagnosticRetentionView, RecordStorageView, RetentionTable } from './api/diagnostic-retention.js';

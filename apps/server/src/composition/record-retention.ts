@@ -1,15 +1,28 @@
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
-import type { CallContext, UnitOfWork } from '@open-marketing/contracts';
+import type { CallContext, Scope, SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { digestArguments, type ConfirmationExchangePort } from '@open-marketing/safety';
-import { recordCandidates, retireRecord } from '../storage/record-retention.js';
+import { recordCandidates, recordTargets, retireRecord } from '../storage/record-retention.js';
+
+import { measureRecordStorage, storagePressure, type RecordLimits } from '../storage/record-storage-size.js';
 
 export const recordRetentionDayMs = 24 * 60 * 60 * 1000;
 const approvalOperation = 'local-record-cleanup';
 const review = {
     reviewTitle: 'Allow automatic cleanup of finished internal records?',
-    reviewFacts: [{ label: 'Daily cleanup', value: 'Old internal records can be permanently removed. Chats, saved work, and records needed for approvals, recovery or replay are kept.' }],
+    reviewFacts: [{ label: 'Daily cleanup', value: 'Finished internal records can be permanently removed by age or size. Chats, saved work, and records needed for approvals, recovery or replay are kept.' }],
 };
 export type RecordRetentionInput = { unit: UnitOfWork; context: CallContext; confirmations: ConfirmationExchangePort };
+
+type Pass = { now: number; days: number; limits: RecordLimits };
+
+async function candidatesForPass({ now, days, limits, session, scope, preview }: Pass & { session: SqlSession; scope: Scope; preview: boolean }) {
+    const age = await recordCandidates({ session, scope, now, before: now - days * recordRetentionDayMs, limit: preview ? 1 : undefined });
+    if (age.length) return age;
+    const pressure = storagePressure({ size: await measureRecordStorage({ session }), limits });
+    if (!pressure.total && !pressure.tables.length) return [];
+    // Recheck the page budget after the oldest eligible record, before taking the next one.
+    return recordCandidates({ session, scope, now, before: now + 1, tables: pressure.total ? undefined : pressure.tables, limit: 1 });
+}
 
 export function bindRecordRetention(required: RecordRetentionInput) {
     const { context, unit } = required;
@@ -52,11 +65,13 @@ export function bindRecordRetention(required: RecordRetentionInput) {
             values: [...scopeValues, card.value.cardId] }) });
     }
 
-    async function begin({ now, days }: { now: number; days: number }) {
+    async function begin(pass: Pass) {
+        const { now } = pass;
         const row = await status();
         if (row?.choice === 'cancel') return false;
         if (typeof row?.last_sweep_at === 'number' && now - row.last_sweep_at < recordRetentionDayMs) return false;
-        if (!await hasCandidates({ now, days })) return false;
+        const candidates = await unit.transaction({ work: ({ session }) => candidatesForPass({ ...pass, session, scope, preview: true }) });
+        if (!candidates.length) return false;
         if (row?.approved !== 1 && row?.choice !== 'allow') {
             if (typeof row?.expires_at !== 'number' || row.expires_at <= now) await prompt();
             return false;
@@ -67,20 +82,29 @@ export function bindRecordRetention(required: RecordRetentionInput) {
         return true;
     }
 
-    async function hasCandidates({ now, days }: { now: number; days: number }) {
-        const before = now - days * recordRetentionDayMs;
-        return unit.transaction({ work: async ({ session }) =>
-            (await recordCandidates({ session, scope, before, now, limit: 1 })).length > 0 });
-    }
-
-    async function batch({ now, days }: { now: number; days: number }) {
-        const before = now - days * recordRetentionDayMs;
+    async function batch(pass: Pass) {
         return unit.transaction({ work: async ({ session }) => {
-            const candidates = await recordCandidates({ session, scope, before, now });
+            const candidates = await candidatesForPass({ ...pass, session, scope, preview: false });
             let removed = 0;
             for (const candidate of candidates) removed += await retireRecord({ session, scope, candidate });
             return removed;
         } });
+    }
+
+    async function storage({ now, limits }: Pick<Pass, 'now' | 'limits'>) {
+        return unit.transaction({ work: async ({ session }) => {
+            const size = await measureRecordStorage({ session });
+            const pressure = storagePressure({ size, limits });
+            const eligible = pressure.total || pressure.tables.length
+                ? await recordTargets({ session, scope, now, before: now + 1 }) : new Set();
+            return { ...size, protectedTablesOverLimit: pressure.tables.filter(name => !eligible.has(name)),
+                protectedTotalOverLimit: pressure.total && eligible.size === 0 };
+        } });
+    }
+
+    async function measure() {
+        const { recordsBytes } = await unit.transaction({ work: measureRecordStorage });
+        return { bytes: recordsBytes };
     }
 
     async function resetDeclined() {
@@ -90,7 +114,7 @@ export function bindRecordRetention(required: RecordRetentionInput) {
             values: scopeValues }) });
     }
 
-    return { begin, batch, approvalStatus, resetDeclined };
+    return { begin, batch, approvalStatus, resetDeclined, storage, measure };
 }
 
 export async function sweepRecordBatches(required: { runBatch(): Promise<number>; stopped(): boolean }) {
