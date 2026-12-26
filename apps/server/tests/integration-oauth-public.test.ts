@@ -9,7 +9,7 @@ import { expect, it } from 'vitest';
 import { createOAuthUrlGuard, createPendingAuthorizationStore } from '@jini-ai/oauth';
 import { createJiniOAuthClient, createMemoryCredentialRepo, createMemorySecretSealer, createMemoryCredentialAudit,
   createMemoryCredentialLock, createCredentialBroker } from '@open-marketing/credentials';
-import type { CallContext, Outcome } from '@open-marketing/contracts';
+import type { CallContext, ObserverEvent, Outcome } from '@open-marketing/contracts';
 import { oauthMetadataSchema } from '../src/integration-oauth-contracts.js';
 import { createVendorOAuthBindings } from '../src/integration-oauth-vendors.js';
 
@@ -27,6 +27,7 @@ function publicFixture() {
   const providers = new Map([['public-plugin', metadata]]);
   let sequence = 0; let badRegistration = false; let scopes = 'read';
   const calls: { url: string; body: string }[] = [];
+  const events: ObserverEvent[] = [];
   const clock = { now: () => 1000 };
   const randomBytesFn = ({ byteLength }: { byteLength: number }) => new Uint8Array(byteLength).fill(++sequence);
   const pending = createPendingAuthorizationStore({ clock: { nowMs: () => 1000 }, randomBytesFn });
@@ -42,8 +43,8 @@ function publicFixture() {
     ids: { next: () => 'transaction-' + ++sequence }, allowedReturnUris: ['http://localhost:3100/callback', 'http://localhost:3200/callback'],
     allowedAuthorizationOrigins: ['https://fixture.example'], clientDisplayName: 'OM', softwareId: 'om',
     bindings: ({ standard }) => createVendorOAuthBindings({ standard, locks, providers, repo, broker, sealer, pending, randomBytesFn, clock, http,
-      observer: { observe() {} }, deadline: { create: () => ({ signal: new AbortController().signal, dispose() {} }) } }) });
-  return { oauth, calls, repo, broker, sealer, clock, failRegistration() { badRegistration = true; }, broadenScopes() { scopes = 'read write'; } };
+      observer: { observe(event) { events.push(event); } }, deadline: { create: () => ({ signal: new AbortController().signal, dispose() {} }) } }) });
+  return { oauth, calls, events, repo, broker, sealer, clock, failRegistration() { badRegistration = true; }, broadenScopes() { scopes = 'read write'; } };
 }
 
 it('registers once, reuses a sealed public client, re-registers changed redirects and binds resource/PKCE', async () => {
@@ -60,6 +61,14 @@ it('registers once, reuses a sealed public client, re-registers changed redirect
   value(await f.oauth.begin({ context, request: { ...request, returnUri: 'http://localhost:3200/callback' } }));
   expect(f.calls.filter(call => call.url.endsWith('/register'))).toHaveLength(2);
   expect(f.calls.find(call => call.url.endsWith('/token'))?.body).toContain('code_verifier');
+});
+
+it('observes a failed public client registration HTTP status without the response body', async () => {
+  const f = publicFixture(); f.failRegistration();
+  await f.oauth.begin({ context, request: { pluginId: 'public-plugin', returnUri: 'http://localhost:3100/callback' } });
+  expect(f.events).toContainEqual({ operation: 'credentials.oauth.http', outcome: 'failed', status: 400,
+    correlationId: context.correlationId, traceId: context.traceId, runId: context.runId });
+  expect(JSON.stringify(f.events)).not.toContain('private-secret-error');
 });
 
 it('redacts registration failure and refuses scope expansion on callback', async () => {

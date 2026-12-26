@@ -171,17 +171,19 @@ async function guardedFetch(required: { dependencies: VendorDependencies; contex
         .filter((signal): signal is AbortSignal => !!signal);
     const signal = AbortSignal.any(signals);
     let succeeded = false;
+    let status: number | undefined;
     try {
         await assertCurrent(required);
         signal.throwIfAborted();
         const response = await dependencies.http.pluginExchangeGet({ url }, { method: 'GET', headers, signal, redirect: 'error' });
+        status = response.status;
         if (response.redirected || (response.status >= 300 && response.status < 400)) throw pluginUnavailable({});
         const body = await readFetchResponseText({ response, maxResponseBytes: 65536, onLimit: 'reject', signal, result: 'details' });
         succeeded = response.ok;
         return new Response(body.text, { status: response.status, statusText: response.statusText, headers: response.headers });
     } finally {
         try { dependencies.observer.observe({ operation: 'credentials.oauth.http', outcome: succeeded ? 'succeeded' : 'failed',
-            correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
+            correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId, status }); }
         catch { /* Telemetry cannot change authority or expose request data. */ }
     }
 }
@@ -266,12 +268,18 @@ async function lockedPublicClient(required: Parameters<typeof ensurePublicClient
 
 /** Jini owns discovery/registration parsing and limits; this host wrapper adds trace and cancellation. */
 function registrationHttp(required: { dependencies: VendorDependencies; context: CallContext }, optional?: CallOptions): OAuthHttpPorts {
-    return { guard: required.dependencies.http.guard, fetchFn(input, init) {
+    return { guard: required.dependencies.http.guard, async fetchFn(input, init) {
         const headers = new Headers(init?.headers);
         headers.set('x-om-correlation-id', required.context.correlationId);
         headers.set('x-om-trace-id', required.context.traceId);
         if (required.context.runId) headers.set('x-om-run-id', required.context.runId);
         const signals = [init?.signal, optional?.signal].filter((signal): signal is AbortSignal => !!signal);
-        return required.dependencies.http.fetchFn(input, { ...init, headers, signal: AbortSignal.any(signals) });
+        const response = await required.dependencies.http.fetchFn(input, { ...init, headers, signal: AbortSignal.any(signals) });
+        if (!response.ok) {
+            try { required.dependencies.observer.observe({ operation: 'credentials.oauth.http', outcome: 'failed',
+                correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId, status: response.status }); }
+            catch { /* Telemetry cannot change the OAuth result. */ }
+        }
+        return response;
     } };
 }

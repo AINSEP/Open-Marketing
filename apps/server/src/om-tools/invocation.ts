@@ -43,15 +43,22 @@ export function createToolInvocation(required: {
         const { operation, definition } = input;
         if (!definition.preflight) return true;
         const args = { context: input.context, input: structuredClone(operation.call.input), signal: operationSignal(input) };
+        let rejection: { thrown: unknown } | undefined;
         const checked = await traceStep({ trace: required.trace, context: input.context, label: 'tool.run.preflight',
-            run: () => definition.preflight!(args).catch(() => localFailure<void>({ message: 'Tool preflight unavailable' })) });
+            async run() {
+                try { return await definition.preflight!(args); }
+                catch (thrown) {
+                    rejection = { thrown };
+                    return localFailure<void>({ message: 'Tool preflight unavailable' });
+                }
+            } });
         if (operation.state.status !== 'pending') return false;
         if (!admitted({ context: operation.context, signal: args.signal }).ok) {
             await interrupt({ operation, status: 'interrupted' });
             return false;
         }
         if (checked.ok) return true;
-        observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: checked.error });
+        observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: rejection ?? checked.error });
         operation.state = { status: 'failed', operationId: operation.call.operationId, error: checked.error };
         return false;
     }
@@ -135,6 +142,7 @@ export function createToolInvocation(required: {
             const authority = await required.confirmations.verify({ context: operation.context, classification: operation.classification,
                 request: { ...operation.request, approvalId: operation.approvalId, policyRevision: 0 } });
             if (!authority.ok) {
+                observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: { code: authority.error.code } });
                 operation.state = { status: 'failed', operationId: operation.call.operationId, error: authority.error };
                 return authority;
             }
