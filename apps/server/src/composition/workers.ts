@@ -49,7 +49,7 @@ const emailJobSchema = z.strictObject({ handler: z.literal('alerts.email'), oper
     argumentsDigest: z.string().regex(/^[a-f0-9]{64}$/), payload: alertEmailPayloadSchema });
 const reportingJobSchema = z.strictObject({ handler: z.literal('measure.sync_metrics'), operationId: idSchema, idempotencyKey: idSchema,
     argumentsDigest: z.string().regex(/^[a-f0-9]{64}$/), payload: metricSyncRequestSchema });
-const conversionPayloadSchema = z.strictObject({ subjectId: idSchema, eventId: idSchema, deliveryId: idSchema });
+const conversionPayloadSchema = z.strictObject({ subjectId: idSchema, eventId: idSchema, deliveryId: idSchema, grantId: idSchema.optional() });
 const conversionJobSchema = z.strictObject({ handler: z.literal('measure.conversion'), operationId: idSchema, idempotencyKey: idSchema,
     argumentsDigest: z.string().regex(/^[a-f0-9]{64}$/), payload: conversionPayloadSchema });
 const weeklyJobSchema = z.strictObject({ handler: z.literal('alerts.weekly_report'), operationId: idSchema, idempotencyKey: idSchema,
@@ -280,10 +280,10 @@ function registerConversion(required: Pick<Parameters<typeof registerWorkers>[0]
     const handler: ReasonedJobHandler = {
         handle: claimOnly,
         async handleClaim(claim, options) {
-            const { subjectId, eventId, deliveryId } = conversionPayloadSchema.parse(claim.job.payload);
+            const { subjectId, eventId, deliveryId, grantId } = conversionPayloadSchema.parse(claim.job.payload);
             const { scope, correlationId, traceId } = claim.context;
             const context = { scope, correlationId, traceId, serviceId: 'om-conversion-worker' };
-            const loaded = await conversions.load({ context, subjectId, eventId }, options);
+            const loaded = await conversions.load({ context, subjectId, eventId, ...(grantId === undefined ? {} : { grantId }) }, options);
             if (!loaded.ok) {
                 observe({ observer: required.observer, context: claim.context, outcome: loaded.error.code });
                 return loaded;

@@ -11,16 +11,19 @@ const identifierMap = z.record(idSchema, z.string().max(2048)).refine(value => O
 const digestMap = z.record(idSchema, digestSchema).refine(value => Object.keys(value).length <= 16);
 const eventSchema = z.strictObject({ eventId: idSchema, definitionId: idSchema, subjectId: idSchema, occurredAt: epochSchema, destination: idSchema, purpose: idSchema, identifiers: identifierMap, identifierDigests: digestMap, value: moneySchema.optional(), orderRef: idSchema.optional() });
 const requestSchema = z.strictObject({ context: serviceContextSchema, event: eventSchema, grant: measurementGrantSchema, deliveryId: idSchema });
-const configurationSchema = pluginConfigurationSchema.extend({ accountId: vendorIdSchema, settings: z.object({ conversionConfiguration: z.strictObject({ datasetId: vendorIdSchema }) }) });
+const eventNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,39}$/);
+const leadEventNames = z.strictObject({ qualified: eventNameSchema.optional(), won: eventNameSchema.optional() });
+const configurationSchema = pluginConfigurationSchema.extend({ accountId: vendorIdSchema, settings: z.object({ conversionConfiguration: z.strictObject({ datasetId: vendorIdSchema, leadEventNames: leadEventNames.optional() }) }) });
 const outcomeSchema = z.strictObject({ status: z.enum(["delivered", "unknown"]), diagnostics: z.strictObject({ accepted: z.boolean().nullable(), processed: z.boolean().nullable(), attributed: z.boolean().nullable(), observedAt: epochSchema }).optional() });
-const eventNames: Readonly<Record<string, "CompleteRegistration" | "StartTrial">> = { signup: "CompleteRegistration", trial: "StartTrial" };
+const eventNames: Readonly<Record<string, string>> = { signup: "CompleteRegistration", trial: "StartTrial" };
+const defaultLeadEventNames = { qualified: "QualifiedLead", won: "WonLead" };
 const maxEventAgeMs = 7 * 86400000;
 export type MetaCapiConfiguration = z.infer<typeof configurationSchema>;
 export type MetaConversionInput = z.infer<typeof eventSchema>;
 export type MetaCapiRequest = z.infer<typeof requestSchema>;
 export type MetaConversionOutcome = z.infer<typeof outcomeSchema>;
 /** One website event per POST; contacts owns hashes and eventId supplies vendor deduplication. */
-export interface MetaCapiPayload { readonly data: readonly { readonly event_name: "CompleteRegistration" | "StartTrial"; readonly event_time: number; readonly event_id: string; readonly action_source: "website"; readonly event_source_url: string; readonly user_data: MetaUserData; readonly custom_data?: { readonly value: number; readonly currency: string } }[] }
+export interface MetaCapiPayload { readonly data: readonly { readonly event_name: string; readonly event_time: number; readonly event_id: string; readonly action_source: "website"; readonly event_source_url: string; readonly user_data: MetaUserData; readonly custom_data?: { readonly value: number; readonly currency: string } }[] }
 /** The server owns current consent, halt, production mode, durable dispatch and egress audit. */
 export interface MetaConversionAuthorityPort {
   dispatch(required: { context: MetaCapiRequest["context"]; event: MetaConversionInput; payload: MetaCapiPayload; grant: MetaCapiRequest["grant"]; deliveryId: string; configuration: MetaCapiConfiguration; execute: (required: { isCurrent: () => boolean }) => Promise<Outcome<MetaConversionOutcome>> }, optional?: CallOptions): Promise<Outcome<MetaConversionOutcome>>;
@@ -64,15 +67,26 @@ function prepareConversion(required: { configuration: Outcome<MetaCapiConfigurat
   const configuration = required.configuration.value;
   const checked = checkConversionAuthority({ configuration, request: request.value, now: required.now });
   if (!checked.ok) return checked;
-  const payload = mapPayload({ event: request.value.event });
+  const payload = mapPayload({ event: request.value.event, names: configuration.settings.conversionConfiguration.leadEventNames });
   if (!payload.ok) return payload;
   return { ok: true, value: { configuration, request: request.value, payload: payload.value } };
 }
 
+/** Lead outcomes are keyed by lead and stage in the durable inbox. Preserve that identity in the vendor event. */
+function eventNameFor({ event, names }: { event: MetaConversionInput; names?: z.infer<typeof leadEventNames> }): string | undefined {
+  const { definitionId, eventId } = event;
+  if (definitionId === "qualified" || definitionId === "won") {
+    const suffix = ":" + definitionId;
+    if (!eventId.endsWith(suffix) || eventId.length === suffix.length) return;
+    return names?.[definitionId] ?? defaultLeadEventNames[definitionId];
+  }
+  return Object.hasOwn(eventNames, definitionId) ? eventNames[definitionId] : undefined;
+}
+
 /** No invented Meta lead origin or website metadata; money is converted from its currency's minor units. O(1). */
-function mapPayload(required: { event: MetaConversionInput }): Outcome<MetaCapiPayload> {
+function mapPayload(required: { event: MetaConversionInput; names?: z.infer<typeof leadEventNames> }): Outcome<MetaCapiPayload> {
   const { event } = required;
-  const eventName = Object.hasOwn(eventNames, event.definitionId) ? eventNames[event.definitionId] : undefined;
+  const eventName = eventNameFor(required);
   if (!eventName) return failure({ code: "invalid_input", message: "Meta conversion not sent: no supported Meta event for this definition (Conversion Leads requires a Meta lead-ad lead_id)" });
   if (!event.identifiers.client_user_agent || !event.identifiers.event_source_url) return failure({ code: "invalid_input", message: "Meta website event not sent: missing required client_user_agent or event_source_url" });
   const mapped = mapMetaIdentifiers({ input: event.identifiers });

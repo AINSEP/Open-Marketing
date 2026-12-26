@@ -73,6 +73,29 @@ Fails when: The query is invalid (invalid_input) or the report inputs cannot be 
     ];
 }
 
+/** Read and update the scoped preference through the usual settings tool boundary. */
+export function leadConversionDefinitions({ settings }: { settings?: OmFeatureServices['leadConversions'] }) {
+    if (!settings) return [];
+    const outputSchema = z.strictObject({ enabled: z.boolean(), hasAccountAccess: z.boolean() });
+    return [
+        serviceDefinition({ name: 'om_lead_conversions_get', capability: `Read whether qualified and won lead conversions are shared.
+Use when: Checking lead conversion sharing or ad account setup.
+Arguments: None.
+Returns: The saved preference and whether a connected, bound account has a lead conversion grant.
+Side effects: None.
+Fails when: Settings cannot be read (unavailable)`, policy: 'read', schema: z.strictObject({}), outputSchema,
+            invoke: ({ context, signal }) => settings({ context }, { signal }) }),
+        serviceDefinition({ name: 'om_lead_conversions_set', capability: `Turn qualified and won lead conversion sharing on or off.
+Use when: The owner asks to change automatic lead conversion sharing.
+Arguments: Set enabled to true or false. Use the destination’s conversion settings to map qualified and won.
+Returns: The saved preference and whether a bound account has an active grant.
+Side effects: Changes a workspace setting. Future qualified and won events require ad account access and visitor consent.
+Fails when: Settings cannot be saved (unavailable)`, policy: 'write', sideEffects: 'local-preference',
+            schema: z.strictObject({ enabled: z.boolean().describe('Enable automatic lead conversion sharing.') }), outputSchema,
+            invoke: ({ context, value, signal }) => settings({ context, ...value }, { signal }) }),
+    ];
+}
+
 /** Grant changes use the single owner-only exact-card path across HTTP, CLI and assistant.
  * @complexity O(1) declarations; one schema-bound service call per invocation. */
 export function measurementGrantDefinitions(required: { grants?: OmFeatureServices['measurementGrants'] }) {

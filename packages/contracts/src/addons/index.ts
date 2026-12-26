@@ -233,7 +233,7 @@ export const pluginSecretStatusSchema = z.strictObject({ configured: z.boolean()
 export type PluginSecretStatus = z.infer<typeof pluginSecretStatusSchema>;
 
 /** Plugin-declared, non-secret conversion settings; declarations grant no authority. */
-export const conversionSettingsDeclarationSchema = z.strictObject({ fields: z.array(z.strictObject({ name, label: text, hint: text.optional(), kind: z.enum(['string', 'string-map']), format: z.enum(['decimal-id', 'code']) })).min(1).max(8)
+export const conversionSettingsDeclarationSchema = z.strictObject({ fields: z.array(z.strictObject({ name, label: text, hint: text.optional(), kind: z.enum(['string', 'string-map']), format: z.enum(['decimal-id', 'code', 'text']), optional: z.literal(true).optional() })).min(1).max(8)
  .refine(fields => new Set(fields.map(field => field.name)).size === fields.length) });
 export type ConversionSettingsDeclaration = z.infer<typeof conversionSettingsDeclarationSchema>;
 export const conversionSettingsValuesSchema = z.record(name, z.union([z.string().min(1).max(128), z.record(idSchema, z.string().min(1).max(128))]));

@@ -9,7 +9,7 @@ import { createSqlWebEventRepo, createWebEventService, landingPropertiesSchema, 
 import type { ConversionIdentifiersPort, AttributionTouchPort, MetricsRepoPort } from '@open-marketing/measure';
 import type { AccountBindingLookupPort } from '@open-marketing/workspaces';
 import type { AgentPluginState } from '../addons.js';
-import { audienceShareability } from '@open-marketing/measure';
+import { audienceShareability, createMeasurementShareabilityAdapter } from '@open-marketing/measure';
 import { localFailure } from './local-auth.js';
 import type { createSubjectLane } from './subject-lane.js';
 
@@ -45,7 +45,7 @@ export function createVisitTokens(required: { key: Uint8Array; clock: ClockPort;
 }
 
 /** Canonical identity always follows contacts pointers. Policy snapshots never use its legacy identity table.
- * Sharing is denied locally, even with captured consent; this sandbox has no delivery authority.
+ * Identifier projection uses destination consent and grants no delivery authority.
  * @example bindIdentity({ unit, clock, ids, observer, digestKey, tokens, subjectLane });
  * @complexity Bounded owning repository work, no cross-feature SQL. */
 export function bindIdentity(required: { unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; digestKey: Uint8Array; tokens: VisitTokenPort; subjectLane: ReturnType<typeof createSubjectLane> }, optional?: { observedCampaigns: ObservedCampaignPort }) {
@@ -72,13 +72,26 @@ export function bindIdentity(required: { unit: UnitOfWork; clock: ClockPort; ids
         }
         return { ok: true, value: { consents, suppressions, holdout: false } };
     } };
-    const contacts = createContactService({ repo: contactsRepo, clock: required.clock, ids: required.ids,
-        digest: { activeKeyVersion: 'local-v1', keys: { 'local-v1': required.digestKey } },
+    const loadMeasurementEvidence: Parameters<typeof createMeasurementShareabilityAdapter>[0]['loadEvidence'] = async ({ context, event }, options) => {
+        const root = await contactsRepo.get({ context, subjectId: event.subjectId }, options);
+        if (!root.ok) return root;
+        if (!root.value || root.value.subjectId !== event.subjectId) return localFailure({ code: 'forbidden', message: 'Conversion subject changed' });
+        const snapshot = await policy.snapshot({ context, subjectId: event.subjectId }, options);
+        if (!snapshot.ok) return snapshot;
+        const subjectIds = new Set([event.subjectId, ...root.value.lineage.map(item => item.sourceSubjectId)]);
+        return { ok: true, value: { policy: snapshot.value,
+            // Erasure records are included in the lineage policy snapshot as durable processing suppressions.
+            lineage: [...subjectIds].map(subjectId => ({ subject: { scope: context.scope, subjectId }, erasure: 'none' as const })) } };
+    };
+    const measurementPolicy = createMeasurementShareabilityAdapter({ clock: required.clock, loadEvidence: loadMeasurementEvidence });
+    const contactDependencies = { repo: contactsRepo, clock: required.clock, ids: required.ids,
+        digest: { activeKeyVersion: 'local-v1', keys: { 'local-v1': required.digestKey } } };
+    const contacts = createContactService({ ...contactDependencies,
         suppression: { async assess(input, options) {
-            if (input.purpose !== 'custom_audience') return { ok: true, value: { allowed: false } };
             const { scope, correlationId, traceId } = input.context;
             const context: CallContext = 'principal' in input.context ? input.context :
                 { scope, correlationId, traceId, principal: { kind: 'service', serviceId: input.context.serviceId } };
+            if (input.purpose !== 'custom_audience') return { ok: true, value: { allowed: false } };
             const snapshot = await policy.snapshot({ context, subjectId: input.subjectId }, options);
             if (!snapshot.ok) return snapshot;
             const { allowed } = audienceShareability({ subject: snapshot.value, destination: { id: input.destination, intent: 'audience' },
@@ -93,8 +106,17 @@ export function bindIdentity(required: { unit: UnitOfWork; clock: ClockPort; ids
             const basic = Object.keys(input.event.properties).every(key => landingPropertyKeys.includes(key));
             return { ok: true, value: { allowed: basic && input.event.subjectId === undefined } };
         } } });
+    const measurementContacts = createContactService({ ...contactDependencies, suppression: { async assess(input, options) {
+        const { scope, correlationId, traceId } = input.context;
+        const context: CallContext = 'principal' in input.context ? input.context :
+            { scope, correlationId, traceId, principal: { kind: 'service', serviceId: input.context.serviceId } };
+        return measurementPolicy.assess({ context, event: {
+            eventId: 'identifier-projection', definitionId: 'identifier-projection', subjectId: input.subjectId,
+            destination: input.destination, purpose: input.purpose, occurredAt: required.clock.now({}), identifierDigests: {},
+        } }, options);
+    } } });
     const identifiers: ConversionIdentifiersPort = { async identifiersFor(input, options) {
-        const found = await contacts.identifiersFor(input, options);
+        const found = await measurementContacts.identifiersFor(input, options);
         return found.ok ? { ok: true, value: await withWebsiteContext({ webEvents, clock: required.clock, context: input.context, found: found.value }, options) } : found;
     } };
     const touches: AttributionTouchPort = { async touchesFor(input, options) {
@@ -114,8 +136,8 @@ export function bindIdentity(required: { unit: UnitOfWork; clock: ClockPort; ids
     return { addressDigest, nameDigest, contactsRepo, contacts: { ...contacts, merge: (request: Parameters<typeof contacts.merge>[0], options?: Parameters<typeof contacts.merge>[1]) => {
         const input = structuredClone(request);
         return 'query' in required.unit ? contacts.merge(input, options) : required.subjectLane.run({ context: input.context, subjectIds: [input.sourceSubjectId, input.targetSubjectId], work: () => contacts.merge(input, options) }, options);
-    } }, policy, webRepo, webEvents, identifiers, touches,
-        forTransaction: (input: { unit: UnitOfWork }): { policy: PolicyService; contactsRepo: typeof contactsRepo } => bindIdentity({ ...required, unit: input.unit }) };
+    } }, policy, webRepo, webEvents, identifiers, touches, loadMeasurementEvidence,
+        forTransaction: (input: { unit: UnitOfWork }): { policy: PolicyService; contactsRepo: typeof contactsRepo; identifiers: ConversionIdentifiersPort; loadMeasurementEvidence: typeof loadMeasurementEvidence } => bindIdentity({ ...required, unit: input.unit }) };
 }
 
 type FoundIdentifiers = { subjectId: string; identifiers: Readonly<Record<string, string>>; identifierDigests: Readonly<Record<string, string>> };

@@ -8,6 +8,7 @@ import { useIntegrations, useConnectionRow, useOAuthVendor, usePluginSecret, use
 import { OAuthHandoff, OAuthSetup, CredentialFields, useFilledForm } from '../../../entities/integrations/index.js';
 import type { ConnectionRowProps, IntegrationsPageProps, OAuthVendorProps, PluginCardRow } from '../model/integrations.hooks.js';
 import { ApprovalCard } from '../../../features/approve/index.js';
+import { LeadConversionSetting } from './LeadConversionSetting.js';
 import { ConversionGrants } from './ConversionGrants.js';
 import { DraftsAndReviews } from './DraftsAndReviews.js';
 import { MessageComposer } from './MessageComposer.js';
@@ -25,6 +26,7 @@ export function AdvancedIntegrations(props: IntegrationsPageProps & { page: Retu
     {props.page.messaging.length > 0 && <MessageComposer {...props} connections={props.page.messaging} connectionsError={props.page.messagingError} />}
     {!props.page.messaging.length && props.page.messagingError && <p role="status" className="error-notice">{props.page.messagingError}</p>}
     {props.page.conversionRows.map(renderConversionTools)}
+    {tab === 'advanced' && <LeadConversionSetting api={props.api} runtime={props.runtime} />}
     {props.page.conversionRows.length > 0 && <ConversionGrants {...props} />}
   </section>;
 }

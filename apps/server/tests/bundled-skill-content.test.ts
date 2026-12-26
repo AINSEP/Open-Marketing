@@ -33,9 +33,10 @@ it('keeps a campaign-level match from being reported as proof about one ad', () 
   expect(results).toContain('If the requested ad-to-lead link is unverified, leave the stage unchanged and say which link is missing.');
 });
 
-it('keeps posts and spend on the tools that show an approval card', () => {
+it('keeps the app’s post, send, spend and delete approval cards', () => {
   const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
-  expect(skill).toContain('Use Open Marketing’s own tools for anything that posts, sends, submits or spends');
+  expect(skill).toContain('Use Open Marketing’s own tools for sends, final submissions, spend and deletes.');
+  expect(skill).toContain('Open Marketing post, send, spend and delete tools keep their exact approval cards');
 });
 
 const bundledDirectories = readdirSync(bundledRoot, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
@@ -205,6 +206,13 @@ it('keeps a Google negative keyword proposal with its query evidence for review'
   const skill = read({ path: 'google-ads/skills/google-ads/SKILL.md' });
   expect(skill).toContain('save it with `om_memory_save`: campaign, ad group, date range');
   expect(skill).toContain('marked as proposed and not');
+});
+
+it('allows requested posts and schedules through the owner browser with an account check', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const section = skill.slice(skill.indexOf('## Anything that posts, sends or spends'), skill.indexOf('### Post or schedule a video'));
+  expect(section).toMatch(/publish or schedule[\s\S]*user’s own browser tools without an Open Marketing approval card/);
+  expect(section).toContain('Check the signed-in account against the intended posting account');
 });
 
 it('routes social image publication from the preview to the connected post tool and its card', () => {

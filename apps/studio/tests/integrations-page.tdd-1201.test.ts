@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { addonCall } from './support/addon-calls.js';
+import { addonCall, completedTool } from './support/addon-calls.js';
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithStudioUi as render } from './support/render.js';
@@ -203,6 +203,35 @@ it('I4 makes the conversion assistant action available only when the owner can o
   view.rerender(createElement(AgentPluginsPage, { ...props, onOpenChat: () => { opened.open = true; } }));
   await user.click(action);
   expect(opened.open).toBe(true);
+});
+
+it('reads lead conversion settings only in Advanced and saves the switch through the settings tool', async () => {
+  const { api, host } = await fixture();
+  const settingsCalls: string[] = [];
+  const tool: NonNullable<StudioApiPort['tool']> = async input => {
+    const { call } = input;
+    if (call.name === 'om_lead_conversions_get') {
+      settingsCalls.push(call.name);
+      return completedTool({ output: { enabled: false, hasAccountAccess: false } });
+    }
+    if (call.name === 'om_lead_conversions_set') {
+      settingsCalls.push(call.name);
+      expect(call.input).toEqual({ enabled: true });
+      return completedTool({ output: { enabled: true, hasAccountAccess: false } });
+    }
+    return api.tool!(input);
+  };
+  render(createElement(AgentPluginsPage, { api: { ...api, tool }, runtime: host.runtime }));
+  await screen.findByRole('button', { name: connectName });
+  expect(settingsCalls).toEqual([]);
+  const user = userEvent.setup();
+  const panel = await openAdvanced(user);
+  await panel.findByText('Connect an ad account and grant conversion access before leads can be shared.');
+  const toggle = panel.getByRole<HTMLInputElement>('switch', { name: 'Share qualified and won lead conversions' });
+  expect(toggle.checked).toBe(false);
+  await user.click(toggle);
+  await waitFor(() => expect(toggle.checked).toBe(true));
+  expect(settingsCalls).toEqual(['om_lead_conversions_get', 'om_lead_conversions_set']);
 });
 
 it('I5 exposes safe help and withholds form controls for an unsupported credential declaration', async () => {

@@ -1525,5 +1525,8 @@
   "{period}; timezone: {timezone}": "{period}；時區：{timezone}",
   "{start} to {end} (end exclusive)": "{start} 至 {end}（不含結束日）",
   "{status} · Review: {review}": "{status} · 審查：{review}",
-  "{title} preview": "預覽：{title}"
+  "{title} preview": "預覽：{title}",
+  "Share qualified and won lead conversions": "Share qualified and won lead conversions",
+  "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
 }

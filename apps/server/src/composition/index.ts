@@ -105,6 +105,7 @@ import { bindLocalImport } from './local-import.js';
 import type { GuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { bindLeadImport } from './lead-import.js';
 import { bindLeadForms } from './lead-forms.js';
+import { bindLeadConversions } from './lead-conversions.js';
 import { bindForms, seedSandboxForm } from './forms.js';
 import { bindReporting } from './reporting.js';
 import { bindSavedReports } from './saved-reports.js';
@@ -670,6 +671,11 @@ export async function bootServer(required: {
             publicOrigin: config.value.publicOrigin, accountList: catalogScope.accountBindings,
             policyForTransaction: ({ unit }) => bindIdentity({ unit, clock: required.clock, ids: required.ids, observer: required.observer, digestKey, tokens: visits.tokens, subjectLane }).policy,
             unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
+        const conversions = bindLeadConversions({ ...required, database: database.workspace, identity, leads: forms.leads,
+            connections: integrations, links: publicServices.links, reports: sandboxPlatformReports(required), host: pluginBackends,
+            readOnly: required.env.OM_VENDOR_READ_ONLY === '1' });
+        services.leads = conversions.leads;
+        services.leadConversions = conversions.settings;
         publicServices.webhooks = (input, options) => pluginBackends?.ingestWebhook(input, options)
             ?? Promise.resolve(localFailure({ code: 'not_implemented', message: 'Webhook unavailable' }));
         resources.browser = bindBrowser({ db: database.workspace, audit, media, ids: required.ids, clock: required.clock, stateRoot: config.value.stateRoot, env: required.env,
@@ -713,7 +719,7 @@ export async function bootServer(required: {
             dispatch: input => resources.tools!.dispatch(input), operation: input => resources.tools!.operation(input) });
         services.organicSchedules = organicSchedules;
         services.postDrafts = bindPostDrafts({ unit: database.unit, clock: required.clock });
-        resources.workers = createFormWorkers({ privacy: resources.privacy.privacy, textErasure: resources.privacy.textErasure, organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule, jobSpan: timing.job });
+        resources.workers = createFormWorkers({ conversions: conversions.worker, privacy: resources.privacy.privacy, textErasure: resources.privacy.textErasure, organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule, jobSpan: timing.job });
         phase = phases.enter({ name: 'alert seeding' });
         await alerts.seed({ context });
         const authorize: Parameters<typeof createOmTools>[0]['authorize'] = input => input.context.principal.kind === 'owner'
