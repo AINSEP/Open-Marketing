@@ -594,7 +594,7 @@ export async function bootServer(required: {
         // The assistant migrations supply these table types on the existing kernel; this assertion opens no second kernel.
         const chatKernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
         const eventReads = bindAssistantEventReads({ kernel: chatKernel });
-        const conversations = createConversations({ eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ agent: resources.agent, refresh: input.refresh, providerEnv: input.providerEnv }),
+        const conversations = createConversations({ eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ ...input, agent: resources.agent }),
             closeLiveChat: input => resources.agent?.closeLiveChat(input) ?? Promise.resolve({ ok: true, value: undefined }),
             stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope, clock: { nowMs: () => required.clock.now({}) } }) });
         const exactSecrets = serverFailureSecrets({ env: required.env, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken] });
@@ -1171,8 +1171,9 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
 }
 
 /** Lazy agent binding avoids a construction cycle between conversation persistence and supervision. */
-function agentCliInventory(required: { agent?: ReturnType<typeof createLocalAgent>; refresh?: boolean; providerEnv?: Record<string, string[]> }): Promise<import('@open-marketing/contracts').Outcome<import('@open-marketing/contracts').CliInventory>> {
- return required.agent?.inventory({ refresh: required.refresh, providerEnv: required.providerEnv }) ?? Promise.resolve(localFailure({ message: 'Local CLI inventory unavailable.' }));
+function agentCliInventory(required: { agent?: ReturnType<typeof createLocalAgent>; refresh?: boolean; providerEnv?: Record<string, string[]>; preferredRuntimeId?: string }): Promise<import('@open-marketing/contracts').Outcome<import('@open-marketing/contracts').CliInventory>> {
+ const { refresh, providerEnv, preferredRuntimeId } = required;
+ return required.agent?.inventory({ refresh, providerEnv, preferredRuntimeId }) ?? Promise.resolve(localFailure({ message: 'Local CLI inventory unavailable.' }));
 }
 
 /** Activate through the existing lifecycle, which reloads all of this plugin's MCP bindings. */

@@ -156,8 +156,11 @@ async function runApprovedConnector({ context, input, operationId, signal, revie
     const runId = typeof reviewed?.arguments.connectorRunId === 'string' ? reviewed.arguments.connectorRunId : context.runId;
     const handlers = createConnectorToolHandlers({
         catalog: reviewedCatalog({ catalog, digest: reviewed?.arguments.connectorTargetDigest }), installer,
-        askHuman: async ({ description }) => JSON.stringify(reviewed?.arguments.reviewFacts) === JSON.stringify(description.facts)
-            ? { confirmed: true } : { confirmed: false, reason: 'declined' },
+        // The person already answered. A changed target is not their "no", so it must not be reported as one.
+        askHuman: async ({ description }) => {
+            if (JSON.stringify(reviewed?.arguments.reviewFacts) !== JSON.stringify(description.facts)) throw staleTarget();
+            return { confirmed: true };
+        },
         deliverAuthUrl: async ({ authUrl }) => { await deliverAuthUrl?.({ context: { ...context, runId }, authUrl }); },
     });
     try {
@@ -169,11 +172,14 @@ async function runApprovedConnector({ context, input, operationId, signal, revie
 }
 
 
+function staleTarget(): Error {
+    return Object.assign(new Error('The connector target changed since approval.'), { code: 'CONNECTOR_APPROVAL_STALE' });
+}
+
 function reviewedCatalog({ catalog, digest }: { catalog: ConnectorCatalogPort; digest: unknown }): ConnectorCatalogPort {
     return { ...catalog, async find(input) {
         const listing = await catalog.find(input);
-        if (listing && listingDigest({ listing }) !== digest)
-            throw Object.assign(new Error('The connector target changed since approval.'), { code: 'CONNECTOR_APPROVAL_STALE' });
+        if (listing && listingDigest({ listing }) !== digest) throw staleTarget();
         return listing;
     } };
 }

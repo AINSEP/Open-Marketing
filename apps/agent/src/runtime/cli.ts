@@ -167,11 +167,15 @@ function launchFailure(required: { error: unknown; exactSecrets: string[] }) {
  const code = z.object({ code: z.string() }).safeParse(required.error).data?.code;
  return { code: 'unavailable', category: launchRefusal({ code }) ?? 'cli_failed', detail: redactedErrorText(required) };
 }
+/** Jini checks a preferred agent ahead of the others. Nothing is passed when the person has none selected. */
+function preferredProbe(required: { runtimeId?: string }): { preferredAgentIds?: string[] } {
+ return required.runtimeId ? { preferredAgentIds: [required.runtimeId] } : {};
+}
 /** One instance owns detection and bounded, safe launch receipts. Construction performs no I/O.
  * @example const cli = createCliRuntime({ native, lifecycle, cwd, system, exitDeadline, attachmentFiles, executors, prepareBridge });
  * @complexity <=32 retained launches; native state and executor resources disposed by composition.
  */
-export function createCliRuntime(required: Dependencies): CliTurnRunner & { inventory(required: { refresh?: boolean; providerEnv?: Record<string, string[]> }): Promise<Outcome<CliInventory>> } {
+export function createCliRuntime(required: Dependencies): CliTurnRunner & { inventory(required: { refresh?: boolean; providerEnv?: Record<string, string[]>; preferredRuntimeId?: string }): Promise<Outcome<CliInventory>> } {
  const launches: CliLaunchAudit[] = [];
  const agentIds = required.agentIds ?? AGENT_DEFS.map(def => def.id);
  let detected: DetectedAgent[] | undefined;
@@ -181,6 +185,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
  let scanPrint = '';
  let lastSelection: ProviderSelection = {};
  let selectionSeq = 0;
+ let preferredRuntimeId: string | undefined;
  type Prepared = { values: ProviderValues; print: string; missing: Record<string, string[]> };
  async function prepare(input: { selection: ProviderSelection; deps: Dependencies }): Promise<Prepared> {
   const values = await resolveProviderEnv({ deps: input.deps, selection: input.selection });
@@ -192,7 +197,8 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   const force = changed ? true : input.force;
   // Jini queues its forced probes behind in-flight probes. Superseded snapshots must not win, but the
   // rows this probe fetched still belong to its caller. Each runtime settles on its own probe.
-  const pending = startCliDiscovery({ agentIds, detect: query => required.native.detectAgents(query, { force, ...configuredProbeEnv({ values: input.prepared.values }) }) });
+  const pending = startCliDiscovery({ agentIds, detect: query => required.native.detectAgents(query,
+   { force, ...preferredProbe({ runtimeId: preferredRuntimeId }), ...configuredProbeEnv({ values: input.prepared.values }) }) });
   pending.all.then(value => {
    if (detecting === pending) { detected = value; discoveryFailed = false; }
   }, () => {
@@ -209,7 +215,8 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
  }
  /** A superseded run probes privately: same env shape, no force, and no write to the shared discovery state. */
  async function ownProbe(input: { values: ProviderValues; runtimeId: string }): Promise<DetectedAgent[]> {
-  try { return await required.native.detectAgents({ agentIds: [input.runtimeId] }, { ...configuredProbeEnv({ values: input.values }) }); }
+  try { return await required.native.detectAgents({ agentIds: [input.runtimeId] },
+   { ...preferredProbe({ runtimeId: input.runtimeId }), ...configuredProbeEnv({ values: input.values }) }); }
   catch { throw { code: 'unavailable', category: 'cli_failed' }; }
  }
  /** Rows a run may validate: only from a probe made with its own values, never another selection's snapshot.
@@ -231,8 +238,9 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
    discoveryPending: detecting !== undefined && !detecting.settled({ runtimeId: agent.id }) }));
   return { ok: true, value: cliInventorySchema.parse({ runtimes, launches }) };
  }
- async function inventory(input: { refresh?: boolean; providerEnv?: ProviderSelection }): Promise<Outcome<CliInventory>> {
-  if (input.providerEnv) { lastSelection = normalizedSelection({ selection: input.providerEnv }); selectionSeq++; }
+ async function inventory(input: { refresh?: boolean; providerEnv?: ProviderSelection; preferredRuntimeId?: string }): Promise<Outcome<CliInventory>> {
+  // The server sends names only when it read the saved settings, so the same call says which agent is selected.
+  if (input.providerEnv) { lastSelection = normalizedSelection({ selection: input.providerEnv }); preferredRuntimeId = input.preferredRuntimeId; selectionSeq++; }
   const seq = selectionSeq;
   const prepared = await prepare({ selection: lastSelection, deps: required });
   // A newer selection arrived while values were resolving: this result is stale and must not reach discovery.
@@ -245,6 +253,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
    // Jini owns discovery freshness. Only an explicit rescan bypasses its cache.
    const selection = launchSelection({ launch: input.context.cliLaunch, last: lastSelection });
    lastSelection = selection; selectionSeq++;
+   preferredRuntimeId = input.context.settings.runtimeId;
    const seq = selectionSeq;
    const deps = memoLogin({ deps: required, input });
    const prepared = await prepare({ selection, deps });

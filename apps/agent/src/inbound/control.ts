@@ -71,11 +71,13 @@ function runMismatch(): HttpResponse { return { status: 400, body: { ok: false, 
  * Names are validated against the shared credential-name predicate; values never cross this route.
  */
 async function inventoryControl(required: { request: HttpRequest; runtime: JiniRuntimePort }): Promise<HttpResponse> {
- const query = parseBoundary({ schema: z.strictObject({ refresh: z.enum(['true', 'false']).optional(), providerEnv: z.string().max(8192).optional() }), input: required.request.query ?? {} });
+ const query = parseBoundary({ schema: z.strictObject({ refresh: z.enum(['true', 'false']).optional(), providerEnv: z.string().max(8192).optional(), preferredRuntimeId: z.string().min(1).max(64).optional() }), input: required.request.query ?? {} });
  if (!query.ok) return { status: 400, body: query };
  const providerEnv = query.value.providerEnv === undefined ? undefined : parseCliProviderEnvQuery({ value: query.value.providerEnv });
  if (query.value.providerEnv !== undefined && !providerEnv) return { status: 400, body: { ok: false, error: { code: 'invalid_input', message: 'Invalid provider environment names', retryable: false } } };
- return runtimeResponse({ outcome: await required.runtime.inventory?.({ refresh: query.value.refresh === 'true', ...(providerEnv ? { providerEnv } : {}) }) ?? notImplemented({ operation: 'agent.cli.inventory' }) });
+ const { preferredRuntimeId } = query.value;
+ const asked = { refresh: query.value.refresh === 'true', ...(providerEnv ? { providerEnv } : {}), ...(preferredRuntimeId ? { preferredRuntimeId } : {}) };
+ return runtimeResponse({ outcome: await required.runtime.inventory?.(asked) ?? notImplemented({ operation: 'agent.cli.inventory' }) });
 }
 
 async function startControl(required: { request: HttpRequest; runtime: JiniRuntimePort }): Promise<HttpResponse> {

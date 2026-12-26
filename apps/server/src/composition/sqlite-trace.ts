@@ -14,9 +14,10 @@ import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
 import { mintToolErrorId } from '@jini-ai/core/errors/error-id';
 import { createErrorReporter } from '@jini-ai/core/errors/reporter';
 import { createConsoleLogger } from '@jini-ai/core/primitives';
-import { combineObservabilityPorts } from '@jini-ai/diagnostics/observability';
-import { createTracker } from '@jini-ai/diagnostics/observability/node';
+import { combineObservabilityPorts } from '@jini-ai/observability';
+import { createTracker } from '@jini-ai/observability/node';
 import { maskedErrors } from '../observability/error-text.js';
+import { forLocalStore } from '../observability/local-store.js';
 import { createSpanOverrides, type SpanOverrides } from '../observability/span-overrides.js';
 import { runStageRecorder } from '../observability/timing.js';
 import { createPluginContributionCapture, createPluginContributionRegistry, createPluginProviderHost } from '@jini-ai/plugins/host';
@@ -257,7 +258,7 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
         if (!ai || !obs) throw new Error('SQLite trace provider leases unavailable');
         const sink = ai.port as AiTraceSink;
         const provider = obs.port as ObservabilityPort;
-        const local = maskedErrors({ port: provider }, { exactSecrets });
+        const local = maskedErrors({ port: forLocalStore({ port: provider }) }, { exactSecrets });
         const observability = fanOut({ local, others: required.fanOut });
         const reporter = createErrorReporter({
             ids: { newId: () => mintToolErrorId({ randomHex: ({ bytes }) => randomBytes(bytes).toString('hex') }) },
