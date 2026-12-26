@@ -194,6 +194,45 @@ describe("browser service: act guard", () => {
     expect(host.released).toEqual(["m1"]);
     expect(act).not.toHaveBeenCalled();
   });
+  it("releases a completed upload even when the driver disconnects after replying", async () => {
+    const host = setup({ capabilities: { uploadsReadBeforeReply: true } });
+    const tabId = await host.openTab();
+    const ref = await host.ref({ tabId, name: "Attach" });
+    const act = host.driver.act.bind(host.driver);
+    vi.spyOn(host.driver, "act").mockImplementationOnce(async (input, options) => {
+      const receipt = await act(input, options);
+      vi.spyOn(host.driver, "capabilities").mockImplementation(() => { throw new Error("Disconnected"); });
+      return receipt;
+    });
+    const result = await host.service.act({ context: agentContext, operationId: "upload", tabId,
+      action: { kind: "upload", ref, files: [{ mediaId: "copy" }] } });
+    expect(value(result).status).toBe("sent");
+    expect(host.released).toEqual(["copy"]);
+  });
+  it("releases staged media when audit throws before dispatch or after the driver has read it", async () => {
+    const host = setup({ capabilities: { uploadsReadBeforeReply: true } });
+    const tabId = await host.openTab();
+    const audit = vi.spyOn(host.audit, "record");
+    const act = vi.spyOn(host.driver, "act");
+    const upload = async ({ mediaId }: { mediaId: string }) => host.service.act({
+      context: agentContext, operationId: mediaId, tabId,
+      action: { kind: "upload", ref: await host.ref({ tabId, name: "Attach" }), files: [{ mediaId }] },
+    });
+
+    audit.mockRejectedValueOnce(new Error("intent write failed"));
+    await expect(upload({ mediaId: "before" })).rejects.toThrow("intent write failed");
+    expect(act).not.toHaveBeenCalled();
+    expect(host.released).toEqual(["before"]);
+
+    audit.mockResolvedValueOnce({ ok: true, value: undefined }).mockRejectedValueOnce(new Error("outcome write failed"));
+    await expect(upload({ mediaId: "after" })).rejects.toThrow("outcome write failed");
+    expect(act).toHaveBeenCalledTimes(1);
+    expect(host.released).toEqual(["before", "after"]);
+
+    act.mockRejectedValueOnce(new Error("driver reply missing"));
+    await expect(upload({ mediaId: "unknown" })).rejects.toThrow("driver reply missing");
+    expect(host.released).toEqual(["before", "after"]);
+  });
   it("refuses kinds the backend does not declare", async () => {
     const { service, openTab, ref } = setup({ capabilities: { missing: ["hover"] } });
     const tabId = await openTab();

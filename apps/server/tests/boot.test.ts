@@ -4,6 +4,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { scriptedCall } from '@jini-ai/mcp';
 import { request as httpRequest } from 'node:http';
 import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -16,13 +17,15 @@ import { randomUUID } from 'node:crypto';
 import { bundledFixtureAddons } from './addon-roster.js';
 import { createFixture } from './boot-fixture.js';
 import { join } from 'node:path';
-import { confirmationCardSchema, localAccessGetTool, localAccessSetTool } from '@open-marketing/contracts';
+import { confirmationCardSchema, localAccessGetTool, localAccessSetTool, toolPageSchema } from '@open-marketing/contracts';
 import type { CallContext, CampaignDeploymentRequired } from '@open-marketing/contracts';
 import { createSqlConfirmationExchange, digestArguments } from '@open-marketing/safety';
 import type { ServerBootIo } from '../src/composition/index.js';
 import { createNodeAgentEffects } from '../src/composition/agent.js';
 import { loadCliEnvironment } from '../src/composition/cli.js';
 import { bindServerDatabase } from '../src/composition/database.js';
+import { calendarPluginId } from '../src/composition/calendar.js';
+import { loadBundledCalendar } from '../src/composition/calendar-package.js';
 import { localApprover, readLocalOwner, writeLocalEndpoint } from '../src/composition/local-auth.js';
 import { runOmCli } from '../src/cli/index.js';
 import { createNodeHttpListener, serveBuildIdentity, serveStudioAsset } from '../src/inbound/http.js';
@@ -117,6 +120,38 @@ it('keeps other tools available and reports a failed calendar manifest in the pl
             expect.objectContaining({ id: 'calendar', catalogFailed: true }),
         ]) } });
         expect(fixture.events).toContainEqual(expect.objectContaining({ operation: 'tool.catalog.calendar', outcome: 'unavailable' }));
+    } finally { await fixture.close(); }
+}, 60000);
+
+it('discovers the bundled event tools and reports a healthy catalog on startup and restart', async () => {
+    const fixture = await createFixture({});
+    const resolve = createRequire(import.meta.url).resolve;
+    try {
+        const calendar = await loadBundledCalendar({ projectRoot: fixture.io.projectRoot,
+            exists: async ({ path }) => existsSync(path), resolve: ({ specifier }) => resolve(specifier),
+            readJson: async ({ path }) => JSON.parse(await fs.readFile(path, 'utf8')),
+            load: ({ moduleUrl }) => import(moduleUrl),
+        });
+        expect(calendar).toBeDefined();
+        const addonEffects = bundledFixtureAddons({ io: fixture.io, pluginIds: [calendarPluginId] });
+        for (const launch of ['first start', 'restart']) {
+            const result = await fixture.start({ io: { calendar, addonEffects } });
+            if (!result.ok) throw new Error(result.error.message);
+            const { origin } = new URL(result.value.studioUrl);
+            const bootstrap = await fetch(result.value.studioUrl, { redirect: 'manual' });
+            const cookie = bootstrap.headers.get('set-cookie')?.split(';')[0] ?? '';
+            const profile = await fetch(origin + '/api/tools?query=calendar&limit=100', { headers: { cookie } });
+            const catalog = z.object({ ok: z.literal(true), value: toolPageSchema }).parse(await profile.json());
+            expect(catalog.value.items.map(item => item.name), launch).toEqual(expect.arrayContaining([
+                'om_calendar_list_events', expect.stringMatching(/^mcp_[a-f0-9]{16}_calendar_list_remote_events$/u),
+            ]));
+            const inventory = await fetch(origin + '/api/addons/v1/packages?kind=agent-plugin&limit=100', { headers: { cookie } });
+            const body = await inventory.json();
+            expect(body, launch).toMatchObject({ ok: true, value: { items: [{ id: calendarPluginId, enabled: true, builtIn: true }] } });
+            expect(body.value.items[0].catalogFailed, launch).toBeUndefined();
+            expect((await fetch(origin + '/api/addons/v1/calendar-page', { headers: { cookie } })).status, launch).toBe(200);
+            await result.value.stop({});
+        }
     } finally { await fixture.close(); }
 }, 60000);
 

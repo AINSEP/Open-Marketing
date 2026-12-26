@@ -70,5 +70,5 @@ export function setup(optional: { settings?: Partial<BrowserSettings>; capabilit
     if (found.op !== "find" || !found.matches[0]) throw new Error("no element " + input.name);
     return found.matches[0].ref;
   }
-  return { driver, settings, postingAccounts, records, failures, saved, released, service, openTab, ref };
+  return { driver, settings, postingAccounts, records, failures, audit, saved, released, service, openTab, ref };
 }
