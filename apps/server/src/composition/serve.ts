@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { createDiagnosticRetention } from './diagnostic-retention.js';
+import { createDatabaseBackup } from './database-backup.js';
 import { createTimeoutScheduler } from '@jini-ai/daemon/scheduler';
 import { parseDocument } from 'yaml';
 import { createLogObserver } from './log-observer.js';
@@ -15,6 +17,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createNodeGuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { homedir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as waitFor } from 'node:timers/promises';
 import { failureCause, type ClockPort, type Outcome } from '@open-marketing/contracts';
@@ -192,6 +195,20 @@ async function createMaster(required: { fs: LocalFilesystem; configuration: Keyr
     }
 }
 
+function absoluteDesktopPath({ path }: { path?: string }): string | undefined {
+    return path && isAbsolute(path) ? path : undefined;
+}
+
+function desktopDiagnosticPaths({ env }: { env: NodeJS.ProcessEnv }) {
+    if (!env.OM_DESKTOP_PID) return undefined;
+    const sessionData = absoluteDesktopPath({ path: env.OM_DESKTOP_SESSION_DATA });
+    const partitions = z.array(z.string().regex(/^[a-z0-9-]{1,64}$/)).max(2)
+        .safeParse(env.OM_DESKTOP_CACHE_PARTITIONS?.split(','));
+    const cacheRoots = sessionData && partitions.success ? partitions.data.flatMap(partition =>
+        ['Cache', 'Code Cache', 'GPUCache'].map(cache => join(sessionData, 'Partitions', partition, cache))) : [];
+    return { logs: absoluteDesktopPath({ path: env.OM_DESKTOP_LOGS }), crashDumps: absoluteDesktopPath({ path: env.OM_DESKTOP_CRASH_DUMPS }), cacheRoots };
+}
+
 /** Own process lifetime, installing signals before boot so shutdown during startup still cleans up.
  * Time/randomness/stdout/process access is limited to this executable composition boundary.
  */
@@ -230,7 +247,10 @@ async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.P
     const channel = processChannel({ process });
     // The browser launcher uses the channel for sign-in links only; it has no in-app browser to drive.
     const desktop = launcher ? undefined : channel;
-    const result = await bootServer({ env, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), routines: await bundledScheduler({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
+    const result = await bootServer({ env, io: { ...io, databaseBackup: createDatabaseBackup,
+        diagnosticRetention: input => createDiagnosticRetention({ ...input, desktop: desktopDiagnosticPaths({ env }),
+            reportError: ({ policyId }) => { logs.write('Local storage cleanup could not complete (' + (policyId ?? 'pass') + ')\n'); } }),
+        calendar: await bundledCalendar({ projectRoot: io.projectRoot }), routines: await bundledScheduler({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
         { desktop });
     if (!result.ok) {
         process.off('SIGTERM', onSignal);
@@ -249,8 +269,8 @@ async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.P
     if (channel) {
         const stopLinks = serveSignInLinks({ channel, renew: () => result.value.renewSignInLink({}) });
         const stopWatching = stopWithLauncher({ events: process, launcher, stop: onSignal });
-        const stopCrashes = keepDesktopCrashes({ channel, port: result.value.observability });
-        stopSignInLinks = () => { stopLinks(); stopWatching(); stopCrashes(); };
+        const stopCrashes = result.value.localCrashPort && keepDesktopCrashes({ channel, port: result.value.localCrashPort });
+        stopSignInLinks = () => { stopLinks(); stopWatching(); stopCrashes?.(); };
     }
     // A launcher that died during startup closed the channel before anything was listening.
     if (stopping || (launcher && !process.connected)) await stop();

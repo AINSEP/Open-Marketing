@@ -2470,6 +2470,34 @@ it('persists an explicit owner measurement grant without a card', async () => {
 });
 
 
+it.each<{ name: string; input: ToolCall['input'] }>([
+    { name: 'om_database_backup_set', input: { enabled: false, keep: 2 } },
+    { name: 'om_diagnostic_retention_set', input: { enabled: false, days: 90 } },
+])('requires an exact owner card before the assistant changes $name', async ({ name, input }) => {
+    const f = fixture({});
+    const backup = { enabled: true, keep: 3, status: 'waiting' as const, lastBackupDay: null };
+    const cleanup = { enabled: true, days: 60, traceRestartRequired: false };
+    const setBackup = vi.fn(async () => ({ ok: true as const, value: backup }));
+    const setCleanup = vi.fn(async () => ({ ok: true as const, value: cleanup }));
+    f.services.databaseBackup = { read: async () => ({ ok: true, value: backup }), set: setBackup };
+    f.services.diagnosticRetention = { read: async () => ({ ok: true, value: cleanup }), set: setCleanup };
+    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), definitions: request => buildOmToolDefinitions({ ...request, services: f.services }) });
+    try {
+        const call = { name, operationId: 'change-local-storage', input };
+        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'pending' } });
+        expect(setBackup).not.toHaveBeenCalled();
+        expect(setCleanup).not.toHaveBeenCalled();
+        const card = value({ result: await tools.card({ context: owner, operationId: call.operationId }) });
+        if (!card) throw new Error('Expected exact storage settings approval');
+        expect(card).toMatchObject({ arguments: { tool: call.name, input }, allowedChoices: ['allow', 'cancel'] });
+        expect(await tools.answer({ context: owner, approver: f.services.approver!,
+            response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
+        if (name === 'om_database_backup_set') expect(setBackup).toHaveBeenCalledExactlyOnceWith(input);
+        else expect(setCleanup).toHaveBeenCalledExactlyOnceWith({ settings: input });
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
 it('reads conversion settings and requires exact approval only for delegated replacements', async () => {
     const f = fixture({}); const addons = addonFixture(); const writes: CallContext[] = [];
     const status = { pluginId: 'fixture-conversions', declaration: null, values: null };

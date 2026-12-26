@@ -1,4 +1,6 @@
 import type { AssistantRunRequest, ConnectorGrant } from '@open-marketing/contracts';
+import type { DiagnosticRetentionSettings, DiagnosticRetentionView } from '@open-marketing/contracts';
+import type { DatabaseBackupSettings, DatabaseBackupView } from '@open-marketing/contracts';
 import type { ConversationDisposition, ConversationMove } from '@open-marketing/contracts';
 import type { ProductUsageSettings } from '@open-marketing/contracts';
 import type { VoiceInputSource } from '@jini-ai/voice';
@@ -149,6 +151,14 @@ export interface StudioApiPort {
     read(required: { signal: AbortSignal }): Promise<Outcome<{ localAccess: LocalAccess }>>;
     lock(required: Record<string, never>): Promise<Outcome<{ localAccess: 'locked'; mcpToken: string }>>;
     requestOpen(required: Record<string, never>): Promise<Outcome<{ localAccess: LocalAccess }>>;
+  };
+  readonly diagnosticRetention?: {
+    read(input: { signal: AbortSignal }): Promise<Outcome<DiagnosticRetentionView>>;
+    write(input: DiagnosticRetentionSettings): Promise<Outcome<DiagnosticRetentionView>>;
+  };
+  readonly databaseBackup?: {
+    read(input: { signal: AbortSignal }): Promise<Outcome<DatabaseBackupView>>;
+    write(input: DatabaseBackupSettings): Promise<Outcome<DatabaseBackupView>>;
   };
   readonly usageSharing?: {
     read(required: { signal: AbortSignal }): Promise<Outcome<ProductUsageSettings>>;

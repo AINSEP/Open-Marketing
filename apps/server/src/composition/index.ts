@@ -1,4 +1,8 @@
 import { connectorGrantsPath } from '@open-marketing/contracts';
+import { createAgentCrashRecorder } from './crash-channel.js';
+import { databaseBackupPath, diagnosticRetentionPath } from '@open-marketing/contracts';
+import type { createDiagnosticRetention } from './diagnostic-retention.js';
+import type { createDatabaseBackup } from './database-backup.js';
 import { failureCauseClass } from '../failure-detail.js';
 import { composeBootConnectors, migrateBootConnectorDatabase } from './boot-connectors.js';
 import type { RegistryFetch } from '@jini-ai/connectors/ports';
@@ -176,6 +180,8 @@ export interface ServerBootIo extends HttpEffects {
     readonly memoryFiles?: NoteStoreFilesystemPort;
     readonly projectRoot: string;
     readonly studioRoot: string;
+    readonly databaseBackup?: typeof createDatabaseBackup;
+    readonly diagnosticRetention?: typeof createDiagnosticRetention;
     readonly openSqlite: (required: { path: string }) => Database.Database;
     readonly randomToken: (required: Record<string, never>) => string;
     readonly ready: (required: { studioUrl: string }) => void;
@@ -215,10 +221,12 @@ export interface ServerBootIo extends HttpEffects {
 export interface BootedServer { readonly studioUrl: string;
     /** Where the starting process's own error reports go. */
     readonly observability: ObservabilityPort;
+    /** Crash details stay in the local sink, even when timing is exported. */
+    readonly localCrashPort?: ObservabilityPort;
     /** For the process that started the server only. Never log or store the returned link. */
     renewSignInLink(required: Record<string, never>): string;
     stop(required: Record<string, never>): Promise<Outcome<void>> }
-interface BootResources { stopHistoryCompaction?: () => Promise<void>; usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
+interface BootResources { diagnosticRetention?: Awaited<ReturnType<typeof createDiagnosticRetention>>; databaseBackup?: ReturnType<typeof createDatabaseBackup>; stopHistoryCompaction?: () => Promise<void>; usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string; cause?: { error: unknown } }): void {
@@ -292,6 +300,8 @@ async function closeResources(required: { resources: BootResources }): Promise<O
     await required.resources.usage?.dispose({});
     await required.resources.stopHistoryCompaction?.();
     await required.resources.trace?.dispose();
+    await required.resources.databaseBackup?.stop();
+    await required.resources.diagnosticRetention?.stop();
     try { if (required.resources.native?.open) required.resources.native.close(); }
     catch { return localFailure({ message: 'SQLite cleanup failed' }); }
     return result;
@@ -352,11 +362,18 @@ function isPublicPath({ path }: Pick<BootRequestInput['request'], 'path'>): bool
     return path.startsWith('/f/') || path === '/c' || path === '/web-events.js' || path.startsWith('/consent') || path.startsWith('/hooks/agent-plugins/');
 }
 
+function signedOwnerWrite({ request }: Pick<BootRequestInput, 'request'>): boolean {
+    return request.method === 'POST' && (
+        [databaseBackupPath, diagnosticRetentionPath].includes(request.path)
+        || /^\/api\/safety\/approvals\/[^/]+\/answer$/.test(request.path)
+    );
+}
+
 /** Owner APIs and assets require the same origin-bound authentication before dispatch. */
 async function handleAuthenticatedBootRequest(required: BootRequestInput & { origin: string }): Promise<HttpResponse> {
     const { origin } = required;
     const bearerOnly = required.request.path === '/api/mcp' ? true : undefined;
-    const requireCredentials = required.request.path === connectorGrantsPath || required.request.method === 'POST' && /^\/api\/safety\/approvals\/[^/]+\/answer$/.test(required.request.path);
+    const requireCredentials = required.request.path === connectorGrantsPath || signedOwnerWrite({ request: required.request });
     const authenticated = required.auth.verify({ request: required.request, origin, bearerOnly, requireCredentials });
     if (!authenticated.ok) return authenticated.error.code === 'forbidden' ? { status: 403, body: authenticated }
         : crossSiteSignInLanding(required) ?? ownerSignInRequired({ request: required.request, message: authenticated.error.message });
@@ -498,7 +515,8 @@ export async function bootServer(required: {
         const mcpToken = required.io.randomToken({});
         const auth = createLocalAuth({ mode: localAccess.mode, clock: required.clock, bootstrapToken, studioToken, mcpToken });
         phase = phases.enter({ name: 'SQLite trace provider' });
-        resources.trace = await bindObservability({ config: trace, outbound: required.io.outbound, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
+        resources.diagnosticRetention = await required.io.diagnosticRetention?.({ stateRoot: config.value.stateRoot, now: () => required.clock.now({}) });
+        resources.trace = await bindObservability({ config: trace, traceMaxAgeMs: resources.diagnosticRetention?.traceMaxAgeMs, outbound: required.io.outbound, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
             openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env }, { tracker: optional.tracker });
         phase = phases.enter({ name: 'HTTP listener' });
         const safetyDb: SafetySqlDatabase = database.unit;
@@ -534,6 +552,8 @@ export async function bootServer(required: {
         const services: OwnerServices & OmFeatureServices = {
             contributions: composeStudioContributions(),
             usage,
+            diagnosticRetention: resources.diagnosticRetention,
+            databaseBackup: resources.databaseBackup = required.io.databaseBackup?.({ appDb, native: resources.native, now: () => required.clock.now({}) }),
             recentEvents: resources.recentEvents = createRecentEvents({}, { captured: ({ event }) => {
                 keepPageError({ port: resources.trace!.port, event });
                 trackRecentEvent({ event, track: usage.track });
@@ -627,7 +647,8 @@ export async function bootServer(required: {
             disconnected: async input => { await resources.tools?.cancel(input, { keepWaitingCards: true }); } });
         services.ui = { runtime: { clock: required.clock, ids: required.ids }, frontend: resources.frontend.frontend, sessions: resources.frontend };
         resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ projectRoot: required.io.projectRoot,
-            stateRoot: config.value.stateRoot, ids: required.ids, hostEnvironment: required.env }),
+            stateRoot: config.value.stateRoot, ids: required.ids, hostEnvironment: required.env,
+            recordCrash: createAgentCrashRecorder({ stateRoot: config.value.stateRoot, clock: required.clock, local: resources.trace.localPort }) }),
             clock: required.clock, ids: required.ids, observer: required.observer, randomToken: required.io.randomToken, persistence,
             frontend: resources.frontend, trace: resources.trace?.assistant, exactSecrets, onRevoked: async input => { await resources.frontend?.endRun(input); await resources.tools?.cancel(input); } });
         const traceWork = createWorkTrace({ tracker, scope: resources.agent.traceScope });
@@ -767,10 +788,13 @@ export async function bootServer(required: {
         await writeLocalEndpoint({ fs: required.io.fs, stateRoot: config.value.stateRoot, serverUrl: origin });
         if (required.io.catalogEvidence) await required.io.catalogEvidence(await projectToolCatalog({ context, definitions }));
         const studioUrl = auth.studioUrl({ origin });
+        await resources.diagnosticRetention?.prepareCache();
         required.io.ready({ studioUrl });
+        resources.diagnosticRetention?.start();
+        resources.databaseBackup?.start();
         timing.boot({ phases: phases.finish(), steps: phases.steps() });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
-        return { ok: true, value: { studioUrl, observability: resources.trace.port, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),
+        return { ok: true, value: { studioUrl, observability: resources.trace.port, localCrashPort: resources.trace.localPort, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),
             stop: () => stopResources({ resources }) } };
     } catch (error) {
         return failedBoot({ resources, context, observer: required.observer, phase, cause: error });
