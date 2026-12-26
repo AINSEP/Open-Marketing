@@ -112,11 +112,11 @@ export async function snapshot(required: { tab: TabState; includeText: boolean; 
 
 async function snapshotHeading({ page, includeText }: { page: Page; includeText: boolean }): Promise<{ title: string; text?: string }> {
   // Read the current document without waiting for load or for a separate body query. A page that is too busy to
-  // answer still gets its outline, with an empty title.
+  // answer still gets its outline, with an empty title. Omit unavailable text so only a successful read can report empty text.
   return page.locator(":root").evaluate((root, withText) => ({
     title: root.ownerDocument.title.slice(0, 512),
-    ...(withText ? { text: (root.ownerDocument.body?.innerText ?? "").slice(0, 16_384) } : {}),
-  }), includeText, { timeout: lookTimeoutMs }).catch(() => ({ title: "", ...(includeText ? { text: "" } : {}) }));
+    ...(withText && root.ownerDocument.body ? { text: root.ownerDocument.body.innerText.slice(0, 16_384) } : {}),
+  }), includeText, { timeout: lookTimeoutMs }).catch(() => ({ title: "" }));
 }
 
 export function originOf(required: { url: string }): string | undefined {
