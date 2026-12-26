@@ -48,7 +48,8 @@ export interface AssistantRuns {
 }
 interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'readPublishedAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[]; workspaceClock?: WorkspaceClock;
  /** Told when a turn is accepted and when it settles. It must not throw. */
- observeRun?(required: ObservedRun): void }
+ observeRun?(required: ObservedRun): void;
+ reportDeadline?(required: Record<string, never>): string }
 type RunRow = AssistantDatabase['om_assistant_runs'];
 type EventInput = { deps: Dependencies; context: CallContext; event: RunEvent };
 
@@ -96,7 +97,7 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { l
    const scope = { ...input.context.scope, runId: input.runId };
    let row = await required.eventReads.chatTurn(scope);
    if (row?.status === 'running' && row.expires_at <= required.clock.now({})) {
-    await interruptRun({ deps: required, ...input });
+    await interruptRun({ deps: required, ...input, expired: true });
     row = await required.eventReads.chatTurn(scope);
    }
    if (!row) return localFailure({ code: 'forbidden', message: 'Run unavailable in owner scope' });
@@ -525,11 +526,16 @@ async function attachmentFile(required: Parameters<ReadRunAttachmentFile>[0] & {
  const { context, signal, attachmentId, cursor, sheet } = required;
  if (signal?.aborted) return unavailableDocument();
  if (!await activeFileCaller(required)) return unavailableDocument();
+ let name: string | undefined;
  const result = await required.reader.read({ attachmentId, ...(cursor === undefined ? {} : { cursor }), ...(sheet === undefined ? {} : { sheet }) }, {
-  signal, attachments: { resolveAttachment: (input, options) => workspaceDocument({ ...required, ...input }, options) },
+  signal, attachments: { async resolveAttachment(input, options) {
+   const file = await workspaceDocument({ ...required, ...input }, options);
+   name = file?.name;
+   return file;
+  } },
  });
  if (signal?.aborted || !await activeFileCaller(required)) return unavailableDocument();
- return runFileResult({ result, attachmentId });
+ return runFileResult({ result, attachmentId, name });
 }
 
 /** Resolve opaque document IDs within the active caller's workspace, including published Library assets. */
@@ -625,15 +631,17 @@ function deltaText(required: { event: RunEvent }): string {
  if (required.event.kind !== 'delta') return '';
  return typeof payload === 'object' && payload !== null && !Array.isArray(payload) && typeof payload.text === 'string' ? payload.text : '';
 }
-async function interruptRun(required: { deps: Dependencies; context: CallContext; runId: string; detail?: string }): Promise<void> {
+async function interruptRun(required: { deps: Dependencies; context: CallContext; runId: string; detail?: string; expired?: true }): Promise<void> {
  const { runId } = required;
  await required.deps.kernel.transaction(async () => {
   await required.deps.kernel.lockKey('om-run:' + runId);
   const row = await ownedRun({ ...required, runId });
   if (row?.status !== 'running') return;
   const lastSequence = await required.deps.eventReads.lastSequence({ runId });
+  const incidentId = required.expired ? required.deps.reportDeadline?.({}) : undefined;
   const result = await appendEvent({ ...required, row, event: { protocolVersion: 1, eventId: required.deps.ids.next({}), runId,
-   sequence: lastSequence + 1, correlationId: required.context.correlationId, traceId: required.context.traceId, kind: 'error', payload: { code: 'unavailable', ...(required.detail ? { detail: required.detail } : {}) } } }, { lastSequence });
+   ...(incidentId ? { incidentId } : {}),
+   sequence: lastSequence + 1, correlationId: required.context.correlationId, traceId: required.context.traceId, kind: 'error', payload: { code: required.expired ? 'expired' : 'unavailable', ...(required.detail ? { detail: required.detail } : {}) } } }, { lastSequence });
   if (!result.ok) throw new Error('Interrupted run persistence failed');
  });
 }

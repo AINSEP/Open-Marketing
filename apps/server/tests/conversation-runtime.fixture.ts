@@ -36,7 +36,7 @@ export async function conversationRuntime(required: {
  context: CallContext; filename?: string; reopen?: boolean;
  stores?: ConversationInputs['stores']; addons?: ConversationInputs['addons'];
  integrations?: ConversationInputs['integrations']; cliInventory?: ConversationInputs['cliInventory'];
- closeLiveChat?: ConversationInputs['closeLiveChat']; observeRun?: RunInputs['observeRun'];
+ closeLiveChat?: ConversationInputs['closeLiveChat']; observeRun?: RunInputs['observeRun']; reportDeadline?: RunInputs['reportDeadline'];
  beforeChatUpgrade?(required: { native: Database.Database }): void;
 }) {
  const { context, addons, closeLiveChat, cliInventory } = required;
@@ -61,7 +61,7 @@ export async function conversationRuntime(required: {
   integrations: required.integrations ?? { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
  const eventLog = await createKernelSqliteEventLog({ kernel, clock: { nowMs: () => clock.now() } },
   { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
- const runs = createAssistantRuns({ observeRun: required.observeRun, kernel, eventLog, eventReads, conversations, clock, ids, observer,
+ const runs = createAssistantRuns({ observeRun: required.observeRun, reportDeadline: required.reportDeadline, kernel, eventLog, eventReads, conversations, clock, ids, observer,
   media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) },
   durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
  return { conversations, runs, eventReads, kernel, native, sql, addons, unit: db.unit,

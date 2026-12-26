@@ -252,3 +252,34 @@ describe('export and logs', () => {
         expect(JSON.parse(lines[0]!)).toMatchObject({ time: '1970-01-01T00:00:00.000Z', level: 'error', message: 'server.boot failed', traceId, spanId: '00f067aa0ba902b7' });
     });
 });
+
+it('reads recorded errors and memory through the installed diagnostics routes', async () => {
+    const { bindDiagnosticReads } = await import('../src/observability/read-routes.js');
+    const { openDefaultLocalTrace } = await import('@jini-ai/provider-plugins/observability-sqlite-trace/default');
+    const dataDir = await mkdtemp(join(tmpdir(), 'diagnostics-'));
+    const store = openDefaultLocalTrace({ appName: 'fixture', dataDir });
+    try {
+        if (!store) throw new Error('Fixture trace store unavailable');
+        await store.open();
+        const at = Date.now();
+        store.observability.reportError({ error: new Error('Fixture error'), context: { operation: 'fixture.run', origin: 'server' } });
+        store.signals.record({ kind: 'resource_sample', at, role: 'daemon', pid: 42, rss: 1024,
+            heapUsed: 512, external: null, arrayBuffers: null, cpuCores: null });
+        const timing = createTiming({ tracker: createNoopTracker({}), port: createNoopObservabilityPort({}) });
+        const readDiagnostics = bindDiagnosticReads({ reader: store.timings });
+        const services = { observability: createObservabilityService({ timing, now: () => at }, { readDiagnostics }) };
+
+        const errors = await handleObservabilityRequest({ request: { method: 'GET', path: '/api/observability/data/errors',
+            query: { since: String(at - 1000) } }, services });
+        expect(errors).toMatchObject({ status: 200, body: { rows: [{ origin: 'server', message: 'Fixture error', count: 1 }] },
+            headers: { 'cache-control': 'no-store' } });
+        const memory = await handleObservabilityRequest({ request: { method: 'GET', path: '/api/observability/data/resources/series',
+            query: { since: String(at - 1000), bucketMs: '1000' } }, services });
+        expect(memory).toMatchObject({ status: 200, body: { rows: [{ role: 'daemon', rssAverage: 1024 }] } });
+        const write = await handleObservabilityRequest({ request: { method: 'POST', path: '/api/observability/data/errors' }, services });
+        expect(write.status).toBe(404);
+    } finally {
+        await store?.close();
+        await rm(dataDir, { recursive: true, force: true });
+    }
+});

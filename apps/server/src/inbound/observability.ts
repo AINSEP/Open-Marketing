@@ -47,5 +47,7 @@ export async function handleObservabilityRequest(required: Input): Promise<HttpR
     if (matchesRoute({ request, route: 'GET /api/observability/summary' })) return readSummary({ request, service });
     if (matchesRoute({ request, route: 'GET /api/observability/traces/:traceId' }, { path: tracePath })) return readTrace({ request, service });
     if (matchesRoute({ request, route: 'POST /api/observability/browser-spans' })) return recordSpans({ request, service });
+    const diagnostic = await service.readDiagnostics?.({ request });
+    if (diagnostic) return diagnostic;
     return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Unknown observability route' }) };
 }

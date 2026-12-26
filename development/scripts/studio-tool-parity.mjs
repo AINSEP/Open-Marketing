@@ -253,9 +253,19 @@ function connectorTransport({ node, file, routes }) {
 function callbackKind({ node, file, constants }) {
   if (file === adapter && diagnosticCallback({ node })) return 'inbound-callback';
   if (file === adapter && verifiedWriteForwarder({ node })) return 'addon-write-forwarder';
+  if (file === adapter && verifiedDiagnosticRead({ node })) return 'diagnostic-read-transport';
   if (file === adapter && node.expression.getText() === 'required.dependencies.fetch' && node.arguments[0]?.getText() === 'url'
       && withinDeclaration({ node, name: 'request' })) return 'http-adapter';
   if (verifiedFrontend({ node, file, constants })) return 'streaming-transport';
+}
+
+// The shared diagnostics client builds its own URLs, so the pinned GET is what proves it cannot write.
+function verifiedDiagnosticRead({ node }) {
+  if (node.expression.getText() !== 'dependencies.fetch' || node.arguments[0]?.getText() !== 'url') return false;
+  if (!withinDeclaration({ node, name: 'createHttpStudioApi' })) return false;
+  const client = ts.findAncestor(node, parent => ts.isCallExpression(parent) && parent.expression.getText() === 'createObservabilityClient');
+  const owner = client && ts.findAncestor(client, ts.isPropertyAssignment);
+  return owner?.name.getText() === 'diagnostics' && pinnedFetchOptions({ node: node.arguments[1], method: 'GET' });
 }
 
 function verifiedFrontend({ node, file, constants }) {
@@ -289,10 +299,10 @@ function previousStatement({ node }) {
   return block?.statements[block.statements.indexOf(node) - 1];
 }
 
-function pinnedFetchOptions({ node }) {
+function pinnedFetchOptions({ node, method = 'POST' }) {
   if (!node || !ts.isObjectLiteralExpression(node)) return false;
   const final = [...node.properties].reverse();
-  return Object.entries({ method: 'POST', credentials: 'same-origin', redirect: 'error' }).every(([key, value]) => {
+  return Object.entries({ method, credentials: 'same-origin', redirect: 'error' }).every(([key, value]) => {
     const prop = final.find(item => unprovenProperty({ prop: item }) || item.name?.getText() === key);
     return prop && ts.isPropertyAssignment(prop) && literalIs({ node: prop.initializer, value });
   });

@@ -1,10 +1,11 @@
+import { pageFromOverfetch } from '@jini-ai/core/list-page';
 import { z } from 'zod';
 import { idSchema, setupCheckInputSchema, setupCheckOutputSchema, setupCheckTargetsSchema } from '@open-marketing/contracts';
 import type { AccountBindingListPort } from '@open-marketing/workspaces';
 import type { CallContext } from '@open-marketing/contracts';
 import { scopedReadContext, serviceDefinition } from '../om-tools/service-definition.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
-import { fitsToolOutput } from '../om-tool-schema.js';
+import { toolOutputMaxBytes } from '../om-tool-schema.js';
 import { localFailure } from './local-auth.js';
 
 const capabilityId = 'setup.check.v1';
@@ -25,29 +26,26 @@ async function listTargets({ repo, plugins, context, signal, cursor }: Dependenc
     if (supported.size === 0) return { ok: true as const, value: { items: [], hasMore: false } };
     const page = await repo.listAccountBindings({ context: scopedReadContext({ context }), query: { limit: 100, cursor } }, { signal });
     if (!page.ok) return page;
-    return { ok: true as const, value: fitTargets({ page: page.value, supported, cursor }) };
+    return { ok: true as const, value: fitTargets({ page: page.value, supported }) };
 }
 
 type BindingPage = Extract<Awaited<ReturnType<AccountBindingListPort['listAccountBindings']>>, { ok: true }>['value'];
 
-/** The answer must fit the tool output limit, so the cursor stops before the first target that does not. */
-function fitTargets({ page, supported, cursor }: { page: BindingPage; supported: ReadonlyMap<string, string>; cursor?: string }) {
-    const items: z.infer<typeof setupCheckTargetsSchema>['items'] = [];
-    let next = page.cursor;
-    let previous = cursor;
-    for (const { id, pluginId, connectionId, externalAccountId: accountId } of page.items) {
+/** Use the binding cursor on the wire so callers can continue a page opened before an upgrade. */
+function fitTargets({ page, supported }: { page: BindingPage; supported: ReadonlyMap<string, string> }) {
+    const rows = page.items.flatMap(({ id, pluginId, connectionId, externalAccountId: accountId }) => {
         const label = pluginId && supported.get(pluginId);
-        if (pluginId && label) {
-            items.push({ pluginId, connectionId, accountId, label });
-            if (!fitsToolOutput({ value: { items, hasMore: true, cursor: id } })) {
-                items.pop();
-                next = previous ?? null;
-                break;
-            }
-        }
-        previous = id;
-    }
-    return { items, hasMore: next !== null, ...(next ? { cursor: next } : {}) };
+        return pluginId && label ? [{ id, item: { pluginId, connectionId, accountId, label } }] : [];
+    });
+    const cursorBytes = Math.max(0, ...rows.map(row => Buffer.byteLength(JSON.stringify(row.id))),
+        Buffer.byteLength(JSON.stringify(page.cursor)));
+    const envelopeBytes = Buffer.byteLength('{"items":[],"hasMore":false,"cursor":}') + cursorBytes;
+    const { items, nextCursor } = pageFromOverfetch({ rows, limit: rows.length, positionOf: row => [row.id] }, {
+        maxBytes: toolOutputMaxBytes - envelopeBytes,
+        measureRow: ({ item }) => Buffer.byteLength(JSON.stringify(item)) + 1,
+    });
+    const cursor = (nextCursor && items.at(-1)?.id) || page.cursor;
+    return { items: items.map(row => row.item), hasMore: cursor !== null, ...(cursor ? { cursor } : {}) };
 }
 
 /** Discover bound setup targets locally. Invoke only the selected account's read capability. */

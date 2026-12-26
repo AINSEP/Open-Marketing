@@ -37,12 +37,28 @@ function oversizedSpreadsheetStep({ attachmentId }: { attachmentId: string }): s
     return `If it is a spreadsheet (CSV or Excel), do not retry this read: call spreadsheet_query (search_tools "spreadsheet query") with jiniAttachmentId "attachment:${attachmentId}".`;
 }
 
+/** Extraction has format-specific bounds even when the uploaded file fits. */
+function oversizedFileStep({ name, attachmentId }: { name?: string; attachmentId: string }): string {
+    const extension = name?.split('.').at(-1)?.toLowerCase();
+    switch (extension) {
+        case 'pdf': return 'Split the PDF into smaller page ranges and upload each range as a separate PDF.';
+        case 'docx': return 'Save the needed sections as separate smaller Word documents or UTF-8 text files, then upload them.';
+        case 'pptx': return 'Save the needed slide ranges as separate smaller presentations and upload the parts.';
+        case 'csv':
+        case 'tsv': return oversizedSpreadsheetStep({ attachmentId }) + ' If the query also refuses it, export the needed rows and columns to a smaller CSV with its header and upload it.';
+        case 'xls':
+        case 'xlsx': return oversizedSpreadsheetStep({ attachmentId });
+        default: return name ? 'Split the text into smaller UTF-8 text files, breaking very long lines, and upload the parts.'
+            : oversizedSpreadsheetStep({ attachmentId }) + ' For other documents, upload smaller page, slide or text sections.';
+    }
+}
+
 /** Keep Jini's bounded content and failures in OM's tool result envelope. */
-export function runFileResult({ result, attachmentId }: { result: FileReadResult; attachmentId: string }): Outcome<AttachmentOutput> {
+export function runFileResult({ result, attachmentId, name }: { result: FileReadResult; attachmentId: string; name?: string }): Outcome<AttachmentOutput> {
     if (result.ok) return { ok: true, value: { name: result.name, mime: result.mime, size: result.size, content: result.content, untrusted: true,
         ...(tableContinues({ content: result.content }) ? { guidance: largeSpreadsheetGuidance({ attachmentId }) } : {}) } };
     if (result.code === 'unknown_attachment' || result.code === 'outside_root') return localFailure({ code: 'forbidden', message: 'Run document unavailable' });
-    if (result.code === 'too_large') return localFailure({ code: 'limit_exceeded', message: `${result.message} ${oversizedSpreadsheetStep({ attachmentId })}` });
+    if (result.code === 'too_large') return localFailure({ code: 'limit_exceeded', message: `${result.message} ${oversizedFileStep({ name, attachmentId })}` });
     return localFailure({ code: 'invalid_input', message: result.message });
 }
 

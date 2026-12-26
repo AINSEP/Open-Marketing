@@ -207,9 +207,12 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
             return tracker.run(work);
         },
         incident({ kind, payload }: RunEvent) {
-            if (kind !== 'error') return;
+            if (kind !== 'error' && kind !== 'cancelled') return;
+            const expired = z.object({ code: z.literal('expired') }).safeParse(payload).success;
+            const detail = kind === 'cancelled' ? 'Assistant run cancelled' : expired ? 'Assistant run deadline reached'
+                : terminalFailure({ payload })?.detail ?? 'Assistant run interrupted';
             return incidentId ??= required.reporter.record({
-                error: new Error(terminalFailure({ payload })?.detail ?? 'Assistant run interrupted'), step: 'Run assistant', operation, tracker,
+                error: new Error(detail), step: 'Run assistant', operation, tracker,
             }, { exactSecrets }).errorId;
         },
         observe(event: RunEvent) {
@@ -226,6 +229,11 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
 }
 
 export function createAssistantTrace(required: Dependencies) {
-    return { start: (run: TraceRun) => startAssistantTrace({ ...required, ...run }) };
+    return {
+        start: (run: TraceRun) => startAssistantTrace({ ...required, ...run }),
+        deadline: (_input: Record<string, never>) => required.reporter.record({
+            error: new Error('Assistant run deadline reached'), step: 'Run assistant', operation,
+        }, { exactSecrets: required.exactSecrets }).errorId,
+    };
 }
 export type AssistantTraceHost = ReturnType<typeof createAssistantTrace>;

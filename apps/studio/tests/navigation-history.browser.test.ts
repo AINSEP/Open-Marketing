@@ -39,3 +39,21 @@ it.each([
     } finally { await browser.close(); }
   } finally { await server.close(); }
 }, 30_000);
+
+it('retries a failed page import and reopens the same direct link', async () => {
+  const server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, configFile: false });
+  try {
+    await server.listen();
+    const browser = await chromium.launch({ executablePath });
+    try {
+      const page = await browser.newPage();
+      const chunk = /\/src\/pages\/playground\/index\.(?:js|ts)(?:\?|$)/;
+      await page.route(chunk, route => route.abort(), { times: 1 });
+      await page.goto(new URL('/playground', server.resolvedUrls!.local[0]).href);
+      const retry = page.getByRole('button', { name: 'Reload', exact: true });
+      await retry.click({ timeout: 10_000 });
+      await page.getByRole('region', { name: 'Playground canvas' }).waitFor({ timeout: 10_000 });
+      expect(at({ url: page.url() })).toBe('/playground');
+    } finally { await browser.close(); }
+  } finally { await server.close(); }
+}, 30_000);

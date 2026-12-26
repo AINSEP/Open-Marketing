@@ -12,13 +12,14 @@ function fixture({ ai }: { ai?: TraceRun['ai'] }) {
     const records: Record<string, unknown>[] = [];
     const ends: { outcome: string; failed: boolean; attributes?: Record<string, unknown> }[] = [];
     const sink: AiTraceSink = { record(event) { records.push(event as unknown as Record<string, unknown>); } };
+    const incidents: unknown[] = [];
     const stages: { name: string; startedAt: number; endedAt: number }[] = [];
     const trace = createAssistantTrace({ clock: { now: () => now }, exactSecrets: [], onFailure() {}, sink,
         recordStage: stage => { stages.push(stage); },
         observability: { ...createNoopObservabilityPort({}), trackOperation: () => ({ run: work => work(), end: verdict => { ends.push(verdict as typeof ends[number]); } }) },
         reporter: {
             describe() { throw new Error('Unexpected refusal display'); },
-            record() { return { errorId: 'ERR-ABCD-ABCD-ABCD-ABCD' }; },
+            record({ error }) { incidents.push(error); return { errorId: 'ERR-ABCD-ABCD-ABCD-ABCD' }; },
             operationAttributes: ({ attributes }) => attributes,
         } });
     const run = trace.start({ runId: 'run', context, conversationId: 'chat', prompt: 'fixture', bearer: 'fixture-bearer', ...(ai ? { ai } : {}) });
@@ -30,7 +31,7 @@ function fixture({ ai }: { ai?: TraceRun['ai'] }) {
             traceId: context.traceId, payload: payload as RunEvent['payload'] });
     }
     const of = ({ kind }: { kind: string }) => records.filter(record => record.kind === kind);
-    return { observe, of, ends, run, stages };
+    return { observe, of, ends, run, stages, incidents };
 }
 
 it('dates the record and the first reply from admission and names the chosen AI', () => {
@@ -89,4 +90,16 @@ it('keeps the counts of a failed run in the turn that carries its error', () => 
     const f = fixture({ ai: { provider: 'openai', cli: 'codex' } });
     f.observe({ after: 5, kind: 'error', payload: { code: 'unavailable', category: 'cli_failed', usage: { inputTokens: 7 } } });
     expect(f.of({ kind: 'model_turn' })).toEqual([expect.objectContaining({ error: 'model_error', usage: expect.objectContaining({ inputTokens: 7, outputTokens: null }) })]);
+});
+
+it.each([
+    ['cancelled', {}, 'Assistant run cancelled'],
+    ['error', { code: 'expired' }, 'Assistant run deadline reached'],
+] as const)('records one incident for a %s terminal event', (kind, payload, message) => {
+    const f = fixture({});
+    const event = { protocolVersion: 1 as const, eventId: 'terminal', sequence: 1, kind, runId: 'run',
+        correlationId: context.correlationId, traceId: context.traceId, payload };
+    expect(f.run.incident(event)).toBe('ERR-ABCD-ABCD-ABCD-ABCD');
+    expect(f.run.incident(event)).toBe('ERR-ABCD-ABCD-ABCD-ABCD');
+    expect(f.incidents).toEqual([new Error(message)]);
 });

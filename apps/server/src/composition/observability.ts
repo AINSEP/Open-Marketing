@@ -2,6 +2,9 @@
 import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { createConsoleLogger } from '@jini-ai/core/primitives';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
+import { createTraceObservabilityReader, type OpenTraceReadConnection } from '@jini-ai/provider-plugins/observability-sqlite-trace/reader';
+import Database from 'better-sqlite3';
+import { bindDiagnosticReads } from '../observability/read-routes.js';
 import { createTracker } from '@jini-ai/observability/node';
 import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
 import { createTraceReader, storeBytes } from '../observability/reader.js';
@@ -11,6 +14,15 @@ import { bindOtelTrace } from './otel-trace.js';
 import { bindSqliteTrace, fanOut } from './sqlite-trace.js';
 
 type Input = Omit<Parameters<typeof bindSqliteTrace>[0], 'fanOut'> & { outbound?: OutboundTiming };
+
+const openDiagnosticFile: OpenTraceReadConnection = ({ path }) => {
+    const native = new Database(path, { readonly: true, fileMustExist: true });
+    return {
+        exec: sql => native.exec(sql),
+        prepare: sql => native.prepare<unknown[], unknown>(sql),
+        close: () => native.close(),
+    };
+};
 
 /** `tracker` is the caller's own when given (tests); request and job spans then go only there.
  * @example const observability = await bindObservability({ config, ...io }); */
@@ -30,7 +42,10 @@ export async function bindObservability(required: Input, optional: { tracker?: T
         failedAt: trace.local.failedAt,
         exporting: exporter !== undefined,
     }) : undefined;
-    const service = createObservabilityService({ timing, now: () => required.clock.now({}) }, { reader, exporting: exporter !== undefined });
+    const readDiagnostics = trace && bindDiagnosticReads({ reader: createTraceObservabilityReader({
+        path: trace.local.path, now: () => required.clock.now({}), open: openDiagnosticFile,
+    }) });
+    const service = createObservabilityService({ timing, now: () => required.clock.now({}) }, { reader, exporting: exporter !== undefined, readDiagnostics });
     return { tracker, timing, service, failureCounts: reader?.failureCounts, assistant: trace?.assistant, port, localPort: trace?.local.port,
         async dispose(): Promise<void> {
             reader?.close();

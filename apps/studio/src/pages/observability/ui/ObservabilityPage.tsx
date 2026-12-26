@@ -1,12 +1,15 @@
+import { ObservabilityPage as DiagnosticsModule } from '@jini-ai/observability/react';
+import '@jini-ai/observability/react/styles.css';
 import { createContext, use } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { IconButton, Notice, Select, Spinner } from '@jini-ai/ui-kit/react';
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import { InfoTip } from '@jini-ai/ui/admin-widgets';
+import type { ObservabilityAddedTab } from '@jini-ai/core/contracts/observability-module';
 import type { ObservabilityGroup, ObservabilitySummary, TraceDetail } from '@open-marketing/contracts';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { PageTabs } from '../../../shared/ui/PageTabs.js';
-import { useObservability, type ObservabilityHost, type ObservabilityModel } from '../model/observability.hooks.js';
+import { useDiagnosticHost, useObservability, type ObservabilityHost, type ObservabilityModel } from '../model/observability.hooks.js';
 import { duration, groupKey, kindName, megabytes, spanTitle, tableRows, visibleGroups, waterfall, type SortKey, type TableRow, type View, type WaterfallRow } from '../model/observability.rules.js';
 import './observability.css';
 
@@ -18,7 +21,43 @@ const columns: readonly Column[] = [
   { key: 'count', name: 'count', label: 'Count' }, { key: 'failures', name: 'failures', label: 'Failures' }];
 
 /** How long pages and actions take on this computer, down to one request's waterfall. */
+const DiagnosticHost = createContext<ObservabilityHost | null>(null);
+
+function HostRecordingStatus() {
+  return <RecordingStatus {...use(DiagnosticHost)!} />;
+}
+
+function HostTimingDetails() {
+  return <TimingDetails {...use(DiagnosticHost)!} />;
+}
+
+const recordingPanels = [{ tab: 'overview', id: 'recording-status', Panel: HostRecordingStatus }];
+
 export function ObservabilityPage(props: ObservabilityHost) {
+  const { locale, t } = useI18n();
+  const data = props.api.diagnostics;
+  const host = useDiagnosticHost(props);
+  const addedTabs: readonly ObservabilityAddedTab<ReactNode>[] = [
+    { id: 'recorded-timings', label: t('Details'), panels: [{ id: 'recorded-timings', Panel: HostTimingDetails }] },
+  ];
+  if (!data) return <TimingDetails {...host} />;
+  return <DiagnosticHost value={host}>
+    <section aria-label={t('Diagnostics')}>
+      <DiagnosticsModule data={data} locale={locale} slots={{ translate: t }} addedPanels={recordingPanels} addedTabs={addedTabs} />
+    </section>
+  </DiagnosticHost>;
+}
+
+function RecordingStatus(props: ObservabilityHost) {
+  const model = useObservability(props);
+  const { summary } = model;
+  return <ModelContext value={model}>
+    <LoadState />
+    {summary.value && <><Alerts summary={summary.value} /><StatusLine summary={summary.value} /></>}
+  </ModelContext>;
+}
+
+function TimingDetails(props: ObservabilityHost) {
   const t = useT();
   const model = useObservability(props);
   const { summary } = model;

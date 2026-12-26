@@ -190,7 +190,7 @@ async function modelRequest<T>(required: {
  const timeout = required.deadline({ timeoutMs: toolCall ? toolsCallDeadlineMs : callbackDeadlineMs });
  const signal = AbortSignal.any([required.signal, timeout.signal]);
  let outcome = 'unavailable';
- let cause: string | undefined;
+ let cause: ReturnType<typeof failureCause> | undefined;
  try {
   const response = await required.fetch(required.serverOrigin + modelPath(required), {
    method: required.operation === 'events' || required.operation === 'mcp' ? 'POST' : 'GET', redirect: 'error', signal,
@@ -203,7 +203,7 @@ async function modelRequest<T>(required: {
   return result;
  } catch (error) {
   cause = failureCause({ error });
-  return { ok: false, error: { code: 'unavailable', message: 'OM callback unavailable', retryable: false } };
+  return { ok: false, error: { code: 'unavailable', message: 'Server callback unavailable', retryable: false, cause } };
  }
  finally {
   timeout.dispose();

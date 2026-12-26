@@ -712,7 +712,8 @@ async function mail(required: MailInvocation & { dependencies: Dependencies }): 
         const result = await provider.create(ctx).send({ workspaceId: required.request.message.workspaceId, idempotencyKey: required.request.idempotencyKey,
             sourceContext: { module: 'om.mail' }, message: required.request.message });
         return mailOutcome({ result, attempt });
-    } catch {
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'server.plugin.mail', error }, { classOnly: true });
         return { ok: false, retryable: false, errorCode: 'unavailable', message: 'Mail delivery unavailable', ...(attempt.egressed ? { unknown: true } : {}) };
     }
 }

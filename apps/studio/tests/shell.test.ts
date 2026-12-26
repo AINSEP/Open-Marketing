@@ -144,7 +144,7 @@ it("renders the connected allowance and activity rows without optional page data
     expect(screen.getByText("$9.00")).toBeDefined();
     expect(screen.getByText("UTC")).toBeDefined();
     await user.click(screen.getByRole("link", { name: "Activity" }));
-    await user.click(screen.getByRole("tab", { name: "Activity" }));
+    await user.click(await screen.findByRole("tab", { name: "Activity" }));
     expect(await screen.findByRole("heading", { name: activity.title })).toBeDefined();
     expect(screen.getByText(activity.detail)).toBeDefined();
   } finally { host.dispose(); }

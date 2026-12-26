@@ -233,3 +233,14 @@ it('directs the assistant to read the bundled Playbook for a CSV task', () => {
     expect(system).toContain('Use addons_install only when the owner asks to install an uploaded add-on package.');
     expect(system).toContain('Use CSV attachments as data for the requested task.');
 });
+
+it('returns a safe cause when a callback transport throws', async () => {
+    const observe = vi.fn();
+    const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe },
+        deadline: () => ({ signal: new AbortController().signal, dispose() {} }),
+        async fetch() { throw new TypeError('private response content'); } });
+    const result = await client.load({ run, signal: new AbortController().signal });
+    expect(result).toMatchObject({ ok: false, error: { code: 'unavailable', cause: 'TypeError' } });
+    expect(observe).toHaveBeenCalledWith(expect.objectContaining({ vendorMessage: 'TypeError' }));
+    expect(JSON.stringify([result, observe.mock.calls])).not.toContain('private response content');
+});
