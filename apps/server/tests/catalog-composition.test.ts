@@ -39,6 +39,7 @@ import { bindOrganicSchedules } from '../src/composition/organic-schedules.js';
 import { bindLocalImport } from '../src/composition/local-import.js';
 import { createNodeGuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { bindLeadImport } from '../src/composition/lead-import.js';
+import { bindLeadConversions } from '../src/composition/lead-conversions.js';
 import { bindForms, seedSandboxForm } from '../src/composition/forms.js';
 import { bindPrivacy } from '../src/composition/privacy.js';
 import { bindCatalogAudit, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports } from '../src/composition/catalog.js';
@@ -131,6 +132,8 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
     const measureDb: MeasureSqlDatabase = database.workspace;
     const measureRepo = createSqlMeasureRepo({ database: measureDb, jobs: { async enqueue() { return { ok: false, error: { code: 'forbidden', message: 'Fixture conversion denied', retryable: false } }; } } });
     const links = createSqlTrackedLink({ database: measureDb, ids, baseUrl: 'https://sandbox.example.test/l/', allowedOrigins: ['https://sandbox.example.test'] });
+    const reports = sandboxPlatformReports({ clock, ids });
+    const conversions = bindLeadConversions({ database: measureDb, identity, leads: forms.leads, clock, ids, observer, links, reports });
     const privacy = bindPrivacy({ unit: database.unit, subjectLane, identity, subjects: forms.subjects, measure: measureRepo, clock, ids, observer });
     const audit = bindCatalogAudit({ unit: database.unit, clock, ids, observer });
     const stateRoot = await mkdtemp(join(tmpdir(), 'om-creative-media-'));
@@ -155,10 +158,10 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
         dispatch: input => tools.dispatch(input), operation: input => tools.operation(input) });
     const workspaceMemory = { stateRoot, notes: createNoteStore({ validTypes: ['fact'], defaultType: 'fact' },
         { filesystem: noteFilesystem, now: () => clock.now({}), ids: () => ids.next({}) }) };
-    const services: OwnerServices & OmFeatureServices = { workspaceMemory, organicSchedules, campaigns, safety, confirmations, ownerLanguage, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadEntry, readLocalImport, webEvents: identity.webEvents,
+    const services: OwnerServices & OmFeatureServices = { workspaceMemory, organicSchedules, campaigns, safety, confirmations, ownerLanguage, contacts: identity.contacts, forms: forms.forms, leads: conversions.leads, leadConversions: conversions.settings, leadEntry, readLocalImport, webEvents: identity.webEvents,
         privacy: privacy.privacy, audit, creative, media, ...bindCatalogScope({ database, safetyDb, clock, ids, observer, timezone: 'UTC' }),
         campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: campaigns, safety, clock, ids, observer, audit, media }),
-        measure: bindCatalogMeasure({ repo: measureRepo, links, reports: sandboxPlatformReports({ clock, ids }), clock, observer }) };
+        measure: bindCatalogMeasure({ repo: measureRepo, links, reports, clock, observer }) };
     const tools: ReturnType<typeof createOmTools> = createOmTools({ clock, observer, confirmations, authorize: () => ({ ok: true, value: undefined }),
         definitions: async input => {
             const base = await buildOmToolDefinitions({ ...input, services });
@@ -728,6 +731,10 @@ describe('real feature catalog composition', () => {
                 }
                 const status = await tools.dispatch({ context: f.agent, call: { name: 'om_status', operationId: 'agent-status', input: {} } });
                 expect(status).toMatchObject({ ok: true, value: { status: 'completed', output: { ready: true } } });
+                expect(await tools.dispatch({ context: f.agent, call: { name: 'om_lead_conversions_get', operationId: 'lead-conversion-status', input: {} } }))
+                    .toMatchObject({ ok: true, value: { status: 'completed', output: { enabled: false, hasAccountAccess: false } } });
+                expect(await tools.dispatch({ context: f.agent, call: { name: 'om_lead_conversions_set', operationId: 'lead-conversion-change', input: { enabled: true } } }))
+                    .toMatchObject({ ok: true, value: { status: 'completed', output: { enabled: true, hasAccountAccess: false } } });
                 const unavailableFrontend = await tools.dispatch({ context: f.agent, call: {
                     name: 'page.find_elements', operationId: 'agent-frontend', input: {} } });
                 expect(unavailableFrontend).toMatchObject({ ok: false, error: { code: 'not_implemented', retryable: false } });
