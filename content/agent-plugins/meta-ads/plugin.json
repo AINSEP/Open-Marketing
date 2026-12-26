@@ -142,7 +142,7 @@
           "capabilityId": "campaign.create-paused.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "163e7dfc37ab7664f875947d9eb1411cd747ab2c2cf5b8d7188df0769cd559f7",
+          "schemaFingerprint": "c186a42da070354a052fffba240978559b050e7e9ac664872188fc71ae0e31a8",
           "admitted": true,
           "effects": [
             "write"
@@ -332,7 +332,7 @@
           "capabilityId": "audience.member.add.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "de792910d4f0918655c42313779010260665312b6835b946754d167c7630ebb5",
+          "schemaFingerprint": "d572cd32a40cd33b5c24f1a7db0a2259921056a7e42e1742b3bf0e5c63d0e507",
           "admitted": true,
           "effects": [
             "write"

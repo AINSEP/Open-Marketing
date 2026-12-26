@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { localAccessPath, workspaceLanguagePath } from '@open-marketing/contracts';
+import { diagnosticExportRoutes, localAccessPath, workspaceLanguagePath } from '@open-marketing/contracts';
 import fg from 'fast-glob';
 import ts from 'typescript';
 import { sandboxProxyPath } from '../src/inbound/sandbox-proxy.js';
@@ -31,6 +31,7 @@ const sourceFiles: RouteSource[] = [
     { file: 'inbound/addons.ts', constants: qualifiedRoutes({ name: 'addonRoutes', routes: addonRoutes }) },
     { file: 'inbound/integrations.ts', constants: qualifiedRoutes({ name: 'integrationRoutes', routes: integrationRoutes }) },
     { file: 'inbound/provider-settings.ts', constants: qualifiedRoutes({ name: 'providerRoutes', routes: providerRoutes }) },
+    { file: 'inbound/diagnostic-export.ts', constants: qualifiedRoutes({ name: 'diagnosticExportRoutes', routes: diagnosticExportRoutes }) },
     { file: 'inbound/budget-alerts.ts', constants: qualifiedRoutes({ name: 'budgetAlertRoutes', routes: budgetAlertRoutes }) },
     { file: 'inbound/media.ts', constants: qualifiedRoutes({ name: 'mediaActions', routes: mediaActions, prefix: '/api/media/:id/' }) },
 ];

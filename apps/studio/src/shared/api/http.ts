@@ -1,3 +1,4 @@
+import { diagnosticExportCredentialPath, diagnosticExportCredentialReceiptSchema, diagnosticExportPath, diagnosticExportViewSchema } from '@open-marketing/contracts';
 import { createObservabilityClient } from '@jini-ai/observability/client';
 import { diagnosticRetentionPath, diagnosticRetentionViewSchema } from '@open-marketing/contracts';
 import { databaseBackupPath, databaseBackupViewSchema } from '@open-marketing/contracts';
@@ -295,6 +296,14 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
                 parse: value => parseBoundary({ schema: databaseBackupViewSchema, input: value.input }) }),
             write: body => request({ dependencies: required, origin, path: databaseBackupPath, method: 'POST', body,
                 parse: value => parseBoundary({ schema: databaseBackupViewSchema, input: value.input }) }),
+        },
+        diagnosticExport: {
+            read: ({ signal }) => request({ dependencies: required, origin, path: diagnosticExportPath, method: 'GET', signal,
+                parse: value => parseBoundary({ schema: diagnosticExportViewSchema, input: value.input }) }),
+            write: body => request({ dependencies: required, origin, path: diagnosticExportPath, method: 'POST', body,
+                parse: value => parseBoundary({ schema: diagnosticExportViewSchema, input: value.input }) }),
+            storeCredential: body => request({ dependencies: required, origin, path: diagnosticExportCredentialPath, method: 'POST', body,
+                parse: value => parseBoundary({ schema: diagnosticExportCredentialReceiptSchema, input: value.input }) }),
         },
         usageSharing: {
             read: ({ signal }) => request({ dependencies: required, origin, path: usageSharingPath, method: 'GET', signal,

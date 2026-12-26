@@ -77,11 +77,23 @@ const commonSpellings = {
   "{count} segments": ["fr"],
   "{name} ({status})": ["ar", "bn", "de", "es", "fa", "fr", "hi", "hu", "id", "it", "ko", "pl", "pt-BR", "ru", "th", "tr", "uk", "ur"]
 };
+// New labels that use the English placeholder in every language until they are translated.
 const englishPlaceholders = [
   'Stop the AI when I close the chat',
   'Share qualified and won lead conversions',
   'Connect an ad account and grant conversion access before leads can be shared.',
   'Lead conversion settings unavailable.',
+  "Address of the service",
+  "Could not load export settings.",
+  "Could not save the export credential.",
+  "Credential value",
+  "Diagnostic export",
+  "Exclude {audience} · Send consented contacts to a separate audience",
+  "Export credential saved.",
+  "Export currently uses launch settings. Saving here overrides them.",
+  "Name of the stored secret",
+  "Save credential",
+  "Store an export credential",
 ];
 const identicalCopy = [
   ...Object.entries(commonSpellings).flatMap(([key, locales]) =>

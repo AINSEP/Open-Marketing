@@ -24,6 +24,7 @@ export function useCalendarPage(props: CalendarPageProps) {
     const container = useRef<HTMLDivElement>(null);
     const [view, setView] = useState<CalendarView>({ kind: 'loading' });
     const [attempt, setAttempt] = useState(0);
+    const [failures, setFailures] = useState(0);
     const { api, runtime, session, host, revision, locale } = props;
     useEffect(() => {
         const element = container.current;
@@ -37,14 +38,26 @@ export function useCalendarPage(props: CalendarPageProps) {
             .catch((error: unknown) => calendarUnavailable({ message: error instanceof Error ? error.message : 'The Calendar page could not open' }))
             .then(result => {
                 if (controller.signal.aborted) { if (result.ok) result.value.destroy(); return; }
-                if (!result.ok) { setView(calendarFailure({ error: result.error })); return; }
+                if (!result.ok) {
+                    setView(calendarFailure({ error: result.error }));
+                    setFailures(count => count + 1);
+                    return;
+                }
+                setFailures(0);
                 mounted = result.value;
                 stopWatching = watchChatWrites({ session, changes: calendarWrites, refresh: () => void mounted?.refresh() });
                 setView({ kind: 'ready' });
             });
         return () => { controller.abort(); stopWatching(); mounted?.destroy(); for (const remove of release) remove(); element.replaceChildren(); };
     }, [api, runtime, session, host, revision, locale, attempt]);
-    return { container, view, retry: () => setAttempt(count => count + 1) };
+    useEffect(() => {
+        if (view.kind !== 'failed' || !view.error.retryable) return;
+        // Keep the warning and manual action visible while waiting on transient failures.
+        const delayMs = 1000 * 2 ** Math.min(Math.max(0, failures - 1), 5);
+        const handle = runtime.timers.schedule({ delayMs, callback: () => setAttempt(count => count + 1) });
+        return () => runtime.timers.cancel({ handle });
+    }, [failures, runtime, view]);
+    return { container, view, retry: () => { setFailures(0); setAttempt(count => count + 1); } };
 }
 
 async function openCalendar(input: OpenInput): Promise<Outcome<MountedCalendar>> {
@@ -62,6 +75,12 @@ async function openCalendar(input: OpenInput): Promise<Outcome<MountedCalendar>>
     const module = await host.importModule({ path: entry });
     const mounted = module.mountCalendar({ root, invoke: calendarInvoke({ api: input.api, runtime: input.runtime, signal: input.signal }) },
         { ...(input.locale ? { locale: input.locale } : {}), ...(page.value.timeZone ? { timeZone: page.value.timeZone } : {}) });
-    await mounted.ready;
-    return { ok: true, value: mounted };
+    let ready = false;
+    try {
+        ready = await mounted.ready !== false;
+        if (ready) return { ok: true, value: mounted };
+    } finally {
+        if (!ready) mounted.destroy();
+    }
+    return { ok: false, error: { code: 'expired', message: 'The Calendar events could not load', retryable: true } };
 }

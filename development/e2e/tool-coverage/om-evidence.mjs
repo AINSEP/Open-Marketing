@@ -25,11 +25,22 @@ export async function copyToolCatalog({ ctx }) {
   await exerciseSwipeLibrary({ ctx });
   await exerciseStorageSetting({ ctx, tool: 'om_database_backup', defaults: { enabled: true, keep: 3 }, change: { enabled: true, keep: 5 } });
   await exerciseStorageSetting({ ctx, tool: 'om_diagnostic_retention', defaults: { enabled: true, days: 60 }, change: { enabled: true, days: 90 } });
+  await exerciseDiagnosticExport({ ctx });
   await exerciseAccountFreeReads({ ctx, catalog });
   for (const { name, available } of catalog) {
     const refused = refusedInputs.find(({ names }) => names.test(name));
     if (available && refused) await checkRefusedInput({ ctx, name, input: refused.input });
   }
+}
+
+/** Turn export on for a receiver on this computer, then off again so later steps send nothing. */
+async function exerciseDiagnosticExport({ ctx }) {
+  const off = { enabled: false };
+  const on = { enabled: true, target: { endpoint: 'http://127.0.0.1:4318', credentialRef: null }, kinds: ['metric'],
+    aiFields: { model: false, toolNames: false, tokens: false } };
+  const setting = { ctx, tool: 'om_diagnostic_export', saved: ({ output }) => output.settings };
+  await exerciseStorageSetting({ ...setting, defaults: off, change: on });
+  await exerciseStorageSetting({ ...setting, defaults: on, change: off });
 }
 
 /** These tools accept calls through the catalog. Argument validation must run before a card or egress. */
@@ -105,13 +116,13 @@ async function exerciseSwipeLibrary({ ctx }) {
 }
 
 /** Read a local storage setting, then change it: nothing is saved until the exact card is allowed. */
-async function exerciseStorageSetting({ ctx, tool, defaults, change }) {
+async function exerciseStorageSetting({ ctx, tool, defaults, change, saved = ({ output }) => output }) {
   const call = ({ name, operationId = randomUUID(), input }) =>
     ctx.api({ path: '/api/tools/call', body: { name, operationId, input } });
   const current = async () => {
     const read = await call({ name: tool + '_get', input: {} });
     assert.equal(read.status, 'completed');
-    return read.output;
+    return saved({ output: read.output });
   };
   assert(matches({ value: await current(), expected: defaults }), 'Unexpected default for ' + tool);
   const operationId = randomUUID();

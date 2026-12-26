@@ -6,6 +6,7 @@ import { budgetFields, commandSchema, vendorIdSchema } from "./commands.js";
 import { boundedJson, digest, failure, parse } from "./boundary.js";
 import type { MetaInstagramDispatch } from "./instagram.js";
 import { paymentFix, appLiveFix } from "./connection-doctor.js";
+import { populateSavedExclusion } from "./campaign-exclusion.js";
 import { uploadAdImage } from "./ad-image.js";
 import { adsGraphVersion, createConfiguredDispatch } from "./instagram-fetch.js";
 import { isPolitical, metaSpecialCategories, specialPlanAllowed } from "./special-category.js";
@@ -39,9 +40,12 @@ export const campaignDeploymentPlanSchema = z.strictObject({
   adset: commandSchema.options[1].extend({ campaignId: z.strictObject({ from: z.literal("campaign") }), targeting: targetingSchema, schedule: commandSchema.options[1].shape.schedule.unwrap(), optimizationGoal: z.enum(["LINK_CLICKS", "OFFSITE_CONVERSIONS", "LEAD_GENERATION"]), promotedObject: z.strictObject({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }).optional() })
     .describe("Give exactly one of dailyBudgetMinor or lifetimeBudgetMinor."),
   nativeLeadForm: nativeFormBinding.optional(),
+  savedAudienceExclusion: z.literal(true).optional().describe("A reviewed workspace audience is supplied by the launch flow."),
   ad: adSchema.optional(),
   ads: z.array(adSchema).min(1).max(20).optional(),
-}).refine(value => {
+}).refine(value => !value.savedAudienceExclusion || (value.adset.targeting.excluded_custom_audiences?.length ?? 0) < 10,
+  { path: ["adset", "targeting", "excluded_custom_audiences"], message: "Leave one of the ten exclusion slots for the saved audience" })
+  .refine(value => {
   if (Boolean(value.ad) === Boolean(value.ads)) return false;
   if (value.nativeLeadForm) return nativePlanAllowed(value);
   if (value.campaign.objective === "OUTCOME_TRAFFIC") return value.adset.optimizationGoal === "LINK_CLICKS" && value.adset.promotedObject === undefined;
@@ -59,7 +63,7 @@ function nativePlanAllowed({ campaign, adset, nativeLeadForm, ad, ads }: {
   return (ads ?? [ad!]).every(creative => !("pageId" in creative) || creative.pageId === nativeLeadForm?.pageId);
 }
 
-const referencesSchema = z.record(z.string().regex(/^(campaign|adset|(?:image|creative|ad)(?::(?:[1-9]|1[0-9]))?)$/), z.string().min(1).max(256))
+const referencesSchema = z.record(z.string().regex(/^(campaign|adset|exclusion|(?:image|creative|ad)(?::(?:[1-9]|1[0-9]))?)$/), z.string().min(1).max(256))
   .refine(refs => Object.entries(refs).every(([key, value]) => key.startsWith("image") || vendorIdSchema.safeParse(value).success));
 type References = z.infer<typeof referencesSchema>;
 type Ad = z.infer<typeof adSchema>;
@@ -125,6 +129,11 @@ async function createDeployment(required: Deployment & { job: CampaignDeployment
   const { input, references, job } = required;
   const destination = await verifyDestinations({ input }, optional);
   if (!destination.ok) return destination;
+  if (input.plan.savedAudienceExclusion) {
+    const exclusion = await populateSavedExclusion({ job, references,
+      request: (request, options) => graph({ input, ...request }, options) }, optional);
+    if (!exclusion.ok) return exclusion;
+  }
   for (const step of creationSteps(input)) {
     const result = await createStep({ input: { ...input, checkpoint: job.checkpoint }, step, references, job }, optional);
     if (!result.ok) return failedCreation({ input, references, record: null, failed: { error: result.error, step } }, optional);
@@ -373,6 +382,7 @@ async function readStep(required: { input: Checked; step: Step; references: Refe
   const { input, step, references } = required;
   const id = references[stepKey(step)];
   if (!id || optional?.signal?.aborted) return incompleteReadback;
+  if (step.kind === "adset" && input.plan.savedAudienceExclusion && !references.exclusion) return incompleteReadback;
   const expected = observedFields({ body: creationBody({ input, step, references }) });
   const response = await graph({ input, method: "GET", path: id, parameters: { fields: ["id", "account_id", "configured_status", ...Object.keys(expected)].join(",") } }, optional);
   if (!response.ok) return incompleteReadback;
@@ -387,7 +397,7 @@ function checkInput(required: { input: Pick<CampaignDeploymentRequired, "context
   const input = required.input;
   const bounded = boundedJson({ input: { context: input.context, operationId: input.operationId, connectionId: input.connectionId, accountId: input.accountId, plan: input.plan }, maxBytes: 65536 });
   if (!bounded.ok) return bounded;
-  const parsed = parse({ schema: inputSchema, input: bounded.value });
+  const parsed = parse({ schema: inputSchema, input: bounded.value, explain: true });
   if (!parsed.ok) return parsed;
   const configuration = pluginConfigurationSchema.safeParse(input.dependencies.configuration);
   if (!configuration.success) return failure({ code: "invalid_input", message: "Invalid deployment configuration" });
@@ -414,12 +424,16 @@ function creativeBody(required: { ad: Extract<Ad, { assetId: unknown }>; image?:
 function adsetBody(required: { input: Checked; references: References }): Record<string, unknown> {
   const command = required.input.plan.adset;
   const { age_min, age_max, excluded_custom_audiences, genders, flexible_spec, ...geo_locations } = command.targeting;
+  const exclusions = excludedAudiences({ saved: required.references.exclusion, typed: excluded_custom_audiences });
   const filters = { ...(genders && { genders }), ...(flexible_spec && { flexible_spec }) };
   // Automatic audience expansion would turn the reviewed filters into suggestions.
   const fixedAudience = !command.targeting.zips || genders !== undefined || flexible_spec !== undefined;
   return { name: command.name, campaign_id: required.references.campaign, status: "PAUSED", bid_strategy: "LOWEST_COST_WITHOUT_CAP", billing_event: command.billingEvent, optimization_goal: command.optimizationGoal,
     ...promotionFields({ plan: required.input.plan }), ...budgetFields(command), start_time: new Date(command.schedule.start).toISOString(), end_time: new Date(command.schedule.end).toISOString(),
-    targeting: { geo_locations, age_min, age_max, ...filters, ...(excluded_custom_audiences ? { excluded_custom_audiences } : {}), ...(fixedAudience ? { targeting_automation: { advantage_audience: 0 } } : {}) } };
+    targeting: { geo_locations, age_min, age_max, ...filters, ...(exclusions.length > 0 && { excluded_custom_audiences: exclusions }), ...(fixedAudience ? { targeting_automation: { advantage_audience: 0 } } : {}) } };
+}
+function excludedAudiences({ saved, typed = [] }: { saved?: string; typed?: { id: string }[] }): { id: string }[] {
+  return saved ? [...typed, { id: saved }].sort((left, right) => left.id < right.id ? -1 : 1) : typed;
 }
 function promotionFields({ plan }: { plan: Checked["plan"] }) {
   if (plan.nativeLeadForm) return { destination_type: "ON_AD", promoted_object: { page_id: plan.nativeLeadForm.pageId } };

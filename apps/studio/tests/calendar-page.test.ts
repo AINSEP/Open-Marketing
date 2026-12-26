@@ -146,6 +146,31 @@ it('says a slow server is slow and reads the page again on Try again', async () 
   expect(calendarPage).toHaveBeenCalledTimes(2);
 });
 
+it('recovers a transient Calendar page failure after progressively longer waits', async () => {
+  const { runtime, advance, pending } = testRuntime();
+  const calendarPage = vi.fn<() => Promise<Outcome<CalendarPageData>>>()
+    .mockResolvedValueOnce({ ok: false, error: { code: 'expired', message: 'Slow response', retryable: true } })
+    .mockResolvedValue({ ok: true, value: page });
+  const destroy = vi.fn();
+  const ready = vi.fn<() => Promise<boolean>>().mockResolvedValueOnce(false).mockResolvedValue(true);
+  const calendarHost: StudioCalendarHost = {
+    render: ({ container }) => container,
+    loadStylesheet: async () => () => undefined,
+    importModule: async () => ({ mountCalendar: () => ({ ready: ready(), destroy, refresh: vi.fn() }) }),
+  };
+  render(createElement(CalendarPage, { runtime, api: { ...createSampleStudioApi({ runtime }), calendarPage }, session: fakeChat().chat, host: calendarHost }));
+  expect(within(await screen.findByRole('note')).getByRole('button', { name: 'Try again' })).toBeTruthy();
+  await act(async () => advance({ ms: 1000 }));
+  expect(calendarPage).toHaveBeenCalledTimes(2);
+  await act(async () => advance({ ms: 1999 }));
+  expect(calendarPage).toHaveBeenCalledTimes(2);
+  await act(async () => advance({ ms: 1 }));
+  expect(calendarPage).toHaveBeenCalledTimes(3);
+  expect(destroy).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('note')).toBeNull();
+  expect(pending()).toBe(0);
+});
+
 it('loads plugin assets by absolute URL so the dev server cannot add a query the asset route refuses', async () => {
   const { runtime } = testRuntime();
   const importModule = vi.fn(async () => ({ mountCalendar: () => undefined }));

@@ -73,10 +73,10 @@ export { campaignKeySchema, encodeCampaignKey, parseCampaignKey, approverRefSche
 export type { CampaignKey, ApproverRef, DispatchDecision } from './values/index.js';
 export { holdsOpaqueToken, mayHoldToken, oneWordLineRuns, redactKeepingSafeIds, wrappedWordRuns } from './values/chat-secret-shape.js';
 export type { ChatTextRedaction, ChatTextRedactor } from './values/chat-secret-shape.js';
-export { adCallToActionSchema, adCopySchema, nativeLeadFormSchema, neutralCampaignLaunchFields, neutralCampaignLaunchSchema, neutralCampaignRecordSchema, saveNeutralCampaignSchema } from './launch/index.js';
+export { savedAudienceExclusionSchema, adCallToActionSchema, adCopySchema, nativeLeadFormSchema, neutralCampaignLaunchFields, neutralCampaignLaunchSchema, neutralCampaignRecordSchema, saveNeutralCampaignSchema } from './launch/index.js';
 export type { AdCallToAction, NeutralCampaignLaunch, NeutralCampaignRecord } from './launch/index.js';
 export { campaignDeploymentReceiptSchema, campaignActivationInputSchema, campaignActivationReviewSchema, campaignActivationName } from './launch/index.js';
-export type { CampaignDeploymentReceipt, CampaignDeploymentRequired } from './launch/index.js';
+export type { CampaignDeploymentReceipt, CampaignDeploymentRequired, CampaignExclusionMembers, SavedAudienceExclusion } from './launch/index.js';
 
 export { cliRuntimeSchema, cliInventorySchema, cliLaunchSchema, cliLaunchAuditSchema, cliProviderEnvAllowed, cliProviderEnvValue, cliProviderEnvQuery, parseCliProviderEnvQuery, cliProviderEnvNameSchema, cliProviderIdSchema } from './api/index.js';
 export type { CliRuntime, CliInventory, CliLaunch, CliLaunchAudit } from './api/index.js';

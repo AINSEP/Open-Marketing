@@ -20,7 +20,7 @@ export const coverage = {
   plugins: [['25'], packages],
   activity: [['25'], { leads: 'leads', alerts: 'alerts', activity: 'activity' }],
   settings: [['13', '25'], { 'local-access': 'localAccess', privacy: 'privacy', 'database-backup': 'databaseBackup',
-    'diagnostic-retention': 'diagnosticRetention', 'agent-behavior': 'agentBehavior', 'usage-sharing': 'usageSharing', 'chart-renderer': 'chartRenderer',
+    'diagnostic-export': 'diagnosticExport', 'diagnostic-retention': 'diagnosticRetention', 'agent-behavior': 'agentBehavior', 'usage-sharing': 'usageSharing', 'chart-renderer': 'chartRenderer',
     'budget-alerts': 'budgetAlerts',
     allowance: 'allowance', language: 'language', developer: 'developer' }],
   '/settings/brand': [['25'], {}],

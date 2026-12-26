@@ -121,6 +121,11 @@ export interface StudioApiPort {
     setSwitch(required: { request: { pauseOnAlert: boolean }; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').BudgetAlertSettings>>;
     setLink(required: { request: import('@open-marketing/contracts').BudgetAlertLink; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').BudgetAlertSettings>>;
   };
+  readonly diagnosticExport?: {
+    read(input: { signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').DiagnosticExportView>>;
+    write(input: import('@open-marketing/contracts').DiagnosticExportSettings): Promise<Outcome<import('@open-marketing/contracts').DiagnosticExportView>>;
+    storeCredential(input: import('@open-marketing/contracts').DiagnosticExportCredential): Promise<Outcome<{ stored: boolean }>>;
+  };
   readonly diagnostics?: import('@jini-ai/core/contracts/observability-module').ObservabilityPageData;
   /** Read-only timings recorded on this computer. */
   readonly observability?: {

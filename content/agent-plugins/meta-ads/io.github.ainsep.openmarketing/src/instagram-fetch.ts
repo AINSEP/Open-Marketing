@@ -113,6 +113,8 @@ function encodeRequest(required: { input: Parameters<MetaInstagramDispatch>[0] }
   const adsOrigin = `https://graph.facebook.com/${adsGraphVersion}`;
   const adsPath = input.request.endpoint.startsWith(adsOrigin) ? input.request.endpoint.slice(adsOrigin.length) : '';
   const advertisingPath = /^\/act_([1-9][0-9]{0,31})\/(campaigns|adsets|ads|adcreatives)$/.exec(adsPath);
+  const audienceCreate = adsPath === `/act_${input.effect.accountId}/customaudiences` && input.request.method === 'POST'
+    && input.effect.effects.join() === 'write';
   const advertising = input.request.method === 'POST' && advertisingPath !== null && advertisingPath[1] === input.effect.accountId;
   const reportingPath = /^\/act_([1-9][0-9]{0,31})(?:\/(?:insights|campaigns|ads|adsets|adspixels|customaudiences))?$/.exec(adsPath);
   const reporting = isAdsReportingRequest({ input, reportingPath, adsPath });
@@ -121,7 +123,7 @@ function encodeRequest(required: { input: Parameters<MetaInstagramDispatch>[0] }
   const conversion = input.request.method === 'POST' && /^\/[1-9][0-9]{0,31}\/events$/.test(adsPath) && input.effect.effects.length === 1 && input.effect.effects[0] === 'conversion';
   const discovery = input.request.method === 'GET' && input.effect.accountId === null && input.effect.effects.join() === 'read' && /^\/(?:me\/adaccounts|debug_token|act_[1-9][0-9]{0,31})$/.test(adsPath);
   const leadForms = input.request.method === 'GET' && input.effect.effects.join() === 'read' && /^\/[1-9][0-9]{0,31}\/(?:leadgen_forms|leads)$/.test(adsPath);
-  if (!advertising && !reporting && !leadForms && !targetingSearch && !audience && !conversion && !discovery && !/^https:\/\/graph\.facebook\.com\/v[1-9][0-9]{0,2}\.[0-9]{1,2}\/(?:me\/accounts|[1-9][0-9]*(?:\/(?:media|media_publish|content_publishing_limit|insights))?)$/.test(input.request.endpoint))
+  if (!audienceCreate && !advertising && !reporting && !leadForms && !targetingSearch && !audience && !conversion && !discovery && !/^https:\/\/graph\.facebook\.com\/v[1-9][0-9]{0,2}\.[0-9]{1,2}\/(?:me\/accounts|[1-9][0-9]*(?:\/(?:media|media_publish|content_publishing_limit|insights))?)$/.test(input.request.endpoint))
     return failure({ code: 'forbidden', message: 'Instagram destination outside plugin scope' });
   return encodedParameters({ input });
 }

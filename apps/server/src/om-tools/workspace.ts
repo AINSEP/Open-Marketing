@@ -7,6 +7,7 @@ import { type OwnerServices, readStudioSnapshot } from '../inbound/owner.js';
 import { localFailure } from '../composition/local-auth.js';
 import { readWorkspaceTime, type WorkspaceClock } from '../composition/local-calendar.js';
 import type { OmFeatureServices } from './feature-services.js';
+import { diagnosticExportDefinitions } from './diagnostic-export.js';
 import { serviceDefinition } from './service-definition.js';
 import { routes } from '../cli/http.js';
 
@@ -57,6 +58,7 @@ Fails when: The locale is unsupported (invalid_input) or the language preference
             search: { keywords: ['switch language', 'locale', 'preferences'],
                 queries: ['Can you switch this workspace to French?', 'Set my workspace language to English.'] } },
         ...usageSharingDefinitions({ services }),
+        ...diagnosticExportDefinitions({ settings: services.observability?.exportSettings }),
         { ...serviceDefinition({ name: 'om_diagnostics_memory_get', capability: `Show the app's local memory and CPU use.
 Use when: The app seems slow or you want to inspect resource use by the app, server or agent.
 Don't use when: You are looking for recent errors or developer events — use om_dev_events_list instead.

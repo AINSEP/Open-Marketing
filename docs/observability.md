@@ -54,28 +54,21 @@ for restoring it; add-ons you uploaded are all labeled `uploaded`. A step's time
 
 ## Sending to a log or trace service
 
-Nothing leaves the computer until you set an endpoint. The standard OpenTelemetry settings are used:
+Local recording is on by default. To send selected figures to an OTLP HTTP collector, open
+**Settings → Diagnostic export**, enter the collector's base address, choose the records to send,
+and save. Use HTTPS for a remote address. HTTP is available for a collector on this computer.
 
-| Setting | Meaning |
-| --- | --- |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Base address of an OTLP collector |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Full traces address, if it differs |
-| `OTEL_EXPORTER_OTLP_HEADERS` | Headers such as an access key, `name=value,name=value` |
-| `OTEL_SERVICE_NAME` | Defaults to `open-marketing` |
+For an authenticated collector, store its credential for that address in the write-only credential
+form. Use the saved name in the export card. The app reads the sealed credential for each batch.
+The export carries structured timings, measurements and error types. Message text and stacks stay
+in the local diagnostics file. Collector credentials go in HTTP authentication headers.
 
-An exporter that fails logs one warning and never stops the server or a request.
+The assistant can inspect and change this setting with `om_diagnostic_export_get` and
+`om_diagnostic_export_set`. The owner approves changes made through the assistant.
 
-- **AWS:** run the AWS Distro for OpenTelemetry collector (as a sidecar or agent) and point the endpoint at it, for example `http://127.0.0.1:4318`. It forwards to CloudWatch and X-Ray.
-- **Google Cloud:** run the OpenTelemetry collector with the Google Cloud exporter, or use the Ops Agent's OTLP receiver, and point the endpoint at it.
-- **Render:** set the variables on the service to the collector or vendor address you use; Render also collects the log lines below.
-- **Your own server:** run any OTLP collector (with Jaeger, Grafana Tempo or similar behind it) and point the endpoint at it.
-
-Browser spans (page opens, API calls and web vitals) stay in the local store even when export is on, and so do boot spans,
-because the OpenTelemetry port cannot yet send a span with its own start and end time.
-A slow database query is exported, but stamped with the time it was recorded; its duration is in `om.duration_ms`.
-
-These settings work with any address that accepts OTLP over HTTP. A service that needs signed or short-lived
-credentials is reached through a collector, which signs the requests.
+Existing launch configuration still accepts `OTEL_EXPORTER_OTLP_ENDPOINT`,
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, and `OTEL_SERVICE_NAME`.
+The first saved choice in Settings takes over from the launch environment.
 
 ## Logs
 

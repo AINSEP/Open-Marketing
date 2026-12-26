@@ -171,6 +171,6 @@ function renderApprovalButton(button: ApprovalButton) { return <button key={butt
 /** Narrow map callback for a parsed destination; exact JSON remains visible immediately below. */
 function renderDestination(item: LaunchDestinationSummary) { return <li key={item.key}><strong>{item.vendor}</strong><span>{item.account}</span><span>{item.connection}</span>
   <span>{item.state}</span><span>{item.budgetText}</span>
-  {item.specialCategory && <span>{item.specialCategory}</span>}{item.ages && <span>{item.ages}</span>}{item.gender && <span>{item.gender}</span>}{item.interests && <span>{item.interests}</span>}{item.geography && <span>{item.geography}</span>}{item.nativeLeadForm && <span>{item.nativeLeadForm}</span>}{item.formPage && <span>{item.formPage}</span>}{item.validation && <span>{item.validation}</span>}</li>; }
+  {item.specialCategory && <span>{item.specialCategory}</span>}{item.ages && <span>{item.ages}</span>}{item.gender && <span>{item.gender}</span>}{item.interests && <span>{item.interests}</span>}{item.geography && <span>{item.geography}</span>}{item.savedAudienceExclusion && <span>{item.savedAudienceExclusion}</span>}{item.nativeLeadForm && <span>{item.nativeLeadForm}</span>}{item.formPage && <span>{item.formPage}</span>}{item.validation && <span>{item.validation}</span>}</li>; }
 
 function renderActivationEntity(entity: { id: string; text: string }) { return <li key={entity.id}>{entity.text}</li>; }
