@@ -1,6 +1,6 @@
 import { useT } from '@jini-ai/ui';
 import { Button, Spinner, TextField } from '@jini-ai/ui-kit/react';
-import { LoadFailure } from '../../shared/ui/LoadFailure.js';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import type { SettingsHost } from './forms-settings.hooks.js';
 import { useAdSpendCap } from './ad-spend-cap.hooks.js';
 
@@ -9,7 +9,7 @@ export function AdSpendCapSettings(props: SettingsHost) {
   const cap = useAdSpendCap(props);
   return <section className="settings-card allowance-card" aria-label={t('Ad spend caps')}>
     <h2>{t('Ad spend caps')}</h2>
-    {cap.loadFailed && <LoadFailure message={t('Could not load ad spend caps.')} onRetry={cap.reload} />}
+    {cap.loadFailed && <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load ad spend caps.')} retrying={cap.reading} onRetry={cap.reload} />}
     {cap.loading && <Spinner label={t('Loading ad spend caps…')} />}
     {cap.draft && <form onSubmit={cap.submit}>
       <TextField label={t('Currency')} value={cap.draft.currency} onValueChange={cap.currency} disabled={cap.waiting} />

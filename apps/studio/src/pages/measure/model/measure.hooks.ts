@@ -85,7 +85,7 @@ export function useMeasure(required: MeasureProps) {
   const [followUp, setFollowUp] = useState<RefreshFollowUp | null>(null);
   const [card, setCard] = useState<ConfirmationCard | null>(null);
   const [attempt, setAttempt] = useState(0), [retryLoad, setRetryLoad] = useState<(() => void) | undefined>(undefined);
-  const controller = useRef<AbortController | null>(null), pending = useRef(false);
+  const controller = useRef<AbortController | null>(null), pending = useRef(false), retrying = useRef(false);
   const selected = connections?.find(item => item.connectionId === form.connectionId);
   const query = querySchema.safeParse({ pluginId: selected?.pluginId, connectionId: form.connectionId, accountId: form.accountId,
     days: { start: form.start, end: form.end } });
@@ -96,6 +96,7 @@ export function useMeasure(required: MeasureProps) {
       const ads = await readAdConnections({ api, runtime, signal: input.signal });
       if (input.signal.aborted) return;
       if (ads.failed) throw new Error('Integrations unavailable');
+      setError(''); setRetryLoad(undefined);
       setConnections(ads.connections);
       const saved = readReceipt({ storage, connections: ads.connections });
       setDefaultAccount(ads.account);
@@ -104,13 +105,16 @@ export function useMeasure(required: MeasureProps) {
     } catch {
       if (input.signal.aborted) return;
       setError('Connections unavailable. Open Agent Plugins to check your setup.');
-      setRetryLoad(() => () => setAttempt(current => current + 1));
+      setRetryLoad(() => () => { retrying.current = true; setAttempt(current => current + 1); });
     }
     finally { if (!input.signal.aborted) { pending.current = false; setBusy(false); } }
   }
   useEffect(() => {
     const active = runtime.abort(); controller.current = active; pending.current = true; setBusy(true);
-    setConnections(null); setDefaultAccount(null); setReport(null); setError(''); setStatus(''); setFollowUp(null); setCard(null); setRetryLoad(undefined);
+    setConnections(null); setDefaultAccount(null); setReport(null); setStatus(''); setFollowUp(null); setCard(null);
+    // Try again keeps its failure message mounted until the new read settles.
+    if (!retrying.current) { setError(''); setRetryLoad(undefined); }
+    retrying.current = false;
     void initialize({ signal: active.signal });
     return () => controller.current?.abort();
   }, [api, runtime, storage, attempt]);

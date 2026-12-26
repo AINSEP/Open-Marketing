@@ -17,9 +17,12 @@ export function useMessagingSenders(host: IntegrationsPageProps) {
     });
     return () => active.abort();
   }, [request]);
-  const result = response?.request === request ? response.result : null;
+  const reading = response?.request !== request;
+  // A failed read stays on screen while it is read again, so Try again keeps its place and focus.
+  const failedBefore = response?.request.api === api && response.request.runtime === runtime && !response.result.ok;
+  const result = response && (!reading || failedBefore) ? response.result : null;
   const retry = () => setAttempt(current => current + 1);
-  return { retry, loading: result === null, error: result?.ok === false, senders: result?.ok ? result.value : [] };
+  return { retry, reading, loading: result === null, error: result?.ok === false, senders: result?.ok ? result.value : [] };
 }
 
 export function useMessagingSender(sender: MessageConnection) {

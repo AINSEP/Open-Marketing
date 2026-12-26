@@ -7,17 +7,19 @@ export function useUsageSharingSettings({ api, runtime }: { api: StudioApiPort; 
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(!sharing);
   const [failed, setFailed] = useState(false);
+  const [reading, setReading] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const retry = (): void => { setUnavailable(!sharing); setAttempt(value => value + 1); };
+  const retry = sharing ? () => { setReading(true); setAttempt(value => value + 1); } : undefined;
 
   useEffect(() => {
     if (!sharing) return;
     const controller = runtime.abort();
     void sharing.read({ signal: controller.signal }).then(result => {
       if (controller.signal.aborted) return;
+      setReading(false);
       setUnavailable(!result.ok);
       if (result.ok) setEnabled(result.value.enabled);
-    }, () => { if (!controller.signal.aborted) setUnavailable(true); });
+    }, () => { if (!controller.signal.aborted) { setReading(false); setUnavailable(true); } });
     return () => controller.abort();
   }, [sharing, runtime, attempt]);
 
@@ -33,5 +35,5 @@ export function useUsageSharingSettings({ api, runtime }: { api: StudioApiPort; 
     finally { setBusy(false); }
   }
 
-  return { enabled, busy, unavailable, failed, toggle, retry };
+  return { enabled, busy, reading, unavailable: !sharing || unavailable, failed, toggle, retry };
 }

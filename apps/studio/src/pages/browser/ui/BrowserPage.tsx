@@ -5,7 +5,7 @@ import { useId } from 'react';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { browserCompanion, type BrowserCompanion } from '../../../shared/ui/browser-onboarding.rules.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
-import { LoadFailure } from '../../../shared/ui/LoadFailure.js';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { useBrowserPage } from '../model/browser.hooks.js';
 import type { BrowserFieldRow, BrowserPageModel, BrowserPageProps, BrowserPostingAccountRow, BrowserSiteRow, BrowserTabRow } from '../model/browser.hooks.js';
 import './browser.css';
@@ -16,10 +16,11 @@ export function BrowserPage(props: BrowserPageProps) {
 }
 
 function BrowserContent(props: BrowserPageProps) {
+  const t = useT();
   const page = useBrowserPage(props);
   const companion = browserCompanion({ inventory: page.backends });
   return <div className="om-browser">
-    {page.retry ? <LoadFailure message={page.error} onRetry={page.retry} /> : page.error && <p role="alert" className="error-notice">{page.error}</p>}
+    {page.retry ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={page.error} onRetry={page.retry} /> : page.error && <p role="alert" className="error-notice">{page.error}</p>}
     {(page.ready || !page.retry) && <StatusCard page={page} />}
     {companion && <CompanionCard {...companion} />}
     {page.ready && <TabsCard page={page} />}

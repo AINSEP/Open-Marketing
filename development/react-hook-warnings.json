@@ -273,9 +273,6 @@
     "key": "apps/studio/src/pages/workspace-settings/budget-alert-settings.hooks.ts exhaustive-effect-dependencies 30b529cb868452df336356071075e20e67e23bb60f128a18cffe3d3272bca787"
   },
   {
-    "key": "apps/studio/src/pages/workspace-settings/budget-alert-settings.hooks.ts set-state-in-effect d342f61254638495dba3dfef7c0b3f3dc65fbe6b4a9ca9ebbf8095c41ce42d16"
-  },
-  {
     "key": "apps/studio/src/pages/workspace-settings/forms-settings.hooks.ts exhaustive-deps 76151d75c7b745bf979c99cfd25cf67708dcbd8e8eb25a4bf8b23b862141296b"
   },
   {

@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module';
 import type { ProductAnalyticsPort } from '@jini-ai/core/contracts/observability';
 import { createConsoleLogger } from '@jini-ai/core/primitives';
-import { describeTelemetryFailure } from '@jini-ai/diagnostics/observability';
+import { describeTelemetryFailure } from '@jini-ai/observability';
 import { createPluginProviderHost } from '@jini-ai/plugins/host';
 import { z } from 'zod';
 import type { CallContext, IdPort, SqlSession } from '@open-marketing/contracts';

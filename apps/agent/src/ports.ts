@@ -6,7 +6,7 @@ export interface HttpResponse { readonly status: number; readonly body: unknown 
 export interface HttpListenerPort { start(required: { handle: (required: HttpRequest) => Promise<HttpResponse> }): Promise<Outcome<void>>; stop(required: Record<string, never>): Promise<Outcome<void>> }
 export interface JiniRuntimePort {
  closeLiveChat?(required: { chatId: string; principalId: string }): Promise<Outcome<{ closed: true }>>;
- inventory?(required: { refresh?: boolean; providerEnv?: Record<string, string[]> }): Promise<Outcome<import('@open-marketing/contracts').CliInventory>>;
+ inventory?(required: { refresh?: boolean; providerEnv?: Record<string, string[]>; preferredRuntimeId?: string }): Promise<Outcome<import('@open-marketing/contracts').CliInventory>>;
  startRun(required: StartRunRequest): Promise<Outcome<RunReceipt>>;
  cancelRun(required: CancelRunRequest): Promise<Outcome<CancellationReceipt>>;
  events(required: EventSubscription): Promise<Outcome<readonly RunEvent[]>>;

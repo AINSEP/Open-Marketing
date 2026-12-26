@@ -3,7 +3,7 @@ import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
-import { createNoopTracker } from '@jini-ai/diagnostics/observability';
+import { createNoopTracker } from '@jini-ai/observability';
 import type { CallContext, SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { createSqlJobRepo, type JobRequest } from '@open-marketing/jobs';
 import { digestArguments } from '@open-marketing/safety';

@@ -24,13 +24,16 @@ function unique(required: { rows: readonly DetectedAgent[] }): DetectedAgent[] {
  * @example const discovery = startCliDiscovery({ agentIds: ['codex'], detect: query => native.detectAgents(query, { force }) });
  * @complexity One probe per id; O(ids) bookkeeping.
  */
-export function startCliDiscovery(required: { agentIds: readonly string[]; detect: Detect }): CliDiscovery {
+export function startCliDiscovery(required: { agentIds: readonly string[]; preferredRuntimeId?: string; detect: Detect }): CliDiscovery {
  const done = new Map<string, DetectedAgent[]>();
- const jobs = new Map(required.agentIds.map(runtimeId => [runtimeId, required.detect({ agentIds: [runtimeId] }).then(rows => {
+ // Each native call sees just one id. Prioritize dispatch here and keep both result views in registry order.
+ const first = required.preferredRuntimeId;
+ const order = first && required.agentIds.includes(first) ? [first, ...required.agentIds.filter(id => id !== first)] : required.agentIds;
+ const jobs = new Map(order.map(runtimeId => [runtimeId, required.detect({ agentIds: [runtimeId] }).then(rows => {
   done.set(runtimeId, rows);
   return rows;
  })] as const));
- const all = Promise.all(jobs.values()).then(lists => unique({ rows: lists.flat() }));
+ const all = Promise.all(required.agentIds.map(id => jobs.get(id)!)).then(lists => unique({ rows: lists.flat() }));
  return {
   all,
   one: ({ runtimeId }) => jobs.get(runtimeId) ?? all,

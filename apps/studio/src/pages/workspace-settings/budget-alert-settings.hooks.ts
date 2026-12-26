@@ -8,16 +8,22 @@ export function useBudgetAlertSettings(host: SettingsHost) {
   const [attempt, setAttempt] = useState(0);
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (!host.api.budgetAlerts) return;
     const active = host.runtime.abort();
-    setLoadFailed(false);
-    void host.api.budgetAlerts?.read({ signal: active.signal }).then(result => {
+    void host.api.budgetAlerts.read({ signal: active.signal }).then(result => {
       if (active.signal.aborted) return;
+      setReading(false);
+      setLoadFailed(!result.ok);
       if (result.ok) setSettings(result.value);
-      else setLoadFailed(true);
+    }, () => {
+      if (active.signal.aborted) return;
+      setReading(false);
+      setLoadFailed(true);
     });
     return () => active.abort();
   }, [host.api, host.runtime, attempt]);
@@ -33,8 +39,8 @@ export function useBudgetAlertSettings(host: SettingsHost) {
       ? 'That link does not work here. Use a public HTTPS webhook link.' : 'Could not save that change. Try again.');
   }
 
-  return { settings, link, busy, error, loadFailed,
-    retry: () => setAttempt(current => current + 1),
+  return { settings, link, busy, error, reading, loadFailed,
+    retry: () => { setReading(true); setAttempt(current => current + 1); },
     changeSwitch: ({ checked }: { checked: boolean }) => { void save({ pauseOnAlert: checked }); },
     changeLink: (event: ChangeEvent<HTMLInputElement>) => setLink(event.target.value),
     saveLink: () => { void save({ notificationLink: link.trim() }); },

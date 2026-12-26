@@ -8,7 +8,7 @@ import { chromium } from 'playwright-core';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createSqlCampaignRepo } from '@open-marketing/campaigns';
-import { createNoopTracker } from '@jini-ai/diagnostics/observability';
+import { createNoopTracker } from '@jini-ai/observability';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import Database from 'better-sqlite3';
 import * as fs from 'node:fs/promises';
@@ -189,7 +189,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect((await fetch(origin + '/api/status', { headers: { cookie } })).status).toBe(200);
         // Every request is timed under its route template, the sign-in page and assets included.
         expect(records).toContainEqual({ name: 'http GET /api/status',
-            options: { attributes: { 'om.label': 'GET /api/status', 'http.method': 'GET' } },
+            options: { attributes: { 'om.label': 'GET /api/status', 'http.route': 'GET /api/status', 'http.method': 'GET' } },
             outcome: { outcome: 'responded', failed: false, attributes: { 'http.status_code': 200, 'om.db.count': expect.any(Number), 'om.db.ms': expect.any(Number) } } });
         expect(records.map(record => record.name)).toEqual(expect.arrayContaining(['http GET /health', 'http GET /bootstrap', 'http GET /:studioAsset']));
         const recorded = JSON.stringify(records);

@@ -59,7 +59,6 @@ export function useLeads(required: LeadsProps) {
   /** Read failure stays visible; a cancelled or obsolete mount never updates state. */
   async function load(input: { signal: AbortSignal }) {
     pending.current = true;
-    setReadFailed(false);
     try {
       const leads = await readInbox({ api, runtime, filters, ...input });
       if (input.signal.aborted) return false;
@@ -68,18 +67,18 @@ export function useLeads(required: LeadsProps) {
         setError(leads.error.message === unread ? unread : `${leads.error.message} (${leads.error.code})`);
         return false;
       }
-      setItems(leads.value);
+      setReadFailed(false); setError(''); setItems(leads.value);
       return true;
     } catch { if (!input.signal.aborted) { setReadFailed(true); setError(unread); } return false; }
     finally { if (!input.signal.aborted) setPending({ value: false }); }
   }
 
   /** Reads the inbox again with the filters as they are. */
-  function retry() {
+  async function retry() {
     const controller = active.current;
     if (pending.current || !controller) return;
-    setPending({ value: true }); setError('');
-    void load({ signal: controller.signal });
+    setPending({ value: true });
+    await load({ signal: controller.signal });
   }
 
   /** Compare-and-set the displayed revision once; a conflict reloads authoritative rows. */

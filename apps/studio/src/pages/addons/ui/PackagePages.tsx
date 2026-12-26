@@ -4,7 +4,7 @@ import { bundledSkillPaths, type PackageFileNode } from '../model/package-tree.r
 import { Badge, Select } from '@jini-ai/ui-kit/react';
 import { CodeWrapToggle, RemixIcon, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon, PluginLogo } from '../../../shared/ui/index.js';
-import { LoadFailure } from '../../../shared/ui/LoadFailure.js';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
 /** Three named routes share the owner package list and upload controls. */
@@ -37,7 +37,7 @@ export function PackagePage(props: PackagePageProps) {
 /** One message at a time: the list's own failure covers a connections failure from the same moment. */
 function PackageErrors({ message, onRetry }: { message?: string; onRetry: () => void }) {
   const t = useT();
-  return message ? <LoadFailure message={t(message)} onRetry={onRetry} /> : null;
+  return message ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t(message)} onRetry={onRetry} /> : null;
 }
 
 const packageRoutes = { plugin: '/addons/plugins', 'agent-plugin': '/addons/agent-plugins', skill: '/addons/skills' };
@@ -115,7 +115,7 @@ const catalogFailureText = {
 } as const;
 function PackageCatalogFailure({ addon, retryCatalog }: Pick<PackageRowProps, 'addon' | 'retryCatalog'>) {
   const t = useT();
-  return <div className="package-expanded"><LoadFailure message={t(catalogFailureText[addon.catalogFailure ?? 'tools'])} onRetry={retryCatalog} /></div>;
+  return <div className="package-expanded">{retryCatalog ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t(catalogFailureText[addon.catalogFailure ?? 'tools'])} onRetry={retryCatalog} /> : <p role="alert" className="error-notice">{t(catalogFailureText[addon.catalogFailure ?? 'tools'])}</p>}</div>;
 }
 
 type PackageRowView = { props: InstalledRowProps; row: ReturnType<typeof usePackageRow> };

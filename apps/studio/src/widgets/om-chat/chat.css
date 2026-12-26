@@ -69,7 +69,7 @@
 .om-jini-chat .jini-chat-pane__header { position:relative; gap:var(--jini-space-2); min-height:0; padding:var(--jini-space-3) var(--jini-space-4); }
 /* Chat page: the shell topbar and the chat header both pad 12px, which stacked into a tall gap. */
 .workspace-main:has(.om-jini-chat.chat-page) > .topbar { padding-bottom:var(--jini-space-1); }
-.om-jini-chat.chat-page .jini-chat-pane--workspace > .jini-chat-pane__header { padding-top:0; }
+.om-jini-chat.chat-page .jini-chat-pane--workspace .jini-chat-pane__header { padding-top:0; }
 /* The header buttons move under the title before it gets narrower than the title button's basis. */
 .om-jini-chat .jini-chat-pane__header { flex-wrap:wrap; }
 .om-jini-chat .jini-chat-pane__heading { flex:1 1 9em; min-width:0; }

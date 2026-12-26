@@ -5,6 +5,7 @@ import { statSync } from 'node:fs';
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import type Database from 'better-sqlite3';
 import type { ObservabilityGroup, ObservabilitySummary, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
+import { isLabelName, shownLabel } from './local-store.js';
 
 const windows: Readonly<Record<ObservabilityWindow, number>> = { '1h': 3_600_000, '24h': 86_400_000, '7d': 604_800_000 };
 const pageSize = 5000;
@@ -14,18 +15,24 @@ const maxTraceSpans = 500;
 
 type Row = { row: number; kind: string; name: string; trace_id: string; started_at: number; ended_at: number; outcome: string | null; failed: number; attributes: string };
 type DetailRow = Omit<Row, 'row' | 'ended_at'> & { span_id: string; parent_span_id: string | null; ended_at: number | null };
-type Sample = { durationMs: number; traceId: string; startedAt: number; failed: boolean; left: boolean };
+/** `calls` is above one for a row the store folded repeats into. */
+type Sample = { peakMs: number; durationMs: number; calls: number; traceId: string; startedAt: number; failed: boolean; left: boolean };
 
 /** The person moved on before it finished. Never a failure, also for rows stored as one before. */
 function wasLeft({ outcome }: { outcome: string | null }): boolean {
     return outcome === 'aborted';
 }
 
+function savedText({ name, text }: { name: string; text: string }): string {
+    const kept = text.slice(0, 256);
+    return isLabelName({ name }) ? shownLabel({ label: kept }) : kept;
+}
+
 function attributesOf({ text }: { text: string }): TraceSpan['attributes'] {
     try {
         const value: unknown = JSON.parse(text);
         if (typeof value !== 'object' || value === null) return {};
-        return Object.fromEntries(Object.entries(value).flatMap(([key, item]): [string, string | number | boolean][] => typeof item === 'string' ? [[key, item.slice(0, 256)]]
+        return Object.fromEntries(Object.entries(value).flatMap(([key, item]): [string, string | number | boolean][] => typeof item === 'string' ? [[key, savedText({ name: key, text: item })]]
             : typeof item === 'number' || typeof item === 'boolean' ? [[key, item]] : []));
     } catch { return {}; }
 }
@@ -33,17 +40,23 @@ function attributesOf({ text }: { text: string }): TraceSpan['attributes'] {
 /** The summary's name and label for one stored span, whatever kind recorded it. */
 export function spanKey(required: { kind: string; name: string; attributes: TraceSpan['attributes'] }): { name: string; label: string } {
     const { kind, name, attributes } = required;
-    const label = String(attributes['om.label'] ?? '');
-    if (name.startsWith('http ')) return { name: 'http', label };
-    if (kind === 'http.outbound') return { name: 'outbound.call', label: String(attributes['server.address'] ?? '') };
+    // A folded row keeps its name and `http.route`, not OM's own label or the host's attribute.
+    const label = String(attributes['om.label'] ?? attributes['http.route'] ?? '');
+    if (name.startsWith('http ')) return { name: 'http', label: label || name.slice('http '.length) };
+    if (kind === 'http.outbound') return { name: 'outbound.call', label: String(attributes['server.address'] ?? name.split(' ')[1] ?? '') };
     if (kind === 'db.query') return { name: 'db.query', label: String(attributes['db.operation'] ?? '') };
     if (kind === 'agent.run') return { name: 'agent.run', label };
     return { name: name.slice(0, 128), label: label.slice(0, 256) };
 }
 
-/** Nearest-rank percentile of an ascending list. */
-export function percentile(required: { sorted: readonly number[]; rank: number }): number {
-    const index = Math.max(0, Math.ceil(required.rank / 100 * required.sorted.length) - 1);
+const total = ({ values }: { values: readonly number[] }): number => values.reduce((sum, value) => sum + value, 0);
+
+/** Nearest-rank percentile of an ascending list; `calls` says how many calls each entry stands for. */
+export function percentile(required: { sorted: readonly number[]; rank: number }, optional: { calls?: readonly number[] } = {}): number {
+    const calls = optional.calls ?? required.sorted.map(() => 1);
+    const target = Math.max(1, Math.ceil(required.rank / 100 * total({ values: calls })));
+    let seen = 0;
+    const index = calls.findIndex(count => (seen += count) >= target);
     return required.sorted[index] ?? 0;
 }
 
@@ -52,15 +65,29 @@ function group({ key, samples }: { key: { name: string; label: string }; samples
     // stays out of the timings. Where nothing finished, those durations are the only floor there is.
     const finished = samples.filter(sample => !sample.left);
     const timed = finished.length > 0 ? finished : samples;
-    const sorted = timed.map(sample => sample.durationMs).sort((left, right) => left - right);
-    const slowest = [...timed].sort((left, right) => right.durationMs - left.durationMs).slice(0, 5);
-    return { ...key, count: samples.length, failures: samples.filter(sample => sample.failed).length,
-        p50Ms: percentile({ sorted, rank: 50 }), p90Ms: percentile({ sorted, rank: 90 }),
-        p95Ms: percentile({ sorted, rank: 95 }), p99Ms: percentile({ sorted, rank: 99 }),
-        slowest: slowest.map(({ traceId, startedAt, durationMs, failed }) => ({ traceId, startedAt, durationMs, failed })) };
+    const ascending = [...timed].sort((left, right) => left.durationMs - right.durationMs);
+    const sorted = ascending.map(sample => sample.durationMs);
+    const calls = ascending.map(sample => sample.calls);
+    const at = ({ rank }: { rank: number }): number => percentile({ sorted, rank }, { calls });
+    const slowest = [...timed].sort((left, right) => right.peakMs - left.peakMs).slice(0, 5);
+    return { ...key, count: total({ values: samples.map(sample => sample.calls) }),
+        failures: total({ values: samples.filter(sample => sample.failed).map(sample => sample.calls) }),
+        p50Ms: at({ rank: 50 }), p90Ms: at({ rank: 90 }), p95Ms: at({ rank: 95 }), p99Ms: at({ rank: 99 }),
+        slowest: slowest.map(({ traceId, startedAt, peakMs: durationMs, failed }) => ({ traceId, startedAt, durationMs, failed })) };
 }
 
 type Groups = Map<string, { key: { name: string; label: string }; samples: Sample[] }>;
+
+/** A folded row stands for `repeat.count` calls, each counted at their mean duration. */
+function timing({ row, attributes }: { row: Row; attributes: TraceSpan['attributes'] }): { calls: number; durationMs: number; peakMs: number } {
+    const repeat = attributes['repeat.count'];
+    const calls = typeof repeat === 'number' && repeat > 1 ? repeat : 1;
+    const spent = attributes['repeat.total_ms'];
+    const measured = typeof spent === 'number' ? Math.round(spent / calls) : attributes['om.duration_ms'];
+    const durationMs = Math.max(0, typeof measured === 'number' ? measured : row.ended_at - row.started_at);
+    const peak = attributes['repeat.max_ms'];
+    return { calls, durationMs, peakMs: calls > 1 && typeof peak === 'number' ? Math.max(durationMs, peak) : durationMs };
+}
 
 function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): void {
     for (const row of rows) {
@@ -69,10 +96,9 @@ function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): vo
         const id = key.name + '\n' + key.label;
         const entry = groups.get(id) ?? { key, samples: [] };
         groups.set(id, entry);
-        const measured = attributes['om.duration_ms'];
         const left = wasLeft(row);
         entry.samples.push({ traceId: row.trace_id, startedAt: row.started_at, left, failed: row.failed !== 0 && !left,
-            durationMs: Math.max(0, typeof measured === 'number' ? measured : row.ended_at - row.started_at) });
+            ...timing({ row, attributes }) });
     }
 }
 
