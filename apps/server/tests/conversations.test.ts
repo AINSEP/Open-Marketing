@@ -186,7 +186,7 @@ function memoryStores(required: { now(): number }): ConversationStoreFactory {
   return store;
  };
 }
-async function fixture(required: { filename?: string; reopen?: boolean; adapter?: 'memory' | 'sqlite'; integrations?: Parameters<typeof createConversations>[0]['integrations']; addons?: Parameters<typeof createConversations>[0]['addons'] | null; cliInventory?: Parameters<typeof createConversations>[0]['cliInventory']; closeLiveChat?: Parameters<typeof createConversations>[0]['closeLiveChat']; beforeChatUpgrade?(required: { native: Database.Database }): void; observeRun?: Parameters<typeof createAssistantRuns>[0]['observeRun'] } = {}) {
+async function fixture(required: { filename?: string; reopen?: boolean; adapter?: 'memory' | 'sqlite'; integrations?: Parameters<typeof createConversations>[0]['integrations']; addons?: Parameters<typeof createConversations>[0]['addons'] | null; cliInventory?: Parameters<typeof createConversations>[0]['cliInventory']; closeLiveChat?: Parameters<typeof createConversations>[0]['closeLiveChat']; beforeChatUpgrade?(required: { native: Database.Database }): void; observeRun?: Parameters<typeof createAssistantRuns>[0]['observeRun']; reportDeadline?: Parameters<typeof createAssistantRuns>[0]['reportDeadline'] } = {}) {
  const addons = required.addons === null ? undefined : required.addons ?? modelAddons({ providers: providerDeclarations });
  return conversationRuntime({ ...required, context, addons, ...(required.adapter === 'memory' ? { stores: memoryStores({ now: () => 1000 }) } : {}) });
 }
@@ -552,7 +552,8 @@ it('interrupts a saved turn when dispatch throws and reuses it on resend', async
 });
 
 it('a run still runs past the old five minute limit and is interrupted at its one real deadline', async () => {
- const f = await fixture();
+ const reportDeadline = vi.fn(() => 'ERR-ABCD-ABCD-ABCD-ABCD');
+ const f = await fixture({ reportDeadline });
  try {
   const receipt = await accepted({ f });
   expect(receipt.expiresAt).toBe(1000 + runDeadlineMs); expect(runDeadlineMs).toBeLessThanOrEqual(3_600_000);
@@ -562,6 +563,10 @@ it('a run still runs past the old five minute limit and is interrupted at its on
   f.advance({ ms: runDeadlineMs });
   const page = value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) });
   expect(page.status).toBe('interrupted'); expect(page.events.map(item => item.kind)).toEqual(['started', 'error']);
+  expect(page.events.at(-1)).toMatchObject({ incidentId: 'ERR-ABCD-ABCD-ABCD-ABCD', payload: { code: 'expired' } });
+  const replayed = value({ result: await f.runs.events({ context, runId: receipt.runId, after: 1 }) });
+  expect(replayed.events).toEqual(page.events.slice(1));
+  expect(reportDeadline).toHaveBeenCalledTimes(1);
  } finally { f.close(); }
 });
 it('restart retains partial text/cursors, adds interruption and never relaunches a billed turn', async () => {
