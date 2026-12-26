@@ -376,7 +376,7 @@ Fails when: Required campaign details are missing (invalid_input), the review ch
         search: { keywords: ['send paused campaign', 'upload ad draft to platform', 'deploy without spending'],
             queries: ['Can you send this to my ad accounts but keep it paused?', 'Upload the saved campaign to the ad platform and leave the ads off.'] },
         effects: ['write'], policy: 'write', sideEffects: 'external', exactApproval: true, revision: '5',
-        review: 'Allow sends this campaign, its images and any selected consented audience to the listed ad accounts. It stays paused or in draft. No spend. Turning ads on requires separate approval.',
+        review: 'Allow sends this campaign and its images to the listed ad accounts. It stays paused or in draft. No spend. Turning ads on requires separate approval.',
         prepareReview,
         inputSchema: toolInputSchema({ schema: deploymentInput }), parse: input => { const parsed = deploymentInput.safeParse(input.input); return parsed.success ? { ok: true, value: parsed.data } : localFailure({ code: 'invalid_input', message: 'Invalid neutral campaign key' }); }, async prepareEffect(input, optional) {
             const draft = await loadDraft({ context: input.context, input: input.call.input });
