@@ -1,3 +1,4 @@
+import { useRetryRecoveredRead } from './read-recovery.hooks.js';
 import { useEffect, useMemo, useState } from 'react';
 import { copyToClipboard, useT } from '@jini-ai/ui';
 import { readMessageConnections, type MessageConnection } from './message-composer.hooks.js';
@@ -19,6 +20,7 @@ export function useMessagingSenders(host: IntegrationsPageProps) {
   }, [request]);
   const result = response?.request === request ? response.result : null;
   const retry = () => setAttempt(current => current + 1);
+  useRetryRecoveredRead({ ...host, busy: result === null, failed: result?.ok === false, retry });
   return { retry, loading: result === null, error: result?.ok === false, senders: result?.ok ? result.value : [] };
 }
 
