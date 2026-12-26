@@ -342,6 +342,7 @@
   "Could not load responses.": "โหลดคำตอบไม่ได้",
   "Could not load the preview.": "โหลดตัวอย่างไม่ได้",
   "Could not load the timings.": "โหลดข้อมูลเวลาไม่ได้",
+  "Could not load the workspace.": "Could not load the workspace.",
   "Could not load this trace.": "โหลดเทรซนี้ไม่ได้",
   "Could not open sign-in": "ไม่สามารถเปิดหน้าเข้าสู่ระบบได้",
   "Could not save that change. Try again.": "บันทึกการเปลี่ยนแปลงไม่ได้ ลองอีกครั้ง",
