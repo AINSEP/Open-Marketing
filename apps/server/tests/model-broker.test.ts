@@ -507,6 +507,20 @@ it.each(['anthropic', 'openai', 'google'] as const)('holds %s terminal frames un
     } finally { release.resolve(); await f.dispose(); }
 });
 
+it('answers a request its caller called off without a server error', async () => {
+    const f = await fixture({ transport: 'memory' });
+    try {
+        const caller = new AbortController();
+        f.send.mockImplementation(input => new Promise<Response>((_, reject) => {
+            input.signal.addEventListener('abort', () => reject(input.signal.reason), { once: true });
+            caller.abort();
+        }));
+        const response = await f.request({ signal: caller.signal });
+        expect(response.status).toBe(499);
+        expect(f.failures).toEqual([]);
+    } finally { await f.dispose(); }
+});
+
 it('revocation during streaming fails without a second dispatch', async () => {
     const f = await fixture({ transport: 'memory' });
     try {
