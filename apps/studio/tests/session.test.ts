@@ -15,6 +15,37 @@ function setup(required: { override?: Partial<StudioApiPort>; frontend?: { front
   const session = createChatSession({ api, runtime: host.runtime, ...required.frontend, async navigate(input) { return { status: "failed", actionId: input.action.actionId, error: { code: "unavailable", message: "No browser", retryable: false } }; } });
   return { host, session, acknowledgements };
 }
+
+it.each(['creating the fork', 'refreshing history'] as const)('keeps the newer chat selection while %s', async phase => {
+  const fork = { conversationId: 'fork', title: 'Split chat', createdAt: 1000, updatedAt: 1000 };
+  const receipt = { ok: true, value: fork } as const;
+  const release = Promise.withResolvers<void>();
+  const waiting = Promise.withResolvers<void>();
+  const read = vi.fn<NonNullable<StudioApiPort['conversation']>>(async ({ conversationId }) => ({ ok: true,
+    value: { conversation: { ...fork, conversationId }, messages: [{ id: 'saved', role: 'assistant', text: conversationId }], cursor: null } }));
+  const { session } = setup({ override: {
+    conversation: read,
+    async forkConversation() {
+      if (phase === 'creating the fork') { waiting.resolve(); await release.promise; }
+      return receipt;
+    },
+    async conversations() {
+      if (phase === 'refreshing history') { waiting.resolve(); await release.promise; }
+      return { ok: true, value: { items: [fork], cursor: null } };
+    },
+  } });
+  try {
+    await session.selectConversation({ conversationId: 'original' });
+    const splitting = session.forkConversation({ title: fork.title, summary: 'First reply' });
+    await waiting.promise;
+    await session.selectConversation({ conversationId: 'chosen' });
+    release.resolve();
+    await splitting;
+    expect(session.getSnapshot()).toMatchObject({ conversationId: 'chosen', messages: [{ id: 'saved', role: 'assistant', text: 'chosen' }] });
+    expect(session.getSnapshot().conversations).toContainEqual(fork);
+    expect(read.mock.calls.map(([input]) => input.conversationId)).toEqual(['original', 'chosen']);
+  } finally { release.resolve(); session.dispose(); }
+});
 it("masks a wrapped Base64 token without masking a readable campaign ID", () => {
   const token = "/9aZQ2mX7+pL4vB8nR1tY6wC3hJ5dF0gS2eU7iO4k/8=";
   const campaign = "campaign-40d6a98b-918c-4a31-b157-ead6774a9eb9";

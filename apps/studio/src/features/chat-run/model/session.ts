@@ -917,11 +917,15 @@ export function createChatSession(required: Dependencies): ChatSession {
     },
     async forkConversation(input) {
       if (disposed || isActive({ status: state.status })) return;
+      historyController?.abort(); const controller = required.runtime.abort(); historyController = controller;
       const result = await required.api.forkConversation?.(input);
       if (disposed) return;
-      if (!result?.ok) { update({ notice: 'The assistant could not switch chats. Your current chat is still open.' }); return; }
+      if (!result?.ok) {
+        if (!controller.signal.aborted) update({ notice: 'The assistant could not switch chats. Your current chat is still open.' });
+        return;
+      }
       await refresh();
-      await selectConversation({ conversationId: result.value.conversationId });
+      if (!controller.signal.aborted) await selectConversation({ conversationId: result.value.conversationId });
     },
     async renameConversation(input) {
       if (disposed || isActive({ status: state.status })) return;
