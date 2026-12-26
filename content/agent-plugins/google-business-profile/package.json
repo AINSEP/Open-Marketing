@@ -10,7 +10,7 @@
     ".": "./io.github.ainsep.openmarketing/src/index.ts"
   },
   "dependencies": {
-    "@jini-ai/mcp": "0.7.53",
+    "@jini-ai/mcp": "0.7.56",
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "4.6.7"
   },

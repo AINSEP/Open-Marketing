@@ -13,8 +13,8 @@
     "chart.js": "4.6.1"
   },
   "devDependencies": {
-    "@jini-ai/core": "0.7.53",
-    "@jini-ai/ui": "0.7.53",
+    "@jini-ai/core": "0.7.56",
+    "@jini-ai/ui": "0.7.56",
     "@types/node": "24.19.5",
     "zod": "4.6.7",
     "esbuild": "0.28.2",
