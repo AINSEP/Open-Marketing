@@ -14,8 +14,9 @@ import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js'
 import { readInstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
 import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { goToRoute } from '../../../shared/ui/route-location.js';
+import { useRetryRecoveredRead, type AddonReadConnection } from './read-recovery.hooks.js';
 
-export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; hasOtherSkills?: boolean; otherError?: string; retryOther?: () => void; onOpenChat?: () => void; online?: boolean; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
+export interface PackagePageProps extends AddonReadConnection { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; hasOtherSkills?: boolean; otherError?: string; retryOther?: () => void; onOpenChat?: () => void; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
 export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionLogo?: ReactNode; connectionBadge?: ReactNode; connectionButton?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; retryCatalog?(): void; setEnabled?(required: { addon: AddonSummary }): Promise<void>; uninstall?(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
 
 /** Read native files only after count/aggregate bounds; the server owns format/root validation.
@@ -71,7 +72,6 @@ export function usePackages(required: PackagePageProps) {
   const reading = useRef(false);
   const lock = useRef(false);
   const reactivationPending = useRef(false);
-  const lastConnection = useRef(required.online);
   const load = async (input: { cursor?: string; signal?: AbortSignal; preserveOrder?: boolean } = {}): Promise<void> => {
     const epoch = ++readEpoch.current;
     const current = () => mounted.current && !input.signal?.aborted && epoch === readEpoch.current;
@@ -104,15 +104,10 @@ export function usePackages(required: PackagePageProps) {
       document.removeEventListener('visibilitychange', reactivate);
     };
   }, [required.api, required.kind, required.runtime, required.reconnectVersion]);
-  useEffect(() => {
-    // Keep the reconnect pending until any read or mutation in flight has settled.
-    if (required.online === true && (loading || busy || lock.current)) return;
-    const recovered = lastConnection.current === false && required.online === true;
-    lastConnection.current = required.online;
-    if (!recovered || (!readError)) return;
+  useRetryRecoveredRead({ ...required, busy: loading || busy || lock.current, failed: !!readError,
     // As with manual refresh, the read epoch guards against unmount and superseding loads.
-    void load({ cursor: pageCursor.current, preserveOrder: true });
-  }, [required.online, loading, busy, readError]);
+    retry() { void load({ cursor: pageCursor.current, preserveOrder: true }); },
+  });
   const mutate = async <T>(input: { run: () => Promise<Outcome<T>>; message: (input: { value: T }) => string }): Promise<void> => {
     if (lock.current || reading.current) return;
     lock.current = true; setBusy(true); setError(''); setNotice('');

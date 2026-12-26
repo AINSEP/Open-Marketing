@@ -32,21 +32,39 @@ function trailingPrefix({ text, prefixes }: { text: string; prefixes: readonly s
  return /[`~]{1,2}$/.exec(text)?.[0].length ?? 0;
 }
 
-function incompleteFence({ match, rest, finish }: { match: RegExpExecArray; rest: string; finish: boolean }) {
- return !finish && Boolean(match[1]) && match.index + match[0].length === rest.length;
+function homeMarkers({ localHome }: { localHome?: string }) {
+ const home = localHome?.replace(/[\\/]+$/u, '');
+ if (!home) return { roots: [], pattern: '' };
+ const slash = home.replaceAll('\\', '/');
+ const uri = 'file://' + (slash.startsWith('/') ? '' : '/') + slash;
+ const roots = [...new Set([home, slash, uri, encodeURI(uri)])];
+ const escaped = roots.map(root => root.replace(/[.*+?^$()|[\]{}\\]/gu, '\\$&'));
+ return { roots, pattern: '(?:' + escaped.join('|') + ')(?=[\\\\/\\s<>"\x27\x60)\\]]|$)' };
+}
+
+// Assignments and spaces inside a home name can split a path across ordinary token boundaries.
+function pendingHome({ text, roots }: { text: string; roots: readonly string[] }) {
+ let held = 0;
+ for (const root of roots) {
+  for (let i = Math.max(0, text.length - root.length); i < text.length - held; i++) {
+   if (i && /[\w/:]/u.test(text[i - 1])) continue;
+   if (root.startsWith(text.slice(i))) { held = text.length - i; break; }
+  }
+ }
+ return held;
 }
 
 export function createReplyFilter({ tools, localHome }: { tools: readonly string[]; localHome?: string }) {
- const home = localHome?.replace(/[\\/]+$/u, '');
- const homePrefix = home ? home + (home.includes('\\') ? '\\' : '/') : '';
- const escapedHome = homePrefix.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
- const paths = homePrefix ? '(?:' + escapedHome + '|' + pathStart + ')' : pathStart;
+ const { roots, pattern } = homeMarkers({ localHome });
+ const paths = pattern ? '(?:' + pattern + '|' + pathStart + ')' : pathStart;
+ // Keep fenced examples, but redact the actual home there too, including file URLs.
+ const fencedPath = pattern ? '|(?<![\\w/:])(' + pattern + ')' : '';
  const names = [...new Set(['visualize', ...tools.filter(name => /^[\w.-]+$/.test(name))])];
  const explicitNames = names.map(name => name.replaceAll('.', '\\.'));
  const delegatedNames = toolNamespaces.map(prefix => prefix.replaceAll('.', '\\.') + '[\\w.-]+');
  const calls = [...explicitNames, ...delegatedNames].join('|');
  const marker = new RegExp(`(${fenceStart})|(?<![\\w/:])(${paths})|(?<![\\w.-])(?:${calls})\\{`);
- const prefixes = [...names, ...toolNamespaces, ...localStarts, homePrefix, ':\\users\\', ':/users/'].map(value => value.toLowerCase());
+ const prefixes = [...names, ...toolNamespaces, ...localStarts, ':\\users\\', ':/users/'].map(value => value.toLowerCase());
  let pending = '';
  let fence = '';
  let skippingPath = false;
@@ -63,14 +81,14 @@ export function createReplyFilter({ tools, localHome }: { tools: readonly string
   return skippingPath ? '' : text.slice(end);
  }
 
- function copySafeTail({ rest, finish, fence }: { rest: string; finish: boolean; fence?: string }) {
-  const held = finish ? 0 : fence?.length ?? trailingPrefix({ text: rest, prefixes });
+ function copySafeTail({ rest, finish, markerLength }: { rest: string; finish: boolean; markerLength?: number }) {
+  const held = finish ? 0 : markerLength ?? Math.max(trailingPrefix({ text: rest, prefixes }), pendingHome({ text: rest, roots }));
   pending = rest.slice(rest.length - held);
   return rest.slice(0, rest.length - held);
  }
 
  function keepMarker({ match }: { match: RegExpExecArray }): boolean {
-  if (fence || match[1]) {
+  if (match[1]) {
    fence = fence ? '' : match[0];
    return true;
   }
@@ -80,7 +98,12 @@ export function createReplyFilter({ tools, localHome }: { tools: readonly string
  }
 
  function matchMarker({ text }: { text: string }) {
-  return fence ? new RegExp(fence[0] + '{' + fence.length + ',}').exec(text) : marker.exec(text);
+  return fence ? new RegExp('(' + fence[0] + '{' + fence.length + ',})' + fencedPath).exec(text) : marker.exec(text);
+ }
+
+ // Wait for the next character before treating a bare home or a fence as complete.
+ function incomplete({ match, rest }: { match: RegExpExecArray; rest: string }) {
+  return match.index + match[0].length === rest.length && (Boolean(match[1]) || roots.includes(match[0]));
  }
 
  function scan({ text, finish }: { text: string; finish: boolean }): string {
@@ -90,8 +113,8 @@ export function createReplyFilter({ tools, localHome }: { tools: readonly string
   while (rest) {
    if (json || skippingPath) { rest = skip({ text: rest }); continue; }
    const match = matchMarker({ text: rest });
-   if (!match || incompleteFence({ match, rest, finish })) {
-    parts.push(copySafeTail({ rest, finish, fence: match?.[1] }));
+   if (!match || (!finish && incomplete({ match, rest }))) {
+    parts.push(copySafeTail({ rest, finish, markerLength: match?.[0].length }));
     break;
    }
    parts.push(rest.slice(0, match.index));

@@ -26,7 +26,7 @@ export function keepError(required: { port: ObservabilityPort; operation: string
     try {
         const kept = required.port.reportError({ error: required.error,
             context: { operation: required.operation, level: 'error', ...optional } });
-        void Promise.resolve(kept).catch(() => undefined);
+        void Promise.resolve(kept).catch(() => { /* A failed error report must not replace the original failure. */ return undefined; });
     } catch { /* Keeping an error must not raise another. */ }
 }
 

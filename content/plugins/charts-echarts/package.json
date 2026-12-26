@@ -9,14 +9,16 @@
     "test": "vitest run tests",
     "build:artifact": "node scripts/build-artifact.mjs"
   },
-  "dependencies": { "echarts": "6.1.0" },
+  "dependencies": {
+    "echarts": "6.1.0"
+  },
   "devDependencies": {
     "@jini-ai/core": "0.7.53",
     "@jini-ai/ui": "0.7.53",
-    "@types/node": "24.10.1",
+    "@types/node": "24.19.5",
     "zod": "4.6.7",
-    "esbuild": "0.28.1",
-    "jsdom": "27.2.0",
+    "esbuild": "0.28.2",
+    "jsdom": "27.4.0",
     "typescript": "5.9.3",
     "vitest": "4.1.12"
   }

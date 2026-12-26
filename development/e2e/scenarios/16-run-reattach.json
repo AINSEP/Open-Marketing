@@ -1,7 +1,7 @@
 {
   "id": "16",
-  "why": "Studio reattaches after a lost receipt, then sends a follow-up from Reports without advertising a placeholder screen.",
-  "guards": "Studio reattaches after a lost receipt, then sends a follow-up from Reports without advertising a placeholder screen.",
+  "why": "Reattaches after a lost receipt, then sends a follow-up from a planned page without advertising a placeholder screen.",
+  "guards": "Reattaches after a lost receipt, then sends a follow-up from a planned page without advertising a placeholder screen.",
   "surfaces": [
     "web"
   ],
@@ -20,11 +20,11 @@
     },
     {
       "do": "click",
-      "target": { "role": "link", "name": "Inbox" }
+      "target": { "css": "a[data-target='/vidcut'][data-soon='true']" }
     },
     {
       "do": "visible",
-      "target": { "role": "heading", "name": "Inbox" }
+      "target": { "css": "[data-planned-sketch='/vidcut']" }
     },
     {
       "do": "prompt",

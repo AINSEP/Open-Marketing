@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
-import { callContextSchema, pluginConfigurationSchema, idSchema, digestSchema, campaignValidateInputSchema } from "@open-marketing/contracts";
+import { callContextSchema, pluginConfigurationSchema, idSchema, digestSchema, nativeLeadFormSchema, campaignValidateInputSchema } from "@open-marketing/contracts";
 import type { AppError, CallContext, CampaignDeploymentRequired, CampaignDeploymentReceipt, CampaignValidateOutput, CallOptions, Outcome, PluginCapability, PluginCapabilityDependencies, ServiceContext } from "@open-marketing/contracts";
 import { budgetFields, commandSchema, vendorIdSchema } from "./commands.js";
 import { boundedJson, digest, failure, parse } from "./boundary.js";
@@ -25,7 +25,7 @@ const targetingSchema = z.strictObject({
   .refine(value => value.age_min <= value.age_max, { path: ["age_max"] })
   .describe("Include exactly one of countries, zips, or custom_locations. Give age_min and age_max in order.");
 
-/** Closed website traffic/leads/sales plan with one geography and an explicit destination.
+/** Closed traffic, lead and sales plan with one geography and an explicit destination.
  * Parent slots cannot name arbitrary substitution paths; parsing enforces geography exclusivity.
  */
 const existingAdSchema = commandSchema.options[2].extend({ adsetId: z.strictObject({ from: z.literal("adset") }), destinationUrl: z.url({ protocol: /^https?$/ }).max(2048) });
@@ -33,20 +33,32 @@ const existingAdSchema = commandSchema.options[2].extend({ adsetId: z.strictObje
 export const metaCallToActions = ["LEARN_MORE", "SIGN_UP", "SHOP_NOW", "CONTACT_US", "BOOK_NOW", "DOWNLOAD", "SUBSCRIBE", "GET_QUOTE"] as const;
 const imageAdSchema = existingAdSchema.omit({ creativeId: true }).extend({ assetId: idSchema, digest: digestSchema, pageId: vendorIdSchema, instagramUserId: vendorIdSchema, callToAction: z.enum(metaCallToActions), message: z.string().min(1).max(5000), headline: z.string().min(1).max(255).optional(), description: z.string().min(1).max(255).optional(), link: z.url({ protocol: /^https?$/ }).max(2048) });
 const adSchema = z.union([existingAdSchema, imageAdSchema.refine(value => value.link === value.destinationUrl)]);
+const nativeFormBinding = nativeLeadFormSchema.extend({ formId: vendorIdSchema, pageId: vendorIdSchema });
 export const campaignDeploymentPlanSchema = z.strictObject({
   campaign: commandSchema.options[0].extend({ objective: z.enum(["OUTCOME_TRAFFIC", "OUTCOME_LEADS", "OUTCOME_SALES"]), specialAdCategories: z.array(z.enum(Object.values(metaSpecialCategories))).max(1).describe("Required. Use [] for no special category; otherwise use one listed category and give specialAdCategoryCountry.") }),
-  adset: commandSchema.options[1].extend({ campaignId: z.strictObject({ from: z.literal("campaign") }), targeting: targetingSchema, schedule: commandSchema.options[1].shape.schedule.unwrap(), optimizationGoal: z.enum(["LINK_CLICKS", "OFFSITE_CONVERSIONS"]), promotedObject: z.strictObject({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }).optional() })
+  adset: commandSchema.options[1].extend({ campaignId: z.strictObject({ from: z.literal("campaign") }), targeting: targetingSchema, schedule: commandSchema.options[1].shape.schedule.unwrap(), optimizationGoal: z.enum(["LINK_CLICKS", "OFFSITE_CONVERSIONS", "LEAD_GENERATION"]), promotedObject: z.strictObject({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }).optional() })
     .describe("Give exactly one of dailyBudgetMinor or lifetimeBudgetMinor."),
+  nativeLeadForm: nativeFormBinding.optional(),
   ad: adSchema.optional(),
   ads: z.array(adSchema).min(1).max(20).optional(),
 }).refine(value => {
   if (Boolean(value.ad) === Boolean(value.ads)) return false;
+  if (value.nativeLeadForm) return nativePlanAllowed(value);
   if (value.campaign.objective === "OUTCOME_TRAFFIC") return value.adset.optimizationGoal === "LINK_CLICKS" && value.adset.promotedObject === undefined;
   const event = value.campaign.objective === "OUTCOME_LEADS" ? "LEAD" : "PURCHASE";
   return value.adset.optimizationGoal === "OFFSITE_CONVERSIONS" && value.adset.promotedObject?.custom_event_type === event;
 }).refine(value => (value.adset.dailyBudgetMinor === undefined) !== (value.adset.lifetimeBudgetMinor === undefined),
   { path: ["adset"], message: "Give exactly one ad set budget", params: { requiredFields: ["dailyBudgetMinor", "lifetimeBudgetMinor"] } })
   .refine(specialPlanAllowed, "A special ad category needs its countries and the targeting Meta allows for it");
+/** A native form is the sole conversion destination and all new creatives must use its page. */
+function nativePlanAllowed({ campaign, adset, nativeLeadForm, ad, ads }: {
+  campaign: { objective: string }; adset: { optimizationGoal: string; promotedObject?: unknown };
+  nativeLeadForm?: { pageId: string }; ad?: z.infer<typeof adSchema>; ads?: z.infer<typeof adSchema>[];
+}) {
+  if (campaign.objective !== "OUTCOME_LEADS" || adset.optimizationGoal !== "LEAD_GENERATION" || adset.promotedObject) return false;
+  return (ads ?? [ad!]).every(creative => !("pageId" in creative) || creative.pageId === nativeLeadForm?.pageId);
+}
+
 const referencesSchema = z.record(z.string().regex(/^(campaign|adset|(?:image|creative|ad)(?::(?:[1-9]|1[0-9]))?)$/), z.string().min(1).max(256))
   .refine(refs => Object.entries(refs).every(([key, value]) => key.startsWith("image") || vendorIdSchema.safeParse(value).success));
 type References = z.infer<typeof referencesSchema>;
@@ -87,14 +99,16 @@ const rowSchema = z.object({ id: vendorIdSchema, account_id: vendorIdSchema, con
     genders: z.array(z.number()).optional(),
     flexible_spec: z.array(z.object({ interests: z.array(z.object({ id: z.string() })).transform(values => values.sort((a, b) => (a.id < b.id ? -1 : 1))) })).optional(),
     excluded_custom_audiences: z.array(z.object({ id: z.string() })).transform(values => values.sort((a, b) => (a.id < b.id ? -1 : 1))).optional() }).optional(),
-  promoted_object: z.object({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }).optional(),
+  destination_type: z.string().optional(),
+  promoted_object: z.union([z.object({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }),
+    z.object({ page_id: vendorIdSchema })]).optional(),
   billing_event: z.string().optional(), optimization_goal: z.string().optional(), daily_budget: z.string().optional(), lifetime_budget: z.string().optional(),
   start_time: z.string().transform(Date.parse).optional(), end_time: z.string().transform(Date.parse).optional(), creative: z.object({ id: vendorIdSchema }).optional() });
 
 /** Execute once within the host's approved job. The checkpoint rejects repeated dispatch intents.
  * Existing creatives must prove the destination; new images must match the reviewed digest.
  * @example await deployCampaignPaused({ ...job, plan: translatedPlan })
- * @complexity Up to 20 ads, at most three bounded creates and two bounded reads per ad.
+ * @complexity Up to 20 ads, each with at most three bounded creates and three reads, plus one form read.
  * Errors stop creation; acknowledged IDs survive checkpoint/readback failure. No retries or rollback.
  */
 export async function deployCampaignPaused(required: CampaignDeploymentRequired, optional?: CallOptions): Promise<Outcome<MetaDeploymentResult>> {
@@ -109,10 +123,8 @@ export async function deployCampaignPaused(required: CampaignDeploymentRequired,
 
 async function createDeployment(required: Deployment & { job: CampaignDeploymentRequired }, optional?: CallOptions): Promise<Outcome<MetaDeploymentResult>> {
   const { input, references, job } = required;
-  for (const ad of plannedAds(input)) {
-    const destination = await verifyDestination({ input, ad }, optional);
-    if (!destination.ok) return destination;
-  }
+  const destination = await verifyDestinations({ input }, optional);
+  if (!destination.ok) return destination;
   for (const step of creationSteps(input)) {
     const result = await createStep({ input: { ...input, checkpoint: job.checkpoint }, step, references, job }, optional);
     if (!result.ok) return failedCreation({ input, references, record: null, failed: { error: result.error, step } }, optional);
@@ -138,7 +150,7 @@ function callContext({ context }: { context: CallContext | ServiceContext }): Ca
 /** Ask Meta to check the campaign level of a launch plan. No journal, no retries, nothing is created.
  * An unavailable check answers `unsupported` so that it never blocks a launch.
  * @example await validateCampaignDeployment({ dependencies, call }, { signal })
- * @complexity At most 20 bounded creative reads and one POST. */
+ * @complexity At most 21 bounded reads and one POST. */
 export async function validateCampaignDeployment(required: { dependencies: PluginCapabilityDependencies; call: Parameters<PluginCapability<"campaign.validate.v1">>[0] }, optional?: CallOptions): Promise<Outcome<CampaignValidateOutput>> {
   const { call, dependencies } = required;
   const input = campaignValidateInputSchema.safeParse(call.input);
@@ -146,10 +158,8 @@ export async function validateCampaignDeployment(required: { dependencies: Plugi
   const context = callContext(call);
   const checked = checkInput({ input: { context, ...call.connection, operationId: input.data.operationId, plan: input.data.plan, dependencies } });
   if (!checked.ok) return checked;
-  for (const ad of plannedAds(checked.value)) {
-    const destination = await verifyDestination({ input: checked.value, ad }, optional);
-    if (!destination.ok) return uncheckedOrRejected(destination);
-  }
+  const destination = await verifyDestinations({ input: checked.value }, optional);
+  if (!destination.ok) return uncheckedOrRejected(destination);
   return dryRunCampaign({ input: checked.value }, optional);
 }
 
@@ -182,16 +192,46 @@ function platformRefusal(reply: Extract<Outcome<unknown>, { ok: false }>): Extra
   return { ok: false, error: { ...reply.error, reason: "platform_refused", message: receiptFix({ subcode, fallback: message }) } };
 }
 
+/** Validate the shared form once, then prove each existing creative before any write or checkpoint. */
+async function verifyDestinations({ input }: { input: Checked }, optional?: CallOptions): Promise<Outcome<void>> {
+  const leadForm = input.plan.nativeLeadForm;
+  if (leadForm) {
+    const response = await graph({ input, method: "GET", path: leadForm.formId, parameters: { fields: "id,page_id,name,status" } }, optional);
+    if (!response.ok) return response;
+    const row = z.object({ id: vendorIdSchema, page_id: vendorIdSchema, name: z.string().max(500), status: z.literal("ACTIVE") }).safeParse(response.value);
+    if (!row.success || row.data.id !== leadForm.formId || row.data.page_id !== leadForm.pageId || row.data.name !== leadForm.formName)
+      return failure({ code: "conflict", message: "The selected lead form is inactive or its name or page changed." });
+  }
+  for (const ad of plannedAds(input)) {
+    const destination = await verifyDestination({ input, ad }, optional);
+    if (!destination.ok) return destination;
+  }
+  return { ok: true, value: undefined };
+}
+
+const creativeStory = z.object({ page_id: vendorIdSchema.nullish(), link_data: z.object({ link: z.string(),
+  child_attachments: z.undefined().optional(), call_to_action: z.object({ value: z.object({ lead_gen_form_id: vendorIdSchema.nullish() }).nullish() }).nullish(),
+}) });
+
+function matchesForm({ story, leadForm }: { story: z.infer<typeof creativeStory>; leadForm: Checked["plan"]["nativeLeadForm"] }) {
+  const formId = story.link_data.call_to_action?.value?.lead_gen_form_id;
+  if (!leadForm) return formId == null;
+  return formId === leadForm.formId && story.page_id === leadForm.pageId;
+}
+
 /** Prove ownership and the immutable single-link destination before any writes. */
 async function verifyDestination(required: { input: Checked; ad: Ad }, optional?: CallOptions): Promise<Outcome<void>> {
   const { input, ad } = required;
   if (!("creativeId" in ad)) return { ok: true, value: undefined };
-  const response = await graph({ input, method: "GET", path: ad.creativeId, parameters: { fields: "account_id,object_story_spec,asset_feed_spec" } }, optional);
+  const response = await graph({ input, method: "GET", path: ad.creativeId, parameters: { fields: "id,account_id,object_story_spec,asset_feed_spec" } }, optional);
   if (!response.ok) return response;
-  const creative = z.object({ account_id: vendorIdSchema, asset_feed_spec: z.undefined().optional(),
-    object_story_spec: z.object({ link_data: z.object({ link: z.string(), child_attachments: z.undefined().optional() }) }),
+  const creative = z.object({ id: vendorIdSchema, account_id: vendorIdSchema, asset_feed_spec: z.undefined().optional(),
+    object_story_spec: creativeStory,
   }).safeParse(response.value);
-  if (!creative.success || creative.data.account_id !== input.accountId || creative.data.object_story_spec.link_data.link !== ad.destinationUrl) return failure({ code: "conflict", message: "Meta creative cannot verify the requested destination" });
+  if (!creative.success || creative.data.id !== ad.creativeId || creative.data.account_id !== input.accountId || creative.data.object_story_spec.link_data.link !== ad.destinationUrl)
+    return failure({ code: "conflict", message: "Meta creative cannot verify the requested destination" });
+  if (!matchesForm({ story: creative.data.object_story_spec, leadForm: input.plan.nativeLeadForm }))
+    return failure({ code: "conflict", message: "The creative does not use the reviewed lead form destination." });
   return { ok: true, value: undefined };
 }
 
@@ -267,11 +307,26 @@ async function readAds(required: Reconciliation & { failed?: CreationFailure }, 
     const id = references[stepKey(step)];
     const row = await readStep({ input, step, references }, optional);
     if (row.ok) hierarchy.push(row.value);
-    const paused = row.ok && await hasPoliticalLabel({ input, step, references }, optional);
+    const paused = row.ok && await creativeEvidence({ input, step, references }, optional);
     ads.push({ index, name: ad.name, ...(id && { id }),
       status: paused ? "paused" : adAbsence({ id, index, attempted, failedAd }) });
   }
   return { hierarchy, ads };
+}
+
+async function creativeEvidence(required: Parameters<typeof hasPoliticalLabel>[0], optional?: CallOptions): Promise<boolean> {
+  if (!await hasPoliticalLabel(required, optional)) return false;
+  const { input, step, references } = required;
+  if (!input.plan.nativeLeadForm) return true;
+  if ("creativeId" in step.ad) return (await verifyDestination({ input, ad: step.ad }, optional)).ok;
+  const id = references[stepKey({ kind: "creative", index: step.index })];
+  if (!id) return false;
+  const response = await graph({ input, method: "GET", path: id, parameters: { fields: "id,account_id,object_story_spec" } }, optional);
+  if (!response.ok) return false;
+  const row = z.object({ id: vendorIdSchema, account_id: vendorIdSchema, object_story_spec: creativeStory }).safeParse(response.value);
+  return row.success && row.data.id === id && row.data.account_id === input.accountId
+    && row.data.object_story_spec.link_data.link === step.ad.destinationUrl
+    && matchesForm({ story: row.data.object_story_spec, leadForm: input.plan.nativeLeadForm });
 }
 
 /** A political ad counts only when its creative reads back with the authorization label. */
@@ -346,15 +401,15 @@ function checkInput(required: { input: Pick<CampaignDeploymentRequired, "context
 function creationBody(required: { input: Checked; step: Step; references: References }): Record<string, unknown> {
   const { input, step, references } = required;
   if (step.kind === "campaign") return { name: input.plan.campaign.name, objective: input.plan.campaign.objective, special_ad_categories: input.plan.campaign.specialAdCategories, ...(input.plan.campaign.specialAdCategoryCountry && { special_ad_category_country: input.plan.campaign.specialAdCategoryCountry }), is_adset_budget_sharing_enabled: false, status: "PAUSED" };
-  if (step.kind === "creative" && "assetId" in step.ad) return creativeBody({ ad: step.ad, image: references[stepKey({ kind: "image", index: step.index })], name: input.plan.campaign.name, political: isPolitical(input.plan) });
+  if (step.kind === "creative" && "assetId" in step.ad) return creativeBody({ ad: step.ad, image: references[stepKey({ kind: "image", index: step.index })], name: input.plan.campaign.name, political: isPolitical(input.plan), leadForm: input.plan.nativeLeadForm });
   if (step.kind === "ad") return { name: step.ad.name, adset_id: references.adset,
     creative: { creative_id: "creativeId" in step.ad ? step.ad.creativeId : references[stepKey({ kind: "creative", index: step.index })] }, status: "PAUSED" };
   return adsetBody({ input, references });
 }
-function creativeBody(required: { ad: Extract<Ad, { assetId: unknown }>; image?: string; name: string; political: boolean }): Record<string, unknown> {
-  const { ad, image, name, political } = required;
+function creativeBody(required: { ad: Extract<Ad, { assetId: unknown }>; image?: string; name: string; political: boolean; leadForm: Checked["plan"]["nativeLeadForm"] }): Record<string, unknown> {
+  const { ad, image, name, political, leadForm } = required;
   return { name: name + " creative", ...(political && { authorization_category: "POLITICAL" }), object_story_spec: { page_id: ad.pageId, instagram_user_id: ad.instagramUserId,
-    link_data: { call_to_action: { type: ad.callToAction, value: { link: ad.link } }, image_hash: image, link: ad.link, message: ad.message, ...(ad.headline ? { name: ad.headline } : {}), ...(ad.description ? { description: ad.description } : {}) } } };
+    link_data: { call_to_action: { type: ad.callToAction, value: { link: ad.link, ...(leadForm && { lead_gen_form_id: leadForm.formId }) } }, image_hash: image, link: ad.link, message: ad.message, ...(ad.headline ? { name: ad.headline } : {}), ...(ad.description ? { description: ad.description } : {}) } } };
 }
 function adsetBody(required: { input: Checked; references: References }): Record<string, unknown> {
   const command = required.input.plan.adset;
@@ -363,8 +418,12 @@ function adsetBody(required: { input: Checked; references: References }): Record
   // Automatic audience expansion would turn the reviewed filters into suggestions.
   const fixedAudience = !command.targeting.zips || genders !== undefined || flexible_spec !== undefined;
   return { name: command.name, campaign_id: required.references.campaign, status: "PAUSED", bid_strategy: "LOWEST_COST_WITHOUT_CAP", billing_event: command.billingEvent, optimization_goal: command.optimizationGoal,
-    ...(command.promotedObject ? { promoted_object: command.promotedObject } : {}), ...budgetFields(command), start_time: new Date(command.schedule.start).toISOString(), end_time: new Date(command.schedule.end).toISOString(),
+    ...promotionFields({ plan: required.input.plan }), ...budgetFields(command), start_time: new Date(command.schedule.start).toISOString(), end_time: new Date(command.schedule.end).toISOString(),
     targeting: { geo_locations, age_min, age_max, ...filters, ...(excluded_custom_audiences ? { excluded_custom_audiences } : {}), ...(fixedAudience ? { targeting_automation: { advantage_audience: 0 } } : {}) } };
+}
+function promotionFields({ plan }: { plan: Checked["plan"] }) {
+  if (plan.nativeLeadForm) return { destination_type: "ON_AD", promoted_object: { page_id: plan.nativeLeadForm.pageId } };
+  return plan.adset.promotedObject ? { promoted_object: plan.adset.promotedObject } : {};
 }
 /** Redact thrown journal faults; an append failure always stops creation. O(1) I/O. */
 async function checkpoint(required: { input: Checked & Pick<CampaignDeploymentRequired, "checkpoint">; step: Step; phase: "dispatch" | "acknowledged"; references: References }): Promise<boolean> {

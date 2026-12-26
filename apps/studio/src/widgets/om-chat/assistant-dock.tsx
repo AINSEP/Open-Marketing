@@ -21,7 +21,7 @@ import { redactChatText } from '../../features/chat-run/index.js';
 import { translateAssistantLabel, useAssistantLabels } from './dock-chrome.hooks.js';
 import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { assistantTitleKey, dockStateDeps, dockStateHooks, dockStateOverrides } from './assistant-dock-state.hooks.js';
-import { DockHost, useDockHost } from './dock-host.hooks.js';
+import { DockHost, useDockHost, useDockHostProps } from './dock-host.hooks.js';
 import { DockHeaderActions } from './DockHeaderActions.js';
 import { DockArchiveSelected, DockDispositionHistory } from './DockDisposition.js';
 import { StudioMicButton } from './DockMicButton.js';
@@ -31,6 +31,7 @@ import { skillInstallConfirmationHost } from './dock-skills.hooks.js';
 import { useStudioRunContext } from './dock-reply.hooks.js';
 import { useDockTitle } from './dock-title.hooks.js';
 import { StudioChatContext, useStudioChatPane } from './dock-transcript.hooks.js';
+import { renderSaveReply } from './SaveReply.js';
 import { forkHandler } from './dock-fork.js';
 
 type PaneBinding = AssistantDockBinding['pane'];
@@ -75,9 +76,11 @@ export function StudioChatSurface({ props, chat }: NonNullable<ContextType<typeo
 function StudioPane(bound: KitChatPaneProps) {
   const chat = useDockHost();
   const { pane } = chat;
+  const { api, runtime } = useDockHostProps();
   const runContext = useStudioRunContext({ runContext: bound.runContext, replyLength: chat.reply.preferences.replyLength });
   return <ChatPane {...bound} {...pane} onForkFromMessage={chat.busy ? undefined : forkHandler(chat.binding)} conversationId={null} agentControl={undefined} transport={bound.transport} runContext={runContext}
     deliverTypedAnswer={undefined} deliverMidRunMessage={undefined} subscribeToSurfaces={undefined}
+    renderMessageActions={renderSaveReply({ api, runtime })}
     runtimeAccess={undefined} uploadAttachments={pane.uploadAttachments ? bound.uploadAttachments : undefined}
     redactUserText={redactChatText} useChatPaneHook={useStudioChatPane} agentHandle="chat" footer={<StudioStatus />} />;
 }
@@ -167,6 +170,7 @@ function StudioStatus() {
   const { watch, attachmentNotice, state, secureText, modeText, navigationText, statusNotice, runtime, chooseAnother } = useDockHost();
   const { recovery } = runtime;
   const blocked = !runtime.ready && !runtime.checking;
+  const setupStatus = (!runtime.scanNotice && modeText) || t('No AI connected.');
   return <>
     <div className="om-chat-status" role="status">
       {watch.status && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
@@ -176,7 +180,7 @@ function StudioStatus() {
       {recovery && <Toast className="om-chat-recovery" role="alert" tone="error" ttlMs={0} message={recovery.message}
         onDismiss={runtime.dismissRecovery} onAction={recovery.retry} actionLabel={t('Try again with another AI')} />}
       {state.secureNotice && <p role={state.secureRefused ? 'alert' : undefined} className={state.secureRefused ? 'om-chat-refusal' : undefined}>{secureText}</p>}
-      {blocked && <p className="om-chat-setup">{t('No AI connected.')} <button type="button" className="om-chat-setup-link" onClick={chooseAnother} data-agent-element="chat-choose-another-ai" data-agent-label={t('Set up AI')} data-agent-role="button">{t('Set up AI')}</button></p>}
+      {blocked && <p className="om-chat-setup"><span>{setupStatus}</span> <button type="button" className="om-chat-setup-link" onClick={chooseAnother} data-agent-element="chat-choose-another-ai" data-agent-label={t('Set up AI')} data-agent-role="button">{t('Set up AI')}</button></p>}
       {runtime.scanNotice && <p role="alert">{runtime.scanNotice}</p>}
       {modeText && !blocked && !runtime.checking && !runtime.scanNotice && <span>{modeText}</span>}{navigationText && <p>{navigationText}</p>}{statusNotice && <p className="om-chat-run-notice">{statusNotice}</p>}
     </div>

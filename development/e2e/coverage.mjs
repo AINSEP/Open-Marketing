@@ -52,6 +52,14 @@ const tabChecks = {
   models: ({ scope }) => exact({ scope, text: 'Runs through the server.' }).waitFor(),
   agentAddons: ({ scope }) => scope.getByRole('heading', { name: 'Installed add-ons', exact: true }).waitFor(),
   generations: ({ scope }) => exact({ scope, text: 'Your creative generation requests will appear here.' }).waitFor(),
+  savedText: ({ scope }) => exact({ scope, text: 'No saved text yet.' }).waitFor(),
+  resultsOverview: ({ scope }) => scope.getByRole('region', { name: 'Results overview', exact: true }).waitFor(),
+  inboxComments: ({ scope }) => scope.getByRole('button', { name: 'Check my comments', exact: true }).waitFor(),
+  inboxMessages: ({ scope }) => scope.getByRole('button', { name: 'Check my messages', exact: true }).waitFor(),
+  async privacy({ scope }) {
+    await scope.getByRole('button', { name: 'Request data erasure', exact: true }).waitFor();
+    await notEnabled({ target: scope.getByRole('button', { name: 'Check status', exact: true }), label: 'Erasure status without an ID' });
+  },
   media: ({ canvas }) => canvas.getByRole('button', { name: 'Upload media', exact: true }).waitFor(),
   trash: ({ canvas }) => canvas.locator('[data-agent-element="media-upload-submit"]').waitFor({ state: 'hidden' }),
   async tracking({ scope }) {
@@ -171,7 +179,9 @@ const plannedNote = async ({ scope }) => {
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 1, 'Planned page lost its layout sketch');
 };
 routeChecks['/vidcut'] = plannedNote;
-routeChecks['/inbox'] = plannedNote;
+routeChecks['/inbox'] = async ({ scope }) => {
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Inbox fell back to a planned sketch');
+};
 // Audience and Reports are open pages: their own list or empty state, never a planned sketch.
 routeChecks['/audience'] = async ({ scope }) => {
   await scope.getByRole('search').waitFor();

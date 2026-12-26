@@ -42,11 +42,12 @@ function memoryHarness(): Harness {
     return { pool, rows: () => [...rows], close() {} };
 }
 /** Real temporary SQLite exercises the same contract as the memory double. */
-function sqliteHarness(): Harness & { pool: ReturnType<typeof createSqlitePool> } {
+function sqliteHarness(): Harness & { pool: ReturnType<typeof createSqlitePool>; totalChanges(): number } {
     const database = new Database(':memory:');
     database.exec('CREATE TABLE items (value TEXT)');
     return {
         pool: createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) }),
+        totalChanges: () => Number(database.prepare('SELECT total_changes()').pluck().get()),
         rows: () => database.prepare('SELECT value FROM items ORDER BY rowid').all().map(row => (row as { value: string }).value),
         close: () => database.close(),
     };
@@ -166,6 +167,22 @@ describe('checked SQLite decoding', () => {
             await expect(pool.transaction({ work: ({ session }) => session.query({ text: 'SELECT $1 AS amount', values: [amount] }) })).rejects.toMatchObject({ code: 'transaction_failed', cause: { code: 'unsafe_integer' } });
         } finally { database.close(); }
     });
+});
+
+it('rejects script parameters before executing any statement and leaves the pool usable', async () => {
+    const fixture = sqliteHarness();
+    const text = "INSERT INTO items VALUES ('script')";
+    try {
+        await expect(withTransaction({ pool: fixture.pool, work: tx => tx.query({
+            text, script: true, values: ['unexpected'],
+        }) })).rejects.toMatchObject({ code: 'transaction_failed', cause: { code: 'invalid_parameter' } });
+        // Rolled-back inserts still count, so an empty table alone cannot prove early rejection.
+        expect(fixture.totalChanges()).toBe(0);
+        expect(fixture.rows()).toEqual([]);
+
+        await withTransaction({ pool: fixture.pool, work: tx => tx.query({ text, script: true }) });
+        expect(fixture.rows()).toEqual(['script']);
+    } finally { fixture.close(); }
 });
 
 describe('kernel ownership and cleanup', () => {

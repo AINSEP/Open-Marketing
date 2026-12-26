@@ -68,10 +68,12 @@ export function createStudioApp(required: StudioAppDependencies) {
       let addonRevision = 0;
       let connectorSignIn: string | undefined;
       let reconnectVersion = 0;
+      let quietReconnectVersion = 0;
       let signInRequired = false;
       const projections = createProjectionRevisions();
       const addonsChanged = () => { if (!mounted) return; source.sharedReads?.clear(); addonRevision++; paint(); };
-      const connection = createFrontendConnection({ timers: required.runtime.timers, changed({ reload, reconnected }) {
+      const connection = createFrontendConnection({ timers: required.runtime.timers,
+        quietReconnect() { quietReconnectVersion++; paint(); }, changed({ reload, reconnected }) {
         if (!mounted) return;
         if (reload) source.sharedReads?.clear();
         if (reload && reconnected) { reconnectVersion++; addonRevision++; }
@@ -136,7 +138,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
       function paint() {
         if (!language || !mounted) return;
-        const shell = signInRequired ? createElement(StudioSignInRecovery) : createElement(StudioI18n, { api, navigation, session, runtime, appearance, doc, watch, chatDisplay, words, ...language, online: connection.isOnline(), reconnectVersion, addonRevision, connectorSignIn,
+        const shell = signInRequired ? createElement(StudioSignInRecovery) : createElement(StudioI18n, { api, navigation, session, runtime, appearance, doc, watch, chatDisplay, words, ...language, online: connection.isOnline(), reconnectVersion, quietReconnectVersion, addonRevision, connectorSignIn,
           charts: required.charts ? { host: required.charts, revision: addonRevision } : undefined, calendar: required.calendar, scheduler: required.scheduler, office: required.office });
         const content = createElement(KitProvider, { overlayContainer: doc?.body,
           children: createElement(UiKitProvider, { kit: studioUiKit,

@@ -18,7 +18,7 @@ import type { AudienceFacts, SpecialCategory } from "./special-category.js";
 /** Canonical schema-validated v2 intent; plugins depend only on contracts. */
 export interface CampaignTranslationInput {
   campaign: NeutralCampaignLaunch;
-  target: Pick<NeutralCampaignLaunch["targets"][number], "connectionId" | "accountId" | "dailyBudget" | "lifetimeBudget" | "options">;
+  target: Pick<NeutralCampaignLaunch["targets"][number], "connectionId" | "accountId" | "dailyBudget" | "lifetimeBudget" | "nativeLeadForm" | "options">;
   resolved: unknown;
   context: CallContext;
   dependencies: PluginCapabilityDependencies;
@@ -28,7 +28,7 @@ export interface CampaignTranslationInput {
 export type MetaPausedPlan = z.infer<typeof campaignDeploymentPlanSchema>;
 type ReviewedPlan = Outcome<MetaPausedPlan> & { review?: {
   state: "paused"; dailyBudget?: CampaignTranslationInput["target"]["dailyBudget"]; lifetimeBudget?: CampaignTranslationInput["target"]["lifetimeBudget"];
-  window: MetaPausedPlan["adset"]["schedule"]; ages: { min: number; max: number }; gender?: "female" | "male"; interests?: string[]; specialCategory?: SpecialCategory; geography: string;
+  window: MetaPausedPlan["adset"]["schedule"]; ages: { min: number; max: number }; gender?: "female" | "male"; interests?: string[]; specialCategory?: SpecialCategory; geography: string; nativeLeadForm?: CampaignTranslationInput["target"]["nativeLeadForm"];
 } };
 const resolvedSchema = z.strictObject({
   accountId: vendorIdSchema, currency: z.literal("USD"), currencyExponent: z.literal(2), timezone: idSchema,
@@ -77,10 +77,10 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
     adset: { kind: "create-adset", name: `${campaign.name} [om:${adsetMarker}]`, campaignId: { from: "campaign" },
       targeting: { ...audience.value.targeting, ...reviewedAges({ campaign, resolved }), ...excluded },
       billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), ...(target.lifetimeBudget ? { lifetimeBudgetMinor: target.lifetimeBudget.minorUnits } : { dailyBudgetMinor: target.dailyBudget?.minorUnits }), schedule: requestedWindow },
-    ...(ads.length === 1 ? { ad: ads[0] } : { ads }),
+    ...(ads.length === 1 ? { ad: ads[0] } : { ads }), ...(target.nativeLeadForm && { nativeLeadForm: target.nativeLeadForm }),
   } });
   if (!plan.ok) return plan;
-  return { ...plan, review: pausedReview({ adset: plan.value.adset, currency: resolved.currency, campaign, audience: audience.value.review }) };
+  return { ...plan, review: pausedReview({ adset: plan.value.adset, currency: resolved.currency, campaign, audience: audience.value.review, nativeLeadForm: plan.value.nativeLeadForm }) };
 }
 
 /** Everything that can be refused from the intent alone, before any read. */
@@ -100,14 +100,14 @@ function checkIntent(required: CampaignTranslationInput): Outcome<{ options: z.i
 }
 
 /** What the approver sees: the money, dates and audience exactly as the plan will send them. */
-function pausedReview({ adset, currency, campaign, audience }: { adset: MetaPausedPlan["adset"]; currency: "USD";
-  campaign: CampaignTranslationInput["campaign"]; audience: { gender?: "female" | "male"; interests?: string[] } }): NonNullable<ReviewedPlan["review"]> {
+function pausedReview({ adset, currency, campaign, audience, nativeLeadForm }: { adset: MetaPausedPlan["adset"]; currency: "USD";
+  campaign: CampaignTranslationInput["campaign"]; audience: { gender?: "female" | "male"; interests?: string[] }; nativeLeadForm: MetaPausedPlan["nativeLeadForm"] }): NonNullable<ReviewedPlan["review"]> {
   const { dailyBudgetMinor, lifetimeBudgetMinor, schedule: window, targeting } = adset;
   const amount = lifetimeBudgetMinor === undefined ? { dailyBudget: { minorUnits: dailyBudgetMinor!, currency } }
     : { lifetimeBudget: { minorUnits: lifetimeBudgetMinor, currency } };
   const radius = targeting.custom_locations?.map(location => `${location.radius} km around ${location.latitude}, ${location.longitude}`).join(", ");
   const effectiveGeography = radius ?? targeting.countries?.join(", ") ?? `Postal keys ${targeting.zips!.map(zip => zip.key).join(", ")}`;
-  return { state: "paused", ...amount, window, ages: { min: targeting.age_min, max: targeting.age_max }, ...audience,
+  return { state: "paused", ...amount, window, ages: { min: targeting.age_min, max: targeting.age_max }, ...audience, ...(nativeLeadForm && { nativeLeadForm }),
     ...(campaign.specialCategory && { specialCategory: campaign.specialCategory }), geography: effectiveGeography + exclusionLabel({ audiences: targeting.excluded_custom_audiences }) };
 }
 
@@ -301,6 +301,7 @@ async function objectiveOptions(required: CampaignTranslationInput, optional?: C
   const neutral = required.campaign.ads.length === 1 ? required.campaign.ads[0].callToAction : undefined;
   const cta = ctaSchema.safeParse(neutral ? neutralCallToActions[neutral] : required.target.options?.callToAction ?? settings.callToAction);
   if (!cta.success) return failure({ code: "invalid_input", message: "Choose CTA " + metaCallToActions.join(", ") });
+  if (required.target.nativeLeadForm) return nativeObjective({ input: required, callToAction: cta.data });
   if (required.campaign.objective === "traffic") return { ok: true, value: { ...settings, callToAction: cta.data } };
   const pixel = vendorIdSchema.safeParse(required.target.options?.pixelId);
   if (!pixel.success) return failure({ code: "conflict", message: "Select options.pixelId for a pixel owned by this ad account" });
@@ -311,6 +312,15 @@ async function objectiveOptions(required: CampaignTranslationInput, optional?: C
   const pixels = pixelPageSchema.safeParse(response.value);
   if (!pixels.success) return failure({ code: "invalid_input", message: "Invalid Meta pixel list response" });
   return pixelOutcome({ pixels: pixels.data, pixelId: pixel.data, settings, cta: cta.data, objective: required.campaign.objective });
+}
+
+function nativeObjective({ input, callToAction }: { input: CampaignTranslationInput; callToAction: ObjectiveOptions["callToAction"] }): Outcome<ObjectiveOptions> {
+  const { nativeLeadForm, options } = input.target;
+  if (input.campaign.objective !== "leads" || options?.pixelId || (options?.pageId && options.pageId !== nativeLeadForm?.pageId))
+    return failure({ code: "invalid_input", message: "Select one lead form page and omit the website pixel for a native form." });
+  const checked = campaignDeploymentPlanSchema.shape.nativeLeadForm.safeParse(nativeLeadForm);
+  if (!checked.success) return failure({ code: "invalid_input", message: "Select a valid lead form and page." });
+  return { ok: true, value: { objective: "OUTCOME_LEADS", optimizationGoal: "LEAD_GENERATION", callToAction } };
 }
 
 function pixelOutcome(required: { pixels: z.infer<typeof pixelPageSchema>; pixelId: string; settings: ObjectiveSettings; cta: z.infer<typeof ctaSchema>; objective: CampaignTranslationInput["campaign"]["objective"] }): Outcome<ObjectiveOptions> {
@@ -336,7 +346,7 @@ async function campaignMetadata(required: CampaignTranslationInput, optional?: C
   if (payment.status !== "pass") return failure({ code: "conflict", message: payment.fix });
   const facts = parse({ schema: z.object({ account_id: vendorIdSchema, currency: z.literal("USD"), timezone_name: idSchema }), input: account.value });
   if (!facts.ok) return failure({ code: "invalid_input", message: "Meta account must provide a valid account ID, USD currency and timezone" });
-  const page = await livePage({ read: read.value, pageId: required.target.options?.pageId, instagramUserId: required.target.options?.instagramUserId });
+  const page = await livePage({ read: read.value, pageId: required.target.nativeLeadForm?.pageId ?? required.target.options?.pageId, instagramUserId: required.target.options?.instagramUserId });
   if (!page.ok) return page;
   const images = await reviewImages(required, optional);
   if (!images.ok) return images;

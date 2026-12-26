@@ -120,7 +120,7 @@ describe('OM site guide', () => {
             const result = value({ outcome: await f.call({ operation: 'overview' }) });
             expect(result).toMatchObject({ status: 'completed', output: { version: '1.0.0', operation: 'overview' } });
             const text = JSON.stringify(result);
-            expect(new Set(catalog.topics.map((topic: { id: string }) => topic.id)).size).toBe(30);
+            expect(new Set(catalog.topics.map((topic: { id: string }) => topic.id)).size).toBe(31);
             for (const topic of catalog.topics) { expect(text).toContain(topic.title); expect(text).not.toContain(topic.explanation); }
             expect(f.reads).toEqual([]);
             expect(value({ outcome: await f.services.confirmations.list({ context: owner, query: { limit: 100 } }) }).items).toEqual([]);
@@ -453,4 +453,14 @@ it('answers an unknown topic with the topics that exist', async () => {
     const result = await readSiteGuideReferences({ topic: 'nothing', read: async ({ path }) => { paths.push(path); return readFileSync(new URL('../../../' + path, import.meta.url), 'utf8'); } }) as { topics: { id: string }[] };
     expect(result.topics.map(topic => topic.id)).toContain('calendar');
     expect(paths[0]).toMatch(/\/index\.json$/);
+});
+
+it('explains the browser inbox and points to the privacy and results tools', () => {
+    expect(catalog.topics).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'inbox', explanation: expect.stringContaining('read-only request'),
+            tools: ['page.navigate', 'page.find_elements'] }),
+        expect.objectContaining({ id: 'settings', tools: expect.arrayContaining(['om_privacy_request_erasure', 'om_privacy_status']) }),
+        expect.objectContaining({ id: 'measurement', tools: expect.arrayContaining(['om_results_overview']) }),
+        expect.objectContaining({ id: 'creative', explanation: expect.stringContaining('Creative → Saved text') }),
+    ]));
 });

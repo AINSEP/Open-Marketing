@@ -13,6 +13,8 @@ import { NewGeneration } from "./NewGeneration.js";
 import { JobControls } from "./JobControls.js";
 import { MediaSharing } from "./MediaSharing.js";
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
+import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
+import { SavedText } from '../../../features/saved-text/index.js';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 import { CampaignDetail } from './CampaignDetail.js';
 import { campaignDates, campaignHref, campaignsHref, dailyAmount, objectives } from './CampaignDetail.rules.js';
@@ -90,12 +92,14 @@ function snapshotRowFields({ item }: { item: StudioRow }): FilterableItem {
 }
 function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
   const t = useT();
+  const tab = useHashSelection({ page: 'creative', key: 'tab' });
   return <PageTabs page="creative" tabs={[
     { id: 'brand-profile', label: t("Brand profile"), icon: <PageTabIcon path="M4 21V3h16v18 M8 7h8 M8 11h8 M8 15h4" />,
       content: <BrandProfile creative watch={props.watch} api={props.api} runtime={props.runtime} sample={props.snapshot.mode === 'sample'} onOpenChat={props.onOpenChat} /> },
     { id: 'generations', label: t("Generations"), icon: <PageTabIcon path="m12 3 2 7 7 2-7 2-2 7-2-7-7-2 7-2z" />,
       content: <><NewGeneration api={props.api} runtime={props.runtime} sample={props.snapshot.mode === 'sample'} />
         {canvas.emptyState ? <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} /> : <DomainCanvas model={canvas} target="creative" />}</> },
+    { id: 'saved-text', label: t('Saved text'), content: tab === 'saved-text' && <SavedText api={props.api} runtime={props.runtime} /> },
   ]} />;
 }
 function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly target: Exclude<NavigationTarget, "workspaces">; readonly action?: ReactNode; readonly paidAction?: ReactNode }): ReactElement {

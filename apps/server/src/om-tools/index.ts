@@ -95,7 +95,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...formDefinitions({ forms: services.forms }),
         ...formSettingsDefinitions(services),
         ...webEventDefinitions({ webEvents: services.webEvents }),
-        ...resultsDefinitions({ webEvents: services.webEvents, leads: services.leads, language: services.ownerLanguage }),
+        ...resultsDefinitions({ webEvents: services.webEvents, leads: services.leads, language: services.ownerLanguage, providers: services.resultsProviders }),
         ...trackingDefinitions({ tracking: services.tracking }),
         ...reportingDefinitions({ reporting: services.reporting }),
         ...savedReportDefinitions({ savedReports: services.savedReports }),

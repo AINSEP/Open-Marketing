@@ -92,7 +92,7 @@ it('shows precise budgets and flight estimates on their own destination across s
     view.rerender(createElement(ApprovalCard, { ...props, card: groupedCard({ card, usd, jpy }) }));
     const [west, east] = launch().getAllByRole('listitem').map(item => item.textContent);
     expect(west).toBe(`Google AdsAccount display-usWestPaused · non-servingDaily budget: $${(usd / 100).toFixed(2)} · Nominal flight estimate: $${(usd * 2 / 100).toFixed(2)}Ages 23–49Geography: US, excluding CANot checked by the ad platform`);
-    expect(east).toBe(`Linkedin AdsAccount display-jpEastPaused or draft · non-servingDaily budget: ¥${jpy} · Nominal flight estimate: ¥${(jpy * 2).toLocaleString('en-US')}Not checked by the ad platform`);
+    expect(east).toBe(`Linkedin AdsAccount display-jpEastPaused or draft · non-servingDaily budget: ¥${jpy} · Nominal flight estimate: ¥${(jpy * 2).toLocaleString('en-US')}Geography: US, JPNot checked by the ad platform`);
   }
 });
 
@@ -103,7 +103,9 @@ it('keeps targeting attached to its destination and exposes the complete frozen 
   const [west, east] = launch().getAllByRole('listitem').map(item => within(item));
   expect(west.getByText(/^Ages /).textContent).toBe('Ages 23–49');
   expect(west.getByText(/^Geography: /).textContent).toBe('Geography: US, excluding CA');
-  expect(east.queryByText(/^(Ages|Geography)/)).toBeNull();
+  // An unreviewed destination shows the requested countries, never another destination's targeting.
+  expect(east.queryByText(/^Ages /)).toBeNull();
+  expect(east.getByText(/^Geography: /).textContent).toBe('Geography: US, JP');
   expect(screen.getByLabelText('Exact arguments').textContent).toBe(JSON.stringify(grouped.arguments, null, 2));
 });
 
@@ -167,6 +169,8 @@ it('records exactly one Allow from repeated keyboard and pointer decisions', asy
   const f = controlledApproval();
   render(createElement(ApprovalCard, f.props));
   const user = userEvent.setup();
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByText('Technical details'));
   await user.tab();
   expect(document.activeElement).toBe(choice({ name: 'Allow' }));
   await user.keyboard('{Enter}');

@@ -1,12 +1,29 @@
 {
-  "name": "@open-marketing-plugin/amazon-ses", "version": "0.1.0", "private": true,
-  "type": "module", "sideEffects": false,
-  "exports": { ".": { "types": "./io.github.ainsep.openmarketing/src/index.ts", "import": "./io.github.ainsep.openmarketing/dist/index.mjs" } },
+  "name": "@open-marketing-plugin/amazon-ses",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./io.github.ainsep.openmarketing/src/index.ts",
+      "import": "./io.github.ainsep.openmarketing/dist/index.mjs"
+    }
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "esbuild io.github.ainsep.openmarketing/src/index.ts --bundle --platform=node --format=esm --outfile=io.github.ainsep.openmarketing/dist/index.mjs",
     "test": "vitest run io.github.ainsep.openmarketing/tests"
   },
-  "dependencies": { "@open-marketing/contracts": "workspace:*", "@jini-ai/platform": "0.7.53", "zod": "4.6.7" },
-  "devDependencies": { "@types/node": "24.10.1", "esbuild": "0.28.1", "typescript": "5.9.3", "vitest": "4.1.12" }
+  "dependencies": {
+    "@open-marketing/contracts": "workspace:*",
+    "@jini-ai/platform": "0.7.53",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
 }

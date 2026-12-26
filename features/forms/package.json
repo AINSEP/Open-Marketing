@@ -31,7 +31,7 @@
     "@jini-ai/db": "0.7.53",
     "@open-marketing/om-db": "workspace:*",
     "@types/better-sqlite3": "9.6.0",
-    "better-sqlite3": "13.0.3",
+    "better-sqlite3": "13.2.0",
     "vitest": "4.1.12"
   }
 }

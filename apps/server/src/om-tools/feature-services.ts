@@ -58,6 +58,7 @@ export interface OmFeatureServices {
     organicSchedules?: ReturnType<typeof bindOrganicSchedules>;
     postDrafts?: ReturnType<typeof bindPostDrafts>;
     webEvents?: WebEventService;
+    resultsProviders?: Parameters<typeof import('./results.js').resultsDefinitions>[0]['providers'];
     tracking?: ReturnType<typeof bindTracking>;
     privacy?: PrivacyService;
     textErasure?: Pick<TextErasure, 'progress'>;

@@ -16,7 +16,7 @@ type Caller = { callContext: CallContext; operationId: string; dispatched?: bool
 type Request = Parameters<OmTools['model']['call']>[0];
 export type SurfaceCommand = Parameters<CommandSurfaceHost<Caller>['dispatch']>[0]['command'];
 type Dependencies = Pick<OmTools, 'dispatch'> & {
-    catalog(required: { context: CallContext; signal?: AbortSignal }): Promise<Outcome<readonly OmToolDefinition[]>>;
+    catalog(required: { context: CallContext; name?: string; signal?: AbortSignal }): Promise<Outcome<readonly OmToolDefinition[]>>;
     pages?: ReturnType<typeof createResultPages>;
     unknownTool?: UnknownToolRecord;
     refusedTool?: RefusedToolRecord;
@@ -108,7 +108,7 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
     const empty = bind({ commands: [] });
     const catalogs = new Map([['[]', empty]]);
     return { tools: empty.tools, async call({ callContext, operationId, ...request }: Request) {
-        const found = await required.catalog({ context: callContext, signal: request.signal });
+        const found = await required.catalog({ context: callContext, name: catalogToolName({ request }), signal: request.signal });
         if (!found.ok) return catalogRefusal({ required, request, context: callContext, error: found.error, tools: empty.tools });
         const owner = pages.owner(callContext);
         const commands = [...found.value.map(toOmCommand), ...(pages.has({ owner }) ? [pages.command] : [])];
@@ -126,6 +126,17 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
         const projected = pages.project({ owner, name: request.name, reply: attributed });
         return withToolDisplayName({ request, definitions, reply: projected });
     } };
+}
+
+/** Exact commands use the named lookup. Search and unrecognized input shapes leave discovery to Jini. */
+function catalogToolName({ request }: { request: Omit<Request, 'callContext' | 'operationId'> }): string | undefined {
+    const { name, input } = request;
+    if (name === META_TOOLS.execute || name === META_TOOLS.executeReadonly) return requestedTool({ request });
+    if (name !== META_TOOLS.describe || !input || typeof input !== 'object') return;
+    // Select a catalog before the surface normalizes aliases. It still validates the original arguments.
+    const args = input as Record<string, unknown>;
+    const id = args.id ?? args.toolId ?? args.tool_id ?? args.name;
+    return typeof id === 'string' ? id : undefined;
 }
 
 /** The tool a request names. A gateway call names it in `toolId`. */

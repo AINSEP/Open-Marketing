@@ -39,6 +39,7 @@ import { bundledCalendar, bundledOffice, bundledScheduler, createNodeBootIo } fr
 import { runOmCli, type CliRuntime } from '../src/cli/index.js';
 import { createContactService, createMemoryContactRepo } from '@open-marketing/contacts';
 import type { AddonToolDependencies } from '../src/addon-tools.js';
+import { bundledFixtureAddons } from './addon-roster.js';
 import { removeStateRoot } from './state-root.js';
 import { createSqliteChatStore } from '@jini-ai/chat/store/sqlite';
 import { createDurableRunStore, createChatRunLedger } from '@jini-ai/chat/store/runtime';
@@ -944,6 +945,28 @@ it('advertises only meta tools and stages catalog signatures before the executio
         expect(JSON.parse(execute.content[0].text)).toMatchObject({ status: 'pending' });
         expect(f.effects).toEqual([]);
     } finally { await f.tools.dispose({}); }
+});
+
+it('limits named model requests to the named catalog path and keeps search on the full catalog', async () => {
+    const f = fixture({});
+    const definitions = vi.fn(async (_input: { name?: string }) => ({ ok: true as const, value: [f.definition] }));
+    const tools = createOmTools({ ...f, confirmations: f.services.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), definitions });
+    const context = { callContext: agent, operationId: f.call.operationId };
+    try {
+        expect(await tools.model.call({ ...context, name: META_TOOLS.search, input: { query: f.definition.name } }))
+            .toMatchObject({ content: [{ type: 'text', text: expect.stringContaining(f.definition.name) }] });
+        expect(definitions.mock.calls.map(([input]) => input.name)).toEqual([undefined]);
+        definitions.mockClear();
+        expect(await tools.model.call({ ...context, name: META_TOOLS.describe, input: { id: f.definition.name } }))
+            .toMatchObject({ content: [{ type: 'text', text: expect.stringContaining(f.definition.name) }] });
+        expect(definitions.mock.calls.map(([input]) => input.name)).toEqual([f.definition.name]);
+        definitions.mockClear();
+        expect(await tools.model.call({ ...context, name: META_TOOLS.execute, input: scriptedCall(f.call.name, { value: 7 }).input }))
+            .toMatchObject({ structuredContent: { status: 'pending', started: false } });
+        expect(definitions.mock.calls.map(([input]) => input.name)).toEqual([f.definition.name, f.definition.name]);
+        expect(f.effects).toEqual([]);
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
 it('uses Jini MCP search defaults, bounds and argument aliases', async () => {
@@ -1980,7 +2003,10 @@ it('authenticates the real frontend stream and carries its binding through a san
     const studioRoot = join(directory, 'studio'); const stateRoot = join(directory, 'state');
     await fs.mkdir(studioRoot); await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Frontend fixture</title>');
     const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
-    const args = { env: { OM_STATE_ROOT: stateRoot }, io: createNodeBootIo({ projectRoot, studioRoot, ready() {} }),
+    const nativeIo = createNodeBootIo({ projectRoot, studioRoot, ready() {} });
+    // The real stream and sandbox agent do not depend on installed provider packages.
+    const io = { ...nativeIo, addonEffects: bundledFixtureAddons({ io: nativeIo, pluginIds: [] }) };
+    const args = { env: { OM_STATE_ROOT: stateRoot }, io,
         clock: { now: () => Date.now() }, ids: { next: () => randomUUID() }, observer: { observe() {} } };
     let server: Awaited<ReturnType<typeof bootServer>> | undefined;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
@@ -2007,6 +2033,8 @@ it('authenticates the real frontend stream and carries its binding through a san
         const foreign = await fetch(origin + '/api/runs', { method: 'POST', headers,
             body: JSON.stringify({ ...body, frontendBindToken: 'stale-fixture-token' }) });
         expect(foreign.status).toBe(403);
+        const catalog = await fetch(origin + '/api/addons/v1/packages?kind=agent-plugin&limit=1', { headers });
+        expect(value({ result: await catalog.json() as Outcome<AddonList> }).items).toEqual([]);
     } finally {
         await reader?.cancel(); if (server?.ok) await server.value.stop({}); await removeStateRoot({ path: stateRoot }); await fs.rm(directory, { recursive: true, force: true });
     }
@@ -3022,4 +3050,17 @@ it('requires exact theme pack approval for removal only', async () => {
         expect(f.delivered).toContainEqual(expect.objectContaining({ context: agent, name, input }));
         expect(tool!.parse({ input: { action: 'remove', id: 'paper', json: '{}' } })).toMatchObject({ ok: false });
     } finally { await f.tools.dispose({}); }
+});
+
+it.each(['toolId', 'tool_id', 'name'])('uses named lookup for the describe alias %s', async key => {
+    const f = fixture({});
+    const definitions = vi.fn(async (_input: { name?: string }) => ({ ok: true as const, value: [f.definition] }));
+    const tools = createOmTools({ ...f, confirmations: f.services.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), definitions });
+    try {
+        const reply = await tools.model.call({ callContext: agent, operationId: f.call.operationId,
+            name: META_TOOLS.describe, input: { [key]: f.definition.name } });
+        expect(reply).toMatchObject({ content: [{ type: 'text', text: expect.stringContaining(f.definition.name) }] });
+        expect(definitions.mock.calls.map(([input]) => input.name)).toEqual([f.definition.name]);
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });

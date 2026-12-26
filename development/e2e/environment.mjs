@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
-import { openSync, closeSync } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink } from 'node:fs/promises';
+import { constants, openSync, closeSync } from 'node:fs';
+import { access, chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { assertWithinClocks } from './budget.mjs';
@@ -14,11 +14,22 @@ export const root = fileURLToPath(new URL('../../', import.meta.url));
 export const desktopPort = 43120;
 export const ownerSetupTimeoutMs = 90_000;
 
+/** Pass only a validated executable to the isolated browser environment. */
+async function chromiumPath({ host }) {
+  const override = host.OM_E2E_CHROMIUM ?? host.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  if (override === undefined) return undefined;
+  assert(isAbsolute(override) && (await stat(override)).isFile(), 'Chromium override must be an absolute executable path');
+  await access(override, constants.X_OK);
+  return override;
+}
+
 export async function scratch({ host = process.env } = {}) {
+  const chromium = await chromiumPath({ host });
   const base = await mkdtemp(join(await realpath(tmpdir()), 'om-e2e-'));
   try {
     const env = Object.fromEntries(['USER', 'LANG', 'LC_ALL', 'LC_CTYPE', 'DISPLAY', 'XAUTHORITY']
       .filter(key => host[key]).map(key => [key, host[key]]));
+    if (chromium !== undefined) env.OM_E2E_CHROMIUM = chromium;
     // System tools and this Node only, as on a fresh CI runner: the owner's own CLIs (claude, codex,
     // hermes...) are not discovered, so none of them bootstraps detached helpers into the scratch home.
     const bin = join(base, 'bin');
@@ -79,7 +90,7 @@ export function ownedChild({ executable, args, cwd, env, stdout = 'ignore', log 
 
 /** The last lines a child wrote to its scratch log, for failure messages. */
 export async function logTail({ path, lines = 12 }) {
-  const text = await readFile(path, 'utf8').catch(() => '');
+  const text = await readFile(path, 'utf8').catch(() => { /* The child can fail before opening its log. The caller still reports the failure. */ return ''; });
   return text.trim().split('\n').slice(-lines).join('\n');
 }
 

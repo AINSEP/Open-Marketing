@@ -62,7 +62,7 @@ const embedPolicy: EmbedPolicyPort = {
 type MediaPage = LazyExoticComponent<ComponentType<ModulePageProps<LazyTabView>>>;
 const library = media<MediaPage, LazyTabView>({ ui: { bindReact, useController: useMediaController }, overlays: { open: async () => null } });
 export const { Provider: MediaProvider } = library.react;
-export const MediaTab = library.react.pages.library.tabs.all;
+export const MediaTab: LazyTabView = library.react.pages.library.tabs.all;
 const read = 'media.read', edit = 'media.update', trash = 'media.trash';
 export const trashPermissions = [read, 'media.restore', 'media.delete.force'];
 export function mediaPermissions(required: { canTrash: boolean }): readonly string[] {

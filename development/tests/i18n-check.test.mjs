@@ -26,3 +26,11 @@ it('limits English-identical copy to reviewed locale and key pairs', () => {
   expect(problems({ words: { [key]: key } }, options)).toEqual([]);
   expect(problems({ words: { [key]: key }, locale: 'de' }, options)).toEqual(['de: identical to English without a reviewed exception ' + JSON.stringify(key)]);
 });
+
+it.each(['Results overview', 'Check my messages', 'Save reply', 'Request data erasure'])(
+  'requires a reviewed translation exception for %s',
+  label => {
+    const issues = wordProblems({ locale: 'es', words: { [label]: label }, sourceKeys: new Set([label]) });
+    expect(issues).toEqual(['es: identical to English without a reviewed exception ' + JSON.stringify(label)]);
+  },
+);

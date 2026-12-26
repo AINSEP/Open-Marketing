@@ -325,6 +325,15 @@ it('starts a rescan during a settings write and ignores its stale selection', as
   }
 });
 
+it('shows the reason sending is blocked when settings include an unavailable local runtime', async () => {
+  const detected = { ...codex, available: false, installed: undefined, authStatus: 'unknown' as const, models: [],
+    diagnostic: 'Local CLI discovery is unavailable. Rescan to check installation and sign-in.' };
+  const host = await fixture({ settings: sandbox, runtimes: [detected] });
+  render(createElement(OMChatPane, { ...host, sample: false, available: true, open: true, toggle() {} }));
+  expect(await screen.findByText('Could not check local AI tools. Rescan to try again.')).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Set up AI' })).toBeDefined();
+});
+
 it('shows the scan error in the chat dock and clears it after retrying in the picker', async () => {
   const host = await fixture({ settings: local });
   let fail = true;

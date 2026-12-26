@@ -96,12 +96,6 @@
     "key": "apps/studio/src/pages/addons/model/integrations.hooks.ts exhaustive-deps 2cb13a8b222f5896ff08e2c42e36879540b16777aae3f5dea7b3e32dc376a928"
   },
   {
-    "key": "apps/studio/src/pages/addons/model/integrations.hooks.ts exhaustive-deps 37271efd0524257e61b76cd02800812193874237a4d8a91b83d667af49c892d3"
-  },
-  {
-    "key": "apps/studio/src/pages/addons/model/integrations.hooks.ts exhaustive-deps b667065ca71b873af1d97b29dd12350925de8e93a73de88bcc13584b12530c8a"
-  },
-  {
     "key": "apps/studio/src/pages/addons/model/integrations.hooks.ts exhaustive-deps dd379f6797ae4191da3a882c796f427ab9aaa8cc0253c0f273a992b3d189f96a"
   },
   {
@@ -123,13 +117,7 @@
     "key": "apps/studio/src/pages/addons/model/integrations.hooks.ts exhaustive-effect-dependencies 18723818e45e43a58364d840a0c5c3a8dc5d71260cea8957d9743c71da7aa2f1"
   },
   {
-    "key": "apps/studio/src/pages/addons/model/integrations.hooks.ts exhaustive-effect-dependencies 1cd0deab3bfd2aa7b71caaf486f3da35fc5cccc3fa06fc5ce1fdc083675fc60e"
-  },
-  {
     "key": "apps/studio/src/pages/addons/model/integrations.hooks.ts exhaustive-effect-dependencies 2602b69d45b83fd687a16397c979477bdf82f5b7ec7ab9b0df26f9385649b7f3"
-  },
-  {
-    "key": "apps/studio/src/pages/addons/model/integrations.hooks.ts exhaustive-effect-dependencies 28c8c3fef2ecbdbc5c1412f9ef0efa47c2ca2c85d570235457d73a5bae94ecb1"
   },
   {
     "key": "apps/studio/src/pages/addons/model/integrations.hooks.ts exhaustive-effect-dependencies 8a2057d5d3870c486aa8cb8328bae725e1183085c1adef675992bf486dfdc6e8"
@@ -162,13 +150,7 @@
     "key": "apps/studio/src/pages/addons/model/packages.hooks.ts exhaustive-deps 3edd0cb2d8b8f2c00e2a3cb3e0199bce4165f8a1548f0a51c445bcb271474add"
   },
   {
-    "key": "apps/studio/src/pages/addons/model/packages.hooks.ts exhaustive-deps 5dc3b642331d968c2bbcb0790038fca38f54d5f6938c2e5c85251d74191e58d6"
-  },
-  {
     "key": "apps/studio/src/pages/addons/model/packages.hooks.ts exhaustive-deps b9be567eed6066e23713e7bd7215ad891d4c006c230ff097703695d6688c757c"
-  },
-  {
-    "key": "apps/studio/src/pages/addons/model/packages.hooks.ts exhaustive-effect-dependencies 7e11f9f44d4552b2c3a2e0a7a5c21399bf2b799e2b787289a8a0097f4f6a550b"
   },
   {
     "key": "apps/studio/src/pages/addons/model/packages.hooks.ts exhaustive-effect-dependencies 817d848f587d85ffba3c896401673c78617f94ec66e93950fe8182ffa754f097"
@@ -181,12 +163,6 @@
   },
   {
     "key": "apps/studio/src/pages/addons/model/packages.hooks.ts set-state-in-effect e034fdab04283cd25afadac86bf47d98dcd49fdbc696f99d777b6e0dc243d206"
-  },
-  {
-    "key": "apps/studio/src/pages/addons/model/plugin-skills.hooks.ts exhaustive-deps bdeee6718834bfde90cc233ac54b05d33f0702feedeebbfb48213a9fc7a3a693"
-  },
-  {
-    "key": "apps/studio/src/pages/addons/model/plugin-skills.hooks.ts exhaustive-effect-dependencies cd6470dcaff4420d1ebf8f2e68321bdcc54bfde575938a0fff161c2978cf13de"
   },
   {
     "key": "apps/studio/src/pages/addons/model/reviews.hooks.ts exhaustive-deps 556a85d68db9868110d914bc439f9fa588b8deb2b7756899d771f166568c3af6"
@@ -295,12 +271,6 @@
   },
   {
     "key": "apps/studio/src/shared/api/addon-operation.hooks.ts set-state-in-effect 41d7e546d42f950d1924e66fbbb1e645f05e8a7e613c7210db3867ad80748635"
-  },
-  {
-    "key": "apps/studio/src/shared/api/installed-addons.hooks.ts exhaustive-effect-dependencies 6f7fa6c62ed346ce46753e1c97a00fb63940f3ef840b9473b286c4ea3a2c802a"
-  },
-  {
-    "key": "apps/studio/src/shared/api/installed-addons.hooks.ts set-state-in-effect 593742c7db3dd608b35b3b34d5a44262bb5587ee12f198568eb3f2f2e7644b1f"
   },
   {
     "key": "apps/studio/src/shared/api/plugin-oauth.hooks.ts exhaustive-deps 2c2c387e81190c232b97a98ca55e8ba7925e2414e084b13d7bb247a606ad5ef6"

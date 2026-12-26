@@ -17,17 +17,20 @@ function activePanel({ name, content }: { name: string; content: string }) {
 }
 
 it('S1 moves by keyboard from tracking to its separate campaign panel and records the route', async () => {
-  window.history.replaceState(null, '', '#measure');
-  render(createElement(MeasureSections, { tracking: createElement("h2", null, "Install the tracking snippet"), results: createElement("h2", null, "Saved platform results") }));
+  window.history.replaceState(null, '', '#measure?tab=tracking-setup');
+  render(createElement(MeasureSections, { overview: createElement("h2", null, "Website results"), tracking: createElement("h2", null, "Install the tracking snippet"), results: createElement("h2", null, "Saved platform results") }));
   const tracking = activePanel({ name: 'Tracking setup', content: 'Install the tracking snippet' });
   expect(screen.queryByRole('tabpanel', { name: 'Campaign results' })).toBeNull();
   const user = userEvent.setup();
   tracking.focus();
-  await user.keyboard('{ArrowRight}');
+  await user.keyboard('{ArrowLeft}');
   const results = activePanel({ name: 'Campaign results', content: 'Saved platform results' });
   expect(document.activeElement).toBe(results);
   expect(currentRoute()).toBe('#measure?tab=campaign-results');
   await user.keyboard('{Home}');
+  activePanel({ name: 'Results', content: 'Website results' });
+  expect(currentRoute()).toBe('#measure?tab=results');
+  await user.keyboard('{End}');
   expect(activePanel({ name: 'Tracking setup', content: 'Install the tracking snippet' })).toBe(tracking);
   expect(currentRoute()).toBe('#measure?tab=tracking-setup');
 });

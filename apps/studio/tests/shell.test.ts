@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { URL as FileURL } from "node:url";
 import { afterEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
+import { createRoot } from "react-dom/client";
 import type { ReactNode } from "react";
 import { act, fireEvent, render as renderRoot, renderHook, screen, cleanup, waitFor, within } from "@testing-library/react";
 import { renderWithStudioUi as render } from './support/render.js';
@@ -185,6 +186,62 @@ it.each(['before', 'after'])('retries a failed add-on read that settles %s recon
     await waitFor(() => expect(screen.queryByText('Server response unavailable')).toBeNull());
     expect(screen.getByRole('listitem', { name: 'Sample key service' })).toBeDefined();
   } finally { host.dispose(); }
+});
+
+it('retries a failed add-on read after a quick reconnect without refreshing the workspace', async () => {
+  const { runtime } = testRuntime();
+  const sample = createSampleStudioApi({ runtime });
+  const addons = sample.addons!;
+  const snapshot = vi.fn(async () => {
+    const result = await sample.snapshot({});
+    if (!result.ok) throw new Error('Expected snapshot fixture');
+    return { ok: true as const, value: { ...result.value, mode: 'connected' as const } };
+  });
+  const delayed = Promise.withResolvers<Awaited<ReturnType<typeof addons.list>>>();
+  const list = vi.fn<typeof addons.list>(async () => ({ ok: true, value: { items: [
+    { id: 'fixture-plugin', kind: 'plugin', name: 'Fixture plugin', description: 'Fixture package', version: '1', revision: '1', enabled: true },
+  ], cursor: null } }));
+  const sources: EventTarget[] = [];
+  const container = document.createElement('div');
+  document.body.append(container);
+  const oldUrl = window.location.href;
+  const oldState = window.history.state;
+  window.history.replaceState(null, '', '#/addons/plugins');
+  const app = createStudioApp({ runtime, root: createRoot(container), api: { ...sample, snapshot, addons: { ...addons, list: input => input.query.kind === 'plugin' ? list(input) : addons.list(input) } },
+    browser: browserRoutes({ host: window }),
+    frontend: { root: container, reducedMotion: () => true, scroll() {}, transport: { baseUrl: '', openStream() {
+      const source = Object.assign(new EventTarget(), { close() {} });
+      sources.push(source);
+      return source as unknown as EventSource;
+    } } },
+  });
+  const attach = ({ sessionId }: { sessionId: string }) => sources.at(-1)!.dispatchEvent(new MessageEvent('message', {
+    data: JSON.stringify({ type: 'attached', sessionId, bindToken: 'fixture', changes: 'revision.0' }),
+  }));
+  try {
+    await act(async () => { app.start(); attach({ sessionId: 'initial' }); });
+    await screen.findByRole('listitem', { name: 'Fixture plugin' });
+    const snapshots = snapshot.mock.calls.length;
+    list.mockClear();
+    list.mockImplementationOnce(() => delayed.promise);
+    await act(async () => { sources[0].dispatchEvent(new Event('error')); });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(list).toHaveBeenCalledOnce();
+    await act(async () => { attach({ sessionId: 'recovered' }); });
+    expect(sources).toHaveLength(2);
+    expect(screen.queryByText('Reconnecting to server')).toBeNull();
+    await act(async () => {
+      delayed.resolve({ ok: false, error: { code: 'unavailable', message: 'Server response unavailable', retryable: true } });
+    });
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Server response unavailable')).toBeNull();
+    expect(screen.getByRole('listitem', { name: 'Fixture plugin' })).toBeDefined();
+    expect(snapshot).toHaveBeenCalledTimes(snapshots);
+  } finally {
+    await act(async () => { app.stop(); });
+    container.remove();
+    window.history.replaceState(oldState, '', oldUrl);
+  }
 });
 
 it("refreshes the open add-on view on reattachment and preserves the search and hydrated chat", async () => {
@@ -912,5 +969,30 @@ it('keeps process memory diagnostics out of the settings menu when sampling is u
     render(createElement(Shell, host.props));
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(within(screen.getByRole('menu')).queryByText('Memory use')).toBeNull();
+  } finally { host.dispose(); }
+});
+
+it('retries both failed sender reads once when messaging settings reconnect quietly', async () => {
+  const host = testStudio();
+  try {
+    const fixture = await host.props.api.snapshot({});
+    if (!fixture.ok) throw new Error('Expected snapshot fixture');
+    const failure = { ok: false as const, error: { code: 'unavailable' as const, message: 'Unavailable', retryable: true } };
+    const addons = host.props.api.addons!;
+    const mailProviderSettings = vi.fn(addons.mailProviderSettings).mockResolvedValueOnce(failure);
+    const senders = vi.fn(async () => ({ ok: true as const, value: { status: 'completed' as const, output: { items: [] } } }) as Awaited<ReturnType<NonNullable<typeof host.props.api.tool>>>).mockResolvedValueOnce(failure);
+    const api: typeof host.props.api = { ...host.props.api, addons: { ...addons, mailProviderSettings },
+      tool: input => input.call.name === 'om_message_connections' ? senders() : host.props.api.tool!(input),
+      snapshot: async () => ({ ok: true, value: { ...fixture.value, mode: 'connected' } }) };
+    const props = { ...host.props, api, online: true };
+    const view = render(createElement(Shell, { ...props, quietReconnectVersion: 0 }));
+    act(() => props.navigation.select({ target: '/settings/messaging' }));
+    await screen.findByText('Could not load the mail provider.');
+    await screen.findByText('Could not load SMS and WhatsApp senders.');
+    view.rerender(createElement(Shell, { ...props, quietReconnectVersion: 1 }));
+    await waitFor(() => expect(mailProviderSettings).toHaveBeenCalledTimes(2));
+    await screen.findByText('No SMS or WhatsApp senders are connected.');
+    expect(senders).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Could not load the mail provider.')).toBeNull();
   } finally { host.dispose(); }
 });

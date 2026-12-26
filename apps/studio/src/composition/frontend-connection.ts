@@ -7,7 +7,8 @@ const routineReconnectMs = 2000;
  * change shows nothing and reloads nothing, so an open document or calendar stays as it is.
  */
 export function createFrontendConnection(required: { timers: Pick<StudioRuntime['timers'], 'schedule' | 'cancel'>;
-  changed(input: { online: boolean; reload: boolean; reconnected: boolean }): void }) {
+  changed(input: { online: boolean; reload: boolean; reconnected: boolean }): void;
+  quietReconnect?(): void }) {
   let online: boolean | undefined;
   let offlineTimer: { handle: unknown } | undefined;
 
@@ -28,9 +29,14 @@ export function createFrontendConnection(required: { timers: Pick<StudioRuntime[
   function restored({ missed }: { missed: boolean }): void {
     const reconnected = online !== undefined;
     const unnoticed = online === true;
+    const wasWaiting = offlineTimer !== undefined;
     keepWaiting();
     online = true;
-    if (unnoticed && !missed) return;
+    if (unnoticed && !missed) {
+      // The banner never changed, but a read started before recovery can still fail.
+      if (wasWaiting) required.quietReconnect?.();
+      return;
+    }
     required.changed({ online, reload: missed, reconnected });
   }
   return {

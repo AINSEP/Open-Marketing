@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { addonListSchema, type AddonKind, type AddonList, type Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from './index.js';
 import { isSafeUiValue } from './validation.js';
@@ -30,29 +30,34 @@ async function readCatalog({ api, signal }: { api: StudioApiPort; signal: AbortS
   throw new Error('Add-ons could not be loaded.');
 }
 
+const emptyCatalog: AddonList['items'] = [];
+
 /** The page and composer consume one workspace snapshot, including pages beyond the first. */
 export function useInstalledAddons({ api, runtime, enabled, addonRevision }: {
   api: StudioApiPort; runtime: StudioRuntime; enabled: boolean; addonRevision?: number;
 }) {
-  const [items, setItems] = useState<AddonList['items']>([]);
   const [refresh, setRefresh] = useState(0);
-  // True from the first render, so nobody reads the still-empty list as "nothing installed".
-  const [loading, setLoading] = useState(enabled);
-  const [error, setError] = useState('');
+  const host = useMemo(() => ({ api, runtime }), [api, runtime]);
+  const request = useMemo(() => ({ host, enabled, addonRevision, refresh }), [host, enabled, addonRevision, refresh]);
+  const [snapshot, setSnapshot] = useState<{ request: typeof request; items: AddonList['items']; error: string }>();
   const reload = useCallback(() => setRefresh(version => version + 1), []);
   useEffect(() => {
-    if (!enabled) return;
-    const controller = runtime.abort();
-    setLoading(true); setError('');
-    void readCatalog({ api, signal: controller.signal }).then(addons => {
-      if (controller.signal.aborted) return;
-      setItems(addons); setLoading(false);
+    if (!request.enabled) return;
+    const controller = request.host.runtime.abort();
+    void readCatalog({ api: request.host.api, signal: controller.signal }).then(items => {
+      if (!controller.signal.aborted) setSnapshot({ request, items, error: '' });
     }, () => {
       if (controller.signal.aborted) return;
-      setError('Add-ons could not be loaded.'); setLoading(false);
+      setSnapshot(previous => ({ request, items: previous?.request.host === request.host ? previous.items : emptyCatalog,
+        error: 'Add-ons could not be loaded.' }));
     });
     return () => controller.abort();
-  }, [api, runtime, enabled, addonRevision, refresh]);
+  }, [request]);
+  // Keep usable entries during a same-host refresh, while the active request owns loading and errors.
+  const items = enabled && snapshot?.request.host === host ? snapshot.items : emptyCatalog;
+  // True from the first render, so nobody reads the still-empty list as "nothing installed".
+  const loading = enabled && snapshot?.request !== request;
+  const error = snapshot?.request === request ? snapshot.error : '';
   return { items, refresh: reload, loading, error };
 }
 
