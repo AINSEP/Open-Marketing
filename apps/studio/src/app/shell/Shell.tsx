@@ -1,3 +1,4 @@
+import { DiagnosticRetentionSettings } from './DiagnosticRetentionSettings.js';
 import { DatabaseBackupSettings } from './DatabaseBackupSettings.js';
 import { useStudioTooltips } from './Tooltips.hooks.js';
 import { agentHandle } from '@jini-ai/core/agent-handles';
@@ -122,10 +123,17 @@ function DedicatedSettings({ shell, host }: { shell: ReturnType<typeof useShell>
 
 function storageSettings({ host, connected, t }: { host: ShellProps; connected: boolean; t: ReturnType<typeof useT> }) {
   const { api, runtime } = host;
-  return connected && api.databaseBackup ? [{
+  if (!connected) return [];
+  const contributions = [];
+  if (api.databaseBackup) contributions.push({
     id: 'database-backup', label: t('Database backups'),
     content: <DatabaseBackupSettings api={api.databaseBackup} runtime={runtime} />,
-  }] : [];
+  });
+  if (api.diagnosticRetention) contributions.push({
+    id: 'diagnostic-retention', label: t('Local cleanup'),
+    content: <DiagnosticRetentionSettings api={api.diagnosticRetention} runtime={runtime} />,
+  });
+  return contributions;
 }
 
 function ShellSettings({ shell, host, chartPreference }: {

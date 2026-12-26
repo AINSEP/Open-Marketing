@@ -1,11 +1,12 @@
 import { useT } from '@jini-ai/ui';
-import { useDatabaseBackup, useBackupForm, type BackupApi } from './DatabaseBackupSettings.hooks.js';
+import { useLocalStorageSettings } from './local-storage-settings.hooks.js';
+import { useBackupForm, type BackupApi } from './DatabaseBackupSettings.hooks.js';
 import type { DatabaseBackupView } from '@open-marketing/contracts';
 import type { StudioRuntime } from '../../shared/api/index.js';
 
 export function DatabaseBackupSettings(props: { api: BackupApi; runtime: StudioRuntime }) {
   const t = useT();
-  const settings = useDatabaseBackup(props);
+  const settings = useLocalStorageSettings(props);
   const { view } = settings;
   return <section className="settings-card" aria-labelledby="database-backup-title">
     <h2 id="database-backup-title">{t('Database backups')}</h2>
@@ -18,7 +19,7 @@ export function DatabaseBackupSettings(props: { api: BackupApi; runtime: StudioR
   </section>;
 }
 
-function BackupForm({ view, busy, save }: { view: DatabaseBackupView; busy: boolean; save: ReturnType<typeof useDatabaseBackup>['save'] }) {
+function BackupForm({ view, busy, save }: { view: DatabaseBackupView; busy: boolean; save: (input: Parameters<BackupApi['write']>[0]) => Promise<void> }) {
   const t = useT();
   const form = useBackupForm({ view, save });
   return <form onSubmit={form.submit}>

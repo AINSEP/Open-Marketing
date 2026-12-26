@@ -36,7 +36,13 @@ const traceEnv = z.object({
 });
 
 // The always-on local log: names, timing, codes and masked error text, pruned by age and size.
-const metadataLimits = { capture: 'metadata', maxAgeMs: 60 * 24 * 60 * 60 * 1000, maxBytes: 250 * 1024 * 1024 } as const;
+const defaultMaxAgeMs = 60 * 24 * 60 * 60 * 1000;
+const traceSizeLimit = 250 * 1024 * 1024;
+
+export function traceRetentionLimits({ capture, traceMaxAgeMs }: { capture: 'metadata' | 'full'; traceMaxAgeMs?: number | null }) {
+    const maxAgeMs = traceMaxAgeMs === undefined && capture === 'metadata' ? defaultMaxAgeMs : traceMaxAgeMs;
+    return maxAgeMs == null ? {} : { maxAgeMs, maxBytes: traceSizeLimit };
+}
 
 /** This process's memory on a fixed beat, kept by the AI trace store beside its spans. */
 export const memorySampling = { role: 'daemon', activeIntervalMs: 30_000, idleIntervalMs: 30_000 } as const;
@@ -174,7 +180,7 @@ interface SqliteTrace {
 }
 
 type TraceBinding = {
-    config?: TraceInput; openSqlite: OpenSqlite; loadModule?: LoadModule; appDb: string; projectRoot: string; clock: ClockPort;
+    config?: TraceInput; traceMaxAgeMs?: number | null; openSqlite: OpenSqlite; loadModule?: LoadModule; appDb: string; projectRoot: string; clock: ClockPort;
     env: Readonly<Record<string, string | undefined>>; ownerToken: string; sessionTokens: readonly string[];
     /** Further sinks that receive the same spans as the local store. */
     fanOut?: readonly ObservabilityPort[];
@@ -241,7 +247,7 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
     const open = traceOpener(required);
     const { path, scenario, commit = gitCommit(required), capture } = required.config;
     // `maskedErrors` below has already masked the text, so the store is asked to keep it.
-    const input = { path, app: 'open-marketing', scenario, commit, errorText: 'redacted', ...(capture === 'metadata' ? metadataLimits : {}) };
+    const input = { path, app: 'open-marketing', scenario, commit, errorText: 'redacted', capture, ...traceRetentionLimits({ capture, traceMaxAgeMs: required.traceMaxAgeMs }) };
     const factoryOptions = { open, exactSecrets, onFailure };
     const overrides = createSpanOverrides({ now: () => required.clock.now({}) });
     let ai: PluginProviderLease | undefined;

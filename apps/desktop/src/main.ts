@@ -22,6 +22,7 @@ import { createDesktopUpdates } from "./updates.js";
 import { localPortCandidates, localPortFirst, localPortRangeLabel, pickLocalPort } from "./local-port.js";
 import { showBootFailure } from "./boot-failure.js";
 import { shellFailureCause } from "./failure-cause.js";
+import { browserPartition } from "./browser-host.js";
 import { createDesktopLog } from "./desktop-log.js";
 import { activateAction, quitsWhenLastWindowCloses } from "./lifecycle.js";
 import { markRun } from "./run-marker.js";
@@ -31,6 +32,7 @@ import { boundsKey, createBoundsStore, rememberWindowBounds, startupBounds } fro
 // Keep the origin stable: localStorage preferences are scoped to session AND origin.
 // 43120 first; if taken, the next free slot in the range (each slot is a stable origin).
 let localServerPort: number = localPortFirst;
+const studioPartition = "persist:om-desktop";
 
 let desktop: ReturnType<typeof createDesktopApp> | undefined;
 let quitting: Promise<void> | undefined;
@@ -200,6 +202,15 @@ function localTraceEnvironment() {
  return { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV: studioDevUrl ? 'development' : NODE_ENV };
 }
 
+function diagnosticStorageEnvironment() {
+ return {
+  OM_DESKTOP_LOGS: app.getPath("logs"),
+  OM_DESKTOP_CRASH_DUMPS: app.getPath("crashDumps"),
+  OM_DESKTOP_SESSION_DATA: app.getPath("sessionData"),
+  OM_DESKTOP_CACHE_PARTITIONS: [studioPartition, browserPartition].map(name => name.slice("persist:".length)).join(","),
+ };
+}
+
 /** Packaged apps take the bundle icon; a source run would otherwise show Electron's default in the Dock. */
 function showSourceRunDockIcon(): void {
  if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(fileURLToPath(new URL("../build/icon.png", import.meta.url)));
@@ -286,13 +297,13 @@ async function start(): Promise<void> {
  const env = app.isPackaged ? { ...process.env, ...packagedEnv({ resourcesPath: process.resourcesPath, home: app.getPath("home") }, { platform: process.platform }) } : process.env;
  const composed = composeDesktop({
   env,
-  partition: "persist:om-desktop",
+  partition: studioPartition,
   showError,
   onStartupCleanupFailure: error => log.error({ message: `startup cleanup failed [${error.code}]: ${error.message}` }),
   server: {
    platform: process.platform,
    spawn: required => spawn(required.nodeExecutable, serverDevLoader ? ["--import", serverDevLoader, required.serverEntry] : [required.serverEntry],
-    { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), OM_APP_VERSION: app.getVersion(), ...studioDevServer(), ...localTraceEnvironment() }, shell: false, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
+    { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), OM_APP_VERSION: app.getVersion(), ...studioDevServer(), ...localTraceEnvironment(), ...diagnosticStorageEnvironment() }, shell: false, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
    signalGroup: createSignalGroup({
     platform: process.platform,
     kill: required => { process.kill(required.pid, required.signal); },

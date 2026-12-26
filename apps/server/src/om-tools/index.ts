@@ -1,3 +1,4 @@
+import { diagnosticRetentionDefinitions } from './diagnostic-retention.js';
 import { databaseBackupDefinitions } from './database-backup.js';
 import { swipeLibraryDefinitions } from './swipe-library.js';
 import { workspaceMemoryDefinitions } from './workspace-memory.js';
@@ -73,6 +74,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...assistantDefinitions(required),
         ...workspaceSettingsDefinitions(required),
         ...databaseBackupDefinitions({ backup: required.services.databaseBackup }),
+        ...diagnosticRetentionDefinitions({ retention: required.services.diagnosticRetention }),
         ...localAccessDefinitions({ settings: services.localAccess }),
         ...runDefinitions(required),
         ...attachments,
