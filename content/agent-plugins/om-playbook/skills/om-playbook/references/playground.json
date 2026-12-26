@@ -2,11 +2,12 @@
   "id": "playground",
   "title": "Playground",
   "summary": "A canvas where the assistant renders tables and charts from real rows.",
-  "explanation": "Render evidence-backed tables and charts in the Playground canvas. Load the playbook’s Chart historical marketing results workflow and get the real rows first. Read the render receipt before reporting success. When showing counts by source, such as leads by campaign and unattributed, render a bar chart of those counts. A table can go with the chart but does not replace it.",
+  "explanation": "Render evidence-backed tables and charts in the Playground canvas. Load the playbook’s Chart historical marketing results workflow and get the real rows first. Read the render receipt before reporting success. When showing counts by source, such as leads by campaign and unattributed, render a bar chart of those counts. A table can go with the chart but does not replace it. Use the chart surface to inspect or edit a chart already rendered in this conversation.",
   "tools": [
     "assistant_render_ui",
     "search_components",
-    "describe_component"
+    "describe_component",
+    "assistant_chart_surface"
   ],
   "approval": "Rendering cited, retrieved rows does not authorize business writes."
 }

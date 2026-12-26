@@ -1094,7 +1094,7 @@ it('saved results Load completes while external discovery is stalled', async () 
     }
 }, 45000);
 
-it('checks every Playbook tool reference against the composed catalog', async () => {
+it('checks guide references and composed catalog coverage in both directions', async () => {
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-playbook-'));
     const studioRoot = join(directory, 'studio');
     let server: BootedServer | undefined;
@@ -1102,8 +1102,9 @@ it('checks every Playbook tool reference against the composed catalog', async ()
         await fs.mkdir(studioRoot);
         await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Playbook fixture</title>');
         const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
+        const catalog: { name: string; packageId?: string }[] = [];
         const io = { ...createNodeBootIo({ projectRoot, studioRoot, ready() {} }), calendar: await bundledCalendar({ projectRoot }), office: await bundledOffice({ projectRoot }),
-            routines: await bundledScheduler({ projectRoot }) };
+            routines: await bundledScheduler({ projectRoot }), async catalogEvidence({ rows }) { catalog.push(...rows); } } satisfies Parameters<typeof bootServer>[0]['io'];
         server = value({ result: await bootServer({ env: { OM_STATE_ROOT: join(directory, 'state') }, io,
             clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} } }) });
         const bootstrap = await fetch(server.studioUrl, { redirect: 'manual' });
@@ -1120,15 +1121,23 @@ it('checks every Playbook tool reference against the composed catalog', async ()
         }
         const references = join(projectRoot, 'content/agent-plugins/om-playbook/skills/om-playbook/references');
         const discrepancies: string[] = [];
+        const covered = new Set<string>();
         const files = readdirSync(references, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.json'));
         for (const file of files) {
             const raw = readFileSync(join(references, file), 'utf8');
             const { tools = [] } = JSON.parse(raw) as { tools?: string[] };
+            tools.forEach(name => covered.add(name));
             const mentioned = raw.match(/\b(?:om_|addons_|integrations_|media_|page\.|navigation\.)[a-z0-9_.]+\b/g) ?? [];
             const unknown = [...new Set([...tools, ...mentioned])].filter(name => !names.has(name));
             discrepancies.push(...unknown.map(name => file + ': unknown tool ' + name));
         }
         expect(discrepancies).toEqual([]);
+        expect(catalog.some(({ packageId }) => packageId)).toBe(true);
+        const addonWorkflow = JSON.parse(readFileSync(join(references, 'addons/agent-plugins.json'), 'utf8')) as { tools: string[] };
+        expect(addonWorkflow.tools).toEqual(expect.arrayContaining([META_TOOLS.search, META_TOOLS.describe]));
+        // Installed packages and connections use the discovery workflow because their commands are generated per workspace.
+        const builtIn = catalog.filter(({ name, packageId }) => !packageId && !/^mcp_[a-f0-9]{16}_/.test(name));
+        expect(builtIn.filter(({ name }) => !covered.has(name)).map(({ name }) => name)).toEqual([]);
     } finally {
         await server?.stop({});
         await removeStateRoot({ path: directory });

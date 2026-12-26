@@ -3,14 +3,16 @@
   "title": "Reports",
   "summary": "Charts pinned from chat, saved, refreshed and exported as CSV.",
   "status": "available",
-  "explanation": "For first-party website visitors by channel and new leads over the same dates, use om_results_overview. Reports holds charts pinned from chat. After drawing a chart, call om_reports_save with a name and the same spec (kind, data, categoryKey, series). To keep it refreshing from ad data, add source { kind: \"campaign_results\", pluginId, connectionId, accountId, lastDays } and chart categoryKey \"campaign\" with series from spend, impressions, clicks, conversions and leads. Use om_reports_list to find saved reports, om_reports_get with refresh true to reload rows from saved campaign results, and om_reports_export_csv for a CSV. Refresh reads results already saved by Measure; run om_measure_refresh first when the owner wants newer platform numbers.",
+  "explanation": "For first-party website visitors by channel and new leads over the same dates, use om_results_overview. Reports holds charts pinned from chat. After drawing a chart, call om_reports_save with a name and the same spec (kind, data, categoryKey, series). To keep it refreshing from ad data, add source { kind: \"campaign_results\", pluginId, connectionId, accountId, lastDays } and chart categoryKey \"campaign\" with series from spend, impressions, clicks, conversions and leads. Use om_reports_list to find saved reports, om_reports_get with refresh true to reload rows from saved campaign results, and om_reports_export_csv for a CSV. Refresh reads results already saved by Measure; run om_measure_refresh first when the owner wants newer platform numbers. Resolve the reporting account and read saved results with their coverage before exporting or saving a report.",
   "tools": [
     "om_results_overview",
     "om_reports_save",
     "om_reports_list",
     "om_reports_get",
     "om_reports_export_csv",
-    "om_reports_delete"
+    "om_reports_delete",
+    "om_measure_account_default",
+    "om_measure_results"
   ],
   "approval": "Saving, refreshing and exporting are local. Deleting a saved report opens an exact owner approval card each time."
 }
