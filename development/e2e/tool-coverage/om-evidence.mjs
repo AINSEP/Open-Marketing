@@ -14,7 +14,6 @@ const refusedInputs = [
     input: { ...unlinked, arguments: {} } },
   { names: /^vendor_(?:meta_ads_setup_check_v1|linkedin_ads_lead_forms-list_v1)$/,
     input: { ...unlinked, arguments: { unexpected: true } } },
-  { names: /^mcp_[a-f0-9]{16}_calendar_\w*remote_/, input: { arguments: { unexpected: true } } },
 ];
 
 export async function copyToolCatalog({ ctx }) {
@@ -48,21 +47,14 @@ async function checkRefusedInput({ ctx, name, input }) {
   ctx.coveredTools.push(name);
 }
 
-/** No account is linked: there are no setup targets, and the bundled calendar server asks for sign-in. */
+/** No account is linked: there are no setup targets, and no online calendar tool is offered. */
 async function exerciseAccountFreeReads({ ctx, catalog }) {
-  const call = ({ name, operationId = randomUUID(), input }) =>
-    ctx.api({ path: '/api/tools/call', body: { name, operationId, input } });
-  const targets = await call({ name: 'om_campaign_setup_check', input: {} });
+  const targets = await ctx.api({ path: '/api/tools/call', body: { name: 'om_campaign_setup_check', operationId: randomUUID(), input: {} } });
   assert.equal(targets.status, 'completed');
   assert.deepEqual(targets.output, { items: [], hasMore: false });
-  const events = catalog.find(({ name }) => name.endsWith('_calendar_list_remote_events'));
-  assert(events?.available, 'The bundled calendar server must offer its commands');
-  const operationId = randomUUID();
-  const listed = await call({ name: events.name, operationId,
-    input: { operationId, arguments: { timeMin: '2030-01-01T00:00:00Z', timeMax: '2030-01-02T00:00:00Z' } } });
-  assert.equal(listed.status, 'completed');
-  assert(JSON.stringify(listed.output).includes('signInRequired'), 'A calendar read without a credential must ask for sign-in');
-  ctx.coveredTools.push('om_campaign_setup_check', events.name);
+  assert.deepEqual(catalog.filter(({ name }) => /^mcp_[a-f0-9]{16}_calendar_/.test(name)), [],
+    'Online calendar tools must stay hidden until a calendar account can be connected');
+  ctx.coveredTools.push('om_campaign_setup_check');
 }
 
 async function qualifyManualLead({ ctx }) {
