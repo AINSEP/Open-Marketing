@@ -54,7 +54,7 @@ export function useApprovalCard(required: ApprovalCardProps) {
     const deadline = Promise.withResolvers<"timeout">();
     const handle = required.runtime.timers.schedule({ delayMs: 15000, callback: () => { controller.abort("timeout"); deadline.resolve("timeout"); } });
     submission.current = { controller, handle };
-    const request = required.api.approve({ response: response.value, signal: controller.signal }).catch(() => undefined);
+    const request = required.api.approve({ response: response.value, signal: controller.signal }).catch(() => { /* An interrupted submission is reconciled through the operation receipt. */ return undefined; });
     const result = await Promise.race([request, deadline.promise]);
     required.runtime.timers.cancel({ handle });
     if (result === "timeout") {

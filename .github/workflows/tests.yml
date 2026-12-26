@@ -62,7 +62,7 @@ jobs:
       - name: Source integrity and complexity
         if: ${{ !cancelled() && env.FULL != 'true' && env.SOURCE_CHECKS == 'true' }}
         # Reports peak memory ("Maximum resident set size") so the allocation can be lowered from evidence.
-        run: /usr/bin/time -v node --max-old-space-size=8192 development/scripts/lint.mjs 2>&1 | tee integrity.log
+        run: /usr/bin/time -v node --max-old-space-size=6144 development/scripts/lint.mjs 2>&1 | tee integrity.log
       - name: Boundaries
         if: ${{ !cancelled() && (env.FULL == 'true' || env.SOURCE_CHECKS == 'true') }}
         env:

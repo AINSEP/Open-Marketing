@@ -25,7 +25,7 @@ export async function postWithFrontendRecovery(required: {
   if (!stale(first) || !required.attachment.sessionId || required.signal.aborted)
     return { attachment: required.attachment, result: first };
   required.log({ outcome: 'reattaching' });
-  const reconnected = required.reattach?.({ signal: required.signal }).catch(() => undefined);
+  const reconnected = required.reattach?.({ signal: required.signal }).catch(() => { /* The reconnect_failed branch reports this outcome and stops the resend. */ return undefined; });
   const next = reconnected && await Promise.race([required.interrupted, reconnected]);
   if (!next || next.sessionId === required.attachment.sessionId || required.signal.aborted) return reconnectFailed(required);
   required.log({ outcome: 'resending' });

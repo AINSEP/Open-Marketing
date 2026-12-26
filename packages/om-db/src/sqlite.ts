@@ -18,6 +18,9 @@ export interface SqlitePool extends PgPool, UnitOfWork {
  */
 function bindings(required: { values: unknown[] }): Record<string, string | number | bigint | Uint8Array | null> {
     return Object.fromEntries(required.values.map((value, index) => {
+        if (typeof value === 'number' && Number.isNaN(value)) {
+            throw new PgFoundationError({ code: 'invalid_parameter', message: 'SQLite cannot bind NaN without converting it to NULL' });
+        }
         if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint' || value instanceof Uint8Array) return [String(index + 1), value];
         throw new PgFoundationError({ code: 'invalid_parameter', message: 'SQL parameters must be portable scalar values' });
     }));

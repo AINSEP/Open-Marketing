@@ -18,7 +18,7 @@ async function readBody(required: { incoming: IncomingMessage; maxBytes: number 
     const chunks: Buffer[] = [];
     let bytes = 0;
     try {
-        for await (const chunk of required.incoming) {
+        for await (const chunk of required.incoming.iterator({ destroyOnReturn: false })) {
             const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
             bytes += buffer.byteLength;
             if (bytes > required.maxBytes) return failure({ message: 'Agent request is too large' });

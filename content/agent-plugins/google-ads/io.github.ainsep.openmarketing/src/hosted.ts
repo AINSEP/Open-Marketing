@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { callContextSchema, campaignDeploymentReceiptSchema, campaignValidateInputSchema, definePluginTools, idSchema, parseBoundary } from "@open-marketing/contracts";
-import type { AccountDiscoveryInput, CallContext, CallOptions, CampaignDeploymentReceipt, CampaignDeploymentRequired, CampaignValidateOutput, EffectCategory, Outcome, PluginCapability, PluginCapabilityDependencies, PluginConfiguration, PluginTool, PluginToolInvocation, PluginToolsFactory } from "@open-marketing/contracts";
+import type { AccountDiscoveryInput, CallContext, CallOptions, CampaignDeploymentReceipt, CampaignDeploymentRequired, CampaignValidateOutput, EffectCategory, Outcome, PluginCapability, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginTool, PluginToolInvocation, PluginToolsFactory } from "@open-marketing/contracts";
 import { accountsDiscoverTool, discoverAccounts } from "./account-discovery.ts";
 import { createGooglePlugin, prepareCreation } from "./plugin.ts";
 import { addNegativeKeyword, negativeKeywordInputSchema } from "./negative-keywords.ts";
@@ -11,6 +11,8 @@ import { campaignDeploymentPlanSchema, planSchema, toolInputSchemas } from "./sc
 import { mutateBatch, createCallTransport, readAccount, readContext } from "./transport.ts";
 import { searchTermsInputSchema, searchTermsReport } from "./search-terms.ts";
 import type { AccountBinding, GoogleTransportPort, OperationJournalPort, OperationRecord, Receipt, SearchPlan, ToolName } from "./types.ts";
+
+type HostedToolDependencies = PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>;
 
 export const descriptions: Record<ToolName, string> = {
   list_accounts: `Read the one Google Ads account scoped to this connection.
@@ -117,20 +119,20 @@ const extraTools: Record<string, (required: Parameters<typeof searchTermsReport>
  * @example createTools({ configuration, credentials, fetch, clock, observer, wait }).invoke(call)
  * @complexity One metadata search plus the selected handler's bounded reads; no retries.
  */
-export function createTools(required: PluginCapabilityDependencies): ReturnType<PluginToolsFactory> {
+export function createTools(required: HostedToolDependencies): ReturnType<PluginToolsFactory> {
   return { invoke: (call, optional) => protect({ work: () => call.name === accountsDiscoverTool.name
     ? discover({ dependencies: required, call }, optional) : invokeTool({ dependencies: required, call }, optional) }) };
 }
 
 /** Listing accounts needs no linked account, so it runs before the account-scoped transport is built. */
-async function discover({ dependencies, call }: { dependencies: PluginCapabilityDependencies; call: PluginToolInvocation }, optional?: CallOptions): Promise<Outcome<unknown>> {
+async function discover({ dependencies, call }: { dependencies: HostedToolDependencies; call: PluginToolInvocation }, optional?: CallOptions): Promise<Outcome<unknown>> {
   const parsed = parseTool({ name: call.name, input: call.input });
   if (!parsed.ok) return parsed;
   return discoverAccounts({ dependencies, call, input: parsed.value as AccountDiscoveryInput }, optional);
 }
 
 /** Validate the fixed ABI before per-call account lookup; operationId is host-owned. */
-async function invokeTool({ dependencies, call }: { dependencies: PluginCapabilityDependencies; call: PluginToolInvocation }, optional?: CallOptions): Promise<Outcome<unknown>> {
+async function invokeTool({ dependencies, call }: { dependencies: HostedToolDependencies; call: PluginToolInvocation }, optional?: CallOptions): Promise<Outcome<unknown>> {
   const parsed = parseTool({ name: call.name, input: call.input });
   if (!parsed.ok) return parsed;
   const operationId = parseBoundary({ schema: idSchema, input: call.operationId });

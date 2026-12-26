@@ -90,8 +90,8 @@ async function overview({ webEvents, leads, language, context, window, signal }:
 }) {
     const [visits, newLeads, locale] = await Promise.all([
         webEvents.visitSummary({ context, window }, { signal }),
-        readLeadCount({ leads, context, window, signal }).catch(() => null),
-        language?.read({ scope: context.scope }).catch(() => undefined),
+        readLeadCount({ leads, context, window, signal }).catch(() => { /* The response marks the count unavailable and still returns visitor evidence. */ return null; }),
+        language?.read({ scope: context.scope }).catch(() => { /* Use the default language when the optional preference cannot be read. */ return undefined; }),
     ]);
     if (!visits.ok) return visits;
     const selected = locale?.ok ? locale.value : 'en';

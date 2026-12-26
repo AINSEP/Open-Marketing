@@ -1,4 +1,4 @@
-import { conversationMoveSchema } from '@open-marketing/contracts';
+import { chatDocumentMaxBytes, conversationMoveSchema } from '@open-marketing/contracts';
 import { observabilitySummaryPath, observabilitySummarySchema, observabilityTracesPath, observabilityWindowSchema, traceDetailSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccessStatusSchema, memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
@@ -62,6 +62,12 @@ function baseOrigin(required: { baseUrl: string }): Outcome<string> {
 /** `unansweredExpires` marks a read that got no answer as `expired`, apart from the server's `unavailable` refusal. */
 interface RequestLimits { readonly timeoutMs: number; readonly maxBytes: number; readonly unansweredExpires?: boolean }
 const defaultLimits: RequestLimits = { timeoutMs: 15000, maxBytes: 262144 };
+// A full card can be 32 KiB. Seven fit in a 256 KiB owner response with the page envelope.
+const approvalQueuePageSize = 7;
+const approvalQueueSchema = z.object({ cursor: idSchema.nullable(), items: z.array(
+    z.object(confirmationCardSchema.pick({ cardId: true, reviewTitle: true, expiresAt: true, decision: true }).shape),
+).max(approvalQueuePageSize) });
+
 /** A call that sends a file gets a minute plus the time its bytes need on a 1 Mbit/s uplink. */
 function uploadLimits({ bytes }: { bytes: number }): RequestLimits {
     return { timeoutMs: Math.min(uploadRequestMaxMs, 60_000 + Math.ceil(bytes / (128 * 1024) * 1000)), maxBytes: defaultLimits.maxBytes };
@@ -76,9 +82,35 @@ async function readJson(required: { response: Response; maxBytes: number }): Pro
         const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: required.maxBytes, strictUtf8: true, result: 'details' });
         return { ok: true, value: JSON.parse(text) as unknown };
     } catch (error) {
-        if (error instanceof ResponseLimitExceededError) return failure({ code: 'limit_exceeded', message: 'Server response exceeds ' + String(required.maxBytes / 1024) + ' KiB' });
+        if (error instanceof ResponseLimitExceededError) return responseLimit(required);
         return unreadable({ detail: 'Malformed or interrupted server response' });
     }
+}
+
+/** A restored attachment needs its original bytes, including invalid UTF-8 or a BOM.
+ * Jini's capped fetch reader returns decoded text. Keep the server's document limit here until
+ * Jini exports a browser-compatible capped byte reader.
+ */
+async function readMediaContent({ response }: { response: Response }): Promise<Outcome<ArrayBuffer>> {
+    if (!response.body) return { ok: true, value: new ArrayBuffer(0) };
+    let bytes = 0;
+    const bounded = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+            bytes += chunk.byteLength;
+            if (bytes > chatDocumentMaxBytes) throw new ResponseLimitExceededError({ limitBytes: chatDocumentMaxBytes });
+            controller.enqueue(chunk);
+        },
+    }));
+    try {
+        return { ok: true, value: await new Response(bounded).arrayBuffer() };
+    } catch (error) {
+        if (error instanceof ResponseLimitExceededError) return responseLimit({ maxBytes: chatDocumentMaxBytes });
+        throw error;
+    }
+}
+
+function responseLimit({ maxBytes }: { maxBytes: number }): Outcome<never> {
+    return failure({ code: 'limit_exceeded', message: 'Server response exceeds ' + String(maxBytes / 1024) + ' KiB' });
 }
 
 /** Reads a successful non-JSON body, such as saved file bytes. Failures still arrive as envelopes. */
@@ -311,6 +343,8 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
                 return result.value.operationId === input.operationId && isSafeUiValue({ value: result.value, maxCharacters: 262144 }) ? result
                     : failure({ code: 'protocol_mismatch', message: 'Operation identity or display data rejected' });
             }),
+        approvalQueue: input => addonRead({ dependencies: required, origin, path: '/api/safety/approvals', schema: approvalQueueSchema,
+            querySchema: pageQuerySchema, query: { limit: approvalQueuePageSize, cursor: input.cursor }, signal: input.signal }),
         approvalCard: input => request({ dependencies: required, origin, path: '/api/safety/approvals/' + encodeURIComponent(input.cardId), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: confirmationCardSchema, input: value.input }) }),
         budgetAlerts: {
@@ -364,7 +398,7 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
             contentUrl: input => '/api/media/' + encodeURIComponent(input.id) + '/content',
             content: ({ id, signal }) => request({ dependencies: required, origin, method: 'GET', signal, path: '/api/media/' + encodeURIComponent(id) + '/content',
                 parse: () => failure({ code: 'protocol_mismatch', message: 'Expected file bytes' }),
-                read: async ({ response }) => ({ ok: true, value: await response.arrayBuffer() }) }),
+                read: readMediaContent }),
             saveDetails: input => action({ ...input, name: 'om_media_update_details', input: { assetId: input.id, details: input.details }, schema: mediaItemSchema.refine(item => item.id === input.id) }),
             restore: input => action({ ...input, name: 'om_media_restore', input: { assetId: input.id }, schema: mediaItemSchema.refine(item => item.id === input.id && item.status === 'active') }),
             purge: input => action({ ...input, name: 'om_media_purge', input: { assetId: input.id }, schema: mediaPurgedSchema }),
@@ -432,10 +466,10 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
             return action({ name: 'om_workspace_language_set', input: parsed.value, signal, trace, schema: workspaceLanguageSchema });
         },
         settings: readSettings,
-        async setSettings({ settings, ifUnset, ...options }) {
+        async setSettings({ settings, ifUnset, behaviorOnly, ...options }) {
             const parsed = parseBoundary({ schema: assistantSettingsSchema, input: settings });
             if (!parsed.ok) return parsed;
-            const write = Object.fromEntries(Object.entries({ ...parsed.value, ifUnset }).filter(([, value]) => value !== undefined));
+            const write = Object.fromEntries(Object.entries({ ...parsed.value, ifUnset, behaviorOnly }).filter(([, value]) => value !== undefined));
             const saved = await action({ ...options, name: 'om_assistant_settings_set', target: ifUnset ? 'default' : undefined,
                 input: write, schema: assistantSettingsStatusSchema });
             return saved.ok && !saved.value.runtimes ? readSettings(options) : saved;

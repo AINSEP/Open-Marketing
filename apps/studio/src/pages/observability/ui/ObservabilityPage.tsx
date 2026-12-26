@@ -170,7 +170,7 @@ function SlowestEntry({ entry }: { entry: ObservabilityGroup['slowest'][number] 
   const model = use(ModelContext)!;
   const times = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' });
   return <li>
-    <button type="button" data-value={entry.traceId} aria-pressed={model.traceId === entry.traceId} onClick={model.chooseTrace}>
+    <button type="button" data-value={entry.traceId} aria-expanded={model.traceId === entry.traceId} onClick={model.chooseTrace}>
       <span>{times.format(entry.startedAt)}</span>
       <span className="observability-failed">{entry.failed && t('Failed')}</span>
       <span className="observability-slowest-duration">{duration({ ms: entry.durationMs, locale })}</span>

@@ -47,6 +47,11 @@ function jpeg(bytes: Uint8Array): ImageSize | undefined {
   const data = view(bytes);
   for (let at = 2; at + 9 <= bytes.length && bytes[at] === 0xff;) {
     const marker = bytes[at + 1]!;
+    // A JPEG marker may be preceded by any number of 0xff fill bytes.
+    if (marker === 0xff) {
+      at++;
+      continue;
+    }
     if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { width: data.getUint16(at + 7), height: data.getUint16(at + 5) };
     at += 2 + data.getUint16(at + 2);
   }

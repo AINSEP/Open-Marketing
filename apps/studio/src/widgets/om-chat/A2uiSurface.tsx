@@ -26,7 +26,7 @@ const routedA2uiCardBindings = {
 function SurfaceCard(props: A2uiSurfaceProps) {
   const model = useA2uiSurface({ props, providers: props.providers });
   return <SurfaceRenderContext.Provider value={model}>
-    <RoutedA2uiSurfaceCard {...routedA2uiCardBindings} name="a2ui" events={props.surface.messages} runId={props.surface.runId}
+    <RoutedA2uiSurfaceCard key={props.surface.invocationId} {...routedA2uiCardBindings} name="a2ui" events={props.surface.messages} runId={props.surface.runId}
       runStreaming={props.streaming} runSucceeded={props.succeeded} clock={model.clock} onAgentAction={model.onAgentAction} />
   </SurfaceRenderContext.Provider>;
 }

@@ -30,7 +30,7 @@ type Filters = { query: string; segmentId: string };
 type ToolInput = Parameters<NonNullable<StudioApiPort['tool']>>[0]['call']['input'];
 type AudienceToolName = 'om_leads_list' | 'om_contacts_list' | 'om_audience_segments_list' | 'om_audience_segment_members' | 'om_leads_tag_add' | 'om_leads_tag_remove' | 'om_audience_segment_save';
 async function call<T>(required: AudienceProps & { name: AudienceToolName; input: ToolInput; schema: z.ZodType<T>; signal: AbortSignal }): Promise<T | null> {
-  const result = await required.api.tool?.({ call: { name: required.name, operationId: required.runtime.ids.next({}), input: required.input }, signal: required.signal }).catch(() => null);
+  const result = await required.api.tool?.({ call: { name: required.name, operationId: required.runtime.ids.next({}), input: required.input }, signal: required.signal }).catch(() => { /* The caller displays the unavailable audience data state. */ return null; });
   if (!result?.ok || result.value.status !== 'completed') return null;
   const parsed = required.schema.safeParse(result.value.output);
   return parsed.success ? parsed.data : null;

@@ -12,7 +12,7 @@ import { vendorIdSchema } from "./commands.js";
 import { boundContext } from "./evidence.js";
 export { boundContext } from "./evidence.js";
 import type { MetaBinding } from "./evidence.js";
-import type { MetaInstagramDispatch } from "./instagram.js";
+import { createTools, type MetaInstagramDispatch } from "./instagram.js";
 import { decodeMetrics, insightRowSchema, insightsParameters } from "./metrics.js";
 import { adsGraphVersion, createConfiguredDispatch } from "./instagram-fetch.js";
 
@@ -54,6 +54,7 @@ export const createCapabilities = ((required: PluginCapabilityDependencies): Rea
   if (!configured.ok) return {
     "report.metrics.v1": async () => configured,
     "campaign.validate.v1": async () => configured,
+    "setup.check.v1": async () => configured,
     "campaign.status.v1": async () => configured,
     "tracking.tag.v1": async () => configured,
     ...audiences,
@@ -64,8 +65,22 @@ export const createCapabilities = ((required: PluginCapabilityDependencies): Rea
   const { configuration, dispatch } = configured.value;
   const { scope, connectionId, accountId } = configuration;
   const validate: PluginCapability<"campaign.validate.v1"> = (call, options) => validateCampaignDeployment({ dependencies: required, call }, options);
-  return { "campaign.validate.v1": validate, ...createReadCapabilities({ binding: { scope, connectionId, accountId }, dispatch, clock: required.clock }), ...audiences, ...controls, ...leadForms, ...choices };
+  return { "campaign.validate.v1": validate, "setup.check.v1": bindSetupCheck({ dependencies: required, binding: { scope, connectionId, accountId } }), ...createReadCapabilities({ binding: { scope, connectionId, accountId }, dispatch, clock: required.clock }), ...audiences, ...controls, ...leadForms, ...choices };
 }) satisfies PluginCapabilitiesFactory;
+
+/** Use the same doctor and guarded token handling as the existing setup command. */
+function bindSetupCheck({ dependencies, binding }: { dependencies: PluginCapabilityDependencies; binding: Dependencies["binding"] }): PluginCapability<"setup.check.v1"> {
+  const tools = createTools(dependencies);
+  return async (call, options) => {
+    const context = boundContext({ binding, call });
+    if (!context.ok) return context;
+    const input = parse({ schema: capabilityCatalog["setup.check.v1"].input, input: call.input });
+    if (!input.ok) return input;
+    const result = await tools.invoke({ context: context.value, name: "setup_check", connection: call.connection,
+      input: input.value, operationId: context.value.correlationId, moneyExposure: null, requiredLimit: null }, options);
+    return result.ok ? parse({ schema: capabilityCatalog["setup.check.v1"].output, input: result.value }) : result;
+  };
+}
 
 /** Bind only the activation handlers with the billing proof supplied by the eligible host. */
 export function createCampaignActivationCapabilities({ dependencies, billingProof }: { dependencies: PluginCapabilityDependencies; billingProof: string }) {

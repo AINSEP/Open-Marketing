@@ -414,7 +414,7 @@ async function exerciseAndVerify({ ctx, options }) {
 // What the owner saw when the attempt failed: a screenshot and the visible page text.
 async function failureSnapshot({ page, destination }) {
   if (!page) return;
-  await page.screenshot({ path: join(destination, 'failure.png'), timeout: 10_000 }).catch(() => undefined);
+  await page.screenshot({ path: join(destination, 'failure.png'), timeout: 10_000 }).catch(() => { /* Failure evidence is optional. Keep the original scenario error. */ return undefined; });
   const text = await page.locator('body').innerText({ timeout: 5_000 }).catch(() => '');
   if (text) await writeFile(join(destination, 'failure-page.txt'), text + '\n', { mode: 0o600 });
 }
@@ -427,8 +427,7 @@ async function keepServerLog({ isolated, config, destination }) {
 
 function matchesLane({ scenario, surface, options }) {
   if (!scenario.surfaces.includes(surface)) return false;
-  // A long case spends a real account for many turns, so no lane picks it up unless it is named.
-  if (scenario.long && options.scenario !== scenario.id) return false;
+  if (scenario.long && !options.liveCli) return false;
   if (options.live) return !scenario.hardFixture && !scenario.cli && scenario.live === surface;
   if (options.liveCli) return surface === 'web' && !!(scenario.hardFixture || scenario.cli) && scenario.live === surface;
   return true;
@@ -510,7 +509,7 @@ async function batchAttempt({ batch, pair, options, plugins, config, destination
     const detail = cleanMessage({ error, config });
     await mkdir(destination, { recursive: true, mode: 0o700 })
       .then(() => writeFile(join(destination, 'runner-error.txt'), detail + '\n', { mode: 0o600 }))
-      .catch(() => undefined);
+      .catch(() => { /* The returned failure still carries the diagnostic detail. */ return undefined; });
     return { hard: true, pass: false, detail };
   }
 }
@@ -669,6 +668,6 @@ finally {
   await writeFile(join(evidence, 'report.md'), text);
   // The artifact upload takes the evidence directory, so keep the trace and the job summary with it.
   if (options?.trace && resolve(options.trace) !== resolve(join(evidence, 'trace.sqlite')))
-    await copyFile(options.trace, join(evidence, 'trace.sqlite')).catch(() => undefined);
-  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, text).catch(() => undefined);
+    await copyFile(options.trace, join(evidence, 'trace.sqlite')).catch(() => { /* Trace files are optional evidence for this summary. */ return undefined; });
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, text).catch(() => { /* Failure to write the optional CI summary does not change the recorded result. */ return undefined; });
 }

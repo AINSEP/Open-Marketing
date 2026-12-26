@@ -17,6 +17,8 @@ import type { CallContext, CallOptions, Outcome, ToolCall, CampaignDeploymentReq
 import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, unsentRequestDetail, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema, toolFailureDetails, toolFailureDetailSchema, publicReviewReplyCapability, publicReviewReplyInputSchema } from '@open-marketing/contracts';
 import { createHubspotFake } from '../../../development/e2e/fake-services/hubspot.mjs';
 import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/src/index.js';
+import resendProvider from '../../../content/agent-plugins/resend-email/io.github.ainsep.openmarketing/src/index.js';
+import { mailFetch } from '../../../development/e2e/fake-services/messaging.mjs';
 import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as whatsAppSource from '../../../content/agent-plugins/whatsapp-business/io.github.ainsep.openmarketing/src/index.js';
 import * as twilioSource from '../../../content/agent-plugins/twilio-sms/io.github.ainsep.openmarketing/src/index.js';
@@ -243,6 +245,31 @@ it('sends only through the selected declared mail provider with call-local setti
         expect(f.deliveries).toEqual([{ workspaceId: context.scope.workspaceId, idempotencyKey: 'notice-1', message: f.request.request.message, sourceContext: { module: 'om.mail' } }]);
         expect(new URL(f.loads[0]).searchParams.get('revision')).toMatch(/^[a-f0-9]{64}$/);
         expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
+    } finally { f.close(); }
+});
+
+it('submits mail through the installed sender only after the host reserves delivery', async () => {
+    const pluginId = 'resend-email';
+    const reserve = vi.fn(async () => ({ ok: true as const, value: 'reserved' as const }));
+    const f = await fixture({ only: pluginId, fetch: async (url, options) => {
+        expect(reserve).toHaveBeenCalledOnce();
+        return mailFetch(url, options);
+    } });
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/resend-email/plugin.json', import.meta.url), 'utf8'));
+    f.states.set(pluginId, { enabled: true, bundled: false, admitted: true, revision: 'a'.repeat(64),
+        entryUrl: 'file:///installed/resend-email/io.github.ainsep.openmarketing/dist/index.mjs',
+        metadata: manifest.extensions['io.github.ainsep.openmarketing'] });
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return { default: resendProvider }; } });
+    const message = { workspaceId: context.scope.workspaceId, from: { email: 'sender@example.test' },
+        to: { email: 'recipient@example.test' }, subject: 'Fixture subject', text: 'Fixture body' };
+    try {
+        expect(await binding.mail({ context, pluginId, request: { connectionId: 'connection', idempotencyKey: 'mail-fixture', message, reserve } }))
+            .toMatchObject({ ok: true, providerMessageId: 'fixture-mail-receipt' });
+        expect(f.calls).toHaveLength(1);
+        const options = f.calls[0]?.options;
+        expect(new Headers(options?.headers).get('Idempotency-Key')).toBe('mail-fixture');
+        expect(JSON.parse(String(options?.body))).toMatchObject({ from: message.from.email, to: [message.to.email],
+            subject: message.subject, text: message.text });
     } finally { f.close(); }
 });
 
@@ -2323,7 +2350,40 @@ it('accepts the direct deployment example and reports the supported objectives f
         const noLocation = { ...input, arguments: { plan: { ...plan, adset: { ...plan.adset, targeting: { age_min: 18, age_max: 65 } } } } };
         expect(deploy.parse({ input: noLocation })).toMatchObject({ ok: false, error: { code: 'invalid_input',
             message: 'adset.targeting: provide exactly one of countries, zips, custom_locations' } });
+        const { dailyBudgetMinor: _budget, ...adset } = plan.adset;
+        const noBudget = { ...input, arguments: { plan: { ...plan, adset } } };
+        expect(deploy.parse({ input: noBudget })).toMatchObject({ ok: false, error: { code: 'invalid_input',
+            message: 'adset: provide exactly one of dailyBudgetMinor, lifetimeBudgetMinor' } });
         expect(f.calls).toEqual([]);
+    } finally { f.close(); }
+});
+
+it('checks launch setup through the typed account-bound read capability', async () => {
+    const replies: Record<string, unknown> = {
+        debug_token: { data: { is_valid: true, scopes: ['ads_read'] } },
+        act_123: { account_status: 1, funding_source: '0' },
+        '456': { id: '456', instagram_business_account: { id: '789' } },
+    };
+    const f = await fixture({ only: 'meta-ads', fetch: async (input, init) => {
+        expect(init?.method).toBe('GET');
+        const edge = new URL(String(input)).pathname.split('/').at(-1) ?? '';
+        expect(replies).toHaveProperty(edge);
+        return Response.json(replies[edge]);
+    } });
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
+    f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; },
+        wait: (_input, options) => new Promise(resolve => options?.signal?.addEventListener('abort',
+            () => resolve({ ok: false, error: { code: 'cancelled', message: 'Fixture timer cleared', retryable: false } }), { once: true })),
+    });
+    try {
+        const result = await binding.invokeCapability({ context, pluginId: 'meta-ads', capabilityId: 'setup.check.v1',
+            connection: { connectionId: 'connection', accountId: '123' }, input: { pageId: '456' } });
+        expect(value({ result })).toMatchObject({ checks: expect.arrayContaining([
+            { id: 'payment', status: 'blocked', fix: 'Add a payment method in Meta Billing' },
+            { id: 'app_live', status: 'unknown', fix: 'Confirm the app is Live in the App Dashboard' },
+        ]) });
+        expect(f.calls).toHaveLength(3);
     } finally { f.close(); }
 });
 

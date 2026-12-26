@@ -78,7 +78,7 @@ it('stamps the request trace on the application overload response', async () => 
         expect(handle).toHaveBeenCalledTimes(64);
     } finally {
         release.resolve();
-        await held?.catch(() => {});
+        await held?.catch(() => { /* The test deliberately interrupts this request before teardown. */ });
         await listener.stop({});
     }
 });

@@ -24,7 +24,7 @@ const unlisted = 'Reports unavailable.';
 type ToolInput = Parameters<NonNullable<StudioApiPort['tool']>>[0]['call']['input'];
 type ReportToolName = 'om_reports_list' | 'om_reports_get' | 'om_reports_export_csv';
 async function call<T>(required: ReportsProps & { name: ReportToolName; input: ToolInput; schema: z.ZodType<T>; signal: AbortSignal }): Promise<T | null> {
-  const result = await required.api.tool?.({ call: { name: required.name, operationId: required.runtime.ids.next({}), input: required.input }, signal: required.signal }).catch(() => null);
+  const result = await required.api.tool?.({ call: { name: required.name, operationId: required.runtime.ids.next({}), input: required.input }, signal: required.signal }).catch(() => { /* The report view gets the same unavailable result for a rejected read. */ return null; });
   if (!result?.ok || result.value.status !== 'completed') return null;
   const parsed = required.schema.safeParse(result.value.output);
   return parsed.success ? parsed.data : null;

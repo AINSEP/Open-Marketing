@@ -1,8 +1,9 @@
 import { it, expect } from 'vitest';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
 import { desktopBuildOptions, nodeProvenance, stageTransitiveDependencies } from '../scripts/package-desktop.mjs';
 
@@ -45,6 +46,18 @@ it('stages electron-updater and Jini desktop host into the shell, not electron o
  expect(shellRuntimePackages).toEqual(['zod', '@jini-ai/desktop-host', 'electron-updater']);
  const manifest = JSON.parse(readFileSync(new URL('../../apps/desktop/package.json', import.meta.url), 'utf8'));
  for (const name of shellRuntimePackages) expect(manifest.dependencies[name]).toBeTruthy();
+});
+
+it('imports at run time only what the packaged shell carries', async () => {
+ const { shellRuntimePackages } = await import('../scripts/package-desktop.mjs');
+ const src = fileURLToPath(new URL('../../apps/desktop/src', import.meta.url));
+ const runtimeImport = /(?:^(?:import|export)\s+(?!type\b)(?:[^'"`;=]*?\sfrom\s+)?|\b(?:import|require)\()['"]([^'"]+)['"]/gm;
+ const carried = ({ name }) => name.startsWith('.') || name.startsWith('node:') || name === 'electron'
+  || shellRuntimePackages.some(pkg => name === pkg || name.startsWith(pkg + '/'));
+ const missing = readdirSync(src, { recursive: true }).filter(file => /\.c?ts$/.test(file))
+  .flatMap(file => [...readFileSync(join(src, file), 'utf8').matchAll(runtimeImport)].map(match => match[1]))
+  .filter(name => !carried({ name }));
+ expect(missing).toEqual([]);
 });
 
 it('selects the builder target and architecture per platform', () => {

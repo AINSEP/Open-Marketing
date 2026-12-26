@@ -79,7 +79,7 @@ export function createOperationLifecycle(required: {
             const retained = await retain(input);
             return retained.ok ? { ok: true, value: reserve(input) } : retained;
         });
-        admissions = admitted.catch(() => undefined);
+        admissions = admitted.catch(() => { /* The caller receives the rejected admission. Later admissions still run. */ return undefined; });
         return admitted;
     }
     /** A single scoped archive lookup never restores a callback or dispatch authority. */

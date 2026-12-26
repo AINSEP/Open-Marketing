@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProductAnalyticsPort } from '@jini-ai/core/contracts/observability';
 import type { CallContext, ProductEventName, SqlSession } from '@open-marketing/contracts';
 import { bindProductUsage } from '../src/composition/product-analytics.js';
-import { assistantRunUsage, usageFromRecentEvent } from '../src/product-usage/capture.js';
+import { assistantRunUsage, runSurface, usageFromRecentEvent } from '../src/product-usage/capture.js';
 import { createDestinations, type AnalyticsConnection } from '../src/product-usage/destinations.js';
 import { createProductUsage } from '../src/product-usage/usage.js';
 
@@ -75,10 +75,49 @@ describe('usage events', () => {
             .toEqual({ name: 'screen_opened', properties: { screen: 'campaigns' } });
         const track = vi.fn();
         const observe = assistantRunUsage({ track });
-        observe({ status: 'started' });
-        observe({ status: 'cancelled' });
-        expect(track.mock.calls).toEqual([[{ name: 'assistant_run_started' }],
-            [{ name: 'assistant_run_finished', properties: { outcome: 'cancelled' } }]]);
+        observe({ runId: 'first', status: 'started', surface: 'chat_page' });
+        observe({ runId: 'second', status: 'started', surface: 'automation' });
+        observe({ runId: 'second', status: 'interrupted' });
+        observe({ runId: 'first', status: 'cancelled' });
+        observe({ runId: 'before-restart', status: 'completed' });
+        expect(track.mock.calls.slice(2)).toEqual([
+            [{ name: 'assistant_run_finished', properties: { outcome: 'failed', surface: 'automation' } }],
+            [{ name: 'assistant_run_finished', properties: { outcome: 'stopped', surface: 'chat_page' } }],
+            [{ name: 'assistant_run_finished', properties: { outcome: 'succeeded' } }]]);
+    });
+
+    it('names the surface from the screen the turn was sent from', () => {
+        expect(runSurface({ automation: true })).toBe('automation');
+        expect(runSurface({ screen: { page: '/chat' } })).toBe('chat_page');
+        expect(runSurface({ screen: { page: 'campaigns' } })).toBe('chat_panel');
+        expect(runSurface({})).toBe('other');
+    });
+
+    it('delivers every surface and how a turn ended, and nothing once recording is off', async () => {
+        const port = destination();
+        let enabled = true;
+        const { usage } = usageWith({ ports: [port] }, { enabled: () => enabled });
+        const observe = assistantRunUsage({ track: usage.track });
+        for (const surface of ['chat_page', 'chat_panel', 'automation', 'other'] as const) {
+            observe({ runId: surface, status: 'started', surface });
+        }
+        observe({ runId: 'chat_page', status: 'completed' });
+        observe({ runId: 'chat_panel', status: 'interrupted' });
+        observe({ runId: 'automation', status: 'cancelled' });
+        await settled();
+        expect(port.capture.mock.calls.map(([event]) => [event.name, event.properties?.surface, event.properties?.outcome])).toEqual([
+            ['assistant_run_started', 'chat_page', undefined],
+            ['assistant_run_started', 'chat_panel', undefined],
+            ['assistant_run_started', 'automation', undefined],
+            ['assistant_run_started', 'other', undefined],
+            ['assistant_run_finished', 'chat_page', 'succeeded'],
+            ['assistant_run_finished', 'chat_panel', 'failed'],
+            ['assistant_run_finished', 'automation', 'stopped']]);
+        enabled = false;
+        observe({ runId: 'other', status: 'completed' });
+        observe({ runId: 'later', status: 'started', surface: 'chat_page' });
+        await settled();
+        expect(port.capture).toHaveBeenCalledTimes(7);
     });
 });
 

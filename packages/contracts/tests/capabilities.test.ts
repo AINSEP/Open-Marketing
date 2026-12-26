@@ -34,7 +34,7 @@ it("owns immutable effect-set floors and returns fresh unions without lowering a
     "campaign.deploy": ["write", "ad_spend"], "campaign.activate-exact.v1": ["ad_spend"], "campaign.cut.v1": ["write"],
     "campaign.limit-readback.v1": ["read"], "campaign.activation-evidence.v1": ["read"], "campaign.halt-stop.v1": ["halt_stop"], "brand.extract.v1": ["read", "generation"],
     "organic.publish.v1": ["publish"], "audience.member.add.v1": ["write"],
-    "lead.forms-list.v1": ["read"], "lead.submissions-read.v1": ["read"], "ad.choices.list.v1": ["read"] };
+    "lead.forms-list.v1": ["read"], "lead.submissions-read.v1": ["read"], "ad.choices.list.v1": ["read"], "setup.check.v1": ["read"] };
   for (const capabilityId of capabilityIdSchema.options) {
     expect(capabilityCatalog[capabilityId].requiredEffects).toEqual(floors[capabilityId]);
     expect(Object.isFrozen(capabilityCatalog[capabilityId])).toBe(true);
@@ -58,6 +58,7 @@ it("types halt handlers separately from the catalog read map", () => {
     "lead.forms-list.v1": async () => ({ ok: true, value: { forms: [], complete: true } }),
     "lead.submissions-read.v1": async () => ({ ok: true, value: { submissions: [] } }),
     "ad.choices.list.v1": async () => ({ ok: true, value: { items: [], hasMore: false } }),
+    "setup.check.v1": async () => ({ ok: true, value: { checks: [{ id: "account", status: "pass", fix: "" }] } }),
   };
   const stop: PluginCapability<"campaign.halt-stop.v1"> = async required => ({ ok: true, value: { status: "acknowledged", entityIds: required.input.entityIds } });
   const handlers: ReturnType<PluginCapabilitiesFactory> = { ...reads, "campaign.halt-stop.v1": stop };

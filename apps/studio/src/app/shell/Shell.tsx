@@ -25,7 +25,7 @@ import { useToggleSlot } from "./TopBar.hooks.js";
 import { LocalAccessSettings } from './LocalAccessSettings.js';
 import { UsageSharingSettings } from './UsageSharingSettings.js';
 import { Events } from "./Events.js";
-import { BudgetAlertSettings, FormsSettings } from '../../pages/workspace-settings/index.js';
+import { AdSpendCapSettings, BudgetAlertSettings, FormsSettings } from '../../pages/workspace-settings/index.js';
 import { ObservabilityPage } from '../../pages/observability/index.js';
 import { AppearancePicker } from "./AppearancePicker.js";
 import { ChartProviderPicker } from './ChartProviderPicker.js';
@@ -129,12 +129,13 @@ function ShellSettings({ shell, host, chartPreference }: {
       allowanceAction={limits ? <GenerationLimit api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} /> : undefined}
       paidSendingAction={limits ? <PaidSendingLimit api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} /> : undefined}
       paidSendingCard={limits ? <PaidSendingCard api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} /> : undefined} />
+    {limits && <AdSpendCapSettings api={host.api} runtime={host.runtime} />}
   </>;
   const contributions: PageSection[] = [{
     id: 'local-access', label: t('Local access'), content: <LocalAccessSettings api={host.api} runtime={host.runtime} />,
   }];
   if (host.api.usageSharing) contributions.push({
-    id: 'usage-sharing', label: t('Usage sharing'), content: <UsageSharingSettings api={host.api} runtime={host.runtime} />,
+    id: 'usage-sharing', label: t('Usage data'), content: <UsageSharingSettings api={host.api} runtime={host.runtime} />,
   });
   if (host.charts) contributions.push({
     id: 'chart-renderer', label: t('Chart renderer'), content: <ChartProviderPicker charts={host.charts} preference={chartPreference} />,
@@ -155,7 +156,7 @@ function WorkspaceRoute({ shell, host }: { shell: ReturnType<typeof useShell>; h
 function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   const t = useT();
   if (shell.target === '/ai-agents') return <AiAgents shell={shell} host={host} />;
-  if (shell.addonTarget) return <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} reconnectVersion={host.addonRevision ?? host.reconnectVersion} />;
+  if (shell.addonTarget) return <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} online={host.online} reconnectVersion={host.addonRevision ?? host.reconnectVersion} />;
   if (!shell.canvasTarget || ['measure', 'settings', 'activity'].includes(shell.canvasTarget)) return null;
   if (!shell.snapshot) return <p role="status">{t('Opening your workspace…')}</p>;
   if (shell.canvasTarget === 'workspaces') return <Overview snapshot={shell.snapshot} api={host.api} runtime={host.runtime} storage={host.appearance?.storage}
@@ -203,7 +204,7 @@ function NavIcon(props: { markup: string }) {
   return <svg className="nav-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: props.markup }} />;
 }
 /** App composition mounts pages through their public entry; widgets never import upward. */
-function AddonPage({ target, ...props }: Pick<ShellProps, 'api' | 'runtime' | 'reconnectVersion'> & { readonly target: AddonNavigationTarget; readonly onOpenChat: () => void }) {
+function AddonPage({ target, ...props }: Pick<ShellProps, 'api' | 'runtime' | 'online' | 'reconnectVersion'> & { readonly target: AddonNavigationTarget; readonly onOpenChat: () => void }) {
   switch (target) {
     case '/addons/plugins': return <><MarketplaceLink tab="plugins" /><PluginsPage {...props} /></>;
     case '/addons/agent-plugins':

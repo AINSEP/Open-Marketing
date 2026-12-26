@@ -20,7 +20,7 @@
 
 .audience-tags { display:flex; flex-wrap:wrap; gap:var(--jini-space-1) }
 .audience-tag { max-inline-size:20ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:var(--jini-surface); color:var(--jini-text); border-radius:var(--jini-radius-pill); padding:var(--jini-space-1) var(--jini-space-2) }
-.audience-filters :is(button,input,select) { min-block-size:var(--jini-space-8) }
+.audience-page .audience-filters :is(button,input,select) { box-sizing:border-box; block-size:var(--jini-control-height, 35px); min-block-size:var(--jini-control-height, 35px); margin:0 }
 .audience-detail h3 { scroll-margin-block: var(--jini-space-6) }
 .audience-tag-editor, .audience-page .audience-tag-editor form, .audience-tag-editor .audience-tag { display:flex; align-items:center; gap:var(--jini-space-2) }
 .audience-tag-editor { flex-wrap:wrap }

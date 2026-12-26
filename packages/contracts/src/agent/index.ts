@@ -82,6 +82,12 @@ export const unsentRequestDetail = 'Open Marketing did not send this request.';
 export const schedulerRefusalDetail = 'The scheduler refused this request.';
 export const calendarRefusalDetail = 'The calendar refused this request.';
 export const browserDownloadMessage = 'This link starts a file download. Open the browser Downloads folder and attach the file to this chat. Download is starting.';
+/** Refusals of a local file import. Only listed text reaches the user, so the tool sends these exact strings. */
+export const localImportFailureText = {
+ document: 'Save a supported image or document, such as PNG, PDF or Markdown, then try again.',
+ video: 'Save a supported image, video or document, such as PNG, MP4, PDF or Markdown, then try again.',
+ videoUnavailable: 'Video import is unavailable here.',
+} as const;
 /** One line of authored text, so a refusal can carry the site, account or next step. */
 const failureLine = z.string().regex(/^.{1,1000}$/);
 /** A browser refusal must reach the user with its reason: what stopped the action and what to do next. */
@@ -97,7 +103,7 @@ const browserFailureReasonSchema = z.union([
 const failureField = z.string().regex(/^(?=.{1,160}$)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]{1,6}\])*$/);
 
 export const toolFailureDetailSchema = z.union([
- z.literal([...Object.values(toolFailureDetails), browserDownloadMessage, studioToolFailureText.localPreview, 'Save a supported image or document, such as PNG, PDF or Markdown, then try again.', 'Image source blocked by outbound policy',
+ z.literal([...Object.values(toolFailureDetails), browserDownloadMessage, studioToolFailureText.localPreview, ...Object.values(localImportFailureText), 'Image source blocked by outbound policy',
   'The ad account is halted.', 'A halt is pending for the ad account.',
   'Campaign account halted before any write was sent',
   'Address belongs to another contact. Merge the contacts if they are the same person.',

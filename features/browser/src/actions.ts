@@ -1,6 +1,6 @@
 import { browserRefusal } from "@open-marketing/contracts";
 import type { BrowserAction, BrowserActReceipt, BrowserCommit, BrowserCondition, BrowserDriver, BrowserElement, BrowserLookRequest, CallContext, CallOptions, Outcome, PostingAccount } from "@open-marketing/contracts";
-import type { BrowserAuditPort, BrowserDigest, BrowserFilesPort } from "./ports.js";
+import type { BrowserAuditPort, BrowserDigest, BrowserFilesPort, BrowserUploadFile } from "./ports.js";
 import { classifyCommit, isSecretField, labelMatches, originOf, supports, unattendedAllows } from "./rules.js";
 import type { CommitClass } from "./rules.js";
 import type { BrowserSettings } from "./schemas.js";
@@ -60,23 +60,28 @@ export function createBrowserActions(required: Dependencies) {
     return input.commitClass === "commit" ? browserRefusal({ reason: "commit_required" }) : null;
   }
 
-  async function hostFiles(input: { context: CallContext; files: Extract<BrowserAction, { kind: "upload" }>["files"] }, options: CallOptions): Promise<Outcome<string[]>> {
-    const paths: string[] = [];
-    for (const file of input.files) {
-      if (!("mediaId" in file)) return browserRefusal({ reason: "unsupported", detail: "this browser uploads media library files" });
-      const path = await required.files.localPath({ context: input.context, mediaId: file.mediaId }, options);
-      if (!path.ok) return path;
-      paths.push(path.value);
+  /** Keep staged IDs on the action. Dispatch releases local copies on refusal or after drivers that read bytes before replying. */
+  async function localFiles(input: { context: CallContext; target: Target; action: BrowserAction; copies: BrowserUploadFile[] }, options: CallOptions): Promise<Outcome<string[] | undefined>> {
+    if (input.action.kind !== "upload") return ok({ value: undefined });
+    const capabilities = input.target.driver.capabilities({});
+    const media = input.action.files.filter(file => "mediaId" in file);
+    if (capabilities.upload === "user_staged") {
+      return media.length ? browserRefusal({ reason: "needs_user", detail: "attach the file in the browser" }) : ok({ value: undefined });
     }
-    return ok({ value: paths });
+    const staged = media.length !== input.action.files.length;
+    if (staged && !capabilities.stagedUploads) return browserRefusal({ reason: "unsupported", detail: "this browser uploads media library files" });
+    if (!media.length) return ok({ value: undefined });
+    if (staged) return browserRefusal({ reason: "unsupported", detail: "Upload Media files and sidebar files in separate calls." });
+    return stageFiles({ context: input.context, media, copies: input.copies }, options);
   }
 
-  /** host_files backends get local paths; user_staged backends take only files the user staged in the browser. */
-  async function localFiles(input: { context: CallContext; target: Target; action: BrowserAction }, options: CallOptions): Promise<Outcome<string[] | undefined>> {
-    if (input.action.kind !== "upload") return ok({ value: undefined });
-    if (input.target.driver.capabilities({}).upload === "host_files") return hostFiles({ context: input.context, files: input.action.files }, options);
-    const media = input.action.files.some(file => "mediaId" in file);
-    return media ? browserRefusal({ reason: "needs_user", detail: "attach the file in the browser" }) : ok({ value: undefined });
+  async function stageFiles(input: { context: CallContext; media: readonly { mediaId: string }[]; copies: BrowserUploadFile[] }, options: CallOptions): Promise<Outcome<string[]>> {
+    for (const { mediaId } of input.media) {
+      const copy = await required.files.localPath({ context: input.context, mediaId }, options);
+      if (!copy.ok) return copy;
+      input.copies.push(copy.value);
+    }
+    return ok({ value: input.copies.map(copy => copy.path) });
   }
 
   async function confirm(input: { target: Target; receipt: BrowserActReceipt; condition?: BrowserCondition }, options: CallOptions): Promise<BrowserActReceipt> {
@@ -97,17 +102,33 @@ export function createBrowserActions(required: Dependencies) {
     if (child && !input.target.tabs.has(child)) input.target.tabs.set(child, { task: input.target.task ?? tab.task, origin: null, sensitive: new Set(), controller: "agent" });
   }
 
+  type DispatchInput = ActInput & { target: Target; fromCommit: boolean; posting?: { ref: string; origin: string; expected: PostingAccount } } & Sending;
+
+  function shouldReleaseCopies(input: { outcome: Outcome<BrowserActReceipt>; target: Target }): boolean {
+    if (!input.outcome.ok) return true;
+    const { status } = input.outcome.value;
+    return (status === "sent" || status === "confirmed") && input.target.driver.capabilities({}).uploadsReadBeforeReply === true;
+  }
+
+  async function dispatch(input: DispatchInput, options: CallOptions): Promise<Outcome<BrowserActReceipt>> {
+    const copies: BrowserUploadFile[] = [];
+    const files = await localFiles({ ...input, copies }, options);
+    const outcome = files.ok ? await dispatchAction({ ...input, localFiles: files.value }, options) : files;
+    if (copies.length && shouldReleaseCopies({ outcome, target: input.target })) {
+      await Promise.allSettled(copies.map(async copy => copy.release({})));
+    }
+    return outcome;
+  }
+
   /** Audit intent (fails closed) → effect → optional expect → audit outcome. Unknown outcomes are reported, never retried. */
-  async function dispatch(input: ActInput & { target: Target; fromCommit: boolean; posting?: { ref: string; origin: string; expected: PostingAccount } } & Sending, options: CallOptions): Promise<Outcome<BrowserActReceipt>> {
-    const files = await localFiles(input, options);
-    if (!files.ok) return files;
+  async function dispatchAction(input: DispatchInput & { localFiles?: string[] }, options: CallOptions): Promise<Outcome<BrowserActReceipt>> {
     const digest = required.digest({ value: { tabId: input.tabId, action: input.action } });
     const references = ["site:" + (input.target.tab.origin ?? "unknown"), "browser:" + (input.fromCommit ? "commit" : "act"), "action:" + input.action.kind];
     const intent = await required.audit.record({ context: input.context, operationId: input.operationId, phase: "intent", digest, references }, options);
     if (!intent.ok) return intent;
     const checked = await recheckPosting(input, options);
     if (checked.ok) input.onSending?.();
-    const sent = checked.ok ? await input.target.driver.act({ tabId: input.tabId, action: input.action, localFiles: files.value, protectResult: input.protectResult }, options) : checked;
+    const sent = checked.ok ? await input.target.driver.act({ tabId: input.tabId, action: input.action, localFiles: input.localFiles, protectResult: input.protectResult }, options) : checked;
     const receipt = sent.ok ? ok({ value: await confirm({ target: input.target, receipt: sent.value, condition: input.expect }, options) }) : sent;
     await required.audit.record({ context: input.context, operationId: input.operationId, phase: "outcome", digest,
       references: [...references, "receipt:" + (receipt.ok ? receipt.value.status : receipt.error.code)] }, options);

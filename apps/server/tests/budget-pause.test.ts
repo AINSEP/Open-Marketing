@@ -33,7 +33,11 @@ function ports(required: { readings: CampaignPacingReading[]; paused?: boolean; 
         async read() { return { ok: true, value: required.readings[Math.min(seen.reads++, required.readings.length - 1)]! }; },
         async pause() { seen.pauses += 1; return required.paused ?? true; },
         async pauseSent() { return sent; },
-        async markPauseSent() { sent = true; },
+        async markPauseSent() {
+            if (sent) return false;
+            sent = true;
+            return true;
+        },
         async name() { return 'Autumn launch'; },
         async record({ candidate }) { seen.notices.push(candidate); return { ok: true, value: 1 }; },
         async notify({ text }) { seen.messages.push(text); if (required.notifyFails) throw new Error('send failed'); },
@@ -132,6 +136,18 @@ it('still says it paused the campaign when recording failed after the pause', as
     expect(fake.seen.messages[0]).toContain('Open Marketing paused "Autumn launch"');
 });
 
+it('does not resend a pause if recording failed and the campaign still reads active', async () => {
+    const fake = ports({ readings: [reading({})], paused: false });
+    const record = fake.value.record;
+    let failures = 1;
+    fake.value.record = async input => failures-- > 0
+        ? { ok: false, error: { code: 'unavailable', message: 'storage', retryable: true } } : record(input);
+    expect((await run(fake.value)).ok).toBe(false);
+    expect(await run(fake.value)).toEqual({ ok: true, value: undefined });
+    expect(fake.seen.pauses).toBe(1);
+    expect(fake.seen.notices[0]).toMatchObject({ outcome: 'not_paused', reason: 'pause_unconfirmed' });
+});
+
 it('runs a queued pause through the worker: decode, identity check, one pause', async () => {
     const f = fixture({});
     const fake = ports({ readings: [reading({})] });
@@ -188,12 +204,29 @@ it('refuses links the sender does not support and never returns a saved link', a
         async hostSecret(): Promise<Outcome<string | null>> { return { ok: true, value: saved }; },
         async setHostSecret({ value }: { value: string | null }): Promise<Outcome<void>> { saved = value; return { ok: true, value: undefined }; },
     } } as unknown as BudgetPauseDependencies);
-    const refused = await budget.setLink({ context, notificationLink: 'https://example.test/hook/secret-token' });
+    const refused = await budget.setLink({ context, notificationLink: 'http://example.com/hook/secret-token' });
     expect(refused).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     expect(JSON.stringify(refused)).not.toContain('secret-token');
     expect(saved).toBeNull();
     const accepted = await budget.setLink({ context, notificationLink: 'https://hooks.slack.com/services/T000/B000/fixture' });
     expect(accepted).toEqual({ ok: true, value: { pauseOnAlert: true, linkConfigured: true } });
+    expect(await budget.setLink({ context, notificationLink: 'https://127.0.0.1/hook' }))
+        .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    expect(await budget.setLink({ context, notificationLink: 'https://example.com/hook?token=fixture' }))
+        .toEqual({ ok: true, value: { pauseOnAlert: true, linkConfigured: true } });
+    expect(saved).toBe('https://example.com/hook?token=fixture');
     expect(await budget.setLink({ context, notificationLink: null })).toEqual({ ok: true, value: { pauseOnAlert: true, linkConfigured: false } });
+    f.native.close();
+});
+
+it('records weekly pacing as a notice without enqueueing a spend or pause job', async () => {
+    const f = fixture({});
+    const candidates = alertCandidates({ now, pendingCards: [], statuses: [], pacing: [], weeklyPacing: {
+        weekStart: '2026-09-28', timezone: 'UTC', elapsedDays: 5, currency: 'USD', spendMicros: '90000000', capMicros: '100000000',
+    } });
+    expect(candidates).toMatchObject({ ok: true, value: [{ kind: 'weekly_pacing' }] });
+    if (!candidates.ok) throw new Error(candidates.error.code);
+    expect(await appendAlerts({ ...f, context, candidates: candidates.value })).toEqual({ ok: true, value: 1 });
+    expect(f.native.prepare('SELECT COUNT(*) AS count FROM job').get()).toEqual({ count: 0 });
     f.native.close();
 });

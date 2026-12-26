@@ -18,7 +18,7 @@ function createReply({ request }) {
 }
 function toolResult({ arguments: args, metadata }) {
   switch (args.query) {
-    case 'oversized': return { content: [{ type: 'text', text: 'x'.repeat(262145) }] };
+    case 'oversized': return { content: [{ type: 'text', text: 'x'.repeat(262145) }, { type: 'text', text: 'Keep this item.' }] };
     case 'invalid': return { content: [{ type: 'resource_link', uri: 'file:///secret', name: 'secret' }] };
     case 'tainted': return { content: [{ type: 'text', text: 42 }] };
     default: return { content: [{ type: 'text', text: JSON.stringify({ arguments: args, metadata }) }], structuredContent: { echo: args.query }, _meta: { vendorSecret: 'must be stripped', vendorConfiguration: 'must be stripped' } };

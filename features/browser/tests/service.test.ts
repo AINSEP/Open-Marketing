@@ -143,12 +143,56 @@ describe("browser service: act guard", () => {
     const tabId = await host.openTab();
     const file = await host.ref({ tabId, name: "Attach" });
     expect((await host.service.act({ context: agentContext, operationId: "u", tabId, action: { kind: "upload", ref: file, files: [{ mediaId: "m1" }] } })).ok).toBe(true);
+    expect(host.released).toEqual([]);
     const fileAgain = await host.ref({ tabId, name: "Attach" });
     expect(message(await host.service.act({ context: agentContext, operationId: "u2", tabId, action: { kind: "upload", ref: fileAgain, files: [{ stagedId: "s1" }] } }))).toMatch(/^browser\.unsupported/);
     const staged = setup({ capabilities: { upload: "user_staged" } });
     const stagedTab = await staged.openTab();
     const stagedFile = await staged.ref({ tabId: stagedTab, name: "Attach" });
     expect(message(await staged.service.act({ context: agentContext, operationId: "u3", tabId: stagedTab, action: { kind: "upload", ref: stagedFile, files: [{ mediaId: "m1" }] } }))).toMatch(/^browser\.needs_user/);
+  });
+  it("releases Media copies after reply only when the driver reads bytes before replying", async () => {
+    const eager = setup({ capabilities: { uploadsReadBeforeReply: true } });
+    const tabId = await eager.openTab();
+    const file = await eager.ref({ tabId, name: "Attach" });
+    const sent = value(await eager.service.act({ context: agentContext, operationId: "u-sent", tabId, action: { kind: "upload", ref: file, files: [{ mediaId: "m1" }] } }));
+    expect(sent.status).toBe("sent");
+    expect(eager.released).toEqual(["m1"]);
+
+    const confirmedFile = await eager.ref({ tabId, name: "Attach" });
+    const confirmed = value(await eager.service.act({ context: agentContext, operationId: "u-confirmed", tabId,
+      action: { kind: "upload", ref: confirmedFile, files: [{ mediaId: "m2" }] }, expect: { kind: "text_present", text: "Write a post." } }));
+    expect(confirmed.status).toBe("confirmed");
+    expect(eager.released).toEqual(["m1", "m2"]);
+
+    const unknownFile = await eager.ref({ tabId, name: "Attach" });
+    eager.driver.failNext({ reason: "unknown_receipt" });
+    const unknown = value(await eager.service.act({ context: agentContext, operationId: "u-unknown", tabId, action: { kind: "upload", ref: unknownFile, files: [{ mediaId: "m3" }] } }));
+    expect(unknown.status).toBe("unknown");
+    expect(eager.released).toEqual(["m1", "m2"]);
+
+    const deferred = setup();
+    const deferredTab = await deferred.openTab();
+    const staleRef = await deferred.ref({ tabId: deferredTab, name: "Attach" });
+    expect(value(await deferred.service.act({ context: agentContext, operationId: "u-keep", tabId: deferredTab, action: { kind: "upload", ref: staleRef, files: [{ mediaId: "m4" }] } })).status).toBe("sent");
+    expect(deferred.released).toEqual([]);
+    expect(message(await deferred.service.act({ context: agentContext, operationId: "u-stale", tabId: deferredTab, action: { kind: "upload", ref: staleRef, files: [{ mediaId: "m5" }] } }))).toMatch(/^browser\.stale_ref/);
+    expect(deferred.released).toEqual(["m5"]);
+  });
+  it("releases a Media copy when audit refuses the upload", async () => {
+    const host = setup({ capabilities: { stagedUploads: true } });
+    const tabId = await host.openTab();
+    const ref = await host.ref({ tabId, name: "Attach" });
+    const act = vi.spyOn(host.driver, "act");
+    host.failures.intent = true;
+    const base = { context: agentContext, operationId: "upload", tabId };
+    const mixed = await host.service.act({ ...base, action: { kind: "upload", ref, files: [{ mediaId: "m1" }, { stagedId: "s1" }] } });
+    expect(message(mixed)).toContain("Upload Media files and sidebar files in separate calls.");
+    expect(host.released).toEqual([]);
+    const media = await host.service.act({ ...base, action: { kind: "upload", ref, files: [{ mediaId: "m1" }] } });
+    expect(message(media)).toBe("audit down");
+    expect(host.released).toEqual(["m1"]);
+    expect(act).not.toHaveBeenCalled();
   });
   it("refuses kinds the backend does not declare", async () => {
     const { service, openTab, ref } = setup({ capabilities: { missing: ["hover"] } });

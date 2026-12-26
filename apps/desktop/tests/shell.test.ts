@@ -94,11 +94,15 @@ it("stop during window load closes it again after the pending load completes", a
  expect(fixture.window.open).toBe(false);
 });
 
-it("window load failure stops the server and cleanup failure stays explicit", async () => {
+it("startup keeps the window failure and reports the cleanup failure separately", async () => {
  const fixture = doubles();
  fixture.host.open = async () => unavailable;
- fixture.children.stop = async () => ({ ok: false, error: { code: "unavailable", message: "cleanup failed", retryable: false } });
- expect(await createDesktopApp(fixture).start()).toMatchObject({ ok: false, error: { message: "cleanup failed" } });
+ const cleanupError = { code: "conflict", message: "cleanup failed", retryable: false } as const;
+ fixture.children.stop = async () => ({ ok: false, error: cleanupError });
+ const reported: unknown[] = [];
+ const app = createDesktopApp({ ...fixture, onStartupCleanupFailure: error => { reported.push(error); } });
+ expect(await app.start()).toEqual(unavailable);
+ expect(reported).toEqual([cleanupError]);
  expect(fixture.window.open).toBe(false);
 });
 

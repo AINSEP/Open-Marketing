@@ -458,7 +458,7 @@ it('workspace transaction adapter joins supplied sessions, rolls back denials an
                 expect(joined).toBe(session);
                 await joined.query({ text: 'INSERT INTO probe VALUES ($1)', values: [2] });
             } });
-            await expect(database.workspace.query({ text: 'SELECT * FROM probe' })).rejects.toMatchObject({ code: 'connect_failed' });
+            await expect(database.workspace.query({ text: 'SELECT * FROM probe' })).rejects.toMatchObject({ code: 'connection_busy' });
         } });
         expect(native.prepare('SELECT * FROM probe').all()).toEqual([{ value: 2 }]);
     } finally { native.close(); await fixture.close(); }

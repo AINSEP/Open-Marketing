@@ -50,7 +50,7 @@ export function createRoutineRuns(required: Deps) {
         const context = { ...required.context, correlationId: required.ids.next({}), traceId: required.ids.next({}) };
         const input = job.input as AgentRunInput;
         const prompt = input.notifyWhen === 'judged' ? input.prompt + verdictRequest : input.prompt;
-        const started = await required.runs.start({ context, prompt });
+        const started = await required.runs.start({ context, prompt }, { automation: true });
         if (!started.ok) {
             await notice({ job, body: late + 'NOT done: the assistant could not start. ' + started.error.message });
             return failed({ code: 'ROUTINE_RUN_NOT_STARTED', message: started.error.message });

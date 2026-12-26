@@ -8,7 +8,7 @@
       "capabilityId": "campaign.read.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "1f9e4c8324eba51da1b7ea80e50752953cc8c9ee4b1e2bc9859609d37907fc37",
+      "schemaFingerprint": "3bab6a91aa078a4d432b5e04d59ef5bc65453579ca8e43ce16182c3487bbd1fb",
       "admitted": true,
       "effects": [
         "read"
@@ -28,7 +28,7 @@
       "capabilityId": "campaign.create-paused.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "1f9e4c8324eba51da1b7ea80e50752953cc8c9ee4b1e2bc9859609d37907fc37",
+      "schemaFingerprint": "3bab6a91aa078a4d432b5e04d59ef5bc65453579ca8e43ce16182c3487bbd1fb",
       "admitted": true,
       "effects": [
         "write"
@@ -38,7 +38,7 @@
       "capabilityId": "campaign.activate-exact.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "1f9e4c8324eba51da1b7ea80e50752953cc8c9ee4b1e2bc9859609d37907fc37",
+      "schemaFingerprint": "3bab6a91aa078a4d432b5e04d59ef5bc65453579ca8e43ce16182c3487bbd1fb",
       "admitted": true,
       "effects": [
         "ad_spend"
@@ -48,7 +48,7 @@
       "capabilityId": "campaign.pause.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "1f9e4c8324eba51da1b7ea80e50752953cc8c9ee4b1e2bc9859609d37907fc37",
+      "schemaFingerprint": "3bab6a91aa078a4d432b5e04d59ef5bc65453579ca8e43ce16182c3487bbd1fb",
       "admitted": true,
       "effects": [
         "write"
@@ -58,7 +58,7 @@
       "capabilityId": "campaign.stop-only.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "790c77940013472d7cdf56f48cc726db293dab6ca7131a59dabb4231a93d9c62",
+      "schemaFingerprint": "ff2df8b98e1bbb8c515d0db508eff2f48919a6d220c4a3c6d2ce12e9256b5724",
       "admitted": true,
       "effects": [
         "halt_stop"
@@ -78,7 +78,7 @@
       "capabilityId": "conversion.rules-read.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "1f9e4c8324eba51da1b7ea80e50752953cc8c9ee4b1e2bc9859609d37907fc37",
+      "schemaFingerprint": "3bab6a91aa078a4d432b5e04d59ef5bc65453579ca8e43ce16182c3487bbd1fb",
       "admitted": true,
       "effects": [
         "read"
@@ -88,7 +88,7 @@
       "capabilityId": "conversion.setup.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "1f9e4c8324eba51da1b7ea80e50752953cc8c9ee4b1e2bc9859609d37907fc37",
+      "schemaFingerprint": "3bab6a91aa078a4d432b5e04d59ef5bc65453579ca8e43ce16182c3487bbd1fb",
       "admitted": true,
       "effects": [
         "write"
@@ -108,14 +108,15 @@
       "capabilityId": "lead.forms-read.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "1f9e4c8324eba51da1b7ea80e50752953cc8c9ee4b1e2bc9859609d37907fc37",
+      "schemaFingerprint": "3bab6a91aa078a4d432b5e04d59ef5bc65453579ca8e43ce16182c3487bbd1fb",
       "admitted": true,
       "effects": [
         "read"
       ]
     },
-    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "4b682e26440b856fa9c2fe3234726169204604c448679d5725a2bb240dced917", "admitted": true, "effects": ["read"]},
-    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "4b682e26440b856fa9c2fe3234726169204604c448679d5725a2bb240dced917", "admitted": true, "effects": ["read"]}
+    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "390e5a4e5d2855bd1f07f3acf5bc9dbb7383da52b5760ac86c922e5ac4edd81b", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "390e5a4e5d2855bd1f07f3acf5bc9dbb7383da52b5760ac86c922e5ac4edd81b", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "lead.forms-list.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "390e5a4e5d2855bd1f07f3acf5bc9dbb7383da52b5760ac86c922e5ac4edd81b", "admitted": true, "effects": ["read"]}
   ],
   "tools": [
     {

@@ -52,19 +52,17 @@ export function useOfficePage(props: OfficePageProps) {
         if (!element) return;
         const controller = runtime.abort();
         const release: (() => void)[] = [];
-        let mounted: MountedOffice | undefined;
         setView({ kind: 'loading' });
         void openOffice({ api, runtime, session, locale, host, piece, onSaveFailed, container: element, signal: controller.signal, release, translate,
             charts: chartHost ? { host: chartHost, siteProvider: siteProvider || defaultSiteChartProvider } : undefined,
             onAsk: ask.current && (input => ask.current?.(input)) })
             .catch((error: unknown) => officeBroken({ message: error instanceof Error ? error.message : String(error) }))
             .then(result => {
-                if (controller.signal.aborted) { if (result.ok) result.value.destroy(); return; }
+                if (controller.signal.aborted) return;
                 if (!result.ok) { setView(officeFailure({ error: result.error })); return; }
-                mounted = result.value;
                 setView({ kind: 'ready' });
             });
-        return () => { controller.abort(); mounted?.destroy(); for (const remove of release) remove(); element.replaceChildren(); };
+        return () => { controller.abort(); for (const remove of release.reverse()) remove(); element.replaceChildren(); };
     }, [api, runtime, session, host, revision, locale, piece, address, onSaveFailed, chartHost, siteProvider, attempt]);
     return { container, view, retry: () => setAttempt(count => count + 1) };
 }
@@ -88,21 +86,29 @@ async function openOffice(input: OpenInput): Promise<Outcome<MountedOffice>> {
     const { api, host, runtime, session, signal } = input;
     if (!host || !api.officePage || !api.officeCommand) return officeUnavailable({ message: 'This Studio has no Office page connection' });
     const page = await api.officePage({ signal });
+    signal.throwIfAborted();
     if (!page.ok) return page;
+    const loadStylesheet = async ({ path }: { path: string }) => {
+        const remove = await host.loadStylesheet({ path, signal });
+        if (signal.aborted) remove();
+        else input.release.push(remove);
+        signal.throwIfAborted();
+    };
     if (input.piece) {
         const stylesheet = page.value.assets.find(path => path.endsWith('/ui/styles.css'));
-        if (stylesheet) input.release.push(await host.loadStylesheet({ path: stylesheet, signal }));
+        if (stylesheet) await loadStylesheet({ path: stylesheet });
+        signal.throwIfAborted();
         const root = host.render({ container: input.container, html: page.value.html });
         if (!root) return officeBroken({ message: 'The Office fragment has no Office section' });
         const mounted = await mountOfficePiece({ ...input, host, root, page: page.value, piece: input.piece });
-        await mounted.ready;
-        return { ok: true, value: mounted };
+        return readyOffice({ ...input, mounted });
     }
     const { assets, html } = page.value;
     const entry = officePageAsset({ assets, module: 'ui/office' });
     const slides = officePageAsset({ assets, module: 'slides/page' });
     if (!entry || !slides) return officeBroken({ message: 'The Office page declares no Slides page' });
-    for (const path of assets.filter(asset => asset.endsWith('.css'))) input.release.push(await host.loadStylesheet({ path, signal }));
+    for (const path of assets.filter(asset => asset.endsWith('.css'))) await loadStylesheet({ path });
+    signal.throwIfAborted();
     const root = host.render({ container: input.container, html });
     if (!root) return officeBroken({ message: 'The Office fragment has no Office section' });
     input.release.push(openImportedFiles({ root }));
@@ -114,6 +120,24 @@ async function openOffice(input: OpenInput): Promise<Outcome<MountedOffice>> {
         deleteDeck: deckDeletion({ api, runtime, signal }),
         onChanged: ({ listener }) => watchChatWrites({ session, changes: deckWrites, refresh: listener }),
     });
-    await mounted.ready;
-    return { ok: true, value: mounted };
+    return readyOffice({ ...input, mounted });
+}
+
+async function readyOffice({ mounted, signal, release }: Pick<OpenInput, 'signal' | 'release'> & { mounted: MountedOffice }): Promise<Outcome<MountedOffice>> {
+    let destroyed = false;
+    const destroy = () => {
+        if (destroyed) return;
+        destroyed = true;
+        mounted.destroy();
+    };
+    if (signal.aborted) destroy();
+    else release.push(destroy);
+    try {
+        await mounted.ready;
+        signal.throwIfAborted();
+        return { ok: true, value: mounted };
+    } catch (error) {
+        destroy();
+        throw error;
+    }
 }

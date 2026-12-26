@@ -6,7 +6,7 @@ import { redactFailureText } from '../failure-detail.js';
 const frame = z.object({
     service: z.literal('om-agent'), operation: z.literal('agent.cli.progress'), runId: idSchema,
     outcome: z.enum(['bridge_ready', 'bridge_failed', 'bridge_closed', 'tool_started', 'tool_completed',
-        'child_spawned', 'child_error', 'child_exited', 'lifecycle_terminal', 'lifecycle_interrupted', 'cancel_failed', 'finish_failed', 'native_error']),
+        'login_environment_failed', 'child_spawned', 'child_error', 'child_exited', 'lifecycle_terminal', 'lifecycle_interrupted', 'cancel_failed', 'finish_failed', 'native_error']),
     vendorMessage: z.string().max(assistantFailureDetailMaxChars).optional().catch(undefined),
 });
 export type CliDiagnostic = Pick<z.infer<typeof frame>, 'runId' | 'outcome' | 'vendorMessage'>;

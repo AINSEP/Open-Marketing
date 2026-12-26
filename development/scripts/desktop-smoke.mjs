@@ -122,7 +122,7 @@ export function nativeEffects({ platform = process.platform, run = spawnSync, re
   stopApp: ({ app }) => stopApp({ app, platform, run }),
   fetchHealth: async ({ url }) => {
    const response = await fetch(url);
-   const body = await response.json().catch(() => undefined);
+   const body = await response.json().catch(() => { /* Non-JSON replies fail the readiness check below. */ return undefined; });
    if (!healthyBody({ status: response.status, body })) throw new Error(`${url} returned ${response.status}`);
    return body;
   },

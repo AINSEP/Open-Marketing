@@ -19,3 +19,6 @@ export { createMemoryTeam } from "./src/team-memory.js";
 export { mayAnswerCard } from "./src/team-rules.js";
 export type { TeamPort } from "./src/team-ports.js";
 export type { TeamActor, TeamInviteRequest } from "./src/team-types.js";
+
+export { appendSwipeEntry, findSwipeEntries, swipeAddInput, swipeEntries, swipeEntryLimit, swipeRemoveInput, swipeSearchInput } from "./src/swipe-library.js";
+export type { SwipeAddInput, SwipeEntry, SwipeSearchInput } from "./src/swipe-library.js";

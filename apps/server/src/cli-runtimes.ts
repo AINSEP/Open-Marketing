@@ -18,7 +18,8 @@ function nativeLaunchPolicy({ settings }: { settings: AssistantSettings }) {
  const userSettings = permissions?.userSettings ?? enabled;
  return { permissionMode: enabled ? 'bypass' : 'restricted', nativeToolAccess: enabled, cliParity: enabled,
   nativeCapabilities: { shell: permissions?.shell ?? enabled, fileWrite: permissions?.fileWrite ?? enabled,
-   userMcp: permissions?.userMcp ?? enabled, subagents: permissions?.subagents ?? enabled,
+   userMcp: permissions?.userMcp ?? enabled,
+   subagents: settings.chatBehavior?.multipleAgents !== false && (permissions?.subagents ?? enabled),
    userSettings, web: permissions?.web ?? enabled, workflows: permissions?.workflows ?? enabled,
    loginEnvironment: permissions?.loginEnvironment ?? enabled },
   ...(userSettings ? {} : { settingSources: [] }) } as const;

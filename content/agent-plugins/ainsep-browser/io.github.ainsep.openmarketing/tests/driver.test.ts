@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { BrowserDriver, Outcome } from "@open-marketing/contracts";
 import { browserDriverSuite, driverSuitePage } from "@open-marketing/browser/testing";
@@ -8,8 +9,8 @@ import { createCompanionDouble } from "./companion-double.js";
 const url = "https://fixture.test/";
 const frameUrl = "https://frame.example/";
 const companionPath = "/opt/ainsep/apps/chrome-native-host/ainsep.mjs";
-function setup(input: { browser?: "chrome" | "firefox"; settings?: unknown; readDiscovery?: () => Promise<unknown> } = {}) {
-  const companion = createCompanionDouble({ pages: { [url]: driverSuitePage({ url, frameUrl }) }, shared: [url] }, { browser: input.browser });
+function setup(input: { browser?: "chrome" | "firefox"; legacyUpload?: boolean; settings?: unknown; readDiscovery?: () => Promise<unknown> } = {}) {
+  const companion = createCompanionDouble({ pages: { [url]: driverSuitePage({ url, frameUrl }) }, shared: [url] }, { browser: input.browser, legacyUpload: input.legacyUpload });
   const driver = createBrowserBackend({ openChannel: companion.openChannel,
     settings: input.settings ?? { companionPath, browser: input.browser ?? "chrome" } }, { readDiscovery: input.readDiscovery });
   return { companion, driver };
@@ -37,8 +38,12 @@ describe("AINSEP backend specifics", () => {
     expect(extension.browserDrivers[0].export).toBe("createBrowserBackend");
   });
   it("declares Firefox as partial", () => {
-    expect(setup({ browser: "firefox" }).driver.capabilities({})).toMatchObject({ missing: ["popups", "screenshot", "dialogs", "hover"], upload: "user_staged",
+    expect(setup({ browser: "firefox" }).driver.capabilities({})).toMatchObject({ missing: ["popups", "screenshot", "dialogs", "hover"], upload: "host_files",
       download: "browser_downloads", approvesActionsItself: true, optional: { coordinates: false, dragDrop: false, script: false } });
+  });
+  it("declares that uploads are read before replying", () => {
+    expect(setup().driver.capabilities({}).uploadsReadBeforeReply).toBe(true);
+    expect(setup({ browser: "firefox" }).driver.capabilities({}).uploadsReadBeforeReply).toBe(true);
   });
   it("asks the user to share the tab again after the companion reconnects", async () => {
     const { companion, driver } = setup();
@@ -47,16 +52,29 @@ describe("AINSEP backend specifics", () => {
     expect(failure(await driver.look({ op: "snapshot", tabId, includeText: false }))).toMatch(/^browser\.needs_user: share the tab again/);
     expect(companion.launches).toHaveLength(2);
   });
-  it("hands uploads of OM media to the user and uploads files the user staged", async () => {
-    const { companion, driver } = setup();
+  it("keeps staged uploads working with an older companion", async () => {
+    const { companion, driver } = setup({ legacyUpload: true });
     const tabId = await firstTab({ driver });
-    const media = await driver.act({ tabId, action: { kind: "upload", ref: await ref({ driver, tabId, name: "Message" }), files: [{ mediaId: "media-1" }] } });
+    const media = await driver.act({ tabId, localFiles: [resolve("clip.mp4")], action: { kind: "upload", ref: await ref({ driver, tabId, name: "Message" }), files: [{ mediaId: "media-1" }] } });
     expect(failure(media)).toMatch(/^browser\.needs_user: attach the file in the AINSEP sidebar/);
     expect(companion.calls.some(call => call.name === "browser_upload")).toBe(false);
     const fileId = "22222222-2222-4222-8222-222222222222";
     companion.stage({ tabId: Number(tabId), fileId });
     const staged = await driver.act({ tabId, action: { kind: "upload", ref: await ref({ driver, tabId, name: "Message" }), files: [{ stagedId: fileId }] } });
     expect(value(staged).status).toBe("sent");
+  });
+  it("sends Media uploads as paths and refuses mixed sources before calling the companion", async () => {
+    const { companion, driver } = setup();
+    const tabId = await firstTab({ driver });
+    const uploadRef = await ref({ driver, tabId, name: "Message" });
+    const paths = [resolve("clip.mp4")];
+    const media = { mediaId: "media-1" };
+    const mixed = await driver.act({ tabId, localFiles: paths, action: { kind: "upload", ref: uploadRef, files: [media, { stagedId: "staged" }] } });
+    expect(failure(mixed)).toContain("Upload Media files and sidebar files in separate calls.");
+    expect(value(await driver.act({ tabId, localFiles: paths, action: { kind: "upload", ref: uploadRef, files: [media] } })).status).toBe("sent");
+    expect(companion.calls.filter(call => call.name === "browser_upload")).toEqual([
+      { name: "browser_upload", args: { tabId: Number(tabId), ref: uploadRef, paths } },
+    ]);
   });
   it("returns a download receipt with the saved name and size", async () => {
     const { driver } = setup();

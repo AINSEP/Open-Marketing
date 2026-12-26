@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { copyToClipboard, useT } from '@jini-ai/ui';
 import { readMessageConnections, type MessageConnection } from './message-composer.hooks.js';
 import type { IntegrationsPageProps } from './integrations.hooks.js';
@@ -6,18 +6,21 @@ import type { IntegrationsPageProps } from './integrations.hooks.js';
 const labels: Readonly<Record<string, string>> = { sms: 'SMS', whatsapp: 'WhatsApp' };
 
 export function useMessagingSenders(host: IntegrationsPageProps) {
-  const [result, setResult] = useState<Awaited<ReturnType<typeof readMessageConnections>> | null>(null);
-  const [reading, setReading] = useState(false);
+  const { api, runtime } = host;
   const [attempt, setAttempt] = useState(0);
+  const request = useMemo(() => ({ api, runtime, attempt }), [api, runtime, attempt]);
+  const [response, setResponse] = useState<{ request: typeof request; result: Awaited<ReturnType<typeof readMessageConnections>> }>();
   useEffect(() => {
-    const active = host.runtime.abort();
-    setReading(true);
-    setResult(previous => previous?.ok === false ? previous : null);
-    void readMessageConnections({ ...host, signal: active.signal }).then(value => {
-      if (!active.signal.aborted) { setResult(value); setReading(false); }
+    const active = request.runtime.abort();
+    void readMessageConnections({ api: request.api, runtime: request.runtime, signal: active.signal }).then(result => {
+      if (!active.signal.aborted) setResponse({ request, result });
     });
     return () => active.abort();
-  }, [host.api, host.runtime, attempt]);
+  }, [request]);
+  const reading = response?.request !== request;
+  // A failed read stays on screen while it is read again, so Try again keeps its place and focus.
+  const failedBefore = response?.request.api === api && response.request.runtime === runtime && !response.result.ok;
+  const result = response && (!reading || failedBefore) ? response.result : null;
   const retry = () => setAttempt(current => current + 1);
   return { retry, reading, loading: result === null, error: result?.ok === false, senders: result?.ok ? result.value : [] };
 }

@@ -17,6 +17,7 @@ import { parseExternalMcpConnection, type ExternalMcpConnection, type ExternalMc
 import type { Integrations, OAuthVerification } from '../integrations.js';
 import { toolArgumentConstraintsSchema } from './agent-plugin-overlay.js';
 import { withGeneration, type FederationGenerationHost, type RemoteCall } from './addon-federation-generation.js';
+import { convertPictureOutcome, fitFederatedImage } from './addon-federation-pictures.js';
 import { toolGenerationsSchema, type ToolGeneration } from './addon-generation-hint.js';
 import type { WorkspaceDocumentReader } from '../runs.js';
 import { parseRemoteTools, type RemoteTool } from './addon-mcp-descriptors.js';
@@ -124,9 +125,9 @@ function connectionTransport(required: { connection: ExternalMcpConnection; cont
     timeoutMs: 15000, clientInfo: { name: 'Open Marketing', version: '0.0.0' } };
   const server = required.connection.server;
   if (server.type === 'stdio') return createJiniStdioMcpTransport({ ...common, attachmentMetadata: required.attachmentMetadata,
-    openChannel: (_, options) => required.effects.openStdio({ server, signal: options?.signal }) }, { observer: required.observer });
+    openChannel: (_, options) => required.effects.openStdio({ server, signal: options?.signal }) }, { observer: required.observer, fitImage: fitFederatedImage });
   return createJiniHttpMcpTransport({ ...common, spec: { url: server.url, headers: server.headers ?? {} },
-    exchange: required.effects.exchange, bearerToken: (_, options) => bearerToken(required, options) }, { observer: required.observer });
+    exchange: required.effects.exchange, bearerToken: (_, options) => bearerToken(required, options) }, { observer: required.observer, fitImage: fitFederatedImage });
 }
 
 /** Scope validation denies other workspaces before any session or credential effect. */
@@ -181,7 +182,7 @@ function oauthBindings(required: { bindings: Map<string, Binding>; pluginId: str
 async function probeOAuthBinding(required: DiscoveryInput & { signal: AbortSignal }): Promise<Outcome<void>> {
   let authRefused = false;
   const ready = await discover({ ...required, onAuthRefused: () => { authRefused = true; } })
-    .then(tools => discoveredDefinitions({ ...required, tools })).catch(error => {
+    .then(async tools => withPictures({ definitions: await discoveredDefinitions({ ...required, tools }) })).catch(error => {
       observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'tool.catalog.oauth-probe', error }, { classOnly: true });
       return [];
     });
@@ -247,6 +248,11 @@ async function federationDefinitions(required: { dependencies: Dependencies; con
   const found = await Promise.all([...required.bindings.values()].map(binding => bindingDefinitions({ ...required, binding })));
   return { ok: true, value: found.flat() };
 }
+/** Applied once, when a list enters the connection's cache. Internal sibling calls read the raw result. */
+function withPictures({ definitions }: { definitions: OmToolDefinition[] }): OmToolDefinition[] {
+  return definitions.map((definition): OmToolDefinition => ({ ...definition,
+    invoke: async input => convertPictureOutcome({ outcome: await definition.invoke(input) }) }));
+}
 /** One connection's descriptors; stale and disabled bindings are skipped. */
 async function bindingDefinitions(required: Parameters<typeof federationDefinitions>[0] & { binding: Binding }): Promise<OmToolDefinition[]> {
   const { binding } = required;
@@ -277,7 +283,7 @@ async function discoverDefinitions(required: Parameters<typeof bindingDefinition
   try {
     const tools = await discover(required);
     await admitHostedRoster({ ...required, tools });
-    const definitions = await discoveredDefinitions({ ...required, tools });
+    const definitions = withPictures({ definitions: await discoveredDefinitions({ ...required, tools }) });
     required.binding.failures = 0;
     return definitions;
   } catch (error) {

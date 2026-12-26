@@ -42,7 +42,7 @@ async function draftText({ page, next }) {
     const element = document.querySelector(selector);
     return (element?.value ?? element?.textContent ?? '').trim();
   };
-  await page.waitForFunction(read, { selector: next }, { timeout: 5_000 }).catch(() => undefined);
+  await page.waitForFunction(read, { selector: next }, { timeout: 5_000 }).catch(() => { /* The capture still records the current page when the optional readiness selector times out. */ return undefined; });
   return page.evaluate(read, { selector: next });
 }
 

@@ -28,19 +28,22 @@ async function observed<T>({ operation, observer, work }: {
         return value;
     }
     catch (cause) {
-        emit({ observer: observer, event: { operation, status: 'failed', errorClass: errorClass({ cause }) } });
+        emit({ observer, event: { operation, status: 'failed' }, cause });
         throw cause;
     }
 }
 /** Best-effort diagnostic hook; sink failure must not cause duplicate committed work.
  * @complexity O(1), excluding observer.
  */
-function emit({ observer, event }: {
+function emit({ observer, event, cause }: {
     observer: PgObserver | undefined;
     event: PgEvent;
+    cause?: unknown;
 }): void {
+    if (!observer) return;
     try {
-        observer?.(event);
+        const signal = event.status === 'failed' ? { ...event, errorClass: errorClass({ cause }) } : event;
+        void Promise.resolve(observer(signal)).catch(() => undefined);
     }
     catch { /* Telemetry is deliberately outside transaction correctness. */ }
 }
@@ -113,6 +116,8 @@ export async function withTransaction<T>({ pool, work }: {
         client = await observed({ operation: 'connect', observer: observer, work: () => pool.connect() });
     }
     catch (cause) {
+        const error = translateSqliteError({ cause });
+        if (error instanceof PgFoundationError) throw error;
         throw new PgFoundationError({ code: 'connect_failed', message: 'Database connection failed', options: { cause } });
     }
     let destroy = true;
@@ -183,12 +188,32 @@ async function releaseClient(required: { client: PgClient; destroy: boolean; pri
         }
 }
 
-/** Closed class names and SQLite result codes only; never expose driver messages, SQL, values or arbitrary error names. */
-function errorClass(required: { cause: unknown }): string {
+const foundationCodes = new Set([
+    'unsafe_integer', 'invalid_parameter', 'unsupported_timeout', 'kernel_required',
+    'connection_unavailable', 'connection_released', 'connection_busy', 'connect_failed',
+    'query_failed', 'transaction_failed', 'begin_failed', 'commit_failed', 'rollback_failed',
+    'kernel_failed', 'release_after_failure', 'release_after_commit',
+]);
+
+/** Follow at most six causes, keeping the deepest known foundation code seen on the way. */
+function deepestCause(required: { cause: unknown }): { cause: unknown; foundationCode: string | undefined } {
     let cause = required.cause;
-    for (let depth = 0; depth < 6 && cause instanceof Error && cause.cause; depth += 1) cause = cause.cause;
-    if (!(cause instanceof Error)) return 'UnknownError';
+    let foundationCode: string | undefined;
+    for (let depth = 0; depth <= 6 && cause instanceof Error; depth += 1) {
+        const typed = translateSqliteError({ cause });
+        if (typed instanceof PgFoundationError && foundationCodes.has(typed.code)) foundationCode = typed.code;
+        if (depth === 6 || !cause.cause) break;
+        cause = cause.cause;
+    }
+    return { cause, foundationCode };
+}
+
+/** Closed class names and known codes only. Messages and driver inputs stay inside the boundary. */
+function errorClass(required: { cause: unknown }): string {
+    const { cause, foundationCode } = deepestCause(required);
+    if (!(cause instanceof Error)) return foundationCode ? `PgFoundationError.${foundationCode}` : 'UnknownError';
     const name = ['SqliteError', 'TypeError', 'RangeError', 'PgFoundationError', 'Error'].includes(cause.name) ? cause.name : 'UnknownError';
     const code = 'code' in cause && typeof cause.code === 'string' && /^SQLITE_[A-Z_]+$/.test(cause.code) ? cause.code : undefined;
-    return code ? `${name}.${code}` : name;
+    if (code) return `${name}.${code}`;
+    return foundationCode ? `PgFoundationError.${foundationCode}` : name;
 }

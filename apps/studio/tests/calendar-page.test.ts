@@ -125,7 +125,7 @@ it('logs the server error code instead of showing it when the plugin is installe
   const note = await screen.findByRole('note');
   expect(note.textContent).toContain('The calendar could not open.');
   expect(note.textContent).toBe('The calendar could not open.Try again');
-  expect(warn).toHaveBeenCalledWith('A plugin page did not open.', 'protocol_mismatch', 'Calendar store unreadable');
+  await waitFor(() => expect(warn).toHaveBeenCalledWith('A plugin page did not open.', 'protocol_mismatch', 'Calendar store unreadable'));
   expect(within(note).queryByRole('link')).toBeNull();
   expect(calendarHost.importModule).not.toHaveBeenCalled();
   warn.mockRestore();
