@@ -14,8 +14,9 @@ import { findPluginLogo } from '../../../shared/ui/plugin-logo.rules.js';
 import { copyToClipboard, useT } from '@jini-ai/ui';
 import { readMessageConnections } from './message-composer.hooks.js';
 import type { MessageConnection } from './message-composer.hooks.js';
+import { useRetryRecoveredRead, type AddonReadConnection } from './read-recovery.hooks.js';
 
-export interface IntegrationsPageProps { api: StudioApiPort; runtime: StudioRuntime; onOpenChat?: () => void; online?: boolean; reconnectVersion?: number }
+export interface IntegrationsPageProps extends AddonReadConnection { api: StudioApiPort; runtime: StudioRuntime; onOpenChat?: () => void; reconnectVersion?: number }
 /** Owner mail selection; server acknowledgements alone update saved state. No write retries.
  * @example useMailProvider({ api, runtime });
  * @complexity O(c) render time/space for c <=1000 candidates; one bounded request per action.
@@ -72,13 +73,9 @@ export function useMailProvider(required: IntegrationsPageProps) {
     finally { if (!signal?.aborted) { lock.current = false; setBusy(false); } }
   };
   useEffect(() => { const active = required.runtime.abort(); controller.current = active; lock.current = false; void perform({ work: load }); return () => active.abort(); }, [required.api, required.runtime]);
-  const previousOnline = useRef(required.online);
-  useEffect(() => {
-    if (required.online && (busy || lock.current)) return;
-    const recovered = previousOnline.current === false && required.online;
-    previousOnline.current = required.online;
-    if (recovered && loadFailed) void perform({ work: load });
-  }, [required.online, busy, loadFailed]);
+  useRetryRecoveredRead({ ...required, busy: busy || lock.current, failed: loadFailed,
+    retry() { void perform({ work: load }); },
+  });
   /** Native select ABI; values remain local until an explicit save. */
   const change = ({ value }: { value: string }): void => { setSelected(value); };
   /** Native email ABI; the shared API schema validates before any request. */
@@ -140,7 +137,6 @@ export function useIntegrations(required: IntegrationsPageProps) {
   const lock = useRef(false);
   const mounted = useRef(false);
   const readEpoch = useRef(0);
-  const lastConnection = useRef(required.online);
   const load = async (input: { cursor?: string; signal?: AbortSignal } = {}): Promise<void> => {
     const epoch = ++readEpoch.current;
     const currentEpoch = (): boolean => mounted.current && epoch === readEpoch.current;
@@ -182,15 +178,10 @@ export function useIntegrations(required: IntegrationsPageProps) {
     return () => { mounted.current = false; readEpoch.current++; controller.abort(); };
   }, [required.api, required.runtime, required.reconnectVersion]);
 
-  useEffect(() => {
-    // Keep the reconnect pending until any read or mutation in flight has settled.
-    if (required.online === true && (loading || busy || lock.current)) return;
-    const recovered = lastConnection.current === false && required.online === true;
-    lastConnection.current = required.online;
-    if (!recovered || (!readError && !messagingError)) return;
+  useRetryRecoveredRead({ ...required, busy: loading || busy || lock.current, failed: !!(readError || messagingError),
     // As with manual refresh, the read epoch guards against unmount and superseding loads.
-    void load();
-  }, [required.online, loading, busy, readError, messagingError]);
+    retry() { void load(); },
+  });
   const submitFor = (input: { pluginId: string; card: CredentialCard }) => async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     const form = readCardForm({ event, card: input.card });
     if (lock.current) return;

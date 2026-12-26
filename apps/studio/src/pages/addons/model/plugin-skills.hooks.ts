@@ -1,18 +1,12 @@
-import { useEffect, useRef } from 'react';
 import { useInstalledAddons, type InstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
 import { addonName } from './presentation.rules.js';
 import type { PackagePageProps } from './packages.hooks.js';
+import { useRetryRecoveredRead, type AddonReadConnection } from './read-recovery.hooks.js';
 
 /** Skills that arrive inside agent plugins. */
-export function usePluginSkills({ api, runtime, revision, online }: Pick<PackagePageProps, 'api' | 'runtime' | 'online'> & { revision?: number }) {
-  const catalog = useInstalledAddons({ api, runtime, addonRevision: revision, enabled: Boolean(api.addons) });
-  const previousOnline = useRef(online);
-  useEffect(() => {
-    if (online && catalog.loading) return;
-    const recovered = previousOnline.current === false && online;
-    previousOnline.current = online;
-    if (recovered && catalog.error) catalog.refresh();
-  }, [online, catalog.loading, catalog.error, catalog.refresh]);
+export function usePluginSkills({ api, runtime, reconnectVersion, ...connection }: Pick<PackagePageProps, 'api' | 'runtime' | 'reconnectVersion'> & AddonReadConnection) {
+  const catalog = useInstalledAddons({ api, runtime, addonRevision: reconnectVersion, enabled: Boolean(api.addons) });
+  useRetryRecoveredRead({ ...connection, busy: catalog.loading, failed: !!catalog.error, retry: catalog.refresh });
   return { refresh: catalog.refresh, loading: catalog.loading, error: catalog.error, plugins: catalog.items.filter(addon => addon.kind === 'agent-plugin' && addon.enabled && addon.skills?.length) };
 }
 
