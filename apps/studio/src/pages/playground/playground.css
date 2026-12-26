@@ -15,6 +15,7 @@
 .playground-board {
   display: grid;
   flex: 1;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   /* No board of its own: cards sit on the page, lined up with the heading. */
@@ -116,4 +117,16 @@
 .playground-drawn-surface .a2ui-column:has(> :is(.om-report, .jini-ui-data-table-frame)) {
   row-gap: var(--jini-space-4);
   min-width: 0;
+}
+
+/* Keep wide data tables inside the board and wrap unbroken text inside cards. */
+.playground-drawn-surface .jini-ui-data-table-frame {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.playground-render-target [class~="bg-card"] {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

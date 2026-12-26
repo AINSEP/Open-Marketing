@@ -13,7 +13,7 @@ type Identity = Pick<CliSession, 'sessionKey' | 'systemDigest' | 'screenDigest'>
 type CliStages = NonNullable<CliRunReport['stages']>;
 export type ReachStage = (required: { name: string }) => void;
 export type CliProgress = 'bridge_ready' | 'bridge_failed' | 'bridge_closed' | 'tool_started' | 'tool_completed'
- | 'child_spawned' | 'child_error' | 'child_exited' | 'lifecycle_terminal' | 'lifecycle_interrupted';
+ | 'login_environment_failed' | 'child_spawned' | 'child_error' | 'child_exited' | 'lifecycle_terminal' | 'lifecycle_interrupted';
 export type CliAttemptProgress = { outcome: CliProgress; detail?: never }
  | { outcome: 'cancel_failed' | 'finish_failed'; detail: ReturnType<typeof failureCause> }
  | { outcome: 'native_error'; category: Failure['category']; detail: string };

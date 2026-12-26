@@ -34,12 +34,13 @@ export async function writePauseOnBudget(required: { context: CallContext; unit:
             values: [ownerId, workspaceId, SETTING, JSON.stringify(required.enabled)] });
     } });
 }
-/** Written just before a pause is sent; one row per campaign and local day. O(1). */
-export async function writePauseSent(required: { context: CallContext; unit: UnitOfWork; operationId: string }): Promise<void> {
+/** Claim the pause before dispatch; only the first insert may send it. O(1). */
+export async function writePauseSent(required: { context: CallContext; unit: UnitOfWork; operationId: string }): Promise<boolean> {
     const { ownerId, workspaceId } = required.context.scope;
-    await required.unit.transaction({ work: async ({ session }) => {
-        await session.query({ text: 'INSERT INTO om_owner_settings(owner_id,workspace_id,key,value_json) VALUES ($1,$2,$3,$4) ON CONFLICT(owner_id,workspace_id,key) DO NOTHING',
+    return required.unit.transaction({ work: async ({ session }) => {
+        const { rows } = await session.query({ text: 'INSERT INTO om_owner_settings(owner_id,workspace_id,key,value_json) VALUES ($1,$2,$3,$4) ON CONFLICT(owner_id,workspace_id,key) DO NOTHING RETURNING key',
             values: [ownerId, workspaceId, 'alerts.pauseSent:' + required.operationId, 'true'] });
+        return rows.length > 0;
     } });
 }
 export async function readPauseSent(required: { context: CallContext; unit: UnitOfWork; operationId: string }): Promise<boolean> {

@@ -37,7 +37,8 @@ async function trackingCall(required: TrackingProps & { name: 'om_web_events_sni
   const handle = runtime.timers.schedule({ delayMs: 25000, callback: () => controller.abort() });
   try {
     const result = await required.api.tool?.({ call: { name: required.name, input: required.input, operationId: runtime.ids.next({}) }, signal: controller.signal });
-    if (!result?.ok || result.value.status !== 'completed') return unavailable({ message: 'Tracking request unavailable. Check connections and try again.' });
+    if (result?.ok === false) return result;
+    if (!result || result.value.status !== 'completed') return unavailable({ message: 'Tracking request unavailable. Check connections and try again.' });
     return { ok: true, value: result.value.output };
   } catch { return unavailable({ message: 'Tracking request unavailable.' }); }
   finally { runtime.timers.cancel({ handle }); }
@@ -110,8 +111,9 @@ export function useTracking(required: TrackingProps) {
     const input = setupInput({ destinationUrl, campaignKeys, consentBanner });
     if (!input.ok) { setError('Enter an HTTPS destination. For each campaign, fill in all three fields or leave the row blank.'); return; }
     const result = await request({ name: 'om_web_events_snippet', input: input.value });
-    const parsed = result.ok ? setupOutputSchema.safeParse(result.value) : null;
-    if (!parsed?.success) { setError('Could not generate tracking setup. Check the destination and connected accounts.'); return; }
+    if (!result.ok) { setError(`${result.error.message} (${result.error.code})`); return; }
+    const parsed = setupOutputSchema.safeParse(result.value);
+    if (!parsed.success) { setError('Could not generate tracking setup. Check the destination and connected accounts.'); return; }
     setSetup(parsed.data);
   };
   const checkReadiness = async () => {
@@ -121,8 +123,9 @@ export function useTracking(required: TrackingProps) {
       .safeParse({ destinationUrl, fallbackSlug: fallbackSlug || undefined, testQuery: query || undefined });
     if (!input.success) { setError('Enter an HTTPS destination and a valid optional form slug.'); return; }
     const result = await request({ name: 'om_tracking_readiness', input: input.data });
-    const parsed = result.ok ? readinessSchema.safeParse(result.value) : null;
-    if (!parsed?.success) { setError('Could not check tracking readiness.'); return; }
+    if (!result.ok) { setError(`${result.error.message} (${result.error.code})`); return; }
+    const parsed = readinessSchema.safeParse(result.value);
+    if (!parsed.success) { setError('Could not check tracking readiness.'); return; }
     setReadiness(parsed.data);
   };
   const changeDestination = (event: ChangeEvent<HTMLInputElement>) => { setDestination(event.target.value); setSetup(null); setReadiness(null); };

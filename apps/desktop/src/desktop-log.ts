@@ -45,7 +45,8 @@ export function createDesktopLog(required: { files: LogFiles; directory: string;
   try {
    if (!ready) { files.makeDirectory({ path: directory }); ready = true; }
    const text = `${now().toISOString()} ${input.level} ${input.message.replace(/\r?\n/g, "\n  ")}\n`;
-   if (files.size({ path }) + text.length > maxBytes) rotate({ files, path, keep });
+   const size = files.size({ path });
+   if (size > 0 && size + Buffer.byteLength(text, "utf8") > maxBytes) rotate({ files, path, keep });
    files.append({ path, text });
   } catch { /* logging must never take the app down */ }
  }

@@ -17,7 +17,7 @@ import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { homedir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as waitFor } from 'node:timers/promises';
-import type { ClockPort, Outcome } from '@open-marketing/contracts';
+import { failureCause, type ClockPort, type Outcome } from '@open-marketing/contracts';
 import type { KeyringConfiguration } from '@open-marketing/credentials';
 import { z } from 'zod';
 import { createOAuthUrlGuard, type OAuthHttpPorts } from '@jini-ai/oauth';
@@ -265,9 +265,9 @@ if (import.meta.main) {
         OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone };
     const local = parseLocalEnvironment({ env });
     const crash = local.ok ? installServerCrashRecorder({ clock, monitor: nodeCrashMonitor({ process }), stateRoot: local.value.stateRoot, uptimeMs }) : undefined;
-    void main({ clock, env, startedAt }).catch(() => {
+    void main({ clock, env, startedAt }).catch((error: unknown) => {
         crash?.record({ origin: 'startup_exception' });
-        process.stderr.write('Local server executable failed\n');
+        process.stderr.write('Local server executable failed (' + failureCause({ error }) + ')\n');
         process.exitCode = 1;
     });
 }
