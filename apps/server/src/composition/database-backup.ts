@@ -4,10 +4,10 @@ import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { checkStorageSpace } from '@jini-ai/core/primitives/errors';
 import { listMigrationCopies, quickCheckSqliteCopy, selectDatabaseCopiesToPrune } from '@jini-ai/db/sqlite';
-import { createRetentionRunner, type RetentionScheduler } from '@jini-ai/platform/retention';
+import { createRetentionRunner } from '@jini-ai/platform/retention';
 import { databaseBackupSettingsSchema, type DatabaseBackupSettings, type DatabaseBackupView } from '@open-marketing/contracts';
 import { localFailure } from './local-auth.js';
-import { storagePreference, storageScheduler } from './storage-preference.js';
+import { intervalScheduler, storagePreference, type Schedule } from './storage-preference.js';
 
 const hour = 60 * 60 * 1000;
 const defaults = { enabled: true, keep: 3 };
@@ -26,7 +26,7 @@ function utcDay({ now }: { now: number }): string {
 
 type BackupInput = {
     appDb: string; native: Pick<Database.Database, 'backup' | 'pragma'>; now(): number;
-    scheduler?: RetentionScheduler;
+    schedule: Schedule;
     checkSpace?: (input: { requiredBytes: number; probe(): Promise<import("node:fs").StatsFs> }) => Promise<{ ok: boolean }>;
 };
 
@@ -37,7 +37,7 @@ export function createDatabaseBackup(required: BackupInput) {
         schema: databaseBackupSettingsSchema, defaults });
     const state: Pick<DatabaseBackupView, 'status' | 'lastBackupDay'> = { status: 'waiting', lastBackupDay: null };
 
-    const runner = createRetentionRunner({ clock: { now: required.now }, scheduler: required.scheduler ?? storageScheduler,
+    const runner = createRetentionRunner({ clock: { now: required.now }, scheduler: intervalScheduler({ schedule: required.schedule }),
         reportError: () => { state.status = 'failed'; },
         policies: [{ id: 'database-backup', kind: 'old-copy', measure: async () => ({ bytes: null }),
             sweep: ({ now }) => preference.exclusive({ run: async () => {

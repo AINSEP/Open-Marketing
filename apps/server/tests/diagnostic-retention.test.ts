@@ -29,7 +29,7 @@ it('cleans only aged, owned diagnostics and preserves all other data and active 
     const parent = await agentScratchRoot({ stateRoot });
     await mkdir(parent, { mode: 0o700 });
     const abandoned = join(parent, agentScratchPrefix + randomUUID());
-    const retention = await createDiagnosticRetention({ stateRoot, now: () => now, desktop: { logs, crashDumps, cacheRoots: [cache] } });
+    const retention = await createDiagnosticRetention({ stateRoot, now: () => now, schedule: () => () => {}, desktop: { logs, crashDumps, cacheRoots: [cache] } });
     try {
         await Promise.all([
             agedFile({ path: join(logs, 'app.2.log'), age: 61 }),
@@ -68,7 +68,7 @@ it('cleans only aged, owned diagnostics and preserves all other data and active 
         expect(await retention.set({ settings: { enabled: false, days: 30 } })).toMatchObject({ value: { traceRestartRequired: true } });
         await retention.runOnce();
         expect(await readdir(logs)).toContain('server.1.log');
-        const restarted = await createDiagnosticRetention({ stateRoot, now: () => now });
+        const restarted = await createDiagnosticRetention({ stateRoot, now: () => now, schedule: () => () => {} });
         try {
             expect(traceRetentionLimits({ capture: 'metadata', traceMaxAgeMs: restarted.traceMaxAgeMs })).toEqual({});
             expect(await restarted.read()).toMatchObject({ value: { enabled: false, days: 30, traceRestartRequired: false } });

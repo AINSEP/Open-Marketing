@@ -1,4 +1,3 @@
-import { createTimeoutScheduler } from '@jini-ai/daemon/scheduler';
 import type { RetentionScheduler } from '@jini-ai/platform/retention';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import type { z } from 'zod';
@@ -33,9 +32,10 @@ export function storagePreference<T>(required: {
     };
 }
 
-// The retention runner owns the interval lifecycle; the daemon owns native timer behavior.
-function scheduleInterval({ callback, delayMs }: { callback(): void; delayMs: number }) {
-    const { schedule } = createTimeoutScheduler({});
+export type Schedule = (input: { delayMs: number; callback(): void }) => () => void;
+
+// The retention runner owns the interval lifecycle; the injected host timer owns native timer behavior.
+function scheduleInterval({ schedule, callback, delayMs }: { schedule: Schedule; callback(): void; delayMs: number }) {
     let cancel = schedule({ delayMs, callback: tick });
     function tick() {
         cancel = schedule({ delayMs, callback: tick });
@@ -48,7 +48,9 @@ function stopInterval({ handle }: { handle: unknown }) {
     if (typeof handle === 'function') handle();
 }
 
-export const storageScheduler: RetentionScheduler = {
-    setInterval: (callback, delayMs) => scheduleInterval({ callback, delayMs }),
-    clearInterval: handle => stopInterval({ handle }),
-};
+export function intervalScheduler({ schedule }: { schedule: Schedule }): RetentionScheduler {
+    return {
+        setInterval: (callback, delayMs) => scheduleInterval({ schedule, callback, delayMs }),
+        clearInterval: handle => stopInterval({ handle }),
+    };
+}

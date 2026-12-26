@@ -1,19 +1,19 @@
 import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
-import { createRetentionRunner, type RetentionPolicy, type RetentionScheduler } from '@jini-ai/platform/retention';
+import { createRetentionRunner, type RetentionPolicy } from '@jini-ai/platform/retention';
 import { diagnosticRetentionSettingsSchema, type DiagnosticRetentionSettings } from '@open-marketing/contracts';
 import { localFailure } from './local-auth.js';
 import { pruneCaches, pruneDumps, pruneLogs, pruneScratch, type DesktopDiagnosticPaths } from './diagnostic-files.js';
-import { storagePreference, storageScheduler } from './storage-preference.js';
+import { intervalScheduler, storagePreference, type Schedule } from './storage-preference.js';
 
 const dayMs = 24 * 60 * 60 * 1000;
 const defaults = { enabled: true, days: 60 };
 
-type Input = { stateRoot: string; now(): number; desktop?: DesktopDiagnosticPaths; scheduler?: RetentionScheduler;
+type Input = { stateRoot: string; now(): number; desktop?: DesktopDiagnosticPaths; schedule: Schedule;
     reportError?(input: { policyId?: string }): void };
 
 export async function createDiagnosticRetention(required: Input) {
-    const { stateRoot, desktop, now, scheduler = storageScheduler } = required;
+    const { stateRoot, desktop, now } = required;
     const preference = storagePreference({ fs, filePath: join(stateRoot, 'diagnostic-retention.json'),
         schema: diagnosticRetentionSettingsSchema, defaults });
     // Invalid or unreadable preferences pause deletion rather than resetting an owner's policy.
@@ -29,7 +29,7 @@ export async function createDiagnosticRetention(required: Input) {
             } }) };
     }
 
-    const files = createRetentionRunner({ clock: { now }, scheduler,
+    const files = createRetentionRunner({ clock: { now }, scheduler: intervalScheduler(required),
         reportError: (_error, context) => required.reportError?.(context),
         policies: [
             policy({ id: 'logs', sweep: input => pruneLogs({ ...input, logs: desktop?.logs }) }),

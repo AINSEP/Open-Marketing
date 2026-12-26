@@ -4,7 +4,6 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { scriptedCall } from '@jini-ai/mcp';
 import { request as httpRequest } from 'node:http';
 import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -25,7 +24,7 @@ import { createNodeAgentEffects } from '../src/composition/agent.js';
 import { loadCliEnvironment } from '../src/composition/cli.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { calendarPluginId } from '../src/composition/calendar.js';
-import { loadBundledCalendar } from '../src/composition/calendar-package.js';
+import { bundledCalendar } from '../src/composition/serve.js';
 import { localApprover, readLocalOwner, writeLocalEndpoint } from '../src/composition/local-auth.js';
 import { runOmCli } from '../src/cli/index.js';
 import { createNodeHttpListener, serveBuildIdentity, serveStudioAsset } from '../src/inbound/http.js';
@@ -125,13 +124,8 @@ it('keeps other tools available and reports a failed calendar manifest in the pl
 
 it('discovers the bundled event tools and reports a healthy catalog on startup and restart', async () => {
     const fixture = await createFixture({});
-    const resolve = createRequire(import.meta.url).resolve;
     try {
-        const calendar = await loadBundledCalendar({ projectRoot: fixture.io.projectRoot,
-            exists: async ({ path }) => existsSync(path), resolve: ({ specifier }) => resolve(specifier),
-            readJson: async ({ path }) => JSON.parse(await fs.readFile(path, 'utf8')),
-            load: ({ moduleUrl }) => import(moduleUrl),
-        });
+        const calendar = await bundledCalendar({ projectRoot: fixture.io.projectRoot });
         expect(calendar).toBeDefined();
         const addonEffects = bundledFixtureAddons({ io: fixture.io, pluginIds: [calendarPluginId] });
         for (const launch of ['first start', 'restart']) {

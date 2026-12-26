@@ -5,6 +5,8 @@ import Database from 'better-sqlite3';
 import { expect, it, vi } from 'vitest';
 import { createDatabaseBackup } from '../src/composition/database-backup.js';
 
+const schedule = () => () => {};
+
 it('keeps verified UTC copies, skips low space and can restore a copy with committed WAL writes', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'database-backup-'));
     const appDb = join(directory, 'live.sqlite');
@@ -12,7 +14,7 @@ it('keeps verified UTC copies, skips low space and can restore a copy with commi
     const copies = join(directory, 'database-backups');
     const checkSpace = vi.fn(async () => ({ ok: true }));
     let now = Date.UTC(2026, 0, 1);
-    const backup = createDatabaseBackup({ appDb, native, now: () => now, checkSpace });
+    const backup = createDatabaseBackup({ appDb, native, now: () => now, schedule, checkSpace });
     try {
         native.pragma('journal_mode = WAL');
         native.exec('CREATE TABLE records (value TEXT); INSERT INTO records VALUES (\'before snapshot\')');
@@ -47,7 +49,7 @@ it('keeps verified UTC copies, skips low space and can restore a copy with commi
         await backup.runOnce();
         expect((await readdir(copies)).sort()).toEqual(['backup-2026-01-04.sqlite', 'backup-2026-01-05.sqlite']);
         expect(await backup.set({ enabled: false, keep: 2 })).toMatchObject({ ok: true });
-        const restarted = createDatabaseBackup({ appDb, native, now: () => Date.UTC(2026, 0, 6), checkSpace });
+        const restarted = createDatabaseBackup({ appDb, native, now: () => Date.UTC(2026, 0, 6), schedule, checkSpace });
         try {
             await restarted.runOnce();
             expect(await restarted.read()).toMatchObject({ ok: true, value: { enabled: false, keep: 2 } });
@@ -65,7 +67,7 @@ it.each(['damaged', ''])('does not report a damaged daily copy as saved after re
     const appDb = join(directory, 'live.sqlite');
     const native = new Database(appDb);
     const copies = join(directory, 'database-backups');
-    const backup = createDatabaseBackup({ appDb, native, now: () => Date.UTC(2026, 0, 2) });
+    const backup = createDatabaseBackup({ appDb, native, now: () => Date.UTC(2026, 0, 2), schedule });
     try {
         await mkdir(copies, { mode: 0o700 });
         native.exec('CREATE TABLE records (value TEXT)');

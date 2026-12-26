@@ -518,7 +518,7 @@ export async function bootServer(required: {
         const mcpToken = required.io.randomToken({});
         const auth = createLocalAuth({ mode: localAccess.mode, clock: required.clock, bootstrapToken, studioToken, mcpToken });
         phase = phases.enter({ name: 'SQLite trace provider' });
-        resources.diagnosticRetention = await required.io.diagnosticRetention?.({ stateRoot: config.value.stateRoot, now: () => required.clock.now({}) });
+        resources.diagnosticRetention = await required.io.diagnosticRetention?.({ stateRoot: config.value.stateRoot, now: () => required.clock.now({}), schedule: required.io.schedule });
         resources.trace = await bindObservability({ config: trace, traceMaxAgeMs: resources.diagnosticRetention?.traceMaxAgeMs, outbound: required.io.outbound, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
             openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env }, { tracker: optional.tracker });
         phase = phases.enter({ name: 'HTTP listener' });
@@ -556,7 +556,7 @@ export async function bootServer(required: {
             contributions: composeStudioContributions(),
             usage,
             diagnosticRetention: resources.diagnosticRetention,
-            databaseBackup: resources.databaseBackup = required.io.databaseBackup?.({ appDb, native: resources.native, now: () => required.clock.now({}) }),
+            databaseBackup: resources.databaseBackup = required.io.databaseBackup?.({ appDb, native: resources.native, now: () => required.clock.now({}), schedule: required.io.schedule }),
             recentEvents: resources.recentEvents = createRecentEvents({}, { captured: ({ event }) => {
                 keepPageError({ port: resources.trace!.port, event });
                 trackRecentEvent({ event, track: usage.track });
