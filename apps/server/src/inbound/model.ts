@@ -53,6 +53,9 @@ function traceIdentifiers(required: { input: BrokerInput; grant: RunGrantMetadat
         traceId: trace.success ? trace.data : required.grant.grantId };
 }
 
+/** The caller dropped the request, so nothing failed here: a 5xx would be recorded as a server failure. */
+const calledOffStatus = 499;
+
 function rejected(required: { status: number; failure?: ModelFailure; code: 'invalid_input' | 'forbidden' | 'unavailable' | 'limit_exceeded' | 'unauthenticated' }): HttpResponse {
     const message = required.code === 'unauthenticated' ? 'Reconnect the selected model provider in Integrations.' : 'Model broker request unavailable';
     return { status: required.status, body: { ok: false, error: { code: required.code, message, retryable: false, ...required.failure } } };
@@ -180,9 +183,9 @@ async function openModelStream(required: { input: BrokerInput; grant: RunGrantMe
         if (!selection.ok) { await cancel(); return selectionFailure(selection); }
         return await dispatchModel({ ...required, selection: selection.value, modelTrace, lifetime });
     } catch (error) {
-        reportStreamInterruption({ input, grant, modelTrace, deadline: deadline.signal, signal, error, secrets: [required.token, ...(input.exactSecrets ?? [])] });
+        const diagnostic = reportStreamInterruption({ input, grant, modelTrace, deadline: deadline.signal, signal, error, secrets: [required.token, ...(input.exactSecrets ?? [])] });
         await cancel();
-        return rejected({ status: 503, code: 'unavailable' });
+        return rejected({ status: diagnostic ? 503 : calledOffStatus, code: 'unavailable' });
     }
 }
 
@@ -219,7 +222,7 @@ async function dispatchModel({ input, grant, modelTrace, lifetime, selection, ro
     } catch (error) {
         const diagnostic = reportStreamInterruption({ input, grant, modelTrace, deadline: lifetime.deadline, signal, error, secrets });
         await cancel();
-        return rejected({ status: diagnostic ? 502 : 503, code: 'unavailable', failure: diagnostic });
+        return rejected({ status: diagnostic ? 502 : calledOffStatus, code: 'unavailable', failure: diagnostic });
     }
 }
 
