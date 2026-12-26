@@ -41,7 +41,7 @@ it('opens every planned page with its sentence, a layout sketch and an inert Soo
       expect(currentRoute()).toBe('#' + target);
       const main = screen.getByRole('main', { name: 'Workspace canvas' });
       expect(within(main).getByText(description)).toBeDefined();
-      expect(within(main).getByRole('note').textContent).toBe('Soon This page is not open yet.');
+      expect((await within(main).findByRole('note')).textContent).toBe('Soon This page is not open yet.');
       expect(main.querySelector('[data-planned-sketch="' + target + '"]')).not.toBeNull();
       expect(main.querySelector('[data-planned-sketch] :is(button, a, input)')).toBeNull();
     }
@@ -66,7 +66,7 @@ it('opens the Inbox from the sidebar and drafts a read-only browser request for 
     await user.click(await screen.findByRole('link', { name: 'Inbox' }));
     const canvas = screen.getByRole('main', { name: 'Workspace canvas' });
     expect(within(canvas).getByRole('heading', { level: 1, name: 'Inbox' })).toBeDefined();
-    expect(within(canvas).getByRole('tab', { name: 'Comments', selected: true })).toBeDefined();
+    expect(await within(canvas).findByRole('tab', { name: 'Comments', selected: true })).toBeDefined();
     expect(within(canvas).queryByRole('note')).toBeNull();
     await user.click(within(canvas).getByRole('button', { name: 'Check my comments' }));
     expect(await screen.findByDisplayValue(/recent comments/)).toBeDefined();

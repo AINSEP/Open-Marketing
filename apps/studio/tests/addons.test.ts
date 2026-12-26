@@ -483,7 +483,8 @@ it.each([
     await waitFor(() => expect(navigation.getSnapshot()).toBe(route));
     expect(await screen.findByRole('heading', { level: 1, name: label })).toBeDefined();
     expect(link.getAttribute('aria-current')).toBe('page');
-    if (kind) expect(view.container.querySelector('[data-action="addons_install"]')?.getAttribute('data-addon-kind')).toBe(kind);
+    // The page loads on demand; the page being left stays in the document, hidden, until it arrives.
+    if (kind) await waitFor(() => expect(view.container.querySelector('[data-action="addons_install"]')?.getAttribute('data-addon-kind')).toBe(kind));
     else { await openIntegrationForms(); expect(await screen.findByRole('button', { name: 'Save token' })).toBeDefined(); }
     const restored = createNavigationController({ browser: browserRoutes({ host: window }), timers: host.timer.runtime.timers, timeoutMs: 5000 });
     expect(restored.getSnapshot()).toBe(route); restored.dispose();

@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { DiagnosticRetentionSettings } from './DiagnosticRetentionSettings.js';
 import { DatabaseBackupSettings } from './DatabaseBackupSettings.js';
 import { useStudioTooltips } from './Tooltips.hooks.js';
@@ -33,30 +33,12 @@ import { BrowserPage, BrowserStopButton } from '../../pages/browser/index.js';
 import { OwnerApprovalCard } from '../../features/approve/index.js';
 
 import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage } from '../../pages/sections/index.js';
-
-const PluginsPage = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.PluginsPage })));
-const AgentPluginsPage = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.AgentPluginsPage })));
-const SkillsPage = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.SkillsPage })));
-const InstalledAgentAddons = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.InstalledAgentAddons })));
-const MessagingSettings = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.MessagingSettings })));
-const WorkspaceConnectorsPage = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.WorkspaceConnectorsPage })));
-const MarketplacePage = lazy(() => import('../../pages/marketplace/index.js').then(module => ({ default: module.MarketplacePage })));
-const MarketplaceLink = lazy(() => import('../../pages/marketplace/index.js').then(module => ({ default: module.MarketplaceLink })));
-const AgentRuntimes = lazy(() => import('../../pages/ai-agents/index.js').then(module => ({ default: module.AgentRuntimes })));
-const PlannedPage = lazy(() => import('../../pages/planned/index.js').then(module => ({ default: module.PlannedPage })));
-const CalendarPage = lazy(() => import('../../pages/calendar/index.js').then(module => ({ default: module.CalendarPage })));
-const AutomationsPage = lazy(() => import('../../pages/automations/index.js').then(module => ({ default: module.AutomationsPage })));
-const OfficePage = lazy(() => import('../../pages/office/index.js').then(module => ({ default: module.OfficePage })));
-const InboxPage = lazy(() => import('../../pages/inbox/index.js').then(module => ({ default: module.InboxPage })));
-const AudiencePage = lazy(() => import('../../pages/audience/index.js').then(module => ({ default: module.AudiencePage })));
-const ReportsPage = lazy(() => import('../../pages/reports/index.js').then(module => ({ default: module.ReportsPage })));
-const ObservabilityPage = lazy(() => import('../../pages/observability/index.js').then(module => ({ default: module.ObservabilityPage })));
-const TrackingPage = lazy(() => import('../../pages/tracking/index.js').then(module => ({ default: module.TrackingPage })));
-const LeadsPage = lazy(() => import('../../pages/leads/index.js').then(module => ({ default: module.LeadsPage })));
-const MeasurePage = lazy(() => import('../../pages/measure/index.js').then(module => ({ default: module.MeasurePage })));
-const ResultsOverview = lazy(() => import('../../pages/measure/index.js').then(module => ({ default: module.ResultsOverview })));
-const SyncNotices = lazy(() => import('../../pages/measure/index.js').then(module => ({ default: module.SyncNotices })));
-const Playground = lazy(() => import('../../pages/playground/index.js').then(module => ({ default: module.Playground })));
+import {
+  PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons, MessagingSettings, WorkspaceConnectorsPage,
+  MarketplacePage, MarketplaceLink, AgentRuntimes, PlannedPage, CalendarPage, AutomationsPage,
+  OfficePage, InboxPage, AudiencePage, ReportsPage, ObservabilityPage, TrackingPage,
+  LeadsPage, MeasurePage, ResultsOverview, SyncNotices, Playground,
+} from './Shell.pages.js';
 
 function reloadPage() { window.location.reload(); }
 

@@ -51,6 +51,8 @@ it('renders no stale server-integration copy on any Studio route', async () => {
     for (const route of Object.keys(ROUTES) as StudioNavigationTarget[]) {
       window.location.hash = route;
       await waitFor(() => expect(document.querySelector('main')?.getAttribute('data-agent-page')).toBe(addonDestinations[route] ?? route));
+      // Read the page itself, not the placeholder shown while it loads.
+      await waitFor(() => expect(screen.queryByText('Opening your workspace…')).toBeNull());
       if (staleCopy.test(document.querySelector('main')?.textContent ?? '')) stale.push(route);
     }
     expect(stale).toEqual([]);
