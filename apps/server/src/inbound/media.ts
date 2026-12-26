@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { MEDIA_MAX_UPLOAD_BYTES, decideMediaOriginalReply, inlineOriginalType } from '@jini-ai/cms/media';
 import { parseRangeHeader } from '@jini-ai/http-kit/range';
-import { addonAttachmentRefSchema, chatImageMaxBytes, mediaDetailsSchema, mediaItemSchema, mediaPageSchema, mediaStatusSchema, pageQuerySchema, idSchema, parseBoundary, toolResultSchema } from '@open-marketing/contracts';
+import { addonAttachmentRefSchema, chatDocumentMaxBytes, chatImageMaxBytes, mediaDetailsSchema, mediaItemSchema, mediaPageSchema, mediaStatusSchema, pageQuerySchema, idSchema, parseBoundary, toolResultSchema } from '@open-marketing/contracts';
 import type { CallContext, IdPort, MediaItem, Outcome } from '@open-marketing/contracts';
 import type { Asset, MediaLibrary, createJiniLibraryFiles } from '@open-marketing/media-library';
 import { localFailure } from '../composition/local-auth.js';
@@ -74,7 +74,8 @@ async function content(required: MediaInput & { assetId: string; poster?: boolea
     if (file?.ok) return originalReply({ ...file.value, rangeHeader: request.headers?.range });
     if (poster) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Poster unavailable' }) };
     const read = required.media.readPublishedAttachment ?? required.media.readImage;
-    const loaded = await read({ context: required.context, assetId: required.assetId, maxBytes: chatImageMaxBytes, includeTrashed: true }, { signal: required.request.signal });
+    const maxBytes = required.media.readPublishedAttachment ? chatDocumentMaxBytes : chatImageMaxBytes;
+    const loaded = await read({ context, assetId, maxBytes, includeTrashed: true }, { signal: request.signal });
     if (!loaded.ok) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Attachment unavailable' }) };
     const { record } = loaded.value.asset;
     const document = record.kind === 'document';
