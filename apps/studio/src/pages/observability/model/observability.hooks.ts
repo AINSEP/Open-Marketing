@@ -38,6 +38,12 @@ function useRead<T>(required: { runtime: StudioRuntime; key: string; read: Read<
 /** The clicked button's `data-value`; markup needs no handler per row. */
 function chosen(event: MouseEvent<HTMLElement>): string { return event.currentTarget.dataset.value ?? ''; }
 
+/** One stable host for the panels the shared page mounts, so they do not restart their reads on every render. */
+export function useDiagnosticHost(host: ObservabilityHost): ObservabilityHost {
+  const { api, runtime } = host;
+  return useMemo(() => ({ api, runtime }), [api, runtime]);
+}
+
 export function useObservability(host: ObservabilityHost) {
   const [window, setWindow] = useState<ObservabilityWindow>('24h');
   const [sort, setSort] = useState<SortKey>('p95Ms');

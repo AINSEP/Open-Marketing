@@ -16,7 +16,9 @@ export function bindDiagnosticReads({ reader }: { reader: ObservabilityReader })
         const url = new URL(request.path, 'http://localhost');
         url.search = new URLSearchParams(request.query).toString();
         const response = await route.handler({ request: new Request(url, { signal: request.signal ?? null }), params: {} });
-        return { status: response.status, body: await response.json(),
-            headers: { ...Object.fromEntries(response.headers), 'cache-control': 'no-store' } };
+        // The server build's type libraries do not make Headers iterable, so copy it entry by entry.
+        const headers: Record<string, string> = {};
+        response.headers.forEach((value, name) => { headers[name] = value; });
+        return { status: response.status, body: await response.json(), headers: { ...headers, 'cache-control': 'no-store' } };
     };
 }

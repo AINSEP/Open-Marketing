@@ -1,6 +1,6 @@
 import { ObservabilityPage as DiagnosticsModule } from '@jini-ai/observability/react';
 import '@jini-ai/observability/react/styles.css';
-import { createContext, use, useMemo } from 'react';
+import { createContext, use } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { IconButton, Notice, Select, Spinner } from '@jini-ai/ui-kit/react';
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
@@ -9,7 +9,7 @@ import type { ObservabilityAddedTab } from '@jini-ai/core/contracts/observabilit
 import type { ObservabilityGroup, ObservabilitySummary, TraceDetail } from '@open-marketing/contracts';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { PageTabs } from '../../../shared/ui/PageTabs.js';
-import { useObservability, type ObservabilityHost, type ObservabilityModel } from '../model/observability.hooks.js';
+import { useDiagnosticHost, useObservability, type ObservabilityHost, type ObservabilityModel } from '../model/observability.hooks.js';
 import { duration, groupKey, kindName, megabytes, spanTitle, tableRows, visibleGroups, waterfall, type SortKey, type TableRow, type View, type WaterfallRow } from '../model/observability.rules.js';
 import './observability.css';
 
@@ -36,7 +36,7 @@ const recordingPanels = [{ tab: 'overview', id: 'recording-status', Panel: HostR
 export function ObservabilityPage(props: ObservabilityHost) {
   const { locale, t } = useI18n();
   const data = props.api.diagnostics;
-  const host = useMemo(() => ({ api: props.api, runtime: props.runtime }), [props.api, props.runtime]);
+  const host = useDiagnosticHost(props);
   const addedTabs: readonly ObservabilityAddedTab<ReactNode>[] = [
     { id: 'recorded-timings', label: t('Details'), panels: [{ id: 'recorded-timings', Panel: HostTimingDetails }] },
   ];

@@ -376,7 +376,8 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
             setLink: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/budget-alerts/link', schema: budgetAlertSettingsSchema, inputSchema: budgetAlertLinkSchema }),
         },
         diagnostics: origin.ok ? createObservabilityClient({ baseUrl: new URL('/api/observability/data', origin.value).href,
-            fetch: (url, init) => dependencies.fetch(url, { ...init, credentials: 'same-origin', redirect: 'error',
+            // Pinned to GET: this client only reads, and the write parity gate relies on that.
+            fetch: (url, init) => dependencies.fetch(url, { ...init, method: 'GET', credentials: 'same-origin', redirect: 'error',
                 signal: AbortSignal.timeout(defaultLimits.timeoutMs) }),
         }) : undefined,
         observability: {
