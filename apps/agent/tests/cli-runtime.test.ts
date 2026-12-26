@@ -484,11 +484,14 @@ it('honors a runtime preference without requiring provider names', async () => {
 
 it('dispatches the selected probe first without reordering the inventory', async () => {
  const f = await cliFixture({ adapter: 'structural', agentIds: ['codex', 'claude'] });
- const detect = vi.fn<typeof f.native.detectAgents>(async query => [{ ...f.detection, id: query?.agentIds?.[0] ?? 'codex' }]);
- f.native.detectAgents = detect;
+ const probed: (readonly string[] | undefined)[] = [];
+ f.native.detectAgents = (async (query?: { agentIds?: readonly string[] }) => {
+  probed.push(query?.agentIds);
+  return [{ ...f.detection, id: query?.agentIds?.[0] ?? 'codex' }];
+ }) as typeof f.native.detectAgents;
  try {
   await f.cli.inventory({ providerEnv: {}, preferredRuntimeId: 'claude' });
-  expect(detect.mock.calls.map(([query]) => query?.agentIds)).toEqual([['claude'], ['codex']]);
+  expect(probed).toEqual([['claude'], ['codex']]);
   await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true,
    value: { runtimes: [{ runtimeId: 'codex', discoveryPending: false }, { runtimeId: 'claude', discoveryPending: false }] } }));
  } finally { await f.close(); }
