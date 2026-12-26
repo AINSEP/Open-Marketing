@@ -359,11 +359,6 @@ function isDraftTool({ name }: { name: string }): boolean {
 
 type McpInput = Parameters<typeof federationDefinitions>[0] & { binding: Binding; tool: RemoteTool; packageLabel: string | null; sourcePackage?: OmToolDefinition['sourcePackage']; effects: string[];
   unavailable?: string; constraint?: ArgumentConstraint; generation?: ToolGeneration };
-// Delegated draft writes use the host approval lifecycle. Direct owner actions remain immediate.
-function hostedDraftApproval({ policy, connectionId }: { policy: OmToolDefinition['policy']; connectionId: string }): Pick<OmToolDefinition, 'delegatedOwnerApproval'> {
-  return connectionId.startsWith('connector:') && policy === 'write' ? { delegatedOwnerApproval: true } : {};
-}
-
 function mcpDefinition(required: McpInput): OmToolDefinition {
   const { binding, tool, constraint } = required;
   const effects = addonToolEffectsSchema.parse(required.effects);
@@ -392,7 +387,6 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
   const description = attachmentAware(tool)
     ? label.replace('\nArguments:', '\nArguments: For a workspace file, pass attachment:<file ID> as jiniAttachmentId.') : label;
   const definition: OmToolDefinition = { name, description, displayName: required.sourcePackage?.name ?? binding.connection.connectionId,
-    ...hostedDraftApproval({ policy, connectionId: binding.connection.connectionId }),
     sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
       + (host ? ':' + sha({ value: required.generation }).slice(0, 16) : ''),
