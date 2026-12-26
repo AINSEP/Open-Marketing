@@ -116,7 +116,7 @@ function DedicatedSettings({ shell, host }: { shell: ReturnType<typeof useShell>
   switch (shell.target) {
     case '/settings/brand': return <BrandProfile {...props} watch={host.watch} sample={sample} onOpenChat={shell.openChat} />;
     case '/settings/forms': return sample ? <p>{t('Connect to your workspace server to edit your lead forms.')}</p> : <FormsSettings {...props} />;
-    case '/settings/messaging': return sample ? <p>{t('Connect to your workspace server to manage your senders.')}</p> : <MessagingSettings {...props} />;
+    case '/settings/messaging': return sample ? <p>{t('Connect to your workspace server to manage your senders.')}</p> : <MessagingSettings {...props} online={host.online} quietReconnectVersion={host.quietReconnectVersion} />;
     default: return null;
   }
 }

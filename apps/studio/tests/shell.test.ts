@@ -971,3 +971,28 @@ it('keeps process memory diagnostics out of the settings menu when sampling is u
     expect(within(screen.getByRole('menu')).queryByText('Memory use')).toBeNull();
   } finally { host.dispose(); }
 });
+
+it('retries both failed sender reads once when messaging settings reconnect quietly', async () => {
+  const host = testStudio();
+  try {
+    const fixture = await host.props.api.snapshot({});
+    if (!fixture.ok) throw new Error('Expected snapshot fixture');
+    const failure = { ok: false as const, error: { code: 'unavailable' as const, message: 'Unavailable', retryable: true } };
+    const addons = host.props.api.addons!;
+    const mailProviderSettings = vi.fn(addons.mailProviderSettings).mockResolvedValueOnce(failure);
+    const senders = vi.fn(async () => ({ ok: true as const, value: { status: 'completed' as const, output: { items: [] } } }) as Awaited<ReturnType<NonNullable<typeof host.props.api.tool>>>).mockResolvedValueOnce(failure);
+    const api: typeof host.props.api = { ...host.props.api, addons: { ...addons, mailProviderSettings },
+      tool: input => input.call.name === 'om_message_connections' ? senders() : host.props.api.tool!(input),
+      snapshot: async () => ({ ok: true, value: { ...fixture.value, mode: 'connected' } }) };
+    const props = { ...host.props, api, online: true };
+    const view = render(createElement(Shell, { ...props, quietReconnectVersion: 0 }));
+    act(() => props.navigation.select({ target: '/settings/messaging' }));
+    await screen.findByText('Could not load the mail provider.');
+    await screen.findByText('Could not load SMS and WhatsApp senders.');
+    view.rerender(createElement(Shell, { ...props, quietReconnectVersion: 1 }));
+    await waitFor(() => expect(mailProviderSettings).toHaveBeenCalledTimes(2));
+    await screen.findByText('No SMS or WhatsApp senders are connected.');
+    expect(senders).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Could not load the mail provider.')).toBeNull();
+  } finally { host.dispose(); }
+});

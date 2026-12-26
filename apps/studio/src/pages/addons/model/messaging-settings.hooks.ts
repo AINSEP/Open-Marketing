@@ -1,3 +1,4 @@
+import { useRetryRecoveredRead } from './read-recovery.hooks.js';
 import { useEffect, useMemo, useState } from 'react';
 import { copyToClipboard, useT } from '@jini-ai/ui';
 import { readMessageConnections, type MessageConnection } from './message-composer.hooks.js';
@@ -22,6 +23,8 @@ export function useMessagingSenders(host: IntegrationsPageProps) {
   const failedBefore = response?.request.api === api && response.request.runtime === runtime && !response.result.ok;
   const result = response && (!reading || failedBefore) ? response.result : null;
   const retry = () => setAttempt(current => current + 1);
+  // busy follows the read itself: the last failure stays on screen while it is read again.
+  useRetryRecoveredRead({ ...host, busy: reading, failed: result?.ok === false, retry });
   return { retry, reading, loading: result === null, error: result?.ok === false, senders: result?.ok ? result.value : [] };
 }
 
