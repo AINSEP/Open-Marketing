@@ -104,7 +104,8 @@ async function queueOutcome(required: Dependencies & { db: SqlSession; context: 
         context: { scope: context.scope, correlationId: context.correlationId, traceId: context.traceId, serviceId: sourceId },
         subjectId: lead.subjectId, destination: grant.destination, purpose: grant.purpose,
     }, options);
-    if (!projected.ok) return ['forbidden', 'unavailable'].includes(projected.error.code) ? skipped : projected;
+    // A lead with no usable or shareable contact still changes stage; only the sharing is skipped.
+    if (!projected.ok) return ['forbidden', 'unavailable', 'not_found'].includes(projected.error.code) ? skipped : projected;
     return ingest({ ...required, grant, lead, subjectId: projected.value.subjectId, identifierDigests: projected.value.identifierDigests }, options);
 }
 

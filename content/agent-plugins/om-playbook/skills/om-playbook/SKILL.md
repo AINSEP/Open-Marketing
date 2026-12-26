@@ -62,7 +62,7 @@ After you verify a saved action with a visible result, make one final `page.navi
 
 ## Anything that posts, sends or spends
 
-Use Open Marketing’s own tools for sends, final submissions, spend and deletes. Open Marketing post, send, spend and delete tools keep their exact approval cards, including in the app’s browser. A reply in chat cannot answer a card.
+Use Open Marketing’s own tools for sends, final submissions, spend and deletes. Open Marketing post, send, spend and delete tools keep their exact approval cards, including in the app’s browser. A reply in chat cannot answer a card. Do not use a connector tool from the runtime’s personal setup to post, send, submit, spend or delete.
 
 When the owner asks you to post, you may publish or schedule the post through the user’s own browser tools without an Open Marketing approval card. Check the signed-in account against the intended posting account before a final Post or Schedule action. Stop if the account is wrong or unclear. Verify the published post or scheduled entry before reporting success.
 

@@ -98,7 +98,7 @@ Any public HTTPS media URL is allowed. For an OM asset, obtain the server's publ
 
 ## Marketing guidance
 
-For ad campaigns, use the tools listed in the OM catalog. Any launch, budget or spend change goes through OM's server approval.
+For ad campaigns, use only the tools listed in the OM catalog. Any launch, budget or spend change goes through OM's server approval.
 
 ### Structure
 
