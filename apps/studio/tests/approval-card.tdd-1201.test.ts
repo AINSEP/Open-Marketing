@@ -168,6 +168,8 @@ it('records exactly one Allow from repeated keyboard and pointer decisions', asy
   render(createElement(ApprovalCard, f.props));
   const user = userEvent.setup();
   await user.tab();
+  expect(document.activeElement).toBe(screen.getByText('Technical details'));
+  await user.tab();
   expect(document.activeElement).toBe(choice({ name: 'Allow' }));
   await user.keyboard('{Enter}');
   await user.click(choice({ name: 'Allow' }));
