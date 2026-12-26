@@ -190,14 +190,15 @@ it('ranks the intended built-in commands in the top three of the boot catalog', 
         expect(commands.some(({ id }) => id.startsWith('vendor_'))).toBe(true);
         expect(commands.map(({ id }) => id)).toEqual(expect.arrayContaining(queries.map(([, id]) => id)));
         // The continuation command appears only after a large reply, outside the boot catalog.
-        const searchable = [...commands, createResultPages({}).command];
-        const surface = bindOmCommandSurface({
-            commands: searchable,
-            dispatch() { throw new Error('Discovery must not dispatch'); },
-        });
-        await expectIntendedInTopThree({ surface });
-        expect.soft(commandsWithoutQueries({ commands: searchable })).toEqual([]);
-        expect.soft(await declaredExampleMisses({ surface, commands: searchable })).toEqual([]);
+        for (const searchable of [commands, [...commands, createResultPages({}).command]]) {
+            const surface = bindOmCommandSurface({
+                commands: searchable,
+                dispatch() { throw new Error('Discovery must not dispatch'); },
+            });
+            await expectIntendedInTopThree({ surface });
+            expect.soft(commandsWithoutQueries({ commands: searchable })).toEqual([]);
+            expect.soft(await declaredExampleMisses({ surface, commands: searchable })).toEqual([]);
+        }
     } }), 120000);
 
 it('prefers the first-party tool for the same action before applying the search limit', async () => {
