@@ -116,6 +116,9 @@ async function placeBlock({ mapped, remaining, noteBytes, fitImage }: {
 
 function insertStructured({ blocks, block }: { blocks: unknown[]; block?: unknown }): unknown[] {
   if (!block) return blocks;
+  if (blocks.length === maxContent) {
+    blocks.splice(maxContent - 2, 2, { type: "text", text: "Some result items were omitted to fit the content limit." });
+  }
   // Output-schema validation reads the first JSON item as the structured result.
   const firstLink = blocks.findIndex(item => jsonKind.safeParse(item).success);
   blocks.splice(firstLink < 0 ? blocks.length : firstLink, 0, block);

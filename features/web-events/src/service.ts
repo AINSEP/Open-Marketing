@@ -95,7 +95,8 @@ async function attributedTouches(required: { context: CallContext; touches: read
   if (parsed.data.length === 0) return { ok: true, value: [] };
   const claims = [...new Set(parsed.data.map(touch => touch.campaignId))];
   const keys = claims.map(value => parseCampaignKey({ value })).flatMap(result => result.ok ? [result.value] : []);
-  const result = await required.observedCampaigns.observed({ context: structuredClone(required.context), keys: structuredClone(keys) }, options);
+  const result = keys.length === 0 ? { ok: true as const, value: [] }
+    : await required.observedCampaigns.observed({ context: structuredClone(required.context), keys: structuredClone(keys) }, options);
   if (!result.ok) return failure({ code: "unavailable" });
   const observed = z.array(campaignKeySchema).max(100).safeParse(result.value);
   if (!observed.success) return failure({ code: "unavailable" });
