@@ -1538,5 +1538,8 @@
   "{period}; timezone: {timezone}": "{period}; zona waktu: {timezone}",
   "{start} to {end} (end exclusive)": "{start} hingga {end} (tanggal akhir tidak termasuk)",
   "{status} · Review: {review}": "{status} · Tinjauan: {review}",
-  "{title} preview": "Pratinjau {title}"
+  "{title} preview": "Pratinjau {title}",
+  "Share qualified and won lead conversions": "Share qualified and won lead conversions",
+  "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
 }

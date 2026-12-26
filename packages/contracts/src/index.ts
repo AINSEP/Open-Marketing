@@ -9,8 +9,8 @@ export { productEventRules, productUsageSettingsSchema, usageSharingPath } from 
 export type { AssistantRunSurface, ProductEventName, ProductUsageEvent, ProductUsageSettings } from './telemetry/product-events.js';
 export { runGrantMetadataSchema, startRunSchema, cancelRunSchema, eventCursorSchema, runEventSchema, eventSubscriptionSchema, watchCapability, watchMessageSchema } from "./agent/index.js";
 export type { RunGrantMetadata, ServiceControlCredential, StartRunRequest, CancelRunRequest, RunEvent, EventSubscription, RunReceipt, CancellationReceipt, WatchMessage } from "./agent/index.js";
-export { navigationTargetSchema, studioPageToolIds, navigationActionSchema, navigationResultSchema, approvalChoiceSchema, approvalReviewCopySchema, confirmationCardSchema, approvalResponseSchema, mcpRequestSchema, chatMessageSchema } from "./api/index.js";
-export type { NavigationTarget, NavigationAction, NavigationResult, ConfirmationCard, ApprovalResponse, ChatMessage } from "./api/index.js";
+export { navigationTargetSchema, studioPageToolIds, navigationActionSchema, navigationResultSchema, approvalChoiceSchema, approvalReviewCopySchema, confirmationCardSchema, approvalResponseSchema, mcpRequestSchema, chatToolStepSchema, chatMessageSchema } from "./api/index.js";
+export type { NavigationTarget, NavigationAction, NavigationResult, ConfirmationCard, ApprovalResponse, ChatMessage, ChatToolStep } from "./api/index.js";
 export { effectCategorySchema, moneyExposureSchema, dailyLimitRequirementSchema, effectEnvelopeSchema, capabilityEnvelopeSchema, generationCostQuoteSchema, generationAllowanceSettingsSchema, paidSendingAllowanceSchema, DEFAULT_GENERATION_ALLOWANCE, generationApprovalRequirementSchema, haltStopRequestSchema, measurementGrantSchema } from "./capabilities/index.js";
 export type { EffectCategory, MoneyExposure, DailyLimitRequirement, EffectEnvelope, CapabilityEnvelope, GenerationCostQuote, GenerationAllowanceSettings, PaidSendingAllowance, GenerationApprovalRequirement, HaltStopRequest, HaltStopPermit, MeasurementGrant } from "./capabilities/index.js";
 export { idSchema, epochSchema, digestSchema, moneySchema, timeWindowSchema, validTimezone, scopeSchema, principalSchema, appErrorSchema, callContextSchema, pageQuerySchema, notImplemented, parseBoundary } from "./values/index.js";
@@ -123,5 +123,5 @@ export { connectorGrantsPath, connectorGrantRequestSchema, connectorGrantListSch
 export * from './observability/index.js';
 export { databaseBackupPath, databaseBackupSettingsSchema, databaseBackupViewSchema } from './api/database-backup.js';
 export type { DatabaseBackupSettings, DatabaseBackupView } from './api/database-backup.js';
-export { diagnosticRetentionPath, diagnosticRetentionSettingsSchema, diagnosticRetentionViewSchema } from './api/diagnostic-retention.js';
-export type { DiagnosticRetentionSettings, DiagnosticRetentionView } from './api/diagnostic-retention.js';
+export { diagnosticRetentionPath, diagnosticRetentionSettingsSchema, diagnosticRetentionViewSchema, retentionTableSchema, storageTableSchema, recordStorageViewSchema, defaultRecordTableLimitMb, defaultRecordTotalLimitMb } from './api/diagnostic-retention.js';
+export type { DiagnosticRetentionSettings, DiagnosticRetentionView, RecordStorageView, RetentionTable } from './api/diagnostic-retention.js';

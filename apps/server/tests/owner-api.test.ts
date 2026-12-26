@@ -527,7 +527,7 @@ it.each([
 /** Existing real SQLite/Jini acceptance plus canonical memory media; no process/model effects. */
 async function attachmentRunFixture() {
     const f = await ownerFixture({});
-    for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql', '0020_chat_history.sql']) f.native.exec(await fs.readFile(new URL('../migrations/' + file, import.meta.url), 'utf8'));
+    for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql', '0020_chat_history.sql', '0022_run_receipts.sql']) f.native.exec(await fs.readFile(new URL('../migrations/' + file, import.meta.url), 'utf8'));
     const kernel = f.db.kernel as unknown as KyselyKernel<AssistantDatabase>;
     const eventReads = bindAssistantEventReads({ kernel });
     const conversations = createConversations({ eventReads, kernel, ids: f.ids, observer: f.observer,

@@ -6,6 +6,14 @@
     "toolInputSchemas": {
       "campaign_deploy_paused": {"examples": [{"plan": {"accountId": "123", "currency": "USD", "timezone": "America/Los_Angeles", "campaign": {"Name": "Example traffic", "CampaignType": "Search", "Status": "Paused", "BudgetType": "DailyBudgetStandard", "DailyBudget": 12.34, "TimeZone": "PacificTimeUSCanadaTijuana", "BiddingScheme": {"Type": "MaxClicks", "MaxCpc": {"Amount": 1.23}}}, "locationIntent": "PeopleIn", "locations": [{"country": "US", "id": "190"}], "adGroup": {"Name": "Example traffic", "Status": "Paused", "AdGroupType": "SearchStandard", "Language": "English", "Network": "OwnedAndOperatedOnly", "StartDate": {"Year": 2026, "Month": 10, "Day": 12}, "EndDate": {"Year": 2026, "Month": 10, "Day": 12}}, "keywords": [{"Text": "fixture shoes", "MatchType": "Exact", "Status": "Paused"}, {"Text": "fixture boots", "MatchType": "Exact", "Status": "Paused"}], "ad": {"Type": "ResponsiveSearch", "Status": "Paused", "FinalUrls": ["https://example.com/shoes"], "Headlines": [{"Asset": {"Type": "TextAsset", "Text": "Fixture shoes"}}, {"Asset": {"Type": "TextAsset", "Text": "Find your pair"}}, {"Asset": {"Type": "TextAsset", "Text": "Shop today"}}], "Descriptions": [{"Asset": {"Type": "TextAsset", "Text": "Find your next pair of shoes."}}, {"Asset": {"Type": "TextAsset", "Text": "Browse our fixture collection today."}}]}}}]}
     },
+      "conversionSettings": {
+        "fields": [
+          {"name": "accountId", "label": "Ad account ID", "kind": "string", "format": "decimal-id"},
+          {"name": "customerId", "label": "Customer ID", "kind": "string", "format": "decimal-id"},
+          {"name": "enhancedGoalNames", "label": "Existing goals with enhanced conversions enabled", "hint": "Enter qualified or won = exact goal name. Only enter goals whose enhanced conversions you verified.", "kind": "string-map", "format": "text"},
+          {"name": "enhancedGoalCreatedAt", "label": "Goal creation times", "hint": "Enter qualified or won = the goal creation time in epoch milliseconds.", "kind": "string-map", "format": "decimal-id"}
+        ]
+      },
       "credentialSetupUrl": "https://learn.microsoft.com/en-us/advertising/guides/authentication-oauth-get-tokens?view=bingads-13",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "b6beb740c0b6ca6c57b5a5e9811e1c2b1f27087abf7bedb7556d22579e273819"},
       "credentialCards": [
@@ -34,7 +42,7 @@
       {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "3ed0ddc2685af26fe5087bbd870042e9560b7f02bda9efa56cc986bbf6a5cca9", "admitted": true, "effects": ["read"]},
       {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "3ed0ddc2685af26fe5087bbd870042e9560b7f02bda9efa56cc986bbf6a5cca9", "admitted": true, "effects": ["read"]},
       {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "ffb393f0127cdb6bd459fde81c366806f9894f9945258bda217566a2e1707fc1", "admitted": true, "effects": ["write"]},
-      {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "362c017a9503950c6150cc391e606bcc153db1c8460a153491e791ebee06ad91", "admitted": true, "effects": ["conversion"]}
+      {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "01650110947f9868cddcbbfd8a1d340122304dc99ffb11d9bdd5ac616988cfdb", "admitted": true, "effects": ["conversion"]}
     ]
   } }
 }

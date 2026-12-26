@@ -77,8 +77,12 @@ const commonSpellings = {
   "{count} segments": ["fr"],
   "{name} ({status})": ["ar", "bn", "de", "es", "fa", "fr", "hi", "hu", "id", "it", "ko", "pl", "pt-BR", "ru", "th", "tr", "uk", "ur"]
 };
-// The new launch and diagnostics labels use English placeholders pending translation.
+// New labels that use the English placeholder in every language until they are translated.
 const englishPlaceholders = [
+  'Stop the AI when I close the chat',
+  'Share qualified and won lead conversions',
+  'Connect an ad account and grant conversion access before leads can be shared.',
+  'Lead conversion settings unavailable.',
   "Address of the service",
   "Could not load export settings.",
   "Could not save the export credential.",
@@ -95,9 +99,7 @@ const identicalCopy = [
   ...Object.entries(commonSpellings).flatMap(([key, locales]) =>
     locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' }))),
   ...englishPlaceholders.flatMap(key => locales.map(locale => ({ locale, key,
-    reason: 'Use the English placeholder for this new label until translations are available' }))),
-  ...locales.map(locale => ({ locale, key: 'Stop the AI when I close the chat',
-    reason: 'English placeholder requested for each locale until reviewed translations are available' })),
+    reason: 'English placeholder requested for each locale until reviewed translations are available' }))),
 ];
 
 function translationProblem({ text, key, locale, allow }) {

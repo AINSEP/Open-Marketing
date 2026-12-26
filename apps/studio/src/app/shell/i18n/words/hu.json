@@ -1540,5 +1540,8 @@
   "{period}; timezone: {timezone}": "{period}; időzóna: {timezone}",
   "{start} to {end} (end exclusive)": "{start} – {end} (a zárónap nélkül)",
   "{status} · Review: {review}": "{status} · Ellenőrzés: {review}",
-  "{title} preview": "{title} előnézete"
+  "{title} preview": "{title} előnézete",
+  "Share qualified and won lead conversions": "Share qualified and won lead conversions",
+  "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
 }

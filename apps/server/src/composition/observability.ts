@@ -48,7 +48,7 @@ export async function bindObservability(required: Input, optional: { tracker?: T
         path: trace.local.path, now: () => required.clock.now({}), open: openDiagnosticFile,
     }) });
     const service = createObservabilityService({ timing, now: () => required.clock.now({}) }, { reader, exporting, readDiagnostics, exportSettings: managed });
-    return { tracker, timing, service, assistant: trace?.assistant, port, localPort: trace?.local.port,
+    return { tracker, timing, service, failureCounts: reader?.failureCounts, assistant: trace?.assistant, port, localPort: trace?.local.port,
         async dispose(): Promise<void> {
             reader?.close();
             await trace?.dispose();

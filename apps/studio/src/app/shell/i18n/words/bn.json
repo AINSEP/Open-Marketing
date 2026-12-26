@@ -1545,5 +1545,8 @@
   "{period}; timezone: {timezone}": "{period}; সময় অঞ্চল: {timezone}",
   "{start} to {end} (end exclusive)": "{start} থেকে {end} পর্যন্ত (শেষ দিন বাদে)",
   "{status} · Review: {review}": "{status} · পর্যালোচনা: {review}",
-  "{title} preview": "{title} প্রিভিউ"
+  "{title} preview": "{title} প্রিভিউ",
+  "Share qualified and won lead conversions": "Share qualified and won lead conversions",
+  "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
 }

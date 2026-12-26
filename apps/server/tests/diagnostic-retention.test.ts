@@ -98,7 +98,14 @@ it('requires a signed-in owner to write either storage policy over HTTP, even wi
             expect((await fetch(url, { ...write, headers: json })).status).toBe(401);
             const accepted = await fetch(url, { ...write, headers: { ...json, cookie } });
             expect(accepted.status).toBe(200);
-            expect(await accepted.json()).toMatchObject({ ok: true, value: body });
+            const saved = await accepted.json();
+            expect(saved).toMatchObject({ ok: true, value: body });
+            if (path === diagnosticRetentionPath) expect(saved).toMatchObject({ value: { recordStorage: {
+                databaseBytes: expect.any(Number), tables: expect.arrayContaining([
+                    expect.objectContaining({ name: 'audit_entry', bytes: expect.any(Number) }),
+                    expect.objectContaining({ name: 'om_chat_turn_events', bytes: expect.any(Number) }),
+                ]),
+            } } });
         }
     } finally { await fixture.close(); }
 }, 30_000);

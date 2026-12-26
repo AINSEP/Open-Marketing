@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
-import type { Scope } from '@open-marketing/contracts';
+import { chatToolStepSchema, type ChatToolStep, type Scope } from '@open-marketing/contracts';
 
 export type UsageScope = Scope & { runId: string };
 export type ChatTurnHistory = {
@@ -14,6 +14,7 @@ export interface AssistantEventReads {
  lastSequence(required: { runId: string }): Promise<number>;
  byIdentity(required: { runId: string; sequence: number; eventId: string }): Promise<string | undefined>;
  latestCliEvent(required: Scope & { conversationId: string; messageId: string; runtimeId: string | undefined; model: string }): Promise<string | undefined>;
+ toolSteps(required: Scope & { conversationId: string; runIds: readonly string[] }): Promise<Map<string, ChatToolStep[]>>;
  approvalCardRefs(required: Scope & { runIds: readonly string[] }): Promise<readonly { runId: string; cardId: string }[]>;
  chartOperations(required: Scope & { conversationId: string }): Promise<readonly unknown[]>;
  usageEvidence(required: UsageScope): Promise<readonly Record<string, unknown>[]>;
@@ -38,7 +39,13 @@ export function bindAssistantEventReads(required: { kernel: Pick<KyselyKernel<un
   async byIdentity(input) {
    const [previous] = await kernel.query(sql<{ data: string }>`SELECT data FROM jini_event_log_entries
     WHERE run_id=${input.runId} AND (cursor=${input.sequence} OR dedupe_key=${input.eventId}) LIMIT 1`);
-   return previous?.data;
+   if (previous) return previous.data;
+   // An expired engine row may have been trimmed after its exact event reached saved chat history.
+   const [copied] = await kernel.query(sql<{ data: string }>`SELECT e.data FROM om_chat_turn_events e
+    JOIN om_chat_turns h ON h.run_id=e.run_id
+    WHERE e.run_id=${input.runId} AND h.status IN ('completed','cancelled') AND json_valid(e.data)
+    AND (e.cursor=${input.sequence} OR json_extract(e.data,'$.eventId')=${input.eventId}) LIMIT 1`);
+   return copied?.data;
   },
   async latestCliEvent(required) {
    const [row] = await kernel.query(sql<{ data: string }>`SELECT e.data
@@ -50,6 +57,32 @@ export function bindAssistantEventReads(required: { kernel: Pick<KyselyKernel<un
      AND r.model = ${required.model}
    ORDER BY e.cursor DESC LIMIT 1`);
    return row?.data;
+  },
+  async toolSteps({ ownerId, workspaceId, conversationId, runIds }) {
+   const steps = new Map<string, ChatToolStep[]>();
+   if (!runIds.length) return steps;
+   // Read display metadata only. History never needs to send tool inputs or outputs again.
+   const rows = await kernel.query(sql<{ runId: string; kind: string; operationId: string; name: string; status: string }>`
+    WITH recent AS (
+     SELECT e.run_id AS runId, e.event, e.data, e.cursor,
+      ROW_NUMBER() OVER (PARTITION BY e.run_id ORDER BY e.cursor DESC) AS rank
+     FROM om_chat_turn_events e JOIN om_chat_turns r ON r.run_id = e.run_id
+     WHERE r.owner_id = ${ownerId} AND r.workspace_id = ${workspaceId} AND r.conversation_id = ${conversationId}
+      AND e.run_id IN (${sql.join(runIds)}) AND e.event IN ('tool_requested', 'tool_result') AND json_valid(e.data)
+      AND json_extract(e.data, '$.payload.type') = e.event
+    )
+    SELECT runId, CASE event WHEN 'tool_requested' THEN 'request' ELSE 'result' END AS kind,
+     COALESCE(json_extract(data, '$.payload.call.operationId'), json_extract(data, '$.payload.operationId')) AS operationId,
+     json_extract(data, '$.payload.call.name') AS name, json_extract(data, '$.payload.result.status') AS status
+    FROM recent WHERE rank <= 100 ORDER BY runId, cursor`);
+   for (const { runId, kind, operationId, name, status } of rows) {
+    const step = chatToolStepSchema.safeParse(kind === 'request' ? { kind, operationId, name } : { kind, operationId, status }).data;
+    if (!step) continue;
+    const entries = steps.get(runId) ?? [];
+    entries.push(step);
+    steps.set(runId, entries);
+   }
+   return steps;
   },
   async approvalCardRefs({ runIds, ownerId, workspaceId }) {
    if (!runIds.length) return [];

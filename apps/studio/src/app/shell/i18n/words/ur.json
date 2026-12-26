@@ -1543,5 +1543,8 @@
   "{period}; timezone: {timezone}": "{period}؛ ٹائم زون: {timezone}",
   "{start} to {end} (end exclusive)": "{start} سے {end} تک (آخری دن شامل نہیں)",
   "{status} · Review: {review}": "{status} · جائزہ: {review}",
-  "{title} preview": "{title} کا پیش منظر"
+  "{title} preview": "{title} کا پیش منظر",
+  "Share qualified and won lead conversions": "Share qualified and won lead conversions",
+  "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
 }

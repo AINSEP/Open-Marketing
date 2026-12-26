@@ -5,7 +5,7 @@
     {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "3ed0ddc2685af26fe5087bbd870042e9560b7f02bda9efa56cc986bbf6a5cca9", "admitted": true, "effects": ["read"]},
     {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "3ed0ddc2685af26fe5087bbd870042e9560b7f02bda9efa56cc986bbf6a5cca9", "admitted": true, "effects": ["read"]},
     {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "ffb393f0127cdb6bd459fde81c366806f9894f9945258bda217566a2e1707fc1", "admitted": true, "effects": ["write"]},
-    {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "362c017a9503950c6150cc391e606bcc153db1c8460a153491e791ebee06ad91", "admitted": true, "effects": ["conversion"]}
+    {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "01650110947f9868cddcbbfd8a1d340122304dc99ffb11d9bdd5ac616988cfdb", "admitted": true, "effects": ["conversion"]}
   ],
   "tools": [
     {"name": "list_accounts", "effects": ["read"], "capabilityId": "campaign.read.v1"},

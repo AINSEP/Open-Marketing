@@ -1543,5 +1543,8 @@
   "{period}; timezone: {timezone}": "{period}、タイムゾーン：{timezone}",
   "{start} to {end} (end exclusive)": "{start} から {end} まで（終了日を除く）",
   "{status} · Review: {review}": "{status} · レビュー：{review}",
-  "{title} preview": "{title} のプレビュー"
+  "{title} preview": "{title} のプレビュー",
+  "Share qualified and won lead conversions": "Share qualified and won lead conversions",
+  "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
 }

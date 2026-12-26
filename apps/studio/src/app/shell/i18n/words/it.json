@@ -1540,5 +1540,8 @@
   "{period}; timezone: {timezone}": "{period}; fuso orario: {timezone}",
   "{start} to {end} (end exclusive)": "Da {start} a {end} (data finale esclusa)",
   "{status} · Review: {review}": "{status} · Revisione: {review}",
-  "{title} preview": "Anteprima di {title}"
+  "{title} preview": "Anteprima di {title}",
+  "Share qualified and won lead conversions": "Share qualified and won lead conversions",
+  "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
 }

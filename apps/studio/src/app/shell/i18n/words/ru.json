@@ -1541,5 +1541,8 @@
   "{period}; timezone: {timezone}": "{period}; часовой пояс: {timezone}",
   "{start} to {end} (end exclusive)": "С {start} по {end} (не включая последний день)",
   "{status} · Review: {review}": "{status} · Проверка: {review}",
-  "{title} preview": "Предпросмотр: {title}"
+  "{title} preview": "Предпросмотр: {title}",
+  "Share qualified and won lead conversions": "Share qualified and won lead conversions",
+  "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
 }

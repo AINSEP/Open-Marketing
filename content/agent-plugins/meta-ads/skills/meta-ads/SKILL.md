@@ -87,11 +87,11 @@ Field references checked on 2026-11-30 (public documentation only; no account ca
 
 Reports distinguish platform spend from OM-attributed verified conversions. Preserve account, currency, timezone, period and attribution window. Do not add together platform-attributed totals or divide mixed-currency spend. Late/restated observations append lineage in the server.
 
-For organic Instagram, discover the available tools in the OM catalog and use `instagram_accounts` to find professional accounts linked to Facebook Pages. Ask for the intended account when ambiguous. The server handles token and scope requirements through Integrations. The owner answers a fresh exact card for each publish or resume request.
+To publish to Instagram with Open Marketing’s tools, discover the available tools in the OM catalog and use `instagram_accounts` to find professional accounts linked to Facebook Pages. Ask for the intended account when ambiguous. The server handles token and scope requirements through Integrations. The owner answers a fresh exact card for each publish or resume request through those tools. To publish or schedule a requested post through the user’s own browser tools, check the signed-in account and follow the browser posting rules in `om-playbook`.
 
 Use ONE `instagram_publish_post` call for the whole post. Arguments have `kind: image|carousel|reel|resume`, `igUserId` and `caption`. Images add `imageUrl`, Reels add `videoUrl`, carousels add ordered `items` (2–10 imageUrl/videoUrl objects). JPEG is the supported image format; Reel is not a carousel child. Keep hashtags in the unchanged caption (<=2,200 characters, <=30 hashtags, <=20 mentions). The generic exact card reviews the account, caption and media URLs; organic publishing needs an exact post card, not an ad spend card. Do not request per-container/per-child approvals.
 
-Any public HTTPS media URL is allowed. For an OM asset, obtain the server's public media URL; a local file, localhost or private/local URL cannot work. Explain: “Instagram needs a publicly reachable media URL; this OM asset is only available locally.” Do not invent a hosting/upload endpoint or send raw local paths. Server public-media hosting is a pending integration. Never add scheduling fields: native scheduling is unsupported in this flow.
+Any public HTTPS media URL is allowed. For an OM asset, obtain the server's public media URL; a local file, localhost or private/local URL cannot work. Explain: “Instagram needs a publicly reachable media URL; this OM asset is only available locally.” Do not invent a hosting/upload endpoint or send raw local paths. Server public-media hosting is a pending integration. Leave scheduling fields out of the Open Marketing tool call.
 
 `instagram_publish_post` creates children/parent or a single/Reel container, polls within five minutes, checks returned publishing quota and publishes only a ready container. `published` is success; the media ID can be absent after read-only reconciliation. `processing` names the parent container: an explicit follow-up `resume` with that ID uses a new reviewed operation, never creates again, and cannot alter the existing caption/media. If `unknown`, use only `instagram_post_status` (containerId + igUserId) and report uncertainty; do not automatically retry/recreate or issue a new operation ID to bypass the outbox. A pending child/unknown creation returns no resumable parent ID; do not publish a child directly. ERROR/EXPIRED/quota exhaustion requires an explicit useful explanation, never a blind retry.
 
@@ -99,7 +99,7 @@ Any public HTTPS media URL is allowed. For an OM asset, obtain the server's publ
 
 ## Marketing guidance
 
-This guidance is advisory; use only tools listed in the OM catalog; any launch, budget or spend change goes through OM's server approval.
+For ad campaigns, use only the tools listed in the OM catalog. Any launch, budget or spend change goes through OM's server approval.
 
 ### Structure
 

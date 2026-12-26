@@ -23,7 +23,7 @@ import { mailProviderDefinitions, conversionSettingsDefinitions, appendAddonDefi
 import { mediaDefinitions } from './media.js';
 import { mediaBatchDefinitions } from './media-batch.js';
 import { mediaShareDefinitions } from './media-share.js';
-import { experimentDefinitions, measureDefinitions, measurementGrantDefinitions, webEventDefinitions, trackingDefinitions } from './measure.js';
+import { experimentDefinitions, measureDefinitions, leadConversionDefinitions, measurementGrantDefinitions, webEventDefinitions, trackingDefinitions } from './measure.js';
 import { brandDefinitions } from './brand.js';
 import { organicPostDefinitions } from './organic-posts.js';
 import { postDraftDefinitions } from './post-drafts.js';
@@ -115,6 +115,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...workspaceListDefinitions({ services }),
         ...jobDefinitions({ services }),
         ...paidSendingDefinitions({ services }),
+        ...leadConversionDefinitions({ settings: services.leadConversions }),
         ...measurementGrantDefinitions({ grants: services.measurementGrants }),
         ...dataDescribeDefinitions({ reader: services.dataSchema }),
         ...collectionsDefinitions({ collections: services.collections }),

@@ -158,6 +158,16 @@ it.each([
  expect(adapter.isPresent()).toBe(false);
 });
 
+it("shows recovery instructions when the server refuses a newer database", async () => {
+ const adapter = fake();
+ const starting = adapter.supervisor.start({ child: "server" });
+ adapter.setAbsent();
+ adapter.child.exit({ code: 78 });
+ const result = await starting;
+ expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining("Update the app") } });
+ expect(result).toMatchObject({ error: { message: expect.stringContaining("database-backups") } });
+});
+
 it("bounds a newline-free stdout buffer", async () => {
  const adapter = fake();
  const starting = adapter.supervisor.start({ child: "server" });

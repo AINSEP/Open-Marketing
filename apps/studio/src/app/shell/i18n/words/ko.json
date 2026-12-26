@@ -1540,5 +1540,8 @@
   "{period}; timezone: {timezone}": "{period}, 시간대: {timezone}",
   "{start} to {end} (end exclusive)": "{start}~{end}(종료일 제외)",
   "{status} · Review: {review}": "{status} · 검토: {review}",
-  "{title} preview": "{title} 미리보기"
+  "{title} preview": "{title} 미리보기",
+  "Share qualified and won lead conversions": "Share qualified and won lead conversions",
+  "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
 }

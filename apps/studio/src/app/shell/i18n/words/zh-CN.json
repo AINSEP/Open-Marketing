@@ -1538,5 +1538,8 @@
   "{period}; timezone: {timezone}": "{period}；时区：{timezone}",
   "{start} to {end} (end exclusive)": "{start} 至 {end}（不含结束日）",
   "{status} · Review: {review}": "{status} · 审核：{review}",
-  "{title} preview": "预览：{title}"
+  "{title} preview": "预览：{title}",
+  "Share qualified and won lead conversions": "Share qualified and won lead conversions",
+  "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
 }

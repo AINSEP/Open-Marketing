@@ -384,6 +384,26 @@ async function drawnCharts({ f, count, rows }: { f: Awaited<ReturnType<typeof fi
  value({ result: await f.runs.record({ context, event: event({ runId, sequence: count * 2 + 1, kind: 'ended' }) }) });
  return { runId, history: value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 100 } }) }) };
 }
+it('reads saved tool steps after the engine event records are removed', async () => {
+ const f = await fixture();
+ try {
+  const { runId, conversationId } = await accepted({ f });
+  const operationId = 'read-records';
+  value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: 1, kind: 'tool_requested' }),
+   payload: { type: 'tool_requested', call: { operationId, name: 'read_records', input: {} } } } }) });
+  value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: 2, kind: 'tool_result' }),
+   payload: { type: 'tool_result', operationId, result: { status: 'completed', output: {} } } } }) });
+  value({ result: await f.runs.record({ context, event: event({ runId, sequence: 3, kind: 'ended' }) }) });
+  f.native.prepare('DELETE FROM jini_event_log_entries WHERE run_id = ?').run(runId);
+  f.native.prepare('DELETE FROM jini_event_log_runs WHERE run_id = ?').run(runId);
+  f.native.prepare('DELETE FROM om_assistant_runs WHERE run_id = ?').run(runId);
+  const history = value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 10 } }) });
+  expect(history.messages.at(-1)).toMatchObject({ toolSteps: [
+   { kind: 'request', operationId, name: 'read_records' },
+   { kind: 'result', operationId, status: 'completed' },
+  ] });
+ } finally { f.close(); }
+});
 it('restores all 30 charts of a long chat', async () => {
  const f = await fixture();
  try {
@@ -501,6 +521,27 @@ it('finds an accepted Studio delivery written before durable delivery keys', asy
   const repeated = value({ result: await f.runs.start({ ...request, context, beforeAccept }) });
   expect(beforeAccept).not.toHaveBeenCalled();
   expect(repeated).toMatchObject({ runId: older.runId, conversationId: older.conversationId });
+  expect(launch).toHaveBeenCalledOnce();
+ } finally { f.close(); }
+});
+
+it('replays an accepted Studio delivery after the engine rows have been retired', async () => {
+ const f = await fixture();
+ const context = restartTurnContext;
+ const launch = vi.fn(async (input: { runId: string; conversationId: string }) => ({ ok: true as const, value: { ...input, status: 'pending' as const } }));
+ const request = { context, prompt: 'Saved question', launch };
+ try {
+  const receipt = value({ result: await f.runs.start(request) });
+  const ended = { ...event({ runId: receipt.runId, sequence: 1, kind: 'ended' }), correlationId: context.correlationId, traceId: context.traceId };
+  value({ result: await f.runs.record({ context, event: ended }) });
+  f.native.prepare(`INSERT INTO om_retired_run SELECT run_id,owner_id,workspace_id,?,conversation_id,message_id,expires_at,'sandbox','[]'
+   FROM om_assistant_runs WHERE run_id=?`).run(context.correlationId, receipt.runId);
+  f.native.prepare('DELETE FROM jini_event_log_entries WHERE run_id=?').run(receipt.runId);
+  f.native.prepare('DELETE FROM jini_event_log_runs WHERE run_id=?').run(receipt.runId);
+  f.native.prepare('DELETE FROM om_assistant_runs WHERE run_id=?').run(receipt.runId);
+  expect(value({ result: await f.runs.start(request) })).toMatchObject({ runId: receipt.runId, conversationId: receipt.conversationId });
+  expect(await f.runs.start({ ...request, prompt: 'Different question' })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+  expect(value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) })).toMatchObject({ status: 'completed', events: [ended] });
   expect(launch).toHaveBeenCalledOnce();
  } finally { f.close(); }
 });
