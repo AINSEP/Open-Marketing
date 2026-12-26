@@ -67,6 +67,7 @@ function metadata(required: { incoming: IncomingMessage }): Outcome<HttpRequest>
  */
 export function createAgentHttpListener(required: { createServer: typeof createServer; token: string }): HttpListenerPort & { origin(required: Record<string, never>): string | null } {
     let server: Server | undefined;
+    let starting: Promise<Outcome<void>> | undefined;
     let origin: string | null = null;
     return {
         origin: () => origin,
@@ -77,7 +78,7 @@ export function createAgentHttpListener(required: { createServer: typeof createS
             server.maxConnections = 16;
             server.maxHeadersCount = 32;
             const owned = server;
-            return new Promise<Outcome<void>>(resolve => {
+            starting = new Promise<Outcome<void>>(resolve => {
                 function failed() { owned.off('listening', ready); owned.close(); server = undefined; resolve(failure({ message: 'Agent listener bind failed' })); }
                 function ready() {
                     owned.off('error', failed);
@@ -88,8 +89,11 @@ export function createAgentHttpListener(required: { createServer: typeof createS
                 }
                 owned.once('error', failed); owned.once('listening', ready); owned.listen(0, '127.0.0.1');
             });
+            try { return await starting; }
+            finally { starting = undefined; }
         },
         async stop() {
+            if (starting) await starting;
             const owned = server;
             server = undefined; origin = null;
             if (!owned) return { ok: true, value: undefined };

@@ -1,7 +1,7 @@
 import type { SqlSession } from '@open-marketing/contracts';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { sqliteConnectionOf } from '@jini-ai/db/kernel/sqlite';
-import { withSqliteTransaction, type CheckedSqliteClient, type TransactionSession } from '@jini-ai/db/sqlite';
+import { SqliteClientError, withSqliteTransaction, type CheckedSqliteClient, type TransactionSession } from '@jini-ai/db/sqlite';
 import { translateSqliteError } from './sqlite-errors.js';
 import { PgFoundationError, type PgClient, type PgEvent, type PgObserver, type PgPool, type PgQueryable, type QueryResult } from './ports.js';
 /** SQLite's sync driver cannot enforce statement deadlines here: configure native busy_timeout
@@ -68,7 +68,8 @@ export function checkedConnection({ kernel }: { kernel: KyselyKernel<unknown> })
 }
 
 /** Use Jini's join operation to guard both entry points of the OM SQL session. */
-function instrumentClient({ client, observer, session }: {
+function instrumentClient({ checked, client, observer, session }: {
+    checked: CheckedSqliteClient;
     client: PgClient;
     observer?: PgObserver;
     session: TransactionSession;
@@ -88,7 +89,12 @@ function instrumentClient({ client, observer, session }: {
             }
         },
         async transaction({ work }) {
-            try { return await session.transaction({ work: () => work({ session: queryable }) }); }
+            try {
+                return await session.transaction({ work: () => {
+                    if (!checked.inTransaction) throw new SqliteClientError({ code: 'session_expired' });
+                    return work({ session: queryable });
+                } });
+            }
             catch (cause) { throw translateSqliteError({ cause }); }
         },
     };
@@ -152,7 +158,11 @@ async function rootTransaction<T>(required: {
     try {
         return await withSqliteTransaction({ client: checked, kernel, work: async ({ session }) => {
             started = true;
-            try { return await work(instrumentClient({ client, observer, session })); }
+            try {
+                const result = await work(instrumentClient({ checked, client, observer, session }));
+                if (!checked.inTransaction && !failedOutcome({ value: result })) throw new SqliteClientError({ code: 'session_expired' });
+                return result;
+            }
             catch (cause) {
                 throw new PgFoundationError({ code: 'transaction_failed', message: 'Transaction body failed; kernel rolls back', options: { cause: translateSqliteError({ cause }) } });
             }
