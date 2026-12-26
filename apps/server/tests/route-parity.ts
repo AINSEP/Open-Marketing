@@ -94,7 +94,7 @@ export function mountedRouteVariants({ ownerSource, browserSource, bootSource }:
         { file: 'composition/index.ts', source: bootSource, constants: { oauthCallbackPath, localAccessPath } },
         { file: 'composition/browser.ts', source: browserSource, map: 'routes', constants: qualifiedRoutes({ name: 'browserRoutes', routes: browserRoutes }) },
     ];
-    return [...sources.flatMap(dispatchedRoutes), ...modelKeys, ...publicRouteKeys, 'GET /api/connectors/oauth/start/:id', 'GET /api/connectors/oauth/callback/:id']
+    return [...sources.flatMap(dispatchedRoutes), ...modelKeys, ...publicRouteKeys, 'GET /api/connectors/grants', 'POST /api/connectors/grants', 'GET /api/connectors/oauth/start/:id', 'GET /api/connectors/oauth/callback/:id']
         .flatMap(route => routeVariants[route]?.map(variant => route + ' [' + variant + ']') ?? [route]);
 }
 

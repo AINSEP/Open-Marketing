@@ -2,14 +2,8 @@ import type { CallContext, ClockPort, ConnectorGrant, Outcome } from '@open-mark
 import type { ConfirmationExchangePort } from '@open-marketing/safety';
 import { localFailure } from '../composition/local-auth.js';
 import { federatedToolPrefix, hostedConnectionId } from '../connector-tool-name.js';
-import type { StoredToolOperation } from '../om-tool-types.js';
+import type { ConnectorGrantInput, ConnectorGrants, StoredToolOperation } from '../om-tool-types.js';
 import { operationKey } from './dispatch-operation.js';
-
-type ConnectorInput = { context: CallContext; connectors: readonly { id: string; title: string }[] };
-export interface ConnectorGrants {
-    list(input: ConnectorInput): Promise<Outcome<ConnectorGrant[]>>;
-    revoke(input: ConnectorInput & { operationId: string }): Promise<Outcome<{ revoked: true }>>;
-}
 
 /** Project the same bounded records the dispatcher uses to find reusable approvals. */
 export function bindConnectorGrants(required: {
@@ -18,7 +12,7 @@ export function bindConnectorGrants(required: {
     clock: ClockPort;
     admitted(input: { context: CallContext }): Outcome<void>;
 }): ConnectorGrants {
-    function owner(input: ConnectorInput): Outcome<void> {
+    function owner(input: ConnectorGrantInput): Outcome<void> {
         if (input.context.principal.kind !== 'owner' || input.context.principal.ownerId !== input.context.scope.ownerId)
             return localFailure({ code: 'forbidden', message: 'Connector grants require owner authority' });
         return required.admitted(input);
@@ -51,7 +45,7 @@ export function bindConnectorGrants(required: {
     };
 }
 
-function connectorPrefixes(input: ConnectorInput): ReadonlyMap<string, string> {
+function connectorPrefixes(input: ConnectorGrantInput): ReadonlyMap<string, string> {
     return new Map(input.connectors.map(connector => [
         federatedToolPrefix({ connectionId: hostedConnectionId({ serverId: connector.id }) }), connector.title,
     ]));

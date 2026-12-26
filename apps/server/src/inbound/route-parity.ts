@@ -1,4 +1,4 @@
-import { localAccessGetTool, localAccessPath } from '@open-marketing/contracts';
+import { connectorGrantsPath, localAccessGetTool, localAccessPath } from '@open-marketing/contracts';
 import { browserHandoffBodySchema, browserHandoffInput } from '../browser-handoff.js';
 import { modelProtocols } from '../model-protocols.js';
 
@@ -101,6 +101,7 @@ const exempt = [
         'POST ' + localAccessPath, 'POST /api/addons/v1/integrations/token', 'POST /api/addons/v1/integrations/token-paste',
         'POST /api/addons/v1/integrations/plugin-secret [values=object]', 'POST /api/addons/v1/integrations/oauth/client [client=object]',
         'POST /api/addons/v1/budget-alerts/link']],
+    ['human-act', 'Authenticated owner reads or withdraws a retained connector approval', ['GET ' + connectorGrantsPath, 'POST ' + connectorGrantsPath]],
     ['human-act', 'Authenticated owner answers an exact approval card', ['POST /api/safety/approvals/:id/answer']],
     ['inbound-callback', 'Plugin verifies the signed messaging callback', ['POST /hooks/agent-plugins/:pluginId/:connectionId/:accountId']],
     ['inbound-callback', 'Authenticated Studio diagnostics enter the bounded boot-local Developer buffer', ['POST /api/dev/events']],

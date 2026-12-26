@@ -71,7 +71,6 @@ export function createToolInvocation(required: {
                 return;
             }
             const run = () => invokeWithCurrentGrant({ ...input, context });
-            started.add(operation);
             const result = await (required.trace ? required.trace({ context, name: 'server.tool.call', run }, { label: operation.call.name }) : run());
             settleInvocation({ ...input, result, activationRefusal: !!input.definition.activationDispatch && result !== activationOutcomeUnknown });
         } catch (thrown) {
@@ -140,6 +139,7 @@ export function createToolInvocation(required: {
                 return authority;
             }
         }
+        started.add(operation);
         return invokeDefinition(input);
     }
 
