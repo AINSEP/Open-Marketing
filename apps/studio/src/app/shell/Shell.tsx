@@ -22,6 +22,7 @@ import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { TopBar } from "./TopBar.js";
 import { StaleBuildNotice } from "@jini-ai/ui/build-identity";
 import { useToggleSlot } from "./TopBar.hooks.js";
+import { AgentBehaviorSettings } from './AgentBehaviorSettings.js';
 import { LocalAccessSettings } from './LocalAccessSettings.js';
 import { UsageSharingSettings } from './UsageSharingSettings.js';
 import { Events } from "./Events.js";
@@ -134,6 +135,9 @@ function ShellSettings({ shell, host, chartPreference }: {
   const contributions: PageSection[] = [{
     id: 'local-access', label: t('Local access'), content: <LocalAccessSettings api={host.api} runtime={host.runtime} />,
   }];
+  if (host.api.audienceEmails) contributions.push({
+    id: 'agent-behavior', label: t('Agent behavior'), content: <AgentBehaviorSettings session={host.session} projections={host.api.projections} />,
+  });
   if (host.api.usageSharing) contributions.push({
     id: 'usage-sharing', label: t('Usage data'), content: <UsageSharingSettings api={host.api} runtime={host.runtime} />,
   });

@@ -63,7 +63,9 @@ import { createChatMaintenanceForKernel, createChatRunLedger, createDurableRunSt
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { openSqliteConnection } from '@jini-ai/db/sqlite';
 import { createAssistantRuns, type AssistantDatabase, type AssistantRuns, type WorkspaceDocumentReader } from '../runs.js';
-import { compactChatHistoryOnStartup, createConversations } from '../conversations.js';
+import { readSqlContactEmails } from '@open-marketing/contacts';
+import { bindAudienceEmails } from './audience-emails.js';
+import { compactChatHistoryOnStartup, createConversations, readAudienceEmailVisibility } from '../conversations.js';
 import { bindLocalAccessSettings, localAccessSealFile, type LocalAccessSettings } from './local-access-settings.js';
 import { bindOwnerLanguage } from '../owner-language.js';
 import { bindBrowser } from './browser.js';
@@ -614,6 +616,10 @@ export async function bootServer(required: {
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
+        services.audienceEmails = bindAudienceEmails({
+            visible: input => readAudienceEmailVisibility({ ...input, db: campaignDb }),
+            read: (input, options) => readSqlContactEmails({ ...input, uow: database.unit }, options),
+        });
         resources.stopHistoryCompaction = await bootHistoryCompaction({ kernel: chatKernel, context, observer: required.observer, db: campaignDb });
         const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch: required.io.outbound?.wrap({ fetch }) ?? fetch }) };
         const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: required.io.schedule },

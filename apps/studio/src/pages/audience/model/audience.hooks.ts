@@ -1,10 +1,11 @@
 /** Audience: contacts and leads in one list, with search, saved segments, a detail panel with tag
  * editing, and sending a segment to an ad-platform custom audience (owner-approved on the server). */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { z } from 'zod';
 import { idSchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import { useAudienceEmails } from './audience-emails.hooks.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
 import { leadDisplaySchema } from '../../../shared/api/validation.js';
 
@@ -25,6 +26,7 @@ export type Segment = z.infer<typeof segmentSchema>;
 /** One row per person: a lead, or a contact that has no lead in the current view. */
 export type AudienceRow = { kind: 'lead'; id: string; lead: AudienceLead } | { kind: 'contact'; id: string; createdAt: number };
 type Snapshot = { leads: AudienceLead[]; contacts: z.infer<typeof contactPage>['items']; segments: Segment[] };
+const emptySnapshot: Snapshot = { leads: [], contacts: [], segments: [] };
 type Filters = { query: string; segmentId: string };
 
 type ToolInput = Parameters<NonNullable<StudioApiPort['tool']>>[0]['call']['input'];
@@ -58,6 +60,19 @@ export function audienceRows(required: { snapshot: Snapshot; filtered: boolean }
   return [...rows, ...required.snapshot.contacts.filter(contact => !linked.has(contact.subjectId)).map(contact => ({ kind: 'contact' as const, id: contact.subjectId, createdAt: contact.createdAt }))];
 }
 
+function subjectId({ row }: { row: AudienceRow }) {
+  return row.kind === 'contact' ? row.id : row.lead.subjectId;
+}
+
+function tableSubjectIds({ rows }: { rows: AudienceRow[] }): string[] {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    const id = subjectId({ row });
+    if (id) ids.add(id);
+  }
+  return [...ids];
+}
+
 function field({ form, name }: { form: HTMLFormElement; name: string }): string {
   return String(new FormData(form).get(name) ?? '').trim();
 }
@@ -71,12 +86,14 @@ function segmentRules({ form, query }: { form: HTMLFormElement; query: string })
 const stageCopy = { new: 'New', qualified: 'Qualified', won: 'Won', disqualified: 'Disqualified', spam: 'Spam' } as const;
 
 /** Display rows with bound handlers; the page renders them without defining functions. */
-function rowView({ row, select }: { row: AudienceRow; select: (input: { id: string }) => void }) {
+function rowView({ row, select, bySubject }: { row: AudienceRow; select: (input: { id: string }) => void; bySubject: ReturnType<typeof useAudienceEmails>['bySubject'] }) {
   const key = row.kind + ':' + row.id;
   const onSelect = () => select({ id: key });
-  if (row.kind === 'contact') return { key, id: row.id, kind: row.kind, name: null, source: '', stage: null, tags: [], added: row.createdAt, onSelect };
+  const id = subjectId({ row });
+  const email = bySubject ? bySubject.get(id ?? '') ?? null : undefined;
+  if (row.kind === 'contact') return { key, id: row.id, email, kind: row.kind, name: null, source: '', stage: null, tags: [], added: row.createdAt, onSelect };
   const { lead } = row;
-  return { key, id: row.id, kind: row.kind, name: lead.manual?.name ?? null, source: lead.manual?.source ?? '', stage: stageCopy[lead.stage],
+  return { key, id: row.id, email, kind: row.kind, name: lead.manual?.name ?? null, source: lead.manual?.source ?? '', stage: stageCopy[lead.stage],
     tags: (lead.tags ?? []).map(tag => ({ tag })), added: lead.createdAt, onSelect };
 }
 export type AudienceRowView = ReturnType<typeof rowView>;
@@ -98,7 +115,7 @@ export function useAudience(required: AudienceProps) {
   const { api, runtime } = required;
   const [filters, setFilters] = useState<Filters>({ query: '', segmentId: '' });
   const [loaded, setSnapshot] = useState<Snapshot | null>(null);
-  const snapshot = loaded ?? { leads: [], contacts: [], segments: [] };
+  const snapshot = loaded ?? emptySnapshot;
   const [selected, setSelected] = useState<Selection | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -173,7 +190,10 @@ export function useAudience(required: AudienceProps) {
     if (!result.ok) { setError('Could not delete this segment.'); return; }
     setFilters(current => ({ ...current, segmentId: '' }));
   }
-  const rows = audienceRows({ snapshot, filtered: Boolean(filters.query || filters.segmentId) });
+  const filtered = Boolean(filters.query || filters.segmentId);
+  const rows = useMemo(() => audienceRows({ snapshot, filtered }), [snapshot, filtered]);
+  const subjectIds = useMemo(() => tableSubjectIds({ rows }), [rows]);
+  const emails = useAudienceEmails({ ...required, subjectIds, loaded: loaded !== null });
   const segment = snapshot.segments.find(item => item.segmentId === filters.segmentId) ?? null;
   const chosen = rows.find(row => row.kind + ':' + row.id === selected?.id);
   const lead = chosen?.kind === 'lead' ? chosen.lead : null;
@@ -181,7 +201,7 @@ export function useAudience(required: AudienceProps) {
     tags: (lead.tags ?? []).map(tag => ({ tag, onRemove: () => void changeTag({ lead, tag, present: false }) })),
     onAddTag: (event: FormEvent<HTMLFormElement>) => addTag({ event, lead }) };
   const actions = segment && { name: segment.name, onSend: (event: FormEvent<HTMLFormElement>) => void send({ event, segment }), onDelete: () => void removeSegment({ segment }) };
-  return { rows: rows.map(row => rowView({ row, select: setSelected })), segments: snapshot.segments, actions, detail, contact: chosen?.kind === 'contact' ? chosen : null, filters, initialLoading: !loaded && busy, selection: selected,
+  return { emails, rows: rows.map(row => rowView({ row, select: setSelected, bySubject: emails.bySubject })), segments: snapshot.segments, actions, detail, contact: chosen?.kind === 'contact' ? chosen : null, filters, initialLoading: !loaded && busy, selection: selected,
     busy: busy || operation.waiting, error, retry: error === 'Audience unavailable.' ? retry : null, notice, search, chooseSegment,
     onSaveSegment: (event: FormEvent<HTMLFormElement>) => void saveSegment({ event }) };
 }

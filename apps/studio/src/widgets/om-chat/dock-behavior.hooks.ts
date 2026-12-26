@@ -3,7 +3,7 @@ import type { ChatState, ChatSession } from '../../features/chat-run/index.js';
 import { useDockChatI18n } from './dock-chrome.hooks.js';
 
 type Behavior = NonNullable<AssistantSettings['chatBehavior']>;
-const defaults = { stopOnClose: false, alwaysOn: true, compactHistory: true, multipleAgents: true } satisfies Required<Behavior>;
+const defaults = { stopOnClose: false, alwaysOn: true, compactHistory: true, multipleAgents: true, showContactEmails: false } satisfies Required<Behavior>;
 
 /** Bind Jini's switches to the same workspace settings write used by the assistant and CLI. */
 export function useDockBehavior({ session, state, sample }: {

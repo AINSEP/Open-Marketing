@@ -297,6 +297,12 @@ export async function compactChatHistoryOnStartup(required: Parameters<typeof re
  return settings.ok ? { ok: true, value: settings.value.settings.chatBehavior?.compactHistory !== false } : settings;
 }
 
+/** The owner table needs the saved preference without checking model or runtime availability. */
+export async function readAudienceEmailVisibility(required: Parameters<typeof readStoredSettings>[0]): Promise<Outcome<boolean>> {
+ const stored = await readStoredSettings(required);
+ return stored.ok ? { ok: true, value: stored.value.settings.chatBehavior?.showContactEmails === true } : stored;
+}
+
 function canChangeCliPermissions(required: { principal: CallContext['principal']; settings: AssistantSettings }): boolean {
  if (required.principal.kind === 'owner') return true;
  const { fullCliAccess, cliCapabilities, cliProviderKeys } = required.settings;

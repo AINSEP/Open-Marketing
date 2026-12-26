@@ -1,4 +1,4 @@
-import { chatDocumentMaxBytes, conversationMoveSchema } from '@open-marketing/contracts';
+import { audienceEmailsSchema, chatDocumentMaxBytes, conversationMoveSchema } from '@open-marketing/contracts';
 import { observabilitySummaryPath, observabilitySummarySchema, observabilityTracesPath, observabilityWindowSchema, traceDetailSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccessStatusSchema, memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
@@ -306,6 +306,8 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
         browserBackend: input => request({ dependencies: required, origin, path: '/api/browser/backend?pluginId=' + encodeURIComponent(input.pluginId), method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserBackendFormSchema, input: value.input }) }),
         browserCommand: input => action({ ...input, ...browserAction({ command: input.command }) }),
+        audienceEmails: ({ subjectIds, signal }) => request({ dependencies: required, origin, path: '/api/audience/emails', method: 'READ_POST',
+            body: { subjectIds }, signal, parse: value => parseBoundary({ schema: audienceEmailsSchema, input: value.input }) }),
         setLeadStage: ({ request: stage, ...options }) => {
             const parsed = parseBoundary({ schema: leadStageRequestSchema, input: stage });
             return parsed.ok ? action({ ...options, name: 'om_leads_set_stage', input: parsed.value,
