@@ -46,6 +46,34 @@ it.each(['creating the fork', 'refreshing history'] as const)('keeps the newer c
     expect(read.mock.calls.map(([input]) => input.conversationId)).toEqual(['original', 'chosen']);
   } finally { release.resolve(); session.dispose(); }
 });
+
+it('creates one saved chat when Split is pressed twice before the fork opens', async () => {
+  const fork = { conversationId: 'fork', title: 'Split chat', createdAt: 1000, updatedAt: 1000 };
+  const receipt = { ok: true, value: fork } as const;
+  const release = Promise.withResolvers<void>();
+  const opening = Promise.withResolvers<void>();
+  const create = vi.fn<NonNullable<StudioApiPort['forkConversation']>>(async () => receipt);
+  const { session } = setup({ override: {
+    forkConversation: create,
+    async conversation({ conversationId }) {
+      if (conversationId === fork.conversationId) { opening.resolve(); await release.promise; }
+      return { ok: true, value: { conversation: { ...fork, conversationId }, messages: [], cursor: null } };
+    },
+  } });
+  try {
+    await session.selectConversation({ conversationId: 'original' });
+    const input = { title: fork.title, summary: 'First reply' };
+    const first = session.forkConversation(input);
+    await opening.promise;
+    const second = session.forkConversation(input);
+    release.resolve();
+    await Promise.all([first, second]);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(session.getSnapshot().conversationId).toBe(fork.conversationId);
+    await session.forkConversation(input);
+    expect(create).toHaveBeenCalledTimes(2);
+  } finally { release.resolve(); session.dispose(); }
+});
 it("masks a wrapped Base64 token without masking a readable campaign ID", () => {
   const token = "/9aZQ2mX7+pL4vB8nR1tY6wC3hJ5dF0gS2eU7iO4k/8=";
   const campaign = "campaign-40d6a98b-918c-4a31-b157-ead6774a9eb9";
