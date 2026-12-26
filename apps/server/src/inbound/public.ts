@@ -104,10 +104,23 @@ async function consentClientScript(): Promise<HttpResponse> {
     catch { consentClient = undefined; return { status: 503, body: localFailure({ message: 'Consent client unavailable' }) }; }
 }
 const hostedFormPageHead = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
+// Wildcards alone keep the API default. Only an explicit HTML preference selects the browser page.
+function prefersFormPage(request: HttpRequest): boolean {
+    let html = 0;
+    let json = 0;
+    for (const range of (request.headers?.accept ?? '').toLowerCase().split(',')) {
+        const [type, ...parameters] = range.split(';').map(part => part.trim());
+        const quality = Number(parameters.find(part => part.startsWith('q='))?.slice(2) ?? 1);
+        if (type === 'text/html') html = Math.max(html, quality);
+        if (type === 'application/json') json = Math.max(json, quality);
+    }
+    return html > 0 && html >= json;
+}
+
 /** The browser gets a readable result for every form outcome. Keep internal errors in the JSON response. */
 function hostedFormResult({ request, reply, slug }: { request: HttpRequest; reply: HttpResponse; slug: string }): HttpResponse {
     const headers = { ...reply.headers, vary: 'Accept' };
-    const wantsHtml = request.headers?.accept?.split(',').some(value => value.split(';', 1)[0].trim() === 'text/html');
+    const wantsHtml = prefersFormPage(request);
     if (!wantsHtml || reply.contentType) return { ...reply, headers };
 
     const received = reply.status === 202;

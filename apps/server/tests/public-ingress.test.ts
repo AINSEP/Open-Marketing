@@ -231,6 +231,15 @@ describe('hosted forms', () => {
         const broken = services({ forms: { forms: { renderHostedForm: async () => fail({ code: 'unavailable' }) }, publications: {} } });
         expect((await call({ s: broken, request: { method: 'GET', path: '/f/lead' } })).status).toBe(503);
     });
+    it('respects explicit media preferences for form errors', async () => {
+        const s = services();
+        const submit = (headers: { accept: string }) => call({ s, request: post({ om_publication: 'other' }, { headers }) });
+        for (const accept of ['text/html;q=0', 'application/json, text/html;q=0.5']) {
+            expect(await submit({ accept })).toMatchObject({ status: 400, body: { error: { message: 'Invalid form metadata' } } });
+        }
+        expect(await submit({ accept: 'TEXT/HTML, application/json;q=0.5' })).toMatchObject({ contentType: 'text/html; charset=utf-8' });
+    });
+
     it('explains hosted form failures in the browser and preserves JSON for API clients', async () => {
         const broken = services({ forms: { forms: { renderHostedForm: async () => fail({ code: 'unavailable' }) }, publications: {} } });
         const headers = { accept: 'text/html' };
