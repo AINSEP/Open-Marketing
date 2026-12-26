@@ -230,6 +230,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   let disposed = false;
   let sample = false;
   let historyController: AbortController | null = null;
+  let forking = false;
   let paneCanSwitch: (() => boolean) | undefined;
   let historyListController: AbortController | null = null;
   let settingsController: AbortController | null = null;
@@ -916,12 +917,19 @@ export function createChatSession(required: Dependencies): ChatSession {
       return parsed.data.items;
     },
     async forkConversation(input) {
-      if (disposed || isActive({ status: state.status })) return;
-      const result = await required.api.forkConversation?.(input);
-      if (disposed) return;
-      if (!result?.ok) { update({ notice: 'The assistant could not switch chats. Your current chat is still open.' }); return; }
-      await refresh();
-      await selectConversation({ conversationId: result.value.conversationId });
+      if (disposed || forking || isActive({ status: state.status })) return;
+      historyController?.abort(); const controller = required.runtime.abort(); historyController = controller;
+      forking = true;
+      try {
+        const result = await required.api.forkConversation?.(input);
+        if (disposed) return;
+        if (!result?.ok) {
+          if (!controller.signal.aborted) update({ notice: 'The assistant could not switch chats. Your current chat is still open.' });
+          return;
+        }
+        await refresh();
+        if (!controller.signal.aborted) await selectConversation({ conversationId: result.value.conversationId });
+      } finally { forking = false; }
     },
     async renameConversation(input) {
       if (disposed || isActive({ status: state.status })) return;
