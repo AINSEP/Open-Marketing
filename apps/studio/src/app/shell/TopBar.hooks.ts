@@ -36,21 +36,25 @@ function useMenu() {
     return () => document.removeEventListener('pointerdown', outside);
   }, [close, open]);
 
+  function closeAndFocusTrigger() {
+    close();
+    ref.current?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.focus();
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if ((event.target as Element).closest('dialog')) return;
     // Reverse tabbing lands on the trigger inside the same container, so blur alone cannot dismiss it.
     const backToTrigger = event.key === 'Tab' && event.shiftKey;
     if (!backToTrigger && !isHeaderMenuDismissKey(event.key)) return moveMenuFocus(event);
     event.preventDefault();
-    close();
-    ref.current?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.focus();
+    closeAndFocusTrigger();
   }
 
   function onBlur(event: FocusEvent<HTMLDivElement>) {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close();
   }
 
-  return { open, ref, toggle, close, onBlur, onKeyDown };
+  return { open, ref, toggle, closeAndFocusTrigger, onBlur, onKeyDown };
 }
 
 /** The slice of the appearance state the gear menu needs: the resolved scheme and the device preference setter. */
@@ -65,7 +69,8 @@ export function useSettingsMenu(required: { openSettings: () => void; appearance
   const dark = required.appearance.scheme === 'dark';
   return {
     ...menu, dark,
-    goToSettings: () => { menu.close(); required.openSettings(); },
+    // When Settings is already open, navigation has no new heading to receive focus.
+    goToSettings: () => { menu.closeAndFocusTrigger(); required.openSettings(); },
     toggleDark: () => required.appearance.change({ value: dark ? 'light' : 'dark' }),
   };
 }

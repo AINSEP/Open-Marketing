@@ -71,6 +71,9 @@ it('opens Settings from the gear menu and restores focus on exit', async () => {
     await user.click(within(bar).getByRole('menuitem', { name: 'Go to settings' }));
     const heading = await screen.findByRole('heading', { level: 1, name: 'Settings' });
     expect(document.activeElement).toBe(heading);
+    await user.click(settings);
+    await user.click(within(bar).getByRole('menuitem', { name: 'Go to settings' }));
+    expect(document.activeElement).toBe(settings);
     const back = within(bar).getByRole<HTMLButtonElement>('button', { name: 'Back' });
     await waitFor(() => expect(back.disabled).toBe(false));
     await user.click(back);
