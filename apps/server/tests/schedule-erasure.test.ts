@@ -103,6 +103,22 @@ it('also removes an address the contact no longer has, matched by its digest', a
     await routines.stop({});
 });
 
+it('erases a name found on a later page of the contact’s leads', async () => {
+    const routines = await open();
+    try {
+        await remind({ routines, text: 'Call Robin Example', at: '2027-02-01T09:00:00Z' });
+        const firstPage = (await sources.leads.list({ context, query: { subjectId: 'subject', page: { limit: 100 } } }));
+        if (!firstPage.ok) throw new Error('Expected lead fixtures');
+        const list: typeof sources.leads.list = async ({ query }) => ({ ok: true, value: query.page.cursor
+            ? { items: [{ ...firstPage.value.items[0]!, manual: { ...firstPage.value.items[0]!.manual!, name: 'Robin Example' } }], cursor: null }
+            : { items: Array.from({ length: 100 }, () => firstPage.value.items[0]!), cursor: 'next-page' } });
+
+        expect(await eraseScheduledMentions({ ...sources, leads: { list }, context, subjectId: 'subject', subjectIds: ['subject'], unit: unit() },
+            { schedules: routines.erase })).toBe('clear');
+        expect(await call({ routines, name: 'om_scheduler_list', input: {} })).not.toContain('Robin Example');
+    } finally { await routines.stop({}); }
+});
+
 it('cleans a fired reminder\'s notice and run history, so nothing is left to name the person', async () => {
     const routines = await open();
     await remind({ routines, text: 'Call Mark Hale', at: '2027-01-04T09:00:00Z' });
