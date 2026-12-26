@@ -200,7 +200,11 @@ async function modelRequest<T>(required: {
   });
   status = response.status;
   const result = await readCallbackResponse({ response, schema: required.schema, maxResponseBytes: callbackResponseLimit({ operation: required.operation, toolCall }), envelope: required.operation === 'mcp' ? 'rpc' : 'outcome' });
-  if (signal.aborted) return { ok: false, error: { code: 'cancelled', message: 'OM callback interrupted', retryable: false } };
+  if (signal.aborted) {
+   outcome = 'cancelled';
+   cause = failureCause({ error: signal.reason });
+   return { ok: false, error: { code: 'cancelled', message: 'OM callback interrupted', retryable: false, cause } };
+  }
   outcome = result.ok ? 'ok' : result.error.code;
   return result;
  } catch (error) {

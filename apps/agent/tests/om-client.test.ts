@@ -258,6 +258,21 @@ it('reports the HTTP status when a callback success envelope conflicts with it',
     expect(JSON.stringify(observe.mock.calls)).not.toMatch(/recorded|fixture status text/);
 });
 
+it('retains the safe interruption cause when a callback still returns a response', async () => {
+    const observe = vi.fn();
+    const deadline = new AbortController();
+    const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe },
+        deadline: () => ({ signal: deadline.signal, dispose() {} }),
+        async fetch() {
+            deadline.abort(new DOMException('fixture timeout detail', 'TimeoutError'));
+            return Response.json({ ok: true, value: { settings: { mode: 'sandbox' }, messages: [] } });
+        } });
+    const result = await client.load({ run, signal: new AbortController().signal });
+    expect(result).toMatchObject({ ok: false, error: { code: 'cancelled', cause: 'TimeoutError' } });
+    expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'agent.om.context', outcome: 'cancelled', vendorMessage: 'TimeoutError' }));
+    expect(JSON.stringify([result, observe.mock.calls])).not.toContain('fixture timeout detail');
+});
+
 it.each([
     { scenario: 'transport failure', status: undefined, cause: 'TypeError' },
     { scenario: 'HTTP failure', status: 503, cause: 'Error' },
