@@ -41,7 +41,7 @@ export const browserTabsRequestSchema = z.discriminatedUnion("op", [
 export type BrowserTabsRequest = z.infer<typeof browserTabsRequestSchema>;
 export const browserRecentSiteLimit = 12;
 export const browserRecentSitesSchema = z.array(z.strictObject({
-  origin: z.url({ protocol: /^https?$/ }).max(320).refine(origin => new URL(origin).origin === origin),
+  origin: z.url({ protocol: /^https?$/ }).max(320).refine(origin => URL.parse(origin)?.origin === origin),
   title: z.string().max(200),
   visitedAt: epochSchema,
 })).max(browserRecentSiteLimit);
