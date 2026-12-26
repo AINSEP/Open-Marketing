@@ -194,6 +194,21 @@ describe("browser service: act guard", () => {
     expect(host.released).toEqual(["m1"]);
     expect(act).not.toHaveBeenCalled();
   });
+  it("releases a completed upload even when the driver disconnects after replying", async () => {
+    const host = setup({ capabilities: { uploadsReadBeforeReply: true } });
+    const tabId = await host.openTab();
+    const ref = await host.ref({ tabId, name: "Attach" });
+    const act = host.driver.act.bind(host.driver);
+    vi.spyOn(host.driver, "act").mockImplementationOnce(async (input, options) => {
+      const receipt = await act(input, options);
+      vi.spyOn(host.driver, "capabilities").mockImplementation(() => { throw new Error("Disconnected"); });
+      return receipt;
+    });
+    const result = await host.service.act({ context: agentContext, operationId: "upload", tabId,
+      action: { kind: "upload", ref, files: [{ mediaId: "copy" }] } });
+    expect(value(result).status).toBe("sent");
+    expect(host.released).toEqual(["copy"]);
+  });
   it("releases staged media when audit throws before dispatch or after the driver has read it", async () => {
     const host = setup({ capabilities: { uploadsReadBeforeReply: true } });
     const tabId = await host.openTab();

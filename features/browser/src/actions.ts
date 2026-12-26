@@ -8,6 +8,7 @@ import { comparePostingAccount, needsPostingAccount, postingAccountRefusal, post
 
 export type TabState = { task?: string; origin: string | null; title?: string; sensitive: ReadonlySet<string>; controller: "agent" | "user"; dialog?: { message: string; fromCommit: boolean } };
 export type Target = { settings: BrowserSettings; driver: BrowserDriver; tabs: Map<string, TabState>; task?: string; tabId: string; tab: TabState };
+type UploadPlan = { paths: string[]; readBeforeReply: boolean };
 type ActInput = { context: CallContext; operationId: string; tabId: string; action: BrowserAction; expect?: BrowserCondition; protectResult?: true };
 type CommitInput = { context: CallContext; request: BrowserCommit };
 /** Called once, just before the driver receives the action. A refusal without this call sent nothing. */
@@ -61,7 +62,7 @@ export function createBrowserActions(required: Dependencies) {
   }
 
   /** Keep staged IDs on the action. Dispatch releases local copies on refusal or after drivers that read bytes before replying. */
-  async function localFiles(input: { context: CallContext; target: Target; action: BrowserAction; copies: BrowserUploadFile[] }, options: CallOptions): Promise<Outcome<string[] | undefined>> {
+  async function localFiles(input: { context: CallContext; target: Target; action: BrowserAction; copies: BrowserUploadFile[] }, options: CallOptions): Promise<Outcome<UploadPlan | undefined>> {
     if (input.action.kind !== "upload") return ok({ value: undefined });
     const capabilities = input.target.driver.capabilities({});
     const media = input.action.files.filter(file => "mediaId" in file);
@@ -72,16 +73,16 @@ export function createBrowserActions(required: Dependencies) {
     if (staged && !capabilities.stagedUploads) return browserRefusal({ reason: "unsupported", detail: "this browser uploads media library files" });
     if (!media.length) return ok({ value: undefined });
     if (staged) return browserRefusal({ reason: "unsupported", detail: "Upload Media files and sidebar files in separate calls." });
-    return stageFiles({ context: input.context, media, copies: input.copies }, options);
+    return stageFiles({ context: input.context, media, copies: input.copies, readBeforeReply: capabilities.uploadsReadBeforeReply === true }, options);
   }
 
-  async function stageFiles(input: { context: CallContext; media: readonly { mediaId: string }[]; copies: BrowserUploadFile[] }, options: CallOptions): Promise<Outcome<string[]>> {
+  async function stageFiles(input: { context: CallContext; media: readonly { mediaId: string }[]; copies: BrowserUploadFile[]; readBeforeReply: boolean }, options: CallOptions): Promise<Outcome<UploadPlan>> {
     for (const { mediaId } of input.media) {
       const copy = await required.files.localPath({ context: input.context, mediaId }, options);
       if (!copy.ok) return copy;
       input.copies.push(copy.value);
     }
-    return ok({ value: input.copies.map(copy => copy.path) });
+    return ok({ value: { paths: input.copies.map(copy => copy.path), readBeforeReply: input.readBeforeReply } });
   }
 
   async function confirm(input: { target: Target; receipt: BrowserActReceipt; condition?: BrowserCondition }, options: CallOptions): Promise<BrowserActReceipt> {
@@ -104,13 +105,14 @@ export function createBrowserActions(required: Dependencies) {
 
   type DispatchInput = ActInput & { target: Target; fromCommit: boolean; posting?: { ref: string; origin: string; expected: PostingAccount } } & Sending;
 
-  function shouldReleaseCopies(input: { outcome: Outcome<BrowserActReceipt>; target: Target }): boolean {
+  function shouldReleaseCopies(input: { outcome: Outcome<BrowserActReceipt>; plan: UploadPlan | undefined }): boolean {
     if (!input.outcome.ok) return true;
     const { status } = input.outcome.value;
-    return (status === "sent" || status === "confirmed") && input.target.driver.capabilities({}).uploadsReadBeforeReply === true;
+    return (status === "sent" || status === "confirmed") && input.plan?.readBeforeReply === true;
   }
 
-  /** Audit intent first. Release copies when nothing was sent or the driver confirms it read them. */
+  /** Audit intent before sending. Unknown outcomes are reported, never retried.
+   * Capture the read guarantee while staging because the driver may disconnect after replying. */
   async function dispatch(input: DispatchInput, options: CallOptions): Promise<Outcome<BrowserActReceipt>> {
     const copies: BrowserUploadFile[] = [];
     let releaseCopies = true;
@@ -125,8 +127,8 @@ export function createBrowserActions(required: Dependencies) {
       if (checked.ok) input.onSending?.();
       // A driver throw or unknown receipt may still leave the browser reading the copy.
       releaseCopies = !checked.ok;
-      const sent = checked.ok ? await input.target.driver.act({ tabId: input.tabId, action: input.action, localFiles: files.value, protectResult: input.protectResult }, options) : checked;
-      releaseCopies = shouldReleaseCopies({ outcome: sent, target: input.target });
+      const sent = checked.ok ? await input.target.driver.act({ tabId: input.tabId, action: input.action, localFiles: files.value?.paths, protectResult: input.protectResult }, options) : checked;
+      releaseCopies = shouldReleaseCopies({ outcome: sent, plan: files.value });
       const receipt = sent.ok ? ok({ value: await confirm({ target: input.target, receipt: sent.value, condition: input.expect }, options) }) : sent;
       await required.audit.record({ context: input.context, operationId: input.operationId, phase: "outcome", digest,
         references: [...references, "receipt:" + (receipt.ok ? receipt.value.status : receipt.error.code)] }, options);
