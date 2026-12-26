@@ -507,11 +507,16 @@ async function attachmentFile(required: Parameters<ReadRunAttachmentFile>[0] & {
  const { context, signal, attachmentId, cursor, sheet } = required;
  if (signal?.aborted) return unavailableDocument();
  if (!await activeFileCaller(required)) return unavailableDocument();
+ let name: string | undefined;
  const result = await required.reader.read({ attachmentId, ...(cursor === undefined ? {} : { cursor }), ...(sheet === undefined ? {} : { sheet }) }, {
-  signal, attachments: { resolveAttachment: (input, options) => workspaceDocument({ ...required, ...input }, options) },
+  signal, attachments: { async resolveAttachment(input, options) {
+   const file = await workspaceDocument({ ...required, ...input }, options);
+   name = file?.name;
+   return file;
+  } },
  });
  if (signal?.aborted || !await activeFileCaller(required)) return unavailableDocument();
- return runFileResult({ result, attachmentId });
+ return runFileResult({ result, attachmentId, name });
 }
 
 /** Resolve opaque document IDs within the active caller's workspace, including published Library assets. */
