@@ -113,3 +113,10 @@ it("counts a lifetime budget in full against the daily cap and says why", () => 
  expect(capDecision(input)).toMatchObject({ allowed: false, period: "daily", needed: 6001,
   message: expect.stringContaining("A lifetime budget can be spent in one day, so it counts in full against the daily cap. Raise the cap or use a daily budget.") });
 });
+
+it("charges the full lifetime budget on any touched day without a separate daily ceiling", () => {
+ const candidate = { ...exposure({ amount: 6000, end: NOW + 3 * DAY_MS }), lifetimeBudget: true as const };
+ expect(capDecision({ ...base, cap: cap({ daily: 5999, monthly: 20000 }), candidate })).toMatchObject({
+  allowed: false, period: "daily", needed: 6000, message: expect.stringContaining("A lifetime budget can be spent in one day"),
+ });
+});

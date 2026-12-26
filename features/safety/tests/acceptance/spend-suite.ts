@@ -29,6 +29,22 @@ export function spendSuite(required: { backend: "memory" | "sql" }) {
     expect(await service.prepareApproval({ context, request })).toMatchObject({ ok: true, value: { classification: "spend", allowedChoices: ["allow", "cancel"] } });
    } finally { harness.close(); }
   });
+  it("keeps the whole lifetime budget reserved throughout its flight", async () => {
+   const harness = createHarness(required);
+   try {
+    const flight = spendRequest();
+    const request: EffectRequest = { ...flight, envelope: { ...flight.envelope,
+     moneyExposure: { ...flight.envelope.moneyExposure!, lifetimeBudget: true } } };
+    const service = harness.service({ requests: [request] });
+    unwrap({ outcome: await harness.repo.setAdSpendCap({ context, settings: capSettings({ daily: 600, monthly: 1000 }) }) });
+    const approved = await approve({ harness, service, request });
+    unwrap({ outcome: await service.authorizeDispatch({ context, request: approved }) });
+    harness.time.setNow({ now: NOW + 12 * 3_600_000 });
+    expect(await harness.repo.getAdSpendCap({ context })).toMatchObject({
+     ok: true, value: { usedToday: { minorUnits: 600 }, usedThisMonth: { minorUnits: 600 } },
+    });
+   } finally { harness.close(); }
+  });
   it("charges cumulative account room for non-overlapping windows across connections", async () => {
    const harness = createHarness(required);
    try {

@@ -34,23 +34,25 @@ export function weekAt(required: { day: number }): DayRange {
  return { first, last: first + 6 };
 }
 
-/** Flights are half-open. Use an evidenced daily ceiling when present, or the legacy elapsed-day share. */
+/** Flights are half-open. Lifetime budgets can spend the full amount on any day; other flights use an evidenced daily ceiling or the legacy elapsed-day share. */
 function flightFor(required: Calendar & { exposure: Exposure }): Flight | null {
  const { start, end } = required.exposure.window;
  if (start < 0 || end <= start || end - 1 > LAST_DATE_MS) return null;
  const first = dayAt({ ...required, now: start });
  const last = dayAt({ ...required, now: end - 1 });
  if (!Number.isFinite(first) || !Number.isFinite(last)) return null;
+ const { amount, dailyCeiling, lifetimeBudget } = required.exposure;
  const days = Math.max(1, Math.ceil((end - start) / DAY_MS));
- return { first: Math.min(first, last), last: Math.max(first, last), share: BigInt(required.exposure.dailyCeiling?.minorUnits ?? Math.ceil(required.exposure.amount.minorUnits / days)),
-  ceiling: required.exposure.dailyCeiling && BigInt(required.exposure.amount.minorUnits), currency: required.exposure.amount.currency };
+ const daily = lifetimeBudget ? amount.minorUnits : dailyCeiling?.minorUnits;
+ return { first: Math.min(first, last), last: Math.max(first, last), share: BigInt(daily ?? Math.ceil(amount.minorUnits / days)),
+  ceiling: daily === undefined ? undefined : BigInt(amount.minorUnits), currency: amount.currency };
 }
 
 function reservedFlights(required: Calendar & { reservations: Reservations }): Flight[] | null {
  const flights: Flight[] = [];
  for (const { amount, window, request } of required.reservations) {
   if (!amount || !window) continue;
-  const flight = flightFor({ timezone: required.timezone, calendar: required.calendar, exposure: { amount, window, dailyCeiling: request?.envelope.moneyExposure?.dailyCeiling } });
+  const flight = flightFor({ timezone: required.timezone, calendar: required.calendar, exposure: { ...request?.envelope.moneyExposure, amount, window } });
   if (!flight) return null;
   flights.push(flight);
  }
