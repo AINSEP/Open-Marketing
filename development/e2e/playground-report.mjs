@@ -53,6 +53,12 @@ export async function playgroundReport({ ctx }) {
   }, { times: 1 });
   await prompt({ ctx, step: { text: 'Show weekly spend and clicks for the last four weeks with a breakdown table.', reply: 'Here are the last four weeks.' } });
   await table.waitFor();
+  const tableFrame = await cards.last().locator('[data-chart-fallback]').evaluate(function () {
+    const [frame] = arguments;
+    const card = frame.closest('.om-report');
+    return { card: getComputedStyle(card).borderTopWidth, table: getComputedStyle(frame).borderTopWidth };
+  });
+  assert.deepEqual(tableFrame, { card: '1px', table: '0px' }, 'The report card supplies the table outline');
   await target.screenshot({ path: join(ctx.destination, 'weekly.png') });
   const canvas = first.locator('canvas').first();
   const { labels, chat, height } = await canvas.evaluate(function () {
