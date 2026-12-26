@@ -5,8 +5,7 @@ import { createObservabilityServer } from '@jini-ai/observability/server';
 import { createOtlpExporter } from '@jini-ai/provider-plugins/observability-opentelemetry/exporter';
 import type { ExportedRecord, ObservabilityExporterFactory, ObservabilityExportTarget } from '@jini-ai/core/contracts/observability-module';
 import { diagnosticExportSettingsSchema } from '@open-marketing/contracts';
-import type { CallContext, DiagnosticExportCredential, DiagnosticExportSettings, DiagnosticExportView, Outcome, SqlSession } from '@open-marketing/contracts';
-import type { Integrations } from '../integrations.js';
+import type { CallContext, DiagnosticExportCredential, DiagnosticExportSettings, DiagnosticExportView, Outcome, PluginSecretStatus, SqlSession } from '@open-marketing/contracts';
 import { localFailure } from '../composition/local-auth.js';
 import { readOwnerSetting, writeOwnerSetting } from '../storage/owner-settings-store.js';
 
@@ -14,7 +13,10 @@ type Input = {
     db: Pick<SqlSession, 'query'>;
     context: CallContext;
     stateRoot: string;
-    integrations(): Pick<Integrations, 'hostSecret' | 'setHostSecret'> | undefined;
+    integrations(): {
+        hostSecret(required: { context: CallContext; id: string }): Promise<Outcome<string | null>>;
+        setHostSecret(required: { context: CallContext; id: string; value: string }): Promise<Outcome<PluginSecretStatus>>;
+    } | undefined;
     exactSecrets: readonly string[];
     stopEnvironmentExport(): Promise<void>;
     environmentConfigured(): boolean;
@@ -150,7 +152,7 @@ async function storeCredential({ input, context, credential }: { input: Input; c
     const integrations = input.integrations();
     if (!integrations) return localFailure({ message: 'The credential store is unavailable' });
     const saved = await integrations.setHostSecret({ context, id: credentialId(credential), value: credential.value });
-    return saved.ok ? { ok: true, value: { stored: credential.value !== null } } : saved;
+    return saved.ok ? { ok: true, value: { stored: true } } : saved;
 }
 
 function wrongScope<T>(): Outcome<T> {

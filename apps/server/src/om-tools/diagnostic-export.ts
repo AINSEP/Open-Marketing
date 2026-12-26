@@ -1,12 +1,12 @@
 import { diagnosticExportSettingsSchema, diagnosticExportViewSchema, parseBoundary } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { localFailure } from '../composition/local-auth.js';
-import type { DiagnosticExport } from '../observability/export-settings.js';
+import type { DiagnosticExportPreferences } from '../observability/service.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { serviceDefinition } from './service-definition.js';
 
 /** Read and update the same owner setting shown in Studio. Secrets remain in owner HTTP ingress. */
-export function diagnosticExportDefinitions({ settings }: { settings?: DiagnosticExport }): OmToolDefinition[] {
+export function diagnosticExportDefinitions({ settings }: { settings?: DiagnosticExportPreferences }): OmToolDefinition[] {
     if (!settings) return [];
     return [
         { ...serviceDefinition({ name: 'om_diagnostic_export_get', policy: 'read', schema: z.strictObject({}), outputSchema: diagnosticExportViewSchema,

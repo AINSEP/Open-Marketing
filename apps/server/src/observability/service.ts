@@ -5,8 +5,10 @@ import type { bindDiagnosticReads } from './read-routes.js';
 import type { DiagnosticExport } from './export-settings.js';
 import type { Timing } from './timing.js';
 
+export type DiagnosticExportPreferences = Pick<DiagnosticExport, 'get' | 'set' | 'validate' | 'storeCredential'>;
+
 export interface ObservabilityService {
-    readonly exportSettings?: DiagnosticExport;
+    readonly exportSettings?: DiagnosticExportPreferences;
     readonly readDiagnostics?: ReturnType<typeof bindDiagnosticReads>;
     summary(required: { window: ObservabilityWindow }): Promise<ObservabilitySummary>;
     trace(required: { traceId: string }): TraceDetail;
@@ -14,7 +16,7 @@ export interface ObservabilityService {
 }
 
 /** With no local store the answers say `recording: false` and carry nothing. */
-export function createObservabilityService(required: { timing: Timing; now: () => number }, optional: { reader?: TraceReader; exporting?: () => boolean; exportSettings?: DiagnosticExport; readDiagnostics?: ReturnType<typeof bindDiagnosticReads> } = {}): ObservabilityService {
+export function createObservabilityService(required: { timing: Timing; now: () => number }, optional: { reader?: TraceReader; exporting?: () => boolean; exportSettings?: DiagnosticExportPreferences; readDiagnostics?: ReturnType<typeof bindDiagnosticReads> } = {}): ObservabilityService {
     const { reader, exporting = () => false } = optional;
     return {
         exportSettings: optional.exportSettings,

@@ -75,6 +75,7 @@ import { bindSavedReports } from '../src/composition/saved-reports.js';
 import { bindAudience } from '../src/composition/audience-segments.js';
 
 const expectedEffects = {
+    om_diagnostic_export_set: 'external',
     om_status: 'none', om_approvals_list: 'none', integrations_plugin_secret_status: 'none',
     om_resume_account: 'local', om_browser_stop: 'local', om_browser_settings: 'local', om_browser_handoff: 'local',
     om_browser_tabs: 'local', om_runs_cancel: 'local', 'page.click': 'local',
@@ -555,7 +556,14 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
         connections: { current: async () => undefined, token: unavailable }, locked: ({ work }) => work() });
     const localAccess = await bindLocalAccessSettings({ db: f.database.workspace, scope: f.owner.scope, ownerKey: 'fixture-local-owner-key',
         sealFile: { async read() { return undefined; }, async rotate() { throw new Error('Unexpected fixture seal rotation'); } } });
-    const services = { ...f.services, tracking: { snippet: unavailable, readiness: unavailable }, reporting, mediaSharing, localAccess,
+    const diagnostics: OwnerServices['observability'] = {
+        exportSettings: { get: () => ({ ok: true, value: { settings: { enabled: false }, environmentConfigured: false } }),
+            set: unavailable, validate: unavailable, storeCredential: unavailable },
+        async summary() { throw new Error('Unexpected fixture summary'); },
+        trace() { throw new Error('Unexpected fixture trace'); },
+        record() { throw new Error('Unexpected fixture span'); },
+    };
+    const services = { ...f.services, observability: diagnostics, tracking: { snippet: unavailable, readiness: unavailable }, reporting, mediaSharing, localAccess,
         formSettings: { forms: f.forms.forms, publications: f.forms.publications, clock: f.clock, ids: f.ids },
         alerts: { list: unavailable, acknowledge: unavailable }, budgetAlerts: { get: unavailable, setSwitch: unavailable, setLink: unavailable }, usage: { settings: () => ({ enabled: true }), setSettings: async ({ enabled }: { enabled: boolean }) => ({ enabled }) }, browser, campaignDeployment, campaignPause: unavailable,
         postDrafts: bindPostDrafts({ unit: f.database.unit, clock: f.clock }),

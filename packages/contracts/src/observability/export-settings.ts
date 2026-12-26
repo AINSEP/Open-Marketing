@@ -4,6 +4,12 @@ import type { ObservabilityExportSettings } from '@jini-ai/core/contracts/observ
 export const diagnosticExportPath = '/api/observability/export-settings';
 export const diagnosticExportCredentialPath = '/api/observability/export-credential';
 
+export const diagnosticExportRoutes = {
+    read: 'GET ' + diagnosticExportPath,
+    write: 'POST ' + diagnosticExportPath,
+    credential: 'POST ' + diagnosticExportCredentialPath,
+} as const;
+
 const credentialRef = z.string().trim().min(1).max(64).regex(/^[a-zA-Z][a-zA-Z0-9._-]*$/)
     .describe('Name of a credential already stored for this service in Settings.');
 const endpoint = z.url({ protocol: /^https?$/ }).max(1024)
@@ -38,7 +44,7 @@ export const diagnosticExportViewSchema = z.strictObject({
 export const diagnosticExportCredentialSchema = z.strictObject({
     endpoint,
     ref: credentialRef,
-    value: z.string().min(1).max(4096).regex(/^[!-~](?:[ -~]*[!-~])?$/).nullable(),
+    value: z.string().min(1).max(4096).regex(/^[!-~](?:[ -~]*[!-~])?$/),
 });
 export const diagnosticExportCredentialReceiptSchema = z.strictObject({ stored: z.boolean() });
 

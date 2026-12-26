@@ -14,12 +14,15 @@ const ingress = new Map([
   ['POST /api/addons/v1/integrations/token', ['connect']], ['POST /api/addons/v1/integrations/token-paste', ['tokenPaste']],
   // The owner types a private notification link; the server lists this route as secret-once too.
   ['POST /api/addons/v1/budget-alerts/link', ['setLink']],
+  // The owner types a write-only export credential, classified as secret-once at ingress.
+  ['POST /api/observability/export-credential', ['storeCredential']],
   // Office page reads: a POST only because an unsaved slide is too long for a URL. Edits run the om_* tools.
   ['POST /api/addons/v1/office-command', ['officeCommand']],
   ['POST /api/audience/emails', ['audienceEmails']],
   // Signed owner settings saves; the assistant changes the same settings through om_*_set tools behind approval cards.
   ['POST /api/storage/diagnostic-retention', ['write']],
   ['POST /api/storage/database-backup', ['write']],
+  ['POST /api/observability/export-settings', ['write']],
 ]);
 const connectorTools = new Map([
   ['POST /api/connectors/connect', 'connect_connector'],
@@ -160,6 +163,7 @@ export function studioWriteOccurrences({ file, source }) {
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const constants = new Map([['workspaceLanguagePath', ['/api/workspace/language']], ['localAccessPath', ['/api/settings/local-access']],
     ['usageSharingPath', ['/api/workspace/usage-sharing']], ['connectorGrantsPath', ['/api/connectors/grants']],
+    ['diagnosticExportPath', ['/api/observability/export-settings']], ['diagnosticExportCredentialPath', ['/api/observability/export-credential']],
     ['diagnosticRetentionPath', ['/api/storage/diagnostic-retention']], ['databaseBackupPath', ['/api/storage/database-backup']]]);
   const occurrences = [];
   const fetchAliases = new Set();
