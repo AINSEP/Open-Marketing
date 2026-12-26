@@ -11,6 +11,7 @@ import { PlannedPage } from "../../pages/planned/index.js";
 import { CalendarPage } from "../../pages/calendar/index.js";
 import { AutomationsPage } from "../../pages/automations/index.js";
 import { OfficePage, useOfficeSaveNotice } from "../../pages/office/index.js";
+import { InboxPage } from "../../pages/inbox/index.js";
 import { AudiencePage } from "../../pages/audience/index.js";
 import { ReportsPage } from "../../pages/reports/index.js";
 import type { AddonNavigationTarget, StudioNavigationTarget } from "@open-marketing/contracts";
@@ -25,7 +26,7 @@ import { useToggleSlot } from "./TopBar.hooks.js";
 import { LocalAccessSettings } from './LocalAccessSettings.js';
 import { UsageSharingSettings } from './UsageSharingSettings.js';
 import { Events } from "./Events.js";
-import { AdSpendCapSettings, BudgetAlertSettings, FormsSettings } from '../../pages/workspace-settings/index.js';
+import { AdSpendCapSettings, BudgetAlertSettings, FormsSettings, PrivacySettings } from '../../pages/workspace-settings/index.js';
 import { ObservabilityPage } from '../../pages/observability/index.js';
 import { AppearancePicker } from "./AppearancePicker.js";
 import { ChartProviderPicker } from './ChartProviderPicker.js';
@@ -34,7 +35,7 @@ import { TrackingPage } from "../../pages/tracking/index.js";
 import { LeadsPage } from "../../pages/leads/index.js";
 import { BrowserPage, BrowserStopButton } from "../../pages/browser/index.js";
 import { OwnerApprovalCard } from '../../features/approve/index.js';
-import { MeasurePage, SyncNotices } from "../../pages/measure/index.js";
+import { MeasurePage, ResultsOverview, SyncNotices } from "../../pages/measure/index.js";
 import { Playground } from "../../pages/playground/index.js";
 import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage } from "../../pages/sections/index.js";
 
@@ -92,10 +93,11 @@ function CanvasPage({ shell, host, chartPreference, onSaveFailed }: {
     {shell.target === "playground" && <Playground settings={shell.session.settings} onOpenAssistant={shell.focusAssistant} onPrompt={shell.openPrompt} />}
     {shell.target === "settings" && (shell.settingsReady ? <ShellSettings shell={shell} host={host} chartPreference={chartPreference} />
       : <p role="status">{t('Opening your workspace…')}</p>)}
-    {shell.target === "measure" && <MeasureSections notice={<SyncNotices api={host.api} runtime={host.runtime} />} tracking={<TrackingPage api={host.api} runtime={host.runtime} />} results={<><MeasurePage api={host.api} runtime={host.runtime} storage={host.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />}</>} />}
+    {shell.target === "measure" && <MeasureSections overview={<ResultsOverview api={host.api} runtime={host.runtime} />} notice={<SyncNotices api={host.api} runtime={host.runtime} />} tracking={<TrackingPage api={host.api} runtime={host.runtime} />} results={<><MeasurePage api={host.api} runtime={host.runtime} storage={host.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />}</>} />}
     {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={host.api} runtime={host.runtime} />} alerts={shell.snapshot && <AlertsFeed api={host.api} runtime={host.runtime}
       openChat={alertChatOpener({ session: host.session, focus: shell.focusAssistant })} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />} />}
     {shell.marketplaceTarget && <MarketplacePage target={shell.marketplaceTarget} />}
+    {shell.target === "/inbox" && <InboxPage openPrompt={shell.openPrompt} />}
     {shell.plannedTarget && <PlannedPage target={shell.plannedTarget} />}
     {shell.target === "/audience" && <AudiencePage api={host.api} runtime={host.runtime} />}
     {shell.target === "/reports" && <ReportsPage api={host.api} runtime={host.runtime} charts={host.charts} siteProvider={chartPreference.provider} />}
@@ -134,6 +136,7 @@ function ShellSettings({ shell, host, chartPreference }: {
   const contributions: PageSection[] = [{
     id: 'local-access', label: t('Local access'), content: <LocalAccessSettings api={host.api} runtime={host.runtime} />,
   }];
+  contributions.push({ id: 'privacy', label: t('Privacy'), content: <PrivacySettings api={host.api} runtime={host.runtime} openPrompt={shell.openPrompt} /> });
   if (host.api.usageSharing) contributions.push({
     id: 'usage-sharing', label: t('Usage data'), content: <UsageSharingSettings api={host.api} runtime={host.runtime} />,
   });

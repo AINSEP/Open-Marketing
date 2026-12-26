@@ -105,7 +105,45 @@ export const setupCheckTargetsSchema = z.strictObject({
   items: z.array(z.strictObject({ pluginId: idSchema, connectionId: idSchema, accountId: idSchema, label: z.string().min(1).max(500) })).max(100),
   hasMore: z.boolean(), cursor: idSchema.optional(),
 });
-export const capabilityIdSchema = z.enum(["report.metrics.v1", "campaign.status.v1", "tracking.tag.v1", "campaign.validate.v1", "campaign.deploy",
+const summaryInput = z.strictObject({
+  window: timeWindowSchema.refine(({ start, end }) => end - start <= 366 * 86400000).describe("Reporting window in epoch milliseconds, at most 366 days."),
+  limit: z.number().int().min(1).max(50).optional().describe("Maximum number of detail rows to request."),
+});
+const summaryMetadata = z.strictObject({
+  complete: z.boolean(), truncated: z.boolean().optional(), timezone: metricBatchSchema.shape.timezone, observedAt: epochSchema,
+});
+const count = z.number().int().nonnegative();
+const trafficCounts = z.strictObject({ visitors: count, sessions: count.optional(), conversions: count.optional() });
+const trafficRow = trafficCounts.extend({ channel: z.string().min(1).max(80), detail: z.string().min(1).max(200).optional() });
+const trafficSummary = summaryMetadata.extend({
+  // Distinct visitors can appear in multiple channels, so use the provider's total.
+  totals: trafficCounts,
+  rows: z.array(trafficRow).max(50)
+    .refine(rows => new Set(rows.map(({ channel, detail }) => JSON.stringify([channel, detail]))).size === rows.length)
+    .refine(rows => rows.every((row, index) => index === 0 || rows[index - 1]!.visitors >= row.visitors)),
+});
+const amountMicros = metricValuesSchema.shape.spend.unwrap().unwrap();
+const salesAmounts = z.strictObject({
+  grossMicros: amountMicros, refundsMicros: amountMicros,
+  netMicros: z.string().regex(/^(0|-?[1-9]\d{0,37})$/),
+});
+const salesRow = salesAmounts.extend({
+  currency: moneySchema.shape.currency,
+  orders: count, refunds: count.optional(), newCustomers: count.optional(),
+}).refine(({ grossMicros, refundsMicros, netMicros }) => BigInt(grossMicros) - BigInt(refundsMicros) === BigInt(netMicros), {
+  when: payload => salesAmounts.loose().safeParse(payload.value).success,
+});
+const salesSummary = summaryMetadata.extend({
+  totals: z.array(salesRow).max(20).refine(rows => new Set(rows.map(row => row.currency)).size === rows.length),
+});
+const resultsSource = { name: z.string().min(1).max(256), connectionId: idSchema, accountId: idSchema };
+export const resultsProviderSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ ...resultsSource, kind: z.literal("traffic.summary.v1"), summary: trafficSummary.nullable() }),
+  z.strictObject({ ...resultsSource, kind: z.literal("sales.summary.v1"), summary: salesSummary.nullable() }),
+]);
+export type ResultsProvider = z.infer<typeof resultsProviderSchema>;
+
+export const capabilityIdSchema = z.enum(["traffic.summary.v1", "sales.summary.v1", "report.metrics.v1", "campaign.status.v1", "tracking.tag.v1", "campaign.validate.v1", "campaign.deploy",
   "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1", "campaign.limit-readback.v1", "campaign.activation-evidence.v1", "brand.extract.v1", "organic.publish.v1", "audience.member.add.v1", "lead.forms-list.v1", "lead.submissions-read.v1", "ad.choices.list.v1", "setup.check.v1"]);
 export type CapabilityId = z.infer<typeof capabilityIdSchema>;
 const readFloor = Object.freeze(["read"] as const);
@@ -132,6 +170,8 @@ const activationEvidence = z.strictObject({ accountId: idSchema, campaignId: idS
   });
 /** Discovery declares effect floors, never admission or authority. Null schemas reserve an ID only. */
 export const capabilityCatalog = Object.freeze({
+  "traffic.summary.v1": Object.freeze({ requiredEffects: readFloor, input: summaryInput, output: trafficSummary }),
+  "sales.summary.v1": Object.freeze({ requiredEffects: readFloor, input: summaryInput, output: salesSummary }),
   "report.metrics.v1": Object.freeze({ requiredEffects: readFloor, input: reportMetricsInputSchema, output: metricBatchSchema }),
   "campaign.status.v1": Object.freeze({ requiredEffects: readFloor, input: campaignStatusInputSchema, output: campaignStatusOutputSchema }),
   "tracking.tag.v1": Object.freeze({ requiredEffects: readFloor, input: trackingTagInputSchema, output: trackingTagOutputSchema }),

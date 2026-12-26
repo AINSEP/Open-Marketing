@@ -21,7 +21,7 @@ import { redactChatText } from '../../features/chat-run/index.js';
 import { translateAssistantLabel, useAssistantLabels } from './dock-chrome.hooks.js';
 import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { assistantTitleKey, dockStateDeps, dockStateHooks, dockStateOverrides } from './assistant-dock-state.hooks.js';
-import { DockHost, useDockHost } from './dock-host.hooks.js';
+import { DockHost, useDockHost, useDockHostProps } from './dock-host.hooks.js';
 import { DockHeaderActions } from './DockHeaderActions.js';
 import { DockArchiveSelected, DockDispositionHistory } from './DockDisposition.js';
 import { StudioMicButton } from './DockMicButton.js';
@@ -31,6 +31,7 @@ import { skillInstallConfirmationHost } from './dock-skills.hooks.js';
 import { useStudioRunContext } from './dock-reply.hooks.js';
 import { useDockTitle } from './dock-title.hooks.js';
 import { StudioChatContext, useStudioChatPane } from './dock-transcript.hooks.js';
+import { renderSaveReply } from './SaveReply.js';
 import { forkHandler } from './dock-fork.js';
 
 type PaneBinding = AssistantDockBinding['pane'];
@@ -75,9 +76,11 @@ export function StudioChatSurface({ props, chat }: NonNullable<ContextType<typeo
 function StudioPane(bound: KitChatPaneProps) {
   const chat = useDockHost();
   const { pane } = chat;
+  const { api, runtime } = useDockHostProps();
   const runContext = useStudioRunContext({ runContext: bound.runContext, replyLength: chat.reply.preferences.replyLength });
   return <ChatPane {...bound} {...pane} onForkFromMessage={chat.busy ? undefined : forkHandler(chat.binding)} conversationId={null} agentControl={undefined} transport={bound.transport} runContext={runContext}
     deliverTypedAnswer={undefined} deliverMidRunMessage={undefined} subscribeToSurfaces={undefined}
+    renderMessageActions={renderSaveReply({ api, runtime })}
     runtimeAccess={undefined} uploadAttachments={pane.uploadAttachments ? bound.uploadAttachments : undefined}
     redactUserText={redactChatText} useChatPaneHook={useStudioChatPane} agentHandle="chat" footer={<StudioStatus />} />;
 }

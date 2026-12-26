@@ -1,14 +1,15 @@
 import { z } from 'zod';
-import { type CallContext, type Locale, type TimeWindow } from '@open-marketing/contracts';
+import { type CallContext, type Locale, type TimeWindow, type ResultsProvider } from '@open-marketing/contracts';
 import { visitSummaryWindowSchema, type VisitChannel, type WebEventService } from '@open-marketing/web-events';
 import type { LeadsService } from '@open-marketing/leads';
 import type { OwnerServices } from '../inbound/owner.js';
-import { serviceDefinition } from './service-definition.js';
+import { scopedReadContext, serviceDefinition } from './service-definition.js';
 
 type Sources = {
     webEvents?: Pick<WebEventService, 'visitSummary'>;
     leads?: Pick<LeadsService, 'list'>;
     language?: OwnerServices['ownerLanguage'];
+    providers?(input: { context: CallContext; window: TimeWindow; signal?: AbortSignal }): Promise<{ items: ResultsProvider[]; limited: boolean }>;
 };
 type ChannelLabels = readonly [string, string, string, string, string, string, string, string, string, string, string];
 const channelIndex = {
@@ -84,13 +85,14 @@ async function readLeadCount({ leads, context, window, signal }: {
     return null;
 }
 
-async function overview({ webEvents, leads, language, context, window, signal }: {
-    webEvents: NonNullable<Sources['webEvents']>; leads?: Sources['leads']; language?: Sources['language'];
+async function overview({ webEvents, leads, language, providers, context, window, signal }: {
+    webEvents: NonNullable<Sources['webEvents']>; leads?: Sources['leads']; language?: Sources['language']; providers?: Sources['providers'];
     context: CallContext; window: TimeWindow; signal?: AbortSignal;
 }) {
-    const [visits, newLeads, locale] = await Promise.all([
-        webEvents.visitSummary({ context, window }, { signal }),
-        readLeadCount({ leads, context, window, signal }).catch(() => { /* The response marks the count unavailable and still returns visitor evidence. */ return null; }),
+    const [visits, newLeads, external, locale] = await Promise.all([
+        webEvents.visitSummary({ context: scopedReadContext({ context }), window }, { signal }),
+        readLeadCount({ leads, context: scopedReadContext({ context }), window, signal }).catch(() => { /* The response marks the count unavailable and still returns visitor evidence. */ return null; }),
+        providers?.({ context, window, signal }).catch(() => { /* Keep the first-party results when provider discovery fails. */ return { items: [], limited: true }; }),
         language?.read({ scope: context.scope }).catch(() => { /* Use the default language when the optional preference cannot be read. */ return undefined; }),
     ]);
     if (!visits.ok) return visits;
@@ -98,26 +100,27 @@ async function overview({ webEvents, leads, language, context, window, signal }:
     const [financial, visitorsPartial, leadsUnavailable] = notes[selected];
     // Project aggregates only. The optional repository detail is deliberately kept off the wire.
     const rows = visits.value.rows.map(({ channel, visitors }) => ({ channel: labels[selected][channelIndex[channel]], visitors }));
-    const notices = [financial];
+    const hasSales = external?.items.some(item => item.kind === 'sales.summary.v1' && item.summary !== null);
+    const notices = hasSales ? [] : [financial];
     if (visits.value.partial) notices.push(visitorsPartial);
     if (newLeads === null) notices.push(leadsUnavailable);
-    return { ok: true as const, value: { window, partial: visits.value.partial, rows, newLeads, notices } };
+    return { ok: true as const, value: { window, partial: visits.value.partial, rows, newLeads, notices, ...(external && { providers: external.items, providersLimited: external.limited }) } };
 }
 
-/** Both counts are scoped to the same half-open window. No provider or financial read. */
-export function resultsDefinitions({ webEvents, leads, language }: Sources) {
+/** First-party counts and bound provider summaries share the same half-open window. */
+export function resultsDefinitions({ webEvents, leads, language, providers }: Sources) {
     if (!webEvents) return [];
     return [{ ...serviceDefinition({
-        name: 'om_results_overview', policy: 'read',
+        name: 'om_results_overview', policy: 'read', preservePrincipal: true,
         schema: z.strictObject({ window: visitSummaryWindowSchema.describe('Start (inclusive) and end (exclusive) in Unix epoch milliseconds, up to 366 days. Use the workspace calendar for relative dates.') }),
-        capability: `Show where website visitors came from and how many leads arrived in the same dates.
-Use when: the user asks about website traffic, visitor channels or new lead counts for a period.
-Don't use when: the question is about ad spend, sales or returns; those are not available here.
+        capability: `Summarize website visitors, new leads and connected traffic or sales reports for a period.
+Use when: the user asks about website traffic, visitor channels, new leads or sales for a period.
+Don't use when: the question is about ad spend or returns; use saved campaign results for spend.
 Arguments: a window with start (inclusive) and end (exclusive) in Unix epoch milliseconds.
-Returns: first-party visitors by saved UTM channel, each counted once by their earliest included landing (Not tagged when tags are missing), and leads added to the inbox. Mention partial coverage or an unavailable lead count.
+Returns: first-party visitors by saved UTM channel, each counted once by their earliest included landing (Not tagged when tags are missing), leads added to the inbox, and separate summaries for connected provider accounts. Mention partial coverage or unavailable data. Keep distinct visitor counts and currencies separate.
 Side effects: none.
 Fails when: the window is invalid or longer than 366 days, or visit records cannot be read`,
-        invoke: ({ context, value, signal }) => overview({ webEvents, leads, language, context, window: value.window, signal }),
+        invoke: ({ context, value, signal }) => overview({ webEvents, leads, language, providers, context, window: value.window, signal }),
     }), search: { keywords: ['website traffic', 'visitor sources', 'visitors by channel', 'new lead count', 'UTM'],
         queries: ['Where did my visitors come from this month?', 'Show website visitors by channel and how many new leads we got.'] } }];
 }
