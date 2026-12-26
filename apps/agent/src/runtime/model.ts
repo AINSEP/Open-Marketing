@@ -31,7 +31,9 @@ interface ModelRun {
 export interface CliTurnRunner {
  run(required: { run: StartRunRequest; context: AssistantContext; documents?: readonly RunDocument[]; tools: readonly ToolDescriptor[]; signal: AbortSignal;
   executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>; onText(required: { text: string; exactSecrets?: readonly string[] }): void;
-  onTextBoundary(): void; onUsage(required: NonNullable<ModelRun['usage']>): void; onReport?(required: CliRunReport): void }): Promise<CliSession | void>;
+  onTextBoundary(): void; onUsage(required: NonNullable<ModelRun['usage']>): void; onReport?(required: CliRunReport): void;
+  /** A plugin the CLI used on its own, outside Open Marketing's bridge. */
+  onPluginUsed?(required: { plugin: AgentPluginUsageItem }): void }): Promise<CliSession | void>;
 }
 export type ExternalDriverTurn = Pick<Parameters<CliTurnRunner['run']>[0], 'tools' | 'signal' | 'executeTool' | 'onText'>
  & { runId: string; system?: string; prompt: string };
@@ -313,7 +315,8 @@ async function performCliTurn(required: Turn): Promise<CliSession | void> {
  const session = await required.deps.cli.run({ run: required.state.request, context: required.context, documents: required.documents, tools: required.state.tools, signal: required.state.signal,
   executeTool: input => callOmTool({ ...required, ...input }), onUsage: usage => { required.state.usage = usage; },
   onReport: report => { required.state.cliRun = { ...required.state.cliRun, ...report }; }, onText: input => providerEvent({ ...required, exactSecrets: input.exactSecrets, event: { type: 'text_delta', delta: input.text } }),
-  onTextBoundary: () => markTextBoundary(required) });
+  onTextBoundary: () => markTextBoundary(required),
+  onPluginUsed: ({ plugin }) => { if (active(required)) recordPlugin({ ...required, plugin }); } });
  if (!active(required)) throw new Error('CLI run interrupted');
  return session;
 }

@@ -755,6 +755,20 @@ it('keeps the reported token counts when a later usage report has none', async (
  } finally { await f.close(); }
 });
 
+it('names the plugins a CLI used from its own home, and not Open Marketing\'s bridge', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  const calls = ['mcp__jini__search_tools', `mcp__om-${'a'.repeat(24)}__describe_tool`, 'mcp__ainsep__browser_snapshot', 'mcp__ainsep__browser_click',
+   'mcp__plugin_notes_store__read', 'Bash'];
+  for (const [index, name] of calls.entries()) await f.emitNative({ event: 'agent', data: { type: 'tool_use', id: `call-${index}`, name, input: {} } });
+  await f.emitText({ text: 'Done' }); await f.finish();
+  await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+  const used = f.publications.filter(event => event.kind === 'agent_plugins').at(-1)?.payload as { plugins: unknown };
+  expect(used.plugins).toEqual([{ id: 'ainsep', name: 'ainsep' }, { id: 'notes', name: 'notes' }]);
+ } finally { await f.close(); }
+});
+
 it('publishes tool plugin usage from a native CLI bridge call without reading guidance', async () => {
  type Prepare = NonNullable<Parameters<typeof cliFixture>[0]['prepareBridge']>;
  const bridgeOpened = Promise.withResolvers<Parameters<Prepare>[0]['executeTool']>();

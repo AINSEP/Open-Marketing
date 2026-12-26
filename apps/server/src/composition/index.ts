@@ -69,13 +69,13 @@ import type { AddonFederationEffects } from './addon-federation.js';
 import { createSqliteChatStore } from '@jini-ai/chat/store/sqlite';
 import { createChatMaintenanceForKernel, createChatRunLedger, createDurableRunStore } from '@jini-ai/chat/store/runtime';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
-import { openSqliteConnection } from '@jini-ai/db/sqlite';
 import { createAssistantRuns, type AssistantDatabase, type AssistantRuns, type WorkspaceDocumentReader } from '../runs.js';
 import { readSqlContactEmails } from '@open-marketing/contacts';
 import { bindAudienceEmails } from './audience-emails.js';
 import { compactChatHistoryOnStartup, createConversations, readAudienceEmailVisibility } from '../conversations.js';
 import { bindLocalAccessSettings, localAccessSealFile, type LocalAccessSettings } from './local-access-settings.js';
 import { bindOwnerLanguage } from '../owner-language.js';
+import { openDurableSqlite } from '../storage/durable-sqlite.js';
 import { bindBrowser } from './browser.js';
 import type { DesktopChannel } from './desktop-bridge.js';
 import { modelProviderSchema } from '@open-marketing/contracts';
@@ -499,7 +499,7 @@ export async function bootServer(required: {
         const assets = await prepareStudioAssets({ fs: required.io.fs, studioRoot: required.io.studioRoot });
         if (!assets.ok) return assets;
         phase = phases.enter({ name: 'SQLite migrations' });
-        resources.native = openSqliteConnection({ filePath: appDb,
+        resources.native = openDurableSqlite({ filePath: appDb,
             open: ({ filePath }) => required.io.openSqlite({ path: filePath }) });
         timeDatabase({ native: resources.native, sink: input => resources.trace?.timing.query(input) });
         const database = bindServerDatabase({ native: resources.native, context, observer: required.observer });

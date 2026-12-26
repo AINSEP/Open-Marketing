@@ -5,6 +5,7 @@ import { assistantFailureDetailMaxChars, type CliRunReport, type CliSession } fr
 import type { CliTurnRunner } from './model.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
 import { nativeAttemptEvidence, nativeUsage } from './cli-session.js';
+import { reportOwnPlugin } from './cli-own-plugins.js';
 import { errorEventDetail, errorEventFailure, errorEventRefusal, redactedErrorText, serviceFailure, type Failed, type Failure } from './cli-failure.js';
 
 type Input = Parameters<CliTurnRunner['run']>[0];
@@ -59,6 +60,7 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
  if (isNativeStepBoundary(data.data)) return input.onTextBoundary();
  if (['tool_use', 'tool_result', 'a2ui', 'mcp-ui'].includes(data.data.type)) {
   input.onTextBoundary();
+  reportOwnPlugin({ input, event: data.data });
   return evidence.observeTool();
  }
  if (data.data.type !== 'text_delta' || input.signal.aborted) return;

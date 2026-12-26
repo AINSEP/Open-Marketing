@@ -24,6 +24,7 @@ import { showBootFailure } from "./boot-failure.js";
 import { shellFailureCause } from "./failure-cause.js";
 import { browserPartition } from "./browser-host.js";
 import { createDesktopLog } from "./desktop-log.js";
+import { claimOrReport, namedQuit } from "./exit-reasons.js";
 import { activateAction, quitsWhenLastWindowCloses } from "./lifecycle.js";
 import { markRun } from "./run-marker.js";
 import { announceStarting, type StartingWindow } from "./starting-window.js";
@@ -71,7 +72,7 @@ function showError(required: AppError): void {
  showBootFailure(required, {
   log: ({ message }) => log.error({ message }),
   openLogFolder,
-  quit: requestQuit,
+  quit: () => quitFor({ reason: "Quit in the start failure window" })(),
   createWindow: options => {
    const window = new BrowserWindow({ ...options, show: false, resizable: false, minimizable: false, maximizable: false,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false } });
@@ -143,6 +144,8 @@ function requestQuit(): void {
  // Assign the shared promise before destroying windows can reenter through Electron events.
  if (!finished) quitting ??= Promise.resolve().then(quit);
 }
+
+const quitFor = ({ reason }: { reason: string }) => namedQuit({ reason, quit: requestQuit, report: required => log.info(required) });
 
 function focusPrimaryWindow(): void {
  if (!primaryWindow || primaryWindow.isDestroyed()) return;
@@ -282,7 +285,7 @@ async function start(): Promise<void> {
  // Chromium installs its own SIGTERM/SIGINT/SIGHUP handlers during startup, replacing any set earlier; its
  // quit path left the process alive 15-45s after cleanup finished. Registering after ready puts Node's in place.
  // The graceful quit still runs desktop.stop() (process-group cleanup); the deadline is only the last resort.
- routeQuitSignals({ processLike: { on: ({ signal, listener }) => { process.on(signal, listener); } }, quit: requestQuit, forceExit: () => app.exit(0), deadlineMs: 30_000 });
+ routeQuitSignals({ processLike: { on: ({ signal, listener }) => { process.on(signal, listener); } }, quit: quitFor({ reason: "a stop signal" }), forceExit: () => app.exit(0), deadlineMs: 30_000 });
  log.info({ message: `starting ${app.name} ${app.getVersion()} (${process.platform}-${process.arch}, packaged=${app.isPackaged})` });
  if (quitting || finished) return;
  showSourceRunDockIcon();
@@ -326,7 +329,7 @@ async function start(): Promise<void> {
     const window = new BrowserWindow({ ...required, ...bounds });
     primaryWindow = window;
     // The Studio window owns the app on Windows/Linux: closing it quits. On macOS the app stays for the dock.
-    window.once("closed", () => { if (studioStarted && quitsWhenLastWindowCloses({ platform: process.platform })) requestQuit(); });
+    window.once("closed", () => { if (studioStarted && quitsWhenLastWindowCloses({ platform: process.platform })) quitFor({ reason: "the app window was closed" })(); });
     return window;
    },
   },
@@ -371,11 +374,13 @@ function onActivate(): void {
 }
 
 // Electron event wrappers retain the foreign event ABI; lifecycle logic stays above.
-if (claimSingleInstanceLock({ app: {
+const claimLock = () => claimSingleInstanceLock({ app: {
  requestSingleInstanceLock: () => app.requestSingleInstanceLock(),
  quit: () => app.quit(),
  onSecondInstance: ({ listener }) => { app.on("second-instance", listener); },
-}, onSecondInstance: focusPrimaryWindow })) {
+}, onSecondInstance: focusPrimaryWindow });
+
+if (claimOrReport({ claim: claimLock, report: required => log.info(required) })) {
  app.on("before-quit", event => {
   const action = decideBeforeQuit({ phase: finished ? "drained" : quitting ? "draining" : "idle", nothingToDrain: desktop === undefined });
   if (action === "proceed") {
@@ -385,10 +390,10 @@ if (claimSingleInstanceLock({ app: {
    return;
   }
   event.preventDefault();
-  if (action === "drain") requestQuit();
+  if (action === "drain") quitFor({ reason: "a quit request from the menu or the system" })();
  });
  app.on("will-quit", () => updates?.updater.willQuit());
- app.on("window-all-closed", () => { if (studioStarted && quitsWhenLastWindowCloses({ platform: process.platform })) requestQuit(); });
+ app.on("window-all-closed", () => { if (studioStarted && quitsWhenLastWindowCloses({ platform: process.platform })) quitFor({ reason: "every window was closed" })(); });
  app.on("activate", onActivate);
  logProcessCrashes();
  recordUncleanRuns();

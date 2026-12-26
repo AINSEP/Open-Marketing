@@ -6,9 +6,9 @@ import { createRoutineCommands, RoutineService, type RoutineDeliveryPort } from 
 import { createSqliteRoutineStore, migrateJiniRoutines } from '@jini-ai/daemon/routines/sqlite';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import { runMigrations } from '@jini-ai/db/migrate';
-import { openSqliteConnection } from '@jini-ai/db/sqlite';
 import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import { appendAlerts } from '../alerts/index.js';
+import { openDurableSqlite } from '../storage/durable-sqlite.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { agentRunHandler, createRoutineRuns, routineNoticeKey } from './routine-runs.js';
 import { timedRoutine } from '../observability/jobs.js';
@@ -50,7 +50,7 @@ function feedDelivery(required: Pick<RoutinesInput, 'context' | 'unit' | 'clock'
  */
 export async function openRoutines(required: RoutinesInput) {
     const filePath = join(required.stateRoot, 'routines.sqlite');
-    const db = openSqliteConnection({ filePath, open: () => required.openSqlite({ path: filePath }) });
+    const db = openDurableSqlite({ filePath, open: () => required.openSqlite({ path: filePath }) });
     await required.fs.chmod(filePath, 0o600);
     // The store only checks the schema history; the host creates and upgrades its tables.
     await migrateJiniRoutines({ kernel: sqliteKernel<unknown>({ source: db }), runMigrations });
