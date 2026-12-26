@@ -111,14 +111,15 @@ async function readRawBody(required: { incoming: IncomingMessage; maxBytes: numb
         : localFailure({ code: 'invalid_input', message: 'Interrupted request body' });
 }
 
-/** URL-encoded form transport keeps scalar strings and rejects duplicate/oversized fields.
- * Descriptor-based interpretation belongs to public.ts, not this Node boundary. */
+/** URL-encoded form transport keeps scalar strings, groups a repeated name (choice groups) and
+ * rejects oversized forms. Which fields may repeat, and all other descriptor-based interpretation belongs to public.ts, not this Node boundary. */
 function parseFormBody(required: { text: string }): Outcome<unknown> {
     if (/%(?![a-fA-F0-9]{2})/.test(required.text)) return localFailure({ code: 'invalid_input', message: 'Malformed form encoding' });
     const entries = [...new URLSearchParams(required.text)];
-    if (entries.length > 25 || entries.some(([key, value]) => key.length > 256 || value.length > 4096 || /\uFFFD/.test(key + value))) return localFailure({ code: 'limit_exceeded', message: 'Form fields exceed bounds' });
-    if (new Set(entries.map(([key]) => key)).size !== entries.length) return localFailure({ code: 'invalid_input', message: 'Duplicate form fields' });
-    return { ok: true, value: Object.fromEntries(entries) };
+    const fields = new Map<string, string[]>();
+    for (const [key, value] of entries) fields.set(key, [...fields.get(key) ?? [], value]);
+    if (fields.size > 25 || [...fields.values()].some(values => values.length > 100) || entries.some(([key, value]) => key.length > 256 || value.length > 4096 || /\uFFFD/.test(key + value))) return localFailure({ code: 'limit_exceeded', message: 'Form fields exceed bounds' });
+    return { ok: true, value: Object.fromEntries([...fields].map(([key, values]) => [key, values.length === 1 ? values[0] : values])) };
 }
 
 /** Best-effort telemetry uses only the request's checked tracing IDs. */
