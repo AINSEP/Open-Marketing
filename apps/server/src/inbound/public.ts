@@ -207,7 +207,7 @@ function answerValue(required: { field: FormPublication['fields'][number]; raw: 
     const { field, raw } = required;
     if (raw === undefined || Array.isArray(raw)) return { ok: true, value: raw };
     if (field.type === 'phone' && !field.required && !normalizePhoneE164({ raw }).ok) return { ok: true, value: undefined };
-    if (field.type !== 'checkbox') return { ok: true, value: raw };
+    if (field.type !== 'checkbox' || raw === field.checkboxValue) return { ok: true, value: raw };
     if (raw === 'false') return { ok: true, value: false };
     if (!['on', 'true', '1'].includes(raw)) return localFailure({ code: 'invalid_input', message: 'Invalid checkbox choice' });
     return { ok: true, value: true };

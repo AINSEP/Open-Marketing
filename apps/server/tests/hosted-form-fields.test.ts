@@ -44,6 +44,10 @@ describe('hosted form answers as a browser sends them', () => {
         const result = await submit({ fields: [{ id: 'callback', label: 'Call me', type: 'toggle', required: false }], answers: [['callback', 'on']] });
         expect(result).toMatchObject({ status: 202, saved: { callback: true } });
     });
+    it('accepts a checkbox with an authored value', async () => {
+        const result = await submit({ fields: [{ id: 'terms', label: 'Terms', type: 'checkbox', required: true, checkboxValue: 'yes' }], answers: [['terms', 'yes']] });
+        expect(result).toMatchObject({ status: 202, saved: { terms: 'yes' } });
+    });
     it('keeps a choice list longer than the field limit', async () => {
         const many = Array.from({ length: 30 }, (_, index) => ({ value: 'v' + index, label: 'V' + index }));
         const result = await submit({ fields: [{ id: 'interests', label: 'Interests', type: 'checkbox-group', required: true, options: many }], answers: many.map(option => ['interests', option.value]) });
