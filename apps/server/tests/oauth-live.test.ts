@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,6 +103,20 @@ async function begin(required: { api: OwnerApi; pluginId: string; operationId: s
     return { transactionId, authorizationUrl, query: new URLSearchParams({ state, code: 'fixture-code' }) };
 }
 
+async function navigateCallback({ url, site }: { url: URL; site: 'cross-site' | 'same-origin' }) {
+    const headers = { 'sec-fetch-site': site, 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+    return new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
+        const request = get(url, { headers }, response => {
+            response.setEncoding('utf8');
+            let body = '';
+            response.on('data', (chunk: string) => { body += chunk; });
+            response.once('error', reject);
+            response.once('end', () => resolve({ status: response.statusCode, body }));
+        });
+        request.once('error', reject);
+    });
+}
+
 it('connects uploaded OAuth plugins live and expires only the callbacks for removed or changed descriptors', async () => {
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-oauth-live-'));
     const fake = await startFake({});
@@ -124,7 +138,13 @@ it('connects uploaded OAuth plugins live and expires only the callbacks for remo
         ] });
         await api({ path: oauth + '/client', body: { pluginId, client: { clientId: 'fixture-client', clientSecret: 'fixture-secret' } } });
         const first = await begin({ api, pluginId, operationId: 'first' });
-        expect((await fetch(origin + oauthCallbackPath + '?' + first.query)).status).toBe(200);
+        const callbackUrl = new URL(oauthCallbackPath + '?' + first.query, origin);
+        const continuation = await navigateCallback({ url: callbackUrl, site: 'cross-site' });
+        expect(continuation.status).toBe(403);
+        expect(continuation.body).toContain('<a href="">Finish connecting</a>');
+        expect(fake.token).not.toHaveBeenCalled();
+        const completed = await navigateCallback({ url: callbackUrl, site: 'same-origin' });
+        expect(completed.status).toBe(200);
         expect(await api({ path: transactionStatus + first.transactionId })).toMatchObject({ status: 'complete' });
         expect(fake.token).toHaveBeenCalledTimes(1);
 
