@@ -187,6 +187,15 @@ it('offers the locally saved campaigns when there is no ad data, before asking f
   expect(vague).toContain('do not start by asking for an exported report. Call `om_campaigns_list` once and offer the campaigns');
 });
 
+it('lets a named tool or a searched signature be called without extra discovery calls', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const lead = skill.slice(0, skill.indexOf('## Find an MCP connector'));
+  expect(lead).toContain('that name is the `toolId`: call it without searching or describing first');
+  expect(lead).toContain('Use `describe_tool` only when the signature leaves an input unclear');
+  expect(lead).not.toContain('Use `describe_tool` for exact input schemas');
+  expect(lead).not.toContain('search `om-playbook`');
+});
+
 it('turns a web address into an unconfirmed brand kit draft', () => {
   const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
   const brand = skill.slice(skill.indexOf('## Briefs and copy use the brand kit'), skill.indexOf('## Finish on the result'));
