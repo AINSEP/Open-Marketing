@@ -387,7 +387,7 @@ function checkInput(required: { input: Pick<CampaignDeploymentRequired, "context
   const input = required.input;
   const bounded = boundedJson({ input: { context: input.context, operationId: input.operationId, connectionId: input.connectionId, accountId: input.accountId, plan: input.plan }, maxBytes: 65536 });
   if (!bounded.ok) return bounded;
-  const parsed = parse({ schema: inputSchema, input: bounded.value });
+  const parsed = parse({ schema: inputSchema, input: bounded.value, explain: true });
   if (!parsed.ok) return parsed;
   const configuration = pluginConfigurationSchema.safeParse(input.dependencies.configuration);
   if (!configuration.success) return failure({ code: "invalid_input", message: "Invalid deployment configuration" });
