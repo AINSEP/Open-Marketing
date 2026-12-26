@@ -1,3 +1,4 @@
+import type { ConnectorGrants } from './om-tools/connector-grants.js';
 import type { CommandDefinition, CommandSurface, CommandSurfaceRequest } from '@jini-ai/mcp';
 import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
 import { z } from 'zod';
@@ -14,6 +15,7 @@ import type { ApproverRef, ApprovalResponse, CallContext, CallOptions, Confirmat
  * @example const operation = await tools.operation({ context, operationId });
  */
 export interface OmTools {
+    connectorGrants?: ConnectorGrants;
     list(required: { context: CallContext; query?: string; limit: number; cursor?: string; names?: readonly string[] }): Promise<Outcome<ToolPage>>;
     model: {
         readonly tools: CommandSurface['tools'];

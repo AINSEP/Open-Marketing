@@ -1,9 +1,10 @@
+import { connectorGrantsPath } from '@open-marketing/contracts';
 import { join } from 'node:path';
 import type { RegistryFetch } from '@jini-ai/connectors/ports';
 import type { OAuthHttpPorts } from '@jini-ai/oauth';
 import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { KeyringConfiguration } from '@open-marketing/credentials';
-import { beginConnectorBrowserSignIn, completeConnectorBrowserSignIn, handleConnectorAction } from '../inbound/connectors.js';
+import { beginConnectorBrowserSignIn, completeConnectorBrowserSignIn, handleConnectorAction, handleConnectorGrantRequest } from '../inbound/connectors.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
 import { connectorCatalogDefinitions } from '../om-tools/connectors.js';
 import type { OmTools } from '../om-tool-types.js';
@@ -79,6 +80,8 @@ function connectorRoutes({ hosted, randomToken, ids, observer }: {
         action({ request, context, tools }: { request: HttpRequest; context: CallContext; tools?: OmTools }) {
             if (hosted && request.method === 'GET' && request.path.startsWith(connectorOAuthPath + '/start/'))
                 return beginConnectorBrowserSignIn({ request, hosted, randomToken });
+            if (request.path === connectorGrantsPath)
+                return handleConnectorGrantRequest({ request, context, grants: tools?.connectorGrants, installer: hosted?.installer });
             if (tools && request.path.startsWith('/api/connectors/'))
                 return handleConnectorAction({ request, context, tools, operationId: ids.next({}) });
         },

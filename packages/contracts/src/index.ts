@@ -117,4 +117,6 @@ export type { ConversationDisposition, ConversationMove } from './api/index.js';
 
 export { themePackActionSchema, themePackCapability, themePackIdSchema, themePackJsonLimit } from './api/theme-packs.js';
 export { campaignMissingItemSchema } from "./launch/index.js";
+export { connectorGrantsPath, connectorGrantRequestSchema, connectorGrantListSchema, connectorGrantRevokedSchema,
+    type ConnectorGrant } from './api/connector-grants.js';
 export * from './observability/index.js';

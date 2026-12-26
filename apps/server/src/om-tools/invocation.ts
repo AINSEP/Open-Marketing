@@ -1,3 +1,4 @@
+import type { ConfirmationExchangePort } from '@open-marketing/safety';
 import { boundedJsonSchema, toolResultOutputSchema, toolFailureReasons, parseBoundary, type AppError, type CallContext, type ObserverPort, type Outcome } from '@open-marketing/contracts';
 import { localFailure } from '../composition/local-auth.js';
 import { activationOutcomeUnknown } from '../composition/campaign-activation-jobs.js';
@@ -23,6 +24,7 @@ const mediaIngressRefusals = new Set([
 ]);
 
 export function createToolInvocation(required: {
+    confirmations: ConfirmationExchangePort;
     trace?: WorkTrace;
     toolFaults?: ReadonlyMap<string, AppError['code']>;
     observer: ObserverPort;
@@ -68,7 +70,7 @@ export function createToolInvocation(required: {
                 observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: operation.state.error });
                 return;
             }
-            const run = () => invokeDefinition({ ...input, context });
+            const run = () => invokeWithCurrentGrant({ ...input, context });
             started.add(operation);
             const result = await (required.trace ? required.trace({ context, name: 'server.tool.call', run }, { label: operation.call.name }) : run());
             settleInvocation({ ...input, result, activationRefusal: !!input.definition.activationDispatch && result !== activationOutcomeUnknown });
@@ -127,6 +129,20 @@ export function createToolInvocation(required: {
         operation.classification = assessment.value.kind === 'normal_write' ? 'generation' : 'spend';
         return { ok: true, value: undefined };
     }
+    /** Recheck a reused approval after pending writes and preflight have yielded. */
+    async function invokeWithCurrentGrant(input: Parameters<typeof invokeDefinition>[0]): Promise<Outcome<unknown>> {
+        const { operation } = input;
+        if (operation.approvalId && !operation.card) {
+            const authority = await required.confirmations.verify({ context: operation.context, classification: operation.classification,
+                request: { ...operation.request, approvalId: operation.approvalId, policyRevision: 0 } });
+            if (!authority.ok) {
+                operation.state = { status: 'failed', operationId: operation.call.operationId, error: authority.error };
+                return authority;
+            }
+        }
+        return invokeDefinition(input);
+    }
+
     /** All financial egress uses the owning safety barrier, including its fresh authority recheck.
      * Generic reads/writes invoke the existing service after the dispatcher grants authority.
      */

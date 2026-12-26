@@ -3023,3 +3023,32 @@ it('requires exact theme pack approval for removal only', async () => {
         expect(tool!.parse({ input: { action: 'remove', id: 'paper', json: '{}' } })).toMatchObject({ ok: false });
     } finally { await f.tools.dispose({}); }
 });
+
+it('lists reusable connector approvals and stops their reuse after the owner revokes them', async () => {
+    const f = fixture({});
+    Object.assign(f.definition, { effects: ['write'], delegatedOwnerApproval: true });
+    // The fixture uses the same stable tool prefix as the installed connection.
+    const prefix = createHash('sha256').update(JSON.stringify('connector:fixture')).digest('hex').slice(0, 16);
+    Object.assign(f.definition, { name: 'mcp_' + prefix + '_save_draft' });
+    f.call.name = f.definition.name;
+    const dispatch = ({ operationId }: { operationId: string }) => f.tools.dispatch({ context: agent, call: { ...f.call, operationId } });
+    expect(await dispatch({ operationId: f.call.operationId })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    expect((await f.answer({ choice: 'always_allow' })).status).toBe(200);
+    expect(await dispatch({ operationId: 'before-revoke' })).toMatchObject({ ok: true, value: { status: 'completed' } });
+
+    const grants = f.tools.connectorGrants!;
+    const connectors = [{ id: 'fixture', title: 'Fixture connector' }];
+    const target = { connectors, operationId: f.call.operationId };
+    expect(await grants.list({ context: owner, connectors })).toMatchObject({
+        ok: true, value: [{ operationId: f.call.operationId, connector: 'Fixture connector', tool: 'save_draft' }],
+    });
+    expect(await grants.revoke({ context: agent, ...target })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    const otherOwner: CallContext = { ...owner, scope: { ...owner.scope, ownerId: 'other' }, principal: { kind: 'owner', ownerId: 'other' } };
+    expect(await grants.revoke({ context: otherOwner, ...target })).toMatchObject({ ok: false });
+    expect(await dispatch({ operationId: 'after-refused-revoke' })).toMatchObject({ ok: true, value: { status: 'completed' } });
+
+    expect(await grants.revoke({ context: owner, ...target })).toEqual({ ok: true, value: { revoked: true } });
+    expect(await grants.list({ context: owner, connectors })).toEqual({ ok: true, value: [] });
+    expect(await dispatch({ operationId: 'after-owner-revoke' })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    expect(f.effects).toHaveLength(3);
+});

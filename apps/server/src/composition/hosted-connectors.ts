@@ -1,3 +1,4 @@
+import { hostedConnectionId } from '../connector-tool-name.js';
 import { createHash } from 'node:crypto';
 import { createMcpFederationInstaller } from '@jini-ai/connectors/mcp';
 import { SqlSecretsVaultRepo } from '@jini-ai/db/secrets-vault';
@@ -130,14 +131,14 @@ export function bindHostedConnectorFederation({ hosted, federation, context }: {
         const rows = await hosted.repo.listByWorkspaceId(context.scope.workspaceId);
         const active = rows.filter(row => row.url && row.enabled && row.transport === 'streamable_http'
             && (row.authMode === 'none' || row.oauthStatus === 'connected'));
-        const names = new Set(active.map(row => 'connector:' + row.serverId));
+        const names = new Set(active.map(hostedConnectionId));
         for (const connectionId of revisions.keys()) {
             if (names.has(connectionId)) continue;
             await federation.close({ context, connectionId });
             revisions.delete(connectionId);
         }
         for (const row of active) {
-            const connectionId = 'connector:' + row.serverId;
+            const connectionId = hostedConnectionId(row);
             const revision = createHash('sha256').update(JSON.stringify([row.createdAt, row.url])).digest('hex');
             if (revisions.get(connectionId) === revision) continue;
             await federation.reload({ context, connection: { connectionId, pluginId: null, revision,

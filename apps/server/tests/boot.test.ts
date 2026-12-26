@@ -868,6 +868,15 @@ it('local access defaults to open and accepts a same-origin JSON mutation withou
     } finally { await fixture.close(); }
 });
 
+it('requires sign-in for connector grant revocation even in open mode', async () => {
+    const { fixture, origin } = await startLocalAccessFixture();
+    try {
+        const response = await localAccessRequest({ origin, path: '/api/connectors/grants',
+            headers: { origin, 'content-type': 'application/json' }, body: '{"operationId":"fixture"}' });
+        expect(response.status).toBe(401);
+    } finally { await fixture.close(); }
+});
+
 it.each(['open', 'locked'] as const)('local access enforces HTTP and WebSocket checks in %s mode', async mode => {
     const { fixture, origin, server } = await startLocalAccessFixture();
     try {

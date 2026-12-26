@@ -11,7 +11,7 @@ export function WorkspaceConnectorsPage({ ports, host }: { ports?: Pick<Connecto
   const t = useT();
   const page = useWorkspaceConnectors({ ports, t, host });
   return <ConnectorUiProvider ports={page.uiPorts}>
-    <ConnectorsPage kit={connectorKit} useCatalogHook={page.useCatalog} useInstallerHook={page.useInstaller} errorText={page.errorText} />
+    <ConnectorsPage kit={connectorKit} useCatalogHook={page.useCatalog} useInstallerHook={page.useInstaller} errorText={page.errorText} tabs={page.tabs} />
     {page.signInReady && <p role="status">{t('Connector sign-in is ready. Open the sign-in link to continue.')}</p>}
   </ConnectorUiProvider>;
 }

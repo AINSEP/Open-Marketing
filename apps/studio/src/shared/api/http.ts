@@ -1,4 +1,4 @@
-import { chatDocumentMaxBytes, conversationMoveSchema } from '@open-marketing/contracts';
+import { connectorGrantListSchema, connectorGrantRevokedSchema, connectorGrantsPath, chatDocumentMaxBytes, conversationMoveSchema } from '@open-marketing/contracts';
 import { observabilitySummaryPath, observabilitySummarySchema, observabilityTracesPath, observabilityWindowSchema, traceDetailSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccessStatusSchema, memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
@@ -343,6 +343,12 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
                 return result.value.operationId === input.operationId && isSafeUiValue({ value: result.value, maxCharacters: 262144 }) ? result
                     : failure({ code: 'protocol_mismatch', message: 'Operation identity or display data rejected' });
             }),
+        connectorGrants: {
+            list: input => request({ dependencies: required, origin, path: connectorGrantsPath, method: 'GET', signal: input.signal,
+                parse: value => parseBoundary({ schema: connectorGrantListSchema, input: value.input }) }),
+            revoke: ({ operationId, signal }) => request({ dependencies: required, origin, path: connectorGrantsPath, method: 'POST',
+                body: { operationId }, signal, parse: value => parseBoundary({ schema: connectorGrantRevokedSchema, input: value.input }) }),
+        },
         approvalQueue: input => addonRead({ dependencies: required, origin, path: '/api/safety/approvals', schema: approvalQueueSchema,
             querySchema: pageQuerySchema, query: { limit: approvalQueuePageSize, cursor: input.cursor }, signal: input.signal }),
         approvalCard: input => request({ dependencies: required, origin, path: '/api/safety/approvals/' + encodeURIComponent(input.cardId), method: 'GET', signal: input.signal, trace: input.trace,
