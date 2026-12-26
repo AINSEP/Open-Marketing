@@ -213,4 +213,5 @@ it('shows the selected native form before allowing a paused lead campaign', () =
     campaign: { ...campaign, objective: 'leads', targets: [{ ...target, nativeLeadForm }] } } };
   render(createElement(ApprovalCard, { card: requested, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
   expect(screen.getByText('Lead form: Request a quote (789)')).toBeDefined();
+  expect(screen.getByText('Form page ID: 456')).toBeDefined();
 });

@@ -80,8 +80,8 @@ const commonSpellings = {
 const identicalCopy = [
   ...Object.entries(commonSpellings).flatMap(([key, locales]) =>
     locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' }))),
-  ...['Stop the AI when I close the chat', 'Lead form: {form} ({id})'].flatMap(key => locales.map(locale => ({ locale, key,
-    reason: 'English placeholder requested for each locale until reviewed translations are available' }))),
+  ...locales.map(locale => ({ locale, key: 'Stop the AI when I close the chat',
+    reason: 'English placeholder requested for each locale until reviewed translations are available' })),
 ];
 
 function translationProblem({ text, key, locale, allow }) {

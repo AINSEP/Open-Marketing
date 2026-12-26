@@ -502,7 +502,7 @@ const nativeCreative = { id: "987", account_id: "123", object_story_spec: { page
   link: plan.ad.destinationUrl, call_to_action: { value: { lead_gen_form_id: "789" } },
 } } };
 
-function nativeJob({ pageId = "456", creativeFormId = "789" }: { pageId?: string; creativeFormId?: string } = {}) {
+function nativeJob({ creativeId = "987", pageId = "456", creativeFormId = "789" }: { creativeId?: string; pageId?: string; creativeFormId?: string } = {}) {
   const f = fixture();
   const reads: string[] = [];
   const originalFetch = f.input.dependencies.fetch;
@@ -515,7 +515,7 @@ function nativeJob({ pageId = "456", creativeFormId = "789" }: { pageId?: string
     }
     if (id === "987") {
       reads.push(id);
-      return Response.json({ ...nativeCreative, object_story_spec: { ...nativeCreative.object_story_spec, link_data: {
+      return Response.json({ ...nativeCreative, id: creativeId, object_story_spec: { ...nativeCreative.object_story_spec, link_data: {
         ...nativeCreative.object_story_spec.link_data, call_to_action: { value: { lead_gen_form_id: creativeFormId } },
       } } });
     }
@@ -535,7 +535,7 @@ it("creates a paused native form ad only after verifying its active form and cre
   expect(f.reads).toContain("789");
 });
 
-it.each([{ pageId: "555" }, { creativeFormId: "555" }])("refuses a differing form binding before writes: %j", async change => {
+it.each([{ creativeId: "555" }, { pageId: "555" }, { creativeFormId: "555" }])("refuses a differing form binding before writes: %j", async change => {
   const f = nativeJob(change);
   expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: false, error: { code: "conflict" } });
   expect(f.counts().posts).toBe(0);
