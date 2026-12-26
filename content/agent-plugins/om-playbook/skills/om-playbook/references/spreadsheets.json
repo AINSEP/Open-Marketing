@@ -2,7 +2,7 @@
   "id": "spreadsheets",
   "title": "Spreadsheets",
   "summary": "Work with tables: import, calculate, edit and export.",
-  "explanation": "Open Spreadsheets for tables. List them with om_sheet_list, see columns with om_sheet_inspect and read cells with om_sheet_read_range. Answer questions about the data with om_sheet_query and keep a result with om_sheet_save_result. Bring in a file with om_sheet_import, change cells with om_sheet_write_cells and export with om_sheet_export. To put a spreadsheet on screen use navigation.open with page spreadsheets and item set to its ID. Rename with om_sheet_rename and copy with om_sheet_duplicate. om_sheet_trash moves a spreadsheet to Trash and om_sheet_restore brings it back.",
+  "explanation": "Open Spreadsheets for tables. List them with om_sheet_list, see columns with om_sheet_inspect and read cells with om_sheet_read_range. Answer questions about the data with om_sheet_query and keep a result with om_sheet_save_result. Bring in a file with om_sheet_import, change cells with om_sheet_write_cells and export with om_sheet_export. To put a spreadsheet on screen use navigation.open with page spreadsheets and item set to its ID. Rename with om_sheet_rename and copy with om_sheet_duplicate. om_sheet_trash moves a spreadsheet to Trash and om_sheet_restore brings it back. Accept reviewed spreadsheet edits when the owner requests it.",
   "tools": [
     "om_sheet_list",
     "om_sheet_create",
@@ -17,7 +17,8 @@
     "om_sheet_rename",
     "om_sheet_duplicate",
     "om_sheet_trash",
-    "om_sheet_restore"
+    "om_sheet_restore",
+    "om_sheet_accept"
   ],
   "approval": "Editing and undo need no approval. Moving a spreadsheet to Trash asks first."
 }
