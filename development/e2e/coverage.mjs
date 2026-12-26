@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 import { until } from './environment.mjs';
 import { openChat } from './chat.mjs';
-import { coverage } from './coverage-list.mjs';
+import { coverage, namedTabs } from './coverage-list.mjs';
 import { captureStudioActions } from './tool-coverage/om-evidence.mjs';
 
 const aliases = { '/addons/integrations': '/addons/agent-plugins', plugins: '/addons/plugins' };
@@ -115,6 +115,9 @@ async function connections({ scope, page }) {
   await dialog.getByRole('searchbox', { name: 'Search connectors' }).waitFor();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await stillPage({ page });
+  await scope.getByRole('tab', { name: 'Connector grants', exact: true }).click();
+  await scope.getByRole('region', { name: 'Connector grants', exact: true }).getByText('No active connector grants.').waitFor();
+  await scope.getByRole('tab', { name: 'Connectors', exact: true }).click();
 }
 
 // A page that moves while it loads makes an early click miss its button. The connecting message once pushed it down and back.
@@ -244,9 +247,9 @@ async function appearanceChoices({ scope, page }) {
   await page.locator('html[data-admin-theme="om-ink"][data-accent="violet"]').waitFor();
 }
 
-async function loadedTabs({ scope, expected }) {
+async function loadedTabs({ scope, expected, expectedNames }) {
   const tabs = scope.getByRole('tab');
-  await until({ label: 'mounted Studio tab inventory', check: async () => (await tabs.count()) >= expected.length });
+  await until({ label: 'mounted Studio tab inventory', check: async () => (await tabs.count()) >= expected.length + expectedNames.length });
   const actual = [], named = [];
   for (const tab of await tabs.all()) {
     const id = await tab.getAttribute('data-tab-id');
@@ -254,7 +257,7 @@ async function loadedTabs({ scope, expected }) {
     else actual.push(id);
   }
   assert.deepEqual(actual.sort(), expected.sort(), 'Studio tab inventory differs');
-  assert.deepEqual(named, [], 'A page showed a tab Studio does not know');
+  assert.deepEqual(named.sort(), [...expectedNames].sort(), 'A page showed a tab Studio does not know');
 }
 
 async function mountTab({ scope, id }) {
@@ -275,7 +278,7 @@ async function routeCoverage({ session: { page, origin }, audit, capture }, { ro
   const scope = page.locator('main[data-agent-page=' + JSON.stringify(aliases[route] ?? route) + ']');
   await page.goto(origin + '/#' + route);
   await routeLandmark({ scope, route }).waitFor();
-  await loadedTabs({ scope, expected: Object.keys(tabs) });
+  await loadedTabs({ scope, expected: Object.keys(tabs), expectedNames: namedTabs[route] ?? [] });
   if (audit) await audit({ scope, label: route });
   if (capture) await capture({ scope, label: route });
   for (const [id, behavior] of Object.entries(tabs))

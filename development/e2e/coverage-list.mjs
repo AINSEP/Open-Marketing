@@ -3,6 +3,10 @@
 const packages = { installed: 'installed', add: 'add' };
 const agentPackages = { ...packages, advanced: 'advanced' };
 
+// A page drawn by Jini names its tabs and gives them no Studio tab id. Only the routes listed here may show these.
+const connectorTabs = ['Connectors', 'Connector grants'];
+export const namedTabs = { connections: connectorTabs, '/connect': connectorTabs };
+
 export const coverage = {
   workspaces: [['25'], {}],
   '/chat': [['76'], {}],
