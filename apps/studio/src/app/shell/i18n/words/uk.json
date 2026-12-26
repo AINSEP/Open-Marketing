@@ -614,6 +614,7 @@
   "Launch approval unavailable · request a ready review and fresh exact card from the server.": "Затвердження запуску недоступне · запросіть у сервера готову перевірку й нову картку окремого затвердження.",
   "Launch outcomes": "Результати запуску",
   "Lead email": "Електронна пошта ліда",
+  "Lead form: {form} ({id})": "Lead form: {form} ({id})",
   "Lead inbox": "Вхідні ліди",
   "Lead inbox unavailable.": "Вхідні ліди недоступні.",
   "Lead name": "Ім’я ліда",

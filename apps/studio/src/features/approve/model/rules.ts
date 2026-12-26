@@ -38,7 +38,7 @@ const groupedLaunchSchema = z.object({ tool: z.literal('om_campaign_deploy_pause
     gender: z.enum(['female', 'male']).optional(), interests: z.array(z.string().min(1).max(200)).min(1).max(10).optional(),
     specialCategory: z.enum(['housing', 'employment', 'financial_services', 'politics']).optional(),
     geography: z.string().min(1).max(1400) }).nullable()).max(4).default([]) });
-export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly connection: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly gender?: string; readonly interests?: string; readonly specialCategory?: string; readonly geography?: string; readonly validation?: string }
+export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly connection: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly gender?: string; readonly interests?: string; readonly specialCategory?: string; readonly geography?: string; readonly nativeLeadForm?: string; readonly validation?: string }
 
 function scheduleDates({ window, timezone, locale }: { window: { start: number; end: number }; timezone: string; locale: string }) {
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: timezone });
@@ -92,13 +92,16 @@ export function useLaunchSummary(required: { card: unknown; compact?: boolean })
     callCount: numbers.format(calls?.length ?? campaign.targets.length), expires: expiryDate({ epoch: card.value.expiresAt, locale }),
     destinations: campaign.targets.map((target, index) => {
       const review = destinationReviews[index];
+      // The first owner card has the frozen intent. Platform preparation follows approval.
+      const audience = review ?? { ...campaign.audience, ages: campaign.audience.ageRange, specialCategory: campaign.specialCategory };
       return { key: String(index), vendor: humanizeSkillCategory(target.pluginId), account: t('Account {account}', { account: target.accountId }),
         connection: humanizeSkillCategory(target.connectionId),
         budgetText: budgetLabel({ review, target, locale, t }),
         state: t(review?.state === 'draft' ? 'Draft · non-serving' : review?.state === 'paused' ? 'Paused · non-serving' : 'Paused or draft · non-serving'),
-        ages: review?.ages ? t('Ages {ages}', { ages: numbers.format(review.ages.min) + '–' + numbers.format(review.ages.max) }) : undefined,
-        ...audienceLabels({ review, t }),
+        ages: audience.ages ? t('Ages {ages}', { ages: numbers.format(audience.ages.min) + '–' + numbers.format(audience.ages.max) }) : undefined,
+        ...audienceLabels({ review: audience, t }),
         geography: review?.geography ? t('Geography: {geography}', { geography: review.geography }) : undefined,
+        nativeLeadForm: target.nativeLeadForm && t('Lead form: {form} ({id})', { form: target.nativeLeadForm.formName, id: target.nativeLeadForm.formId }),
         validation: validationLabel({ evidence: validation[index], compact: required.compact, t }) };
     }),
   };

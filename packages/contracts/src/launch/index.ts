@@ -39,18 +39,22 @@ export const adCopySchema = z.strictObject({
   description: copyText({ max: 255 }).optional().describe("Short secondary copy for the ad."), callToAction: adCallToActionSchema.optional().describe("Action the viewer should take from the ad button."),
 });
 export type AdCallToAction = z.infer<typeof adCallToActionSchema>;
+/** An existing form selection from the destination's account-bound form list. */
+export const nativeLeadFormSchema = z.strictObject({
+  formId: idSchema.describe("Form ID returned by the lead form list."),
+  pageId: idSchema.describe("Page or owner ID returned with the form."),
+  formName: z.string().min(1).max(500).describe("Exact form name from the form list, verified before creation."),
+});
 const target = z.strictObject({
+  nativeLeadForm: nativeLeadFormSchema.optional().describe("Existing native form for a leads campaign on a supporting destination."),
   options: z.record(z.string(), z.string()).optional().describe("Optional targeting or placement settings defined by the destination plugin."),
   pluginId: idSchema.describe("Installed ad platform plugin ID."), connectionId: idSchema.describe("Saved integration connection ID."), accountId: idSchema.describe("Ad account ID bound to the connection."), dailyBudget: positiveMoney.optional().describe("Requested daily budget for this account. Give this or lifetimeBudget, never both."),
   lifetimeBudget: positiveMoney.optional().describe("Total budget for the whole flight, on platforms that support it. It can be spent in one day, so it counts in full against the spend cap."),
   expectedExposure: positiveMoney.describe("Projected exposure for this destination over the campaign flight. Equals lifetimeBudget when that is used."),
 }).refine(value => (value.dailyBudget === undefined) !== (value.lifetimeBudget === undefined), { message: "Give exactly one of dailyBudget or lifetimeBudget" })
   .refine(value => [value.dailyBudget, value.lifetimeBudget].every(budget => !budget || budget.currency === value.expectedExposure.currency), { message: "Budget and expected exposure must use one currency" });
-/** V2 intent, never deployment authority. Per-account exposure is not a hard cap or FX conversion.
- * Strict JSON <=64 KiB; each ad carries its explicit HTTP(S) destination and optional neutral copy. No v1 decoder.
- * @example neutralCampaignLaunchSchema.safeParse({ schemaVersion: 2, ...intent })
- */
-export const neutralCampaignLaunchSchema = z.preprocess((value, context) => boundLaunchJson({ value, context }), z.strictObject({
+/** Shared field schemas for local editable drafts and executable campaign intents. */
+export const neutralCampaignLaunchFields = z.strictObject({
   schemaVersion: z.literal(2).describe("Version of the vendor-neutral campaign plan."), operationId: idSchema.describe("Stable identifier of the new campaign plan."), name: z.string().trim().min(1).max(200).describe("Name shown in the saved campaign list."),
   objective: z.enum(["traffic", "leads", "sales"]).describe("Primary goal of the campaign."),
   specialCategory: z.enum(["housing", "employment", "financial_services", "politics"]).optional()
@@ -72,7 +76,14 @@ export const neutralCampaignLaunchSchema = z.preprocess((value, context) => boun
   creativeDigest: digestSchema,
   targets: z.array(target).min(1).max(4)
     .refine(values => new Set(values.map(value => JSON.stringify([value.pluginId, value.connectionId, value.accountId]))).size === values.length),
-}));
+});
+/** V2 intent, never deployment authority. Per-account exposure is not a hard cap or FX conversion.
+ * Strict JSON <=64 KiB; each ad carries its explicit HTTP(S) destination and optional neutral copy. No v1 decoder.
+ * @example neutralCampaignLaunchSchema.safeParse({ schemaVersion: 2, ...intent })
+ */
+export const neutralCampaignLaunchSchema = z.preprocess((value, context) => boundLaunchJson({ value, context }),
+  neutralCampaignLaunchFields.refine(value => value.objective === "leads" || !value.targets.some(destination => destination.nativeLeadForm),
+    { path: ["targets"], message: "Native forms require the leads objective" }));
 export type NeutralCampaignLaunch = z.infer<typeof neutralCampaignLaunchSchema>;
 /** A saved intent is not evidence of a remotely created campaign. */
 export const neutralCampaignRecordSchema = z.strictObject({ scope: scopeSchema, campaignId: idSchema, campaign: neutralCampaignLaunchSchema });

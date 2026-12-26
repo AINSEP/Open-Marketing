@@ -608,6 +608,7 @@
   "Launch approval unavailable · request a ready review and fresh exact card from the server.": "ไม่พบการอนุมัติเปิดตัว · ขอข้อมูลที่พร้อมตรวจสอบและการ์ดอนุมัติเฉพาะรายการใบใหม่จากเซิร์ฟเวอร์",
   "Launch outcomes": "ผลการเปิดตัว",
   "Lead email": "อีเมลผู้สนใจ",
+  "Lead form: {form} ({id})": "Lead form: {form} ({id})",
   "Lead inbox": "กล่องข้อความผู้มุ่งหวัง",
   "Lead inbox unavailable.": "กล่องข้อความผู้มุ่งหวังไม่พร้อมใช้งาน",
   "Lead name": "ชื่อผู้สนใจ",

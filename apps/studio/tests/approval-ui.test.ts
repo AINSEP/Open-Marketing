@@ -189,3 +189,27 @@ it('labels a lifetime budget as the total for the whole flight, with no daily fi
   expect(screen.getByText('Lifetime budget: $100.00 (total for the whole flight)')).toBeDefined();
   expect(screen.queryByText(/Daily budget/)).toBeNull();
 });
+
+it('shows requested audience filters on the initial paused deployment card', () => {
+  const { runtime } = testRuntime();
+  const card = groupedCard({ runtime });
+  const { campaign } = card.arguments;
+  const liveReview = { ...card, arguments: { ...card.arguments, destinationReviews: [],
+    campaign: { ...campaign, audience: { ...campaign.audience, ageRange: { min: 24, max: 43 }, gender: 'female', interests: ['Gardening'] } } } };
+  render(createElement(ApprovalCard, { card: liveReview, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  expect(screen.getAllByText('Ages 24–43')).toHaveLength(campaign.targets.length);
+  expect(screen.getAllByText('Women only')).toHaveLength(campaign.targets.length);
+  expect(screen.getAllByText('Interests: Gardening')).toHaveLength(campaign.targets.length);
+});
+
+it('shows the selected native form before allowing a paused lead campaign', () => {
+  const { runtime } = testRuntime();
+  const card = groupedCard({ runtime });
+  const { campaign } = card.arguments;
+  const [target] = campaign.targets;
+  const nativeLeadForm = { formId: '789', pageId: '456', formName: 'Request a quote' };
+  const requested = { ...card, arguments: { ...card.arguments, destinationReviews: [],
+    campaign: { ...campaign, objective: 'leads', targets: [{ ...target, nativeLeadForm }] } } };
+  render(createElement(ApprovalCard, { card: requested, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  expect(screen.getByText('Lead form: Request a quote (789)')).toBeDefined();
+});

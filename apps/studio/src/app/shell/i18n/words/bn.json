@@ -615,6 +615,7 @@
   "Launch approval unavailable · request a ready review and fresh exact card from the server.": "চালুর অনুমোদন পাওয়া যাচ্ছে না · সার্ভার থেকে প্রস্তুত পর্যালোচনা ও নতুন নির্দিষ্ট অনুমোদন কার্ড চান।",
   "Launch outcomes": "চালুর ফলাফল",
   "Lead email": "সম্ভাব্য গ্রাহকের ইমেল",
+  "Lead form: {form} ({id})": "Lead form: {form} ({id})",
   "Lead inbox": "লিড ইনবক্স",
   "Lead inbox unavailable.": "লিড ইনবক্স পাওয়া যাচ্ছে না।",
   "Lead name": "সম্ভাব্য গ্রাহকের নাম",

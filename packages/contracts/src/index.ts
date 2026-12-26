@@ -72,7 +72,7 @@ export { campaignKeySchema, encodeCampaignKey, parseCampaignKey, approverRefSche
 export type { CampaignKey, ApproverRef, DispatchDecision } from './values/index.js';
 export { holdsOpaqueToken, mayHoldToken, oneWordLineRuns, redactKeepingSafeIds, wrappedWordRuns } from './values/chat-secret-shape.js';
 export type { ChatTextRedaction, ChatTextRedactor } from './values/chat-secret-shape.js';
-export { adCallToActionSchema, adCopySchema, neutralCampaignLaunchSchema, neutralCampaignRecordSchema, saveNeutralCampaignSchema } from './launch/index.js';
+export { adCallToActionSchema, adCopySchema, nativeLeadFormSchema, neutralCampaignLaunchFields, neutralCampaignLaunchSchema, neutralCampaignRecordSchema, saveNeutralCampaignSchema } from './launch/index.js';
 export type { AdCallToAction, NeutralCampaignLaunch, NeutralCampaignRecord } from './launch/index.js';
 export { campaignDeploymentReceiptSchema, campaignActivationInputSchema, campaignActivationReviewSchema, campaignActivationName } from './launch/index.js';
 export type { CampaignDeploymentReceipt, CampaignDeploymentRequired } from './launch/index.js';

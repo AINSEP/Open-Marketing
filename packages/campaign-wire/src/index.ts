@@ -1,8 +1,7 @@
 import { z } from "zod";
-import { campaignMissingItemSchema, adCopySchema, idSchema, moneySchema, neutralCampaignLaunchSchema } from "@open-marketing/contracts";
+import { campaignMissingItemSchema, adCopySchema, idSchema, moneySchema, neutralCampaignLaunchFields as launchFields } from "@open-marketing/contracts";
 
 /** Pure campaign DTOs shared by the feature, Studio and the CLI. Deployment keeps its own strict schema. */
-const launchFields = neutralCampaignLaunchSchema.out;
 const localAd = z.strictObject({ creativeId: idSchema.optional().describe("Owned Media asset ID for the ad image."), destinationUrl: z.url({ protocol: /^https?$/ }).max(2048).optional().describe("Landing page URL for the ad."), ...adCopySchema.shape })
   .refine(ad => !!(ad.creativeId || ad.destinationUrl), "Add an image or a link");
 export const campaignImageIds = ({ ads }: { ads: readonly z.infer<typeof localAd>[] }) => ads.flatMap(ad => ad.creativeId ? [ad.creativeId] : []);

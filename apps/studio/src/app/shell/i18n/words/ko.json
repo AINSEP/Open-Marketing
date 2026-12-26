@@ -610,6 +610,7 @@
   "Launch approval unavailable · request a ready review and fresh exact card from the server.": "시작 승인을 사용할 수 없습니다 · 서버에 검토 가능한 상태와 새 개별 승인 카드를 요청하세요.",
   "Launch outcomes": "시작 결과",
   "Lead email": "잠재 고객 이메일",
+  "Lead form: {form} ({id})": "Lead form: {form} ({id})",
   "Lead inbox": "잠재 고객 받은편지함",
   "Lead inbox unavailable.": "잠재 고객 받은편지함을 사용할 수 없습니다.",
   "Lead name": "잠재 고객 이름",

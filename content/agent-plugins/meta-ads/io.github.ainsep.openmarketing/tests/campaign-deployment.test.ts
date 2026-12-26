@@ -491,3 +491,79 @@ it.each([
   expect(result).toEqual({ ok: true, value: { status: "unsupported", notValidated: ["campaign", "adset", "creative", "ad"] } });
   expect(posts).toHaveLength(1);
 });
+
+
+const nativeLeadForm = { formId: "789", pageId: "456", formName: "Request a quote" };
+const nativeLeadPlan = {
+  ...plan, nativeLeadForm, campaign: { ...plan.campaign, objective: "OUTCOME_LEADS" },
+  adset: { ...plan.adset, optimizationGoal: "LEAD_GENERATION" },
+};
+const nativeCreative = { id: "987", account_id: "123", object_story_spec: { page_id: "456", link_data: {
+  link: plan.ad.destinationUrl, call_to_action: { value: { lead_gen_form_id: "789" } },
+} } };
+
+function nativeJob({ pageId = "456", creativeFormId = "789" }: { pageId?: string; creativeFormId?: string } = {}) {
+  const f = fixture();
+  const reads: string[] = [];
+  const originalFetch = f.input.dependencies.fetch;
+  f.input.plan = nativeLeadPlan;
+  f.input.dependencies = { ...f.input.dependencies, async fetch(url, init) {
+    const id = new URL(String(url)).pathname.split("/").at(-1);
+    if (id === "789") {
+      reads.push(id);
+      return Response.json({ id, page_id: pageId, name: nativeLeadForm.formName, status: "ACTIVE" });
+    }
+    if (id === "987") {
+      reads.push(id);
+      return Response.json({ ...nativeCreative, object_story_spec: { ...nativeCreative.object_story_spec, link_data: {
+        ...nativeCreative.object_story_spec.link_data, call_to_action: { value: { lead_gen_form_id: creativeFormId } },
+      } } });
+    }
+    return originalFetch(url, init);
+  } };
+  return { ...f, reads };
+}
+
+it("creates a paused native form ad only after verifying its active form and creative", async () => {
+  const f = nativeJob();
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "acknowledged", state: "paused" } });
+  const [campaignWrite, groupWrite, adWrite] = f.calls.filter(call => call.method === "POST");
+  expect(campaignWrite.body).toMatchObject({ status: "PAUSED", objective: "OUTCOME_LEADS" });
+  expect(groupWrite.body).toMatchObject({ status: "PAUSED", destination_type: "ON_AD", optimization_goal: "LEAD_GENERATION" });
+  expect(JSON.parse(groupWrite.body.promoted_object)).toEqual({ page_id: "456" });
+  expect(adWrite.body).toMatchObject({ status: "PAUSED", creative: '{"creative_id":"987"}' });
+  expect(f.reads).toContain("789");
+});
+
+it.each([{ pageId: "555" }, { creativeFormId: "555" }])("refuses a differing form binding before writes: %j", async change => {
+  const f = nativeJob(change);
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: false, error: { code: "conflict" } });
+  expect(f.counts().posts).toBe(0);
+  expect(f.checkpoints).toEqual([]);
+});
+
+it.each([{ formId: "789", status: "acknowledged" }, { formId: "999", status: "unknown" }])(
+"sends the native form in a new creative and checks its readback: $status", async ({ formId, status }) => {
+  const f = fixture();
+  const writes: Record<string, string>[] = [];
+  const rows = new Map<string, object>();
+  f.input.plan = { ...nativeLeadPlan, ad: { ...plan.ad, creativeId: undefined, assetId: "asset", digest: imageDigest,
+    pageId: "456", instagramUserId: "567", callToAction: "SIGN_UP", message: "Request a quote", link: plan.ad.destinationUrl } };
+  f.input.assets = { readImage: async () => ({ ok: true, value: { bytes: imageBytes } }) };
+  f.input.dependencies = { ...f.input.dependencies, async fetch(url, init) {
+    const path = new URL(String(url)).pathname;
+    if (path.endsWith("/789")) return Response.json({ id: "789", page_id: "456", name: nativeLeadForm.formName, status: "ACTIVE" });
+    if (path.endsWith("/202")) return Response.json({ ...nativeCreative, id: "202", object_story_spec: {
+      ...nativeCreative.object_story_spec, link_data: { ...nativeCreative.object_story_spec.link_data,
+        call_to_action: { value: { lead_gen_form_id: formId } } },
+    } });
+    if (init?.method === "GET") return readFixtureResponse({ url: String(url), rows, options: {} });
+    const body = init?.body instanceof FormData ? {} : Object.fromEntries(new URLSearchParams(String(init?.body)));
+    writes.push(body);
+    if (path.endsWith("/adimages")) return Response.json({ images: { image: { hash: "hash" } } });
+    return createFixtureResponse({ body, id: String(200 + writes.length), rows });
+  } };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status, entityIds: ["203", "204", "205"] } });
+  const story = JSON.parse(writes[1].object_story_spec);
+  expect(story.link_data.call_to_action).toEqual({ type: "SIGN_UP", value: { link: plan.ad.destinationUrl, lead_gen_form_id: "789" } });
+});

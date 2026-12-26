@@ -612,6 +612,7 @@
   "Launch approval unavailable · request a ready review and fresh exact card from the server.": "الموافقة على الإطلاق غير متاحة · اطلب من الخادم مراجعة جاهزة وبطاقة موافقة محددة جديدة.",
   "Launch outcomes": "نتائج الإطلاق",
   "Lead email": "بريد العميل المحتمل",
+  "Lead form: {form} ({id})": "Lead form: {form} ({id})",
   "Lead inbox": "صندوق العملاء المحتملين",
   "Lead inbox unavailable.": "صندوق العملاء المحتملين غير متاح.",
   "Lead name": "اسم العميل المحتمل",

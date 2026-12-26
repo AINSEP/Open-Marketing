@@ -612,6 +612,7 @@
   "Launch approval unavailable · request a ready review and fresh exact card from the server.": "Persetujuan peluncuran tidak tersedia · minta tinjauan berstatus siap dan kartu persetujuan spesifik baru dari server.",
   "Launch outcomes": "Hasil peluncuran",
   "Lead email": "Email prospek",
+  "Lead form: {form} ({id})": "Lead form: {form} ({id})",
   "Lead inbox": "Kotak masuk prospek",
   "Lead inbox unavailable.": "Kotak masuk prospek tidak tersedia.",
   "Lead name": "Nama prospek",

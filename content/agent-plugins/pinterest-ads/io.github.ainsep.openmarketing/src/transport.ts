@@ -108,7 +108,7 @@ export function boundInput(required: { input: unknown }): Outcome<unknown> {
 }
 
 /** Fresh broker lookup; validate tainted token and redact opaque broker faults. O(1) I/O. */
-export async function resolveCredential(required: { dependencies: Omit<PinterestDependencies, "gateway"> }, optional?: CallOptions): Promise<Outcome<z.infer<typeof credentialSchema>>> {
+export async function resolveCredential(required: { dependencies: Pick<PinterestDependencies, "configuration" | "credentials"> }, optional?: CallOptions): Promise<Outcome<z.infer<typeof credentialSchema>>> {
   const { dependencies } = required;
   if (optional?.signal?.aborted) return failure({ code: "cancelled" });
   try {

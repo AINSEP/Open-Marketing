@@ -618,6 +618,7 @@
   "Launch approval unavailable · request a ready review and fresh exact card from the server.": "लॉन्च की मंज़ूरी उपलब्ध नहीं है · सर्वर से तैयार समीक्षा और नई विशिष्ट मंज़ूरी का कार्ड माँगें।",
   "Launch outcomes": "लॉन्च के नतीजे",
   "Lead email": "लीड का ईमेल",
+  "Lead form: {form} ({id})": "Lead form: {form} ({id})",
   "Lead inbox": "लीड इनबॉक्स",
   "Lead inbox unavailable.": "लीड इनबॉक्स उपलब्ध नहीं है।",
   "Lead name": "लीड का नाम",
