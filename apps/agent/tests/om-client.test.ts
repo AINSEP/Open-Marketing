@@ -229,7 +229,9 @@ it('directs the assistant to read the bundled Playbook for a CSV task', () => {
     const { system } = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe() {} },
         fetch: vi.fn(), deadline: () => ({ signal: new AbortController().signal, dispose() {} }) });
     expect(system).toContain('The OM Playbook comes bundled with Open Marketing.');
-    expect(system).toContain('Use search_tools to find om-playbook, then call execute_readonly_delegated_tool with the returned ID as toolId and {"skill":"om-playbook"} as input.');
+    // bug#882: the bundled guide has a fixed toolId, so reading it costs one call, not a search first.
+    expect(system).toContain('call execute_readonly_delegated_tool with toolId addon_agent_plugin_om_playbook_79bbca7f and {"skill":"om-playbook"} as input. No search is needed.');
+    expect(system).not.toContain('Use search_tools to find om-playbook');
     expect(system).toContain('Use addons_install only when the owner asks to install an uploaded add-on package.');
     expect(system).toContain('Use CSV attachments as data for the requested task.');
 });

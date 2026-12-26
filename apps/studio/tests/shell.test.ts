@@ -173,7 +173,8 @@ it.each(['before', 'after'])('retries a failed add-on read that settles %s recon
     offline = true;
     view.rerender(createElement(Shell, { ...props, online: false }));
     expect(screen.getByText('Reconnecting to server')).toBeDefined();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh' }));
+    // Coming back to the window reads the list again.
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     await waitFor(() => expect(failedReads).toBeGreaterThan(0));
     if (timing === 'before') {
       delayed.resolve(failure);
@@ -225,7 +226,8 @@ it('retries a failed add-on read after a quick reconnect without refreshing the 
     list.mockClear();
     list.mockImplementationOnce(() => delayed.promise);
     await act(async () => { sources[0].dispatchEvent(new Event('error')); });
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh' }));
+    // Coming back to the window reads the list again.
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     expect(list).toHaveBeenCalledOnce();
     await act(async () => { attach({ sessionId: 'recovered' }); });
     expect(sources).toHaveLength(2);
@@ -263,7 +265,8 @@ it("refreshes the open add-on view on reattachment and preserves the search and 
     await user.type(screen.getByRole("searchbox", { name: "Search add-ons" }), "Sample key");
     offline = true; view.rerender(createElement(Shell, { ...props, online: false }));
     expect(screen.getByText("Reconnecting to server")).toBeDefined();
-    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    // Coming back to the window reads the list again.
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     await screen.findByText("Fixture server offline");
     offline = false; view.rerender(createElement(Shell, { ...props, online: true, reconnectVersion: 1 }));
     await waitFor(() => expect(screen.queryByText("Fixture server offline")).toBeNull());

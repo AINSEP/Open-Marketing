@@ -272,6 +272,8 @@ it('offers the bundled playbook to a fresh agent run without enabling anything b
         const dependencies = tools({ addons: binding.addons });
         const [source] = value({ result: await loadAddonToolSources({ context: agent, dependencies }) });
         expect(source.sourcePackage.id).toBe('om-playbook');
+        // The assistant's system prompt names this ID so it need not search for the guide.
+        expect(source.id).toBe('addon_agent_plugin_om_playbook_79bbca7f');
         expect(source.description).toContain('How Open Marketing works');
         const instructions = value({ result: await invokeAddonTool({ context: agent, dependencies, sourceId: source.id, revision: source.revision,
             input: { skill: 'om-playbook' } }) });
