@@ -43,7 +43,7 @@ export function createDatabaseBackup(required: BackupInput) {
             sweep: ({ now }) => preference.exclusive({ run: async () => {
                 const settings = await preference.read();
                 if (!settings.enabled) return noRemoval;
-                const result = await backUp({ ...required, opsDir, now, keep: settings.keep });
+                const result = await backUp({ ...required, opsDir, now, keep: settings.keep, verifiedDay: state.status === 'saved' ? state.lastBackupDay : null });
                 Object.assign(state, result.view);
                 return result.sweep;
             } }),
@@ -65,7 +65,7 @@ export function createDatabaseBackup(required: BackupInput) {
 
 export type DatabaseBackup = Pick<ReturnType<typeof createDatabaseBackup>, 'read' | 'set'>;
 
-async function backUp(required: Omit<BackupInput, "now"> & { opsDir: string; now: number; keep: number }) {
+async function backUp(required: Omit<BackupInput, "now"> & { opsDir: string; now: number; verifiedDay: string | null; keep: number }) {
     const { opsDir, now, keep } = required;
     await fs.mkdir(opsDir, { recursive: true, mode: 0o700 });
     const directory = await fs.lstat(opsDir);
@@ -76,8 +76,10 @@ async function backUp(required: Omit<BackupInput, "now"> & { opsDir: string; now
     const last = copies[0];
     const day = utcDay({ now });
     const path = join(opsDir, 'backup-' + day + '.sqlite');
-    if (last && last.createdAt >= Date.parse(day))
-        return await retainCopies({ copies, keep, verify: true });
+    if (last && last.createdAt >= Date.parse(day)) {
+        // Verify existing files on first use and before pruning. Avoid rereading the database every hour.
+        return retainCopies({ copies, keep, verify: copies.length > keep || required.verifiedDay !== utcDay({ now: last.createdAt }) });
+    }
     const status = await publishCopy({ ...required, path });
     if (status !== 'saved') return { view: { status, lastBackupDay: last ? utcDay({ now: last.createdAt }) : null }, sweep: noRemoval };
     return retainCopies({ copies: await list(), keep, verify: false });
@@ -87,7 +89,7 @@ async function retainCopies({ copies, keep, verify }: {
     copies: Awaited<ReturnType<typeof listMigrationCopies>>; keep: number; verify: boolean;
 }) {
     const latest = copies[0];
-    if (!latest || (verify && copies.length > keep && !await verifyCopy({ path: latest.filePath })))
+    if (!latest || (verify && !await verifyCopy({ path: latest.filePath })))
         return { view: { status: 'failed' as const, lastBackupDay: null }, sweep: noRemoval };
     const excess = selectDatabaseCopiesToPrune({ copies, verifiedNewest: latest.filePath }, { keep });
     for (const { filePath } of excess) await fs.unlink(filePath);
@@ -95,7 +97,9 @@ async function retainCopies({ copies, keep, verify }: {
         sweep: { removed: excess.length, freedBytes: null } };
 }
 
-function verifyCopy({ path }: { path: string }) {
+async function verifyCopy({ path }: { path: string }) {
+    // SQLite accepts an empty file as a new database, but it cannot restore the application schema.
+    if ((await fs.stat(path)).size === 0) return false;
     return quickCheckSqliteCopy({ path, open: (file, options) => new Database(file, options) });
 }
 

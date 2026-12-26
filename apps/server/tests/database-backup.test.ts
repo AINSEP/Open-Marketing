@@ -59,3 +59,24 @@ it('keeps verified UTC copies, skips low space and can restore a copy with commi
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+it.each(['damaged', ''])('does not report a damaged daily copy as saved after restart (%j)', async contents => {
+    const directory = await mkdtemp(join(tmpdir(), 'backup-restart-'));
+    const appDb = join(directory, 'live.sqlite');
+    const native = new Database(appDb);
+    const copies = join(directory, 'database-backups');
+    const backup = createDatabaseBackup({ appDb, native, now: () => Date.UTC(2026, 0, 2) });
+    try {
+        await mkdir(copies, { mode: 0o700 });
+        native.exec('CREATE TABLE records (value TEXT)');
+        await native.backup(join(copies, 'backup-2026-01-01.sqlite'));
+        await writeFile(join(copies, 'backup-2026-01-02.sqlite'), contents);
+        await backup.runOnce();
+        expect(await backup.read()).toMatchObject({ value: { status: 'failed', lastBackupDay: null } });
+        expect(await readdir(copies)).toContain('backup-2026-01-01.sqlite');
+    } finally {
+        await backup.stop();
+        native.close();
+        await rm(directory, { recursive: true, force: true });
+    }
+});
