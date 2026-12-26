@@ -142,6 +142,7 @@ export function createToolInvocation(required: {
             const authority = await required.confirmations.verify({ context: operation.context, classification: operation.classification,
                 request: { ...operation.request, approvalId: operation.approvalId, policyRevision: 0 } });
             if (!authority.ok) {
+                observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: { code: authority.error.code } });
                 operation.state = { status: 'failed', operationId: operation.call.operationId, error: authority.error };
                 return authority;
             }

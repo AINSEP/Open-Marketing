@@ -3151,3 +3151,26 @@ it('lists reusable connector approvals and stops their reuse after the owner rev
     expect(await dispatch({ operationId: 'after-owner-revoke' })).toMatchObject({ ok: true, value: { status: 'pending' } });
     expect(f.effects).toHaveLength(3);
 });
+
+it('observes a retained approval refusal at the final invocation recheck', async () => {
+    const observe = vi.fn<ObserverPort['observe']>();
+    const f = fixture({ observer: { observe } });
+    Object.assign(f.definition, { effects: ['write'], delegatedOwnerApproval: true });
+    try {
+        expect(await f.tools.dispatch({ context: agent, call: f.call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect((await f.answer({ choice: 'always_allow' })).status).toBe(200);
+        const verify = vi.spyOn(f.services.confirmations, 'verify');
+        verify.mockResolvedValueOnce({ ok: true, value: undefined }).mockResolvedValueOnce({
+            ok: false, error: { code: 'expired', message: 'fixture response body', retryable: false },
+        });
+        const call = { ...f.call, operationId: 'expired-before-invocation' };
+        await f.tools.dispatch({ context: agent, call });
+        expect(await f.tools.operation({ context: agent, operationId: call.operationId })).toMatchObject({
+            ok: true, value: { status: 'failed', error: { code: 'expired' } },
+        });
+        expect(f.effects).toHaveLength(1);
+        expect(observe.mock.calls.filter(([event]) => event.operation === 'om.tools.invoke')).toEqual([[expect.objectContaining({
+            operationId: call.operationId, outcome: 'expired', errorClass: 'AppError', message: '[redacted]',
+        })]]);
+    } finally { await f.tools.dispose({}); }
+});
