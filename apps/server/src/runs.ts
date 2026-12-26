@@ -303,12 +303,12 @@ async function findAcceptedDelivery(required: { deps: Dependencies; context: Cal
 
 // Compare the same masked text the durable store records. Attachment names and sizes
 // may have been canonicalized at acceptance, so compare their ordered asset identities.
-async function sameDelivery(required: StartInput & { previous: RunRow; frozen: AssistantContext }): Promise<boolean> {
+async function sameDelivery(required: StartInput & { messageId: string; attachmentsAtAcceptance: readonly { path: string }[] }): Promise<boolean> {
  const refs = required.attachments ?? [];
- const saved = required.frozen.attachments ?? [];
+ const saved = required.attachmentsAtAcceptance;
  if (refs.length !== saved.length || refs.some((ref, index) => ref.path !== saved[index]?.path)) return false;
  const attempt = await required.deps.kernel.run(db => db.selectFrom('assistant_run_attempts')
-  .select('accepted_json').where('message_id', '=', required.previous.message_id).executeTakeFirst());
+  .select('accepted_json').where('message_id', '=', required.messageId).executeTakeFirst());
  if (!attempt) return false;
  const request = z.object({ contextRef: z.string() }).parse(JSON.parse(attempt.accepted_json));
  const turn = z.object({ userMessage: z.object({ content: z.string() }), prompt: z.string().optional() }).parse(JSON.parse(request.contextRef));
@@ -324,15 +324,34 @@ async function replayAcceptedRun(required: StartInput & { previous: RunRow }): P
  if (required.conversationId && required.conversationId !== previous.conversation_id)
   return localFailure({ code: 'conflict', message: 'Conversation unavailable in owner scope' });
  const frozen = assistantContextSchema.parse(JSON.parse(previous.settings_json));
- if (!await sameDelivery({ ...required, frozen }))
+ if (!await sameDelivery({ ...required, messageId: previous.message_id, attachmentsAtAcceptance: frozen.attachments ?? [] }))
   return localFailure({ code: 'conflict', message: 'Delivery already used for a different message.' });
  return { ok: true, value: { receipt: { runId: previous.run_id, conversationId: previous.conversation_id,
   mode: frozen.settings.mode, status: 'pending', expiresAt: previous.expires_at } } };
 }
 
+type RetiredRun = { run_id: string; conversation_id: string; message_id: string; mode: LaunchInput['mode']; expires_at: number; attachments: string };
+
+async function retiredDelivery(required: StartInput & { deliveryId: string }): Promise<Outcome<AcceptedStart> | undefined> {
+ const { scope, correlationId } = required.context;
+ const [previous] = await required.deps.kernel.query(sql<RetiredRun>`SELECT run_id,conversation_id,message_id,mode,expires_at,attachments
+  FROM om_retired_run WHERE owner_id=${scope.ownerId} AND workspace_id=${scope.workspaceId} AND correlation_id=${correlationId}
+  ORDER BY (run_id=${required.deliveryId}) DESC LIMIT 1`);
+ if (!previous) return;
+ if (required.conversationId && required.conversationId !== previous.conversation_id)
+  return localFailure({ code: 'conflict', message: 'Conversation unavailable in owner scope' });
+ const attachmentsAtAcceptance = z.array(z.object({ path: z.string() })).parse(JSON.parse(previous.attachments));
+ if (!await sameDelivery({ ...required, messageId: previous.message_id, attachmentsAtAcceptance }))
+  return localFailure({ code: 'conflict', message: 'Delivery already used for a different message.' });
+ return { ok: true, value: { receipt: { runId: previous.run_id, conversationId: previous.conversation_id,
+  mode: previous.mode, status: 'pending', expiresAt: previous.expires_at } } };
+}
+
 async function acceptAssistantRun(required: StartInput & { deliveryId?: string }): Promise<Outcome<AcceptedStart>> {
  const previous = required.deliveryId ? await findAcceptedDelivery({ ...required, runId: required.deliveryId }) : undefined;
  if (previous) return replayAcceptedRun({ ...required, previous });
+ const retired = required.deliveryId ? await retiredDelivery({ ...required, deliveryId: required.deliveryId }) : undefined;
+ if (retired) return retired;
  const admission = required.beforeAccept?.();
  if (admission && !admission.ok) return admission;
  const prepared = await prepareRun({ deps: required.deps, context: required.context }, { requestedConversationId: required.conversationId, attachmentCount: required.attachments?.length });

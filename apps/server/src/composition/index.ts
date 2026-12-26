@@ -521,11 +521,6 @@ export async function bootServer(required: {
         const studioToken = required.io.randomToken({});
         const mcpToken = required.io.randomToken({});
         const auth = createLocalAuth({ mode: localAccess.mode, clock: required.clock, bootstrapToken, studioToken, mcpToken });
-        phase = phases.enter({ name: 'SQLite trace provider' });
-        resources.diagnosticRetention = await required.io.diagnosticRetention?.({ stateRoot: config.value.stateRoot, now: () => required.clock.now({}), schedule: required.io.schedule });
-        resources.trace = await bindObservability({ config: trace, traceMaxAgeMs: resources.diagnosticRetention?.traceMaxAgeMs, outbound: required.io.outbound, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
-            openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env }, { tracker: optional.tracker });
-        phase = phases.enter({ name: 'HTTP listener' });
         const safetyDb: SafetySqlDatabase = database.unit;
         const testSpendBudget = readTestSpendBudget(required);
         const testSelfApproval = testSpendBudget !== undefined;
@@ -539,6 +534,12 @@ export async function bootServer(required: {
                 return recorded.ok ? recordCampaignDeploymentCancel({ session, context, answer }) : recorded;
             } });
         resources.confirmations = withApprovalUsage({ confirmations: resources.confirmations, track: usage.track });
+        phase = phases.enter({ name: 'SQLite trace provider' });
+        resources.diagnosticRetention = await required.io.diagnosticRetention?.({ stateRoot: config.value.stateRoot, now: () => required.clock.now({}), schedule: required.io.schedule,
+            records: { context, unit: database.unit, confirmations: resources.confirmations } });
+        resources.trace = await bindObservability({ config: trace, traceMaxAgeMs: resources.diagnosticRetention?.traceMaxAgeMs, outbound: required.io.outbound, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
+            openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env }, { tracker: optional.tracker });
+        phase = phases.enter({ name: 'HTTP listener' });
         const campaignDb: CampaignSqlPort = database.workspace;
         const providers: OAuthProviderRegistry = Object.assign(new Map<string, IntegrationOAuthProvider>(), { generation: 0 });
         const addonsChanged = (input: { context: CallContext; pluginId?: string }) => {
@@ -770,7 +771,7 @@ export async function bootServer(required: {
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
         services.resultsProviders = bindResultsProviders({ plugins: pluginBackends, accounts: catalogScope.accountBindings });
         services.leadForms = bindLeadForms({ host: pluginBackends, manual: services.leadEntry! });
-        resources.tools = createOmTools({ store: withToolUsage({ track: usage.track, store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }) }), clock: required.clock, observer: required.observer,
+        resources.tools = createOmTools({ store: withToolUsage({ track: usage.track, store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit, clock: required.clock }), changed: resources.frontend.projectionChanged }) }), clock: required.clock, observer: required.observer,
             confirmations: resources.confirmations, testSelfApproval, isScheduledRun: input => !!resources.routines?.isScheduledRun(input), authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
         phase = phases.enter({ name: 'tool recovery' });
         await restoreTools({ tools: resources.tools, context });
@@ -804,10 +805,7 @@ export async function bootServer(required: {
         resources.diagnosticRetention?.start();
         const countFailures = resources.trace?.failureCounts;
         if (countFailures) resources.stopFailureNotices = startFailureNotices({ ...alertDependencies,
-            context, countFailures, enabled: async () => {
-                const settings = await resources.diagnosticRetention?.read();
-                return settings === undefined || (settings.ok && settings.value.failureNotices !== false);
-            } });
+            context, countFailures, enabled: async () => await resources.diagnosticRetention?.failureNoticesEnabled() ?? true });
         resources.databaseBackup?.start();
         timing.boot({ phases: phases.finish(), steps: phases.steps() });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });

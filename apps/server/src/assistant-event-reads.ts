@@ -39,7 +39,13 @@ export function bindAssistantEventReads(required: { kernel: Pick<KyselyKernel<un
   async byIdentity(input) {
    const [previous] = await kernel.query(sql<{ data: string }>`SELECT data FROM jini_event_log_entries
     WHERE run_id=${input.runId} AND (cursor=${input.sequence} OR dedupe_key=${input.eventId}) LIMIT 1`);
-   return previous?.data;
+   if (previous) return previous.data;
+   // An expired engine row may have been trimmed after its exact event reached saved chat history.
+   const [copied] = await kernel.query(sql<{ data: string }>`SELECT e.data FROM om_chat_turn_events e
+    JOIN om_chat_turns h ON h.run_id=e.run_id
+    WHERE e.run_id=${input.runId} AND h.status IN ('completed','cancelled') AND json_valid(e.data)
+    AND (e.cursor=${input.sequence} OR json_extract(e.data,'$.eventId')=${input.eventId}) LIMIT 1`);
+   return copied?.data;
   },
   async latestCliEvent(required) {
    const [row] = await kernel.query(sql<{ data: string }>`SELECT e.data

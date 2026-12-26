@@ -173,4 +173,5 @@ export const textAreas: readonly TextArea[] = [
     // Add areas at the end so existing erasure cursors still refer to the same records.
     runLogs({ runs: 'om_chat_turns', table: 'om_chat_turn_events' }),
     tableArea({ table: 'om_chat_turns', where: owned, columns: { runtime_id: plain, model: plain } }),
+    tableArea({ table: 'om_retired_tool_operation', where: owned, columns: { payload: json } }),
 ];

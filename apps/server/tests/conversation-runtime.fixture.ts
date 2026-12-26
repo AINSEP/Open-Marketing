@@ -29,7 +29,7 @@ async function prepareDatabase(required: { native: Database.Database; beforeChat
  };
  await apply({ files: ['0001_assistant.sql', '0005_chat_backend.sql', '0006_alerts.sql'] });
  required.beforeChatUpgrade?.({ native });
- await apply({ files: ['0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql', '0020_chat_history.sql'] });
+ await apply({ files: ['0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql', '0020_chat_history.sql', '0022_run_receipts.sql'] });
 }
 
 export async function conversationRuntime(required: {

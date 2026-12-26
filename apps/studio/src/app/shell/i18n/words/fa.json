@@ -1,4 +1,11 @@
 {
+  "Approve the first cleanup in Activity.": "Approve the first cleanup in Activity.",
+  "Cleanup approval was declined. Turn internal cleanup off and back on to request approval again.": "Cleanup approval was declined. Turn internal cleanup off and back on to request approval again.",
+  "Clear finished internal records automatically": "Clear finished internal records automatically",
+  "Days to keep finished internal records": "Days to keep finished internal records",
+  "Allow automatic cleanup of finished internal records?": "Allow automatic cleanup of finished internal records?",
+  "Daily cleanup": "Daily cleanup",
+  "Old internal records can be permanently removed. Chats, saved work, and records needed for approvals, recovery or replay are kept.": "Old internal records can be permanently removed. Chats, saved work, and records needed for approvals, recovery or replay are kept.",
   "More failures than usual": "More failures than usual",
   "Open local diagnostics": "Open local diagnostics",
   "Show a notice when failures rise": "Show a notice when failures rise",

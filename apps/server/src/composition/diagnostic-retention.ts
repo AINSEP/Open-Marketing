@@ -1,15 +1,16 @@
 import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { createRetentionRunner, type RetentionPolicy } from '@jini-ai/platform/retention';
-import { diagnosticRetentionSettingsSchema, type DiagnosticRetentionSettings } from '@open-marketing/contracts';
+import { diagnosticRetentionSettingsSchema, type DiagnosticRetentionSettings, type DiagnosticRetentionView, type Outcome } from '@open-marketing/contracts';
 import { localFailure } from './local-auth.js';
 import { pruneCaches, pruneDumps, pruneLogs, pruneScratch, type DesktopDiagnosticPaths } from './diagnostic-files.js';
+import { bindRecordRetention, sweepRecordBatches, type RecordRetentionInput } from './record-retention.js';
 import { intervalScheduler, storagePreference, type Schedule } from './storage-preference.js';
 
 const dayMs = 24 * 60 * 60 * 1000;
 const defaults = { enabled: true, days: 60 };
 
-type Input = { stateRoot: string; now(): number; desktop?: DesktopDiagnosticPaths; schedule: Schedule;
+type Input = { stateRoot: string; now(): number; desktop?: DesktopDiagnosticPaths; schedule: Schedule; records?: RecordRetentionInput;
     reportError?(input: { policyId?: string }): void };
 
 export async function createDiagnosticRetention(required: Input) {
@@ -29,36 +30,68 @@ export async function createDiagnosticRetention(required: Input) {
             } }) };
     }
 
+    const records = required.records && bindRecordRetention(required.records);
+    let stopped = false;
+    function recordPolicy(): RetentionPolicy[] {
+        if (!records) return [];
+        return [{
+            id: 'internal-records', kind: 'derived', measure: async () => ({ bytes: null }),
+            async sweep({ now: time }) {
+                const started = await preference.exclusive({ run: async () => {
+                    const settings = await preference.read();
+                    return settings.recordsEnabled !== false && records.begin({ now: time, days: settings.recordsDays ?? 60 });
+                } });
+                if (!started) return { removed: 0, freedBytes: null };
+                return sweepRecordBatches({ stopped: () => stopped, runBatch: () => preference.exclusive({ run: async () => {
+                    const settings = await preference.read();
+                    return settings.recordsEnabled === false ? 0 : records.batch({ now: time, days: settings.recordsDays ?? 60 });
+                } }) });
+            },
+        }];
+    }
+
     const files = createRetentionRunner({ clock: { now }, scheduler: intervalScheduler(required),
         reportError: (_error, context) => required.reportError?.(context),
         policies: [
             policy({ id: 'logs', sweep: input => pruneLogs({ ...input, logs: desktop?.logs }) }),
             policy({ id: 'crash-dumps', sweep: input => pruneDumps({ ...input, stateRoot, crashDumps: desktop?.crashDumps }) }),
             policy({ id: 'scratch', sweep: input => pruneScratch({ ...input, stateRoot }) }),
+            ...recordPolicy(),
         ],
     }, { scheduledDryRun: false });
     const cache = policy({ id: 'browser-cache', sweep: input => pruneCaches({ ...input, cacheRoots: desktop?.cacheRoots ?? [] }) });
 
-    async function read() {
+    async function read(): Promise<Outcome<DiagnosticRetentionView>> {
         try {
             const settings = await preference.read();
             const traceRestartRequired = (settings.enabled ? settings.days * dayMs : null) !== maxAge;
-            return { ok: true as const, value: { ...settings, traceRestartRequired } };
+            const recordsApproval = await records?.approvalStatus({ now: now() });
+            return { ok: true as const, value: { ...settings, traceRestartRequired, recordsApproval } };
         } catch { return localFailure<never>({ message: 'Cleanup settings could not be read' }); }
     }
 
-    async function set({ settings: value }: { settings: DiagnosticRetentionSettings }) {
-        const previous = await read();
-        const failureNotices = value.failureNotices ?? (previous.ok ? previous.value.failureNotices : undefined);
-        const saved = await preference.write({ value: { ...value, failureNotices } });
+    async function set({ settings: value }: { settings: DiagnosticRetentionSettings }): Promise<Outcome<DiagnosticRetentionView>> {
+        const saved = await preference.write({ value }, { async merge({ previous }) {
+            if (previous?.recordsEnabled === false && value.recordsEnabled === true) await records?.resetDeclined();
+            return { ...priorSettings({ previous }), ...value };
+        } });
         return saved.ok ? read() : saved;
     }
 
-    return { read, set, traceMaxAgeMs: maxAge,
-        start: files.start, stop: files.stop, runOnce: () => files.runOnce({ dryRun: false }),
+    async function failureNoticesEnabled() {
+        return (await preference.read().catch(() => ({ failureNotices: false }))).failureNotices !== false;
+    }
+    return { read, set, failureNoticesEnabled, traceMaxAgeMs: maxAge,
+        start: files.start, stop: () => { stopped = true; return files.stop(); }, runOnce: () => files.runOnce({ dryRun: false }),
         // Chromium owns its live caches. Apply the age policy before the paired desktop opens its sessions.
         prepareCache: () => cache.sweep({ now: now() }).catch(() => required.reportError?.({ policyId: cache.id })),
     };
+}
+
+function priorSettings({ previous }: { previous?: DiagnosticRetentionSettings }) {
+    if (!previous) return {};
+    const { failureNotices, recordsEnabled, recordsDays } = previous;
+    return { failureNotices, recordsEnabled, recordsDays };
 }
 
 export type DiagnosticRetention = Pick<Awaited<ReturnType<typeof createDiagnosticRetention>>, 'read' | 'set'>;
