@@ -168,6 +168,20 @@ describe('checked SQLite decoding', () => {
     });
 });
 
+it('rejects script parameters before executing any statement and leaves the pool usable', async () => {
+    const fixture = sqliteHarness();
+    const text = "INSERT INTO items VALUES ('script')";
+    try {
+        await expect(withTransaction({ pool: fixture.pool, work: tx => tx.query({
+            text, script: true, values: ['unexpected'],
+        }) })).rejects.toMatchObject({ code: 'transaction_failed', cause: { code: 'invalid_parameter' } });
+        expect(fixture.rows()).toEqual([]);
+
+        await withTransaction({ pool: fixture.pool, work: tx => tx.query({ text, script: true }) });
+        expect(fixture.rows()).toEqual(['script']);
+    } finally { fixture.close(); }
+});
+
 describe('kernel ownership and cleanup', () => {
     it('rejects a detached kernel write after the root session expires', async () => {
         const fixture = sqliteHarness();

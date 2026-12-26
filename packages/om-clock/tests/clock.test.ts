@@ -28,6 +28,11 @@ describe("Clock", () => {
         }));
         expect(clock.now({})).toBe(10);
     });
+    it("advances exactly to the largest safe epoch", () => {
+        const clock = createFakeClock({ initial: Number.MAX_SAFE_INTEGER - 1 });
+        clock.advance({ milliseconds: 1 });
+        expect(clock.now({})).toBe(Number.MAX_SAFE_INTEGER);
+    });
     it("rejects overflow without mutation", () => {
         const clock = createFakeClock({ initial: Number.MAX_SAFE_INTEGER });
         expect(() => clock.advance({ milliseconds: 1 })).toThrow(expect.objectContaining({
