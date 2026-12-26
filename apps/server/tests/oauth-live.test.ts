@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { createServer, get } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,7 @@ import { createOAuthUrlGuard } from '@jini-ai/oauth';
 import { oauthChallengeSchema } from '@open-marketing/contracts';
 import type { Outcome } from '@open-marketing/contracts';
 import { expect, it, vi } from 'vitest';
+import { chromium } from 'playwright-core';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
@@ -191,3 +193,43 @@ it('connects uploaded OAuth plugins live and expires only the callbacks for remo
         await removeStateRoot({ path: directory });
     }
 });
+
+
+const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? chromium.executablePath();
+it.skipIf(!existsSync(chromiumPath))('completes a connection by clicking through the browser return', async () => {
+    const directory = await fs.mkdtemp(join(tmpdir(), 'oauth-return-'));
+    const fake = await startFake({});
+    let server: BootedServer | undefined;
+    try {
+        server = value(await fixture({ directory, fake, callbackOutcomes: [] }));
+        const origin = new URL(server.studioUrl).origin;
+        const { token } = value(await readLocalOwner({ fs, stateRoot: join(directory, 'state') }));
+        const api = ownerApi({ origin, token });
+        await api({ path: addons + '/install', body: upload({ pluginId, tokenOrigin: fake.origin }) });
+        await api({ path: oauth + '/client', body: { pluginId, client: { clientId: 'fixture-client', clientSecret: 'fixture-secret' } } });
+        const challenge = await begin({ api, pluginId, operationId: 'browser-return' });
+        const callback = new URL(oauthCallbackPath + '?' + challenge.query, origin);
+        const browser = await chromium.launch({ executablePath: chromiumPath });
+        try {
+            const page = await browser.newPage();
+            const provider = 'http://localhost:9123';
+            await page.route(provider + '/', route => route.fulfill({ contentType: 'text/html', body: '<a href="/authorize">Authorize connection</a>' }));
+            await page.route(provider + '/authorize', route => route.fulfill({ status: 302, headers: { location: callback.href } }));
+            await page.goto(provider + '/');
+            await page.getByRole('link', { name: 'Authorize connection' }).click();
+            const continuation = page.getByRole('link', { name: 'Finish connecting' });
+            await continuation.waitFor({ state: 'visible' });
+            expect(fake.token).not.toHaveBeenCalled();
+            await continuation.click();
+            await page.getByText('Sign-in saved.', { exact: false }).waitFor({ state: 'visible' });
+            expect(await api({ path: oauth + '/status?transactionId=' + challenge.transactionId })).toMatchObject({ status: 'complete' });
+            expect(fake.token).toHaveBeenCalledTimes(1);
+        } finally {
+            await browser.close();
+        }
+    } finally {
+        await server?.stop({});
+        await fake.close();
+        await removeStateRoot({ path: directory });
+    }
+}, 20000);
