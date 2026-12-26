@@ -101,14 +101,14 @@ function verifyCopy({ path }: { path: string }) {
 
 async function publishCopy(required: Omit<BackupInput, "now"> & { opsDir: string; path: string }): Promise<'saved' | 'low-space'> {
     const { native, path, opsDir, checkSpace = checkStorageSpace } = required;
+    const staged = join(opsDir, '.backup-pending');
+    // Reclaim interrupted staging before measuring free space, while the backup lock excludes another writer.
+    await removeStaging({ path: staged });
     const bytes = Number(native.pragma('page_count', { simple: true })) * Number(native.pragma('page_size', { simple: true }));
     // The live file can lag its WAL. Page count includes committed WAL pages that the online copy will contain.
     const requiredBytes = Math.ceil(bytes * 1.2) + 50 * 1024 * 1024;
     const available = await checkSpace({ requiredBytes, probe: () => fs.statfs(opsDir) });
     if (!available.ok) return 'low-space';
-    const staged = join(opsDir, '.backup-pending');
-    // The settings file lock spans staging, publication and pruning. A previous killed run may leave staging behind.
-    await removeStaging({ path: staged });
     try {
         await (await fs.open(staged, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600)).close();
         await native.backup(staged);

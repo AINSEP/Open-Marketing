@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, copyFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -34,7 +34,11 @@ it('keeps verified UTC copies, skips low space and can restore a copy with commi
         finally { reopened.close(); }
 
         now = Date.UTC(2026, 0, 5);
-        checkSpace.mockResolvedValueOnce({ ok: false });
+        await writeFile(join(copies, '.backup-pending'), 'interrupted staging');
+        checkSpace.mockImplementationOnce(async () => {
+            expect(await readdir(copies)).not.toContain('.backup-pending');
+            return { ok: false };
+        });
         await backup.runOnce();
         expect(await backup.read()).toMatchObject({ ok: true, value: { status: 'low-space', lastBackupDay: '2026-01-04' } });
         expect(await readdir(copies)).toHaveLength(3);
