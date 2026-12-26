@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@open-marketing/contracts": "workspace:*",
-    "@jini-ai/platform": "0.7.53",
+    "@jini-ai/platform": "0.7.56",
     "zod": "4.6.7"
   },
   "devDependencies": {
