@@ -38,7 +38,7 @@ const groupedLaunchSchema = z.object({ tool: z.literal('om_campaign_deploy_pause
     gender: z.enum(['female', 'male']).optional(), interests: z.array(z.string().min(1).max(200)).min(1).max(10).optional(),
     specialCategory: z.enum(['housing', 'employment', 'financial_services', 'politics']).optional(),
     geography: z.string().min(1).max(1400) }).nullable()).max(4).default([]) });
-export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly connection: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly gender?: string; readonly interests?: string; readonly specialCategory?: string; readonly geography?: string; readonly nativeLeadForm?: string; readonly formPage?: string; readonly validation?: string }
+export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly connection: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly gender?: string; readonly interests?: string; readonly specialCategory?: string; readonly geography?: string; readonly savedAudienceExclusion?: string; readonly nativeLeadForm?: string; readonly formPage?: string; readonly validation?: string }
 
 function scheduleDates({ window, timezone, locale }: { window: { start: number; end: number }; timezone: string; locale: string }) {
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: timezone });
@@ -80,6 +80,10 @@ function expiryDate({ epoch, locale }: { epoch: number; locale: string }) {
   return formatDateTime({ value: epoch, locale });
 }
 
+function exclusionLabel({ selection, t }: { selection: z.infer<typeof neutralCampaignLaunchSchema>['targets'][number]['savedAudienceExclusion']; t: ReturnType<typeof useApprovalText> }) {
+  return selection && t('Exclude {audience} · Send consented contacts to a separate audience', { audience: selection.name });
+}
+
 /** Display an optional grouped summary without replacing or altering the complete frozen arguments.
  * Invalid/oversized/secret-bearing cards yield no summary and remain subject to readApprovalCard.
  * @example useLaunchSummary({ card });
@@ -108,6 +112,7 @@ export function useLaunchSummary(required: { card: unknown; compact?: boolean })
         ages: audience.ages ? t('Ages {ages}', { ages: numbers.format(audience.ages.min) + '–' + numbers.format(audience.ages.max) }) : undefined,
         ...audienceLabels({ review: audience, t }),
         geography: t('Geography: {geography}', { geography: review?.geography ?? requestedGeography(campaign.audience) }),
+        savedAudienceExclusion: exclusionLabel({ selection: target.savedAudienceExclusion, t }),
         nativeLeadForm: target.nativeLeadForm && t('Lead form: {form} ({id})', { form: target.nativeLeadForm.formName, id: target.nativeLeadForm.formId }),
         formPage: target.nativeLeadForm && t('Form page ID: {id}', { id: target.nativeLeadForm.pageId }),
         validation: validationLabel({ evidence: validation[index], compact: required.compact, t }) };

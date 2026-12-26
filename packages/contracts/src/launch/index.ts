@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { callContextSchema, digestSchema, idSchema, moneySchema, scopeSchema, timeWindowSchema, validTimezone } from "../values/index.js";
-import type { CallContext, Outcome } from "../values/index.js";
+import type { CallContext, CallOptions, Outcome } from "../values/index.js";
 import { capabilityCatalog, type PluginCapabilityDependencies } from "../capabilities/index.js";
 
 /** Paused/draft deployment evidence; plugin checkpoint extensions remain opaque to core. */
@@ -11,6 +11,16 @@ export const campaignDeploymentReceiptSchema = z.looseObject({
   references: z.union([z.array(idSchema).max(500), z.record(idSchema, idSchema)]).optional(),
 });
 export type CampaignDeploymentReceipt = z.infer<typeof campaignDeploymentReceiptSchema>;
+/** A saved list is selected at a particular revision and displayed on the destination's card. */
+export const savedAudienceExclusionSchema = z.strictObject({
+  segmentId: idSchema.describe("ID from the workspace saved audiences list."),
+  revision: z.int().positive().describe("Revision from the saved audiences list."),
+  name: z.string().min(1).max(120).regex(/^[^\r\n]+$/).describe("Exact name from the saved audiences list."),
+});
+export type SavedAudienceExclusion = z.infer<typeof savedAudienceExclusionSchema>;
+export interface CampaignExclusionMembers {
+  send(required: { add(input: { emailSha256: string }, options?: CallOptions): Promise<Outcome<void>> }, options?: CallOptions): Promise<Outcome<void>>;
+}
 /** Shared input for deployCampaignPaused and readCampaignDeployment; the host owns persistence.
  * saved.record is the latest opaque checkpoint, or null before one exists.
  */
@@ -18,6 +28,7 @@ export type CampaignDeploymentRequired = {
   context: CallContext; operationId: string; plan: unknown; connectionId: string; accountId: string;
   dependencies: PluginCapabilityDependencies;
   assets?: { readImage(required: { assetId: string; maxBytes: number }, optional?: import("../values/index.js").CallOptions): Promise<Outcome<{ bytes: Uint8Array }>> };
+  exclusionMembers?: CampaignExclusionMembers;
   checkpoint(required: { step: string; phase: string; references?: unknown; record?: unknown }): Promise<Outcome<void>>;
   saved: { references: Record<string, string>; record: unknown | null };
 };
@@ -46,6 +57,7 @@ export const nativeLeadFormSchema = z.strictObject({
   formName: z.string().min(1).max(500).describe("Exact form name from the form list, verified before creation."),
 });
 const target = z.strictObject({
+  savedAudienceExclusion: savedAudienceExclusionSchema.optional().describe("Saved workspace audience to exclude for this destination. Select from om_audience_segments_list."),
   nativeLeadForm: nativeLeadFormSchema.optional().describe("Existing native form for a leads campaign on a supporting destination."),
   options: z.record(z.string(), z.string()).optional().describe("Optional targeting or placement settings defined by the destination plugin."),
   pluginId: idSchema.describe("Installed ad platform plugin ID."), connectionId: idSchema.describe("Saved integration connection ID."), accountId: idSchema.describe("Ad account ID bound to the connection."), dailyBudget: positiveMoney.optional().describe("Requested daily budget for this account. Give this or lifetimeBudget, never both."),

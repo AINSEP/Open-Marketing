@@ -1102,7 +1102,7 @@ function bindBootPluginBackends(required: { readOnly: boolean; io: ServerBootIo;
     & Pick<Parameters<typeof bindAgentPluginBackends>[0], 'publicOrigin' | 'accountList' | 'trace'>): ReturnType<typeof bindAgentPluginBackends> | undefined {
     if (!required.io.agentPlugins || !required.addons || !required.services.accountBindings) return undefined;
     const egressLane = createEgressLane({ clock: required.clock, wait: required.io.agentPlugins.wait });
-    return bindAgentPluginBackends({ trace: required.trace, egressLane, ...required.io.agentPlugins, projectRoot: required.io.projectRoot, clock: required.clock, observer: required.observer,
+    return bindAgentPluginBackends({ trace: required.trace, audience: () => required.services.audience, egressLane, ...required.io.agentPlugins, projectRoot: required.io.projectRoot, clock: required.clock, observer: required.observer,
         unit: required.unit, policyForTransaction: required.policyForTransaction, subjectLane: required.subjectLane, publicOrigin: required.publicOrigin, accountList: required.accountList,
         addons: required.addons.addons, state: required.addons.agentPluginState, discoverAgentPlugins: required.addons.discoverAgentPlugins,
         integrations: required.integrations, accounts: required.services.accountBindings, safetyRepo: required.services.safety,

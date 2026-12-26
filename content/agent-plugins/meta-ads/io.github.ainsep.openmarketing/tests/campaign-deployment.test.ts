@@ -46,6 +46,8 @@ function fixture(options: FixtureOptions = {}) {
       calls.push({ url: String(url), body, method }); expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer synthetic-secret");
       if (method === "GET") return readFixtureResponse({ url: String(url), rows, options });
       posts++; if (posts === options.failPost) throw new Error("ambiguous write");
+      if (new URL(String(url)).pathname === "/v26.0/201/users")
+        return Response.json({ audience_id: "201", num_received: 1, num_invalid_entries: 0 });
       const result = createFixtureResponse({ body, id: String(200 + posts), rows, badAck: options.badAck });
       return posts === options.committedPost ? new Response(null, { status: 503 }) : result;
     },
@@ -148,6 +150,26 @@ it("sends excluded custom audiences beside geography and accepts the reordered, 
   f.input.plan = { ...plan, adset: { ...plan.adset, targeting: { ...geo, excluded_custom_audiences, age_min: 18, age_max: 65 } } };
   expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "acknowledged" } });
   expect(JSON.parse(f.calls[2].body.targeting)).toEqual({ geo_locations: geo, age_min: 18, age_max: 65, excluded_custom_audiences, targeting_automation: { advantage_audience: 0 } });
+});
+
+it("populates a separate exclusion audience in the bound account before ad creation", async () => {
+  const f = fixture();
+  const emailSha256 = "e".repeat(64);
+  f.input.plan = { ...plan, savedAudienceExclusion: true,
+    adset: { ...plan.adset, targeting: { ...plan.adset.targeting, excluded_custom_audiences: [{ id: "901" }] } } };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(f.counts().posts).toBe(0);
+
+  f.input.exclusionMembers = { send: ({ add }) => add({ emailSha256 }) };
+  const deployed = await deployCampaignPaused(f.input);
+  expect(deployed).toMatchObject({ ok: true, value: { status: "acknowledged", references: { exclusion: "201", campaign: "203" }, entityIds: ["203", "204", "205"] } });
+  const writes = f.calls.filter(call => call.method === "POST");
+  expect(writes.map(call => new URL(call.url).pathname)).toEqual([
+    "/v26.0/act_123/customaudiences", "/v26.0/201/users", "/v26.0/act_123/campaigns", "/v26.0/act_123/adsets", "/v26.0/act_123/ads",
+  ]);
+  expect(JSON.parse(writes[1].body.payload)).toEqual({ schema: "EMAIL_SHA256", data: [emailSha256] });
+  expect(JSON.parse(writes[3].body.targeting).excluded_custom_audiences).toEqual([{ id: "201" }, { id: "901" }]);
+  expect(JSON.stringify(f.checkpoints)).not.toContain(emailSha256);
 });
 
 it("recovers the uniquely marked ad set after a committed 503 without creating again", async () => {

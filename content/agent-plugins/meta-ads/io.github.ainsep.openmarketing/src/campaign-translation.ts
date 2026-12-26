@@ -18,7 +18,7 @@ import type { AudienceFacts, SpecialCategory } from "./special-category.js";
 /** Canonical schema-validated v2 intent; plugins depend only on contracts. */
 export interface CampaignTranslationInput {
   campaign: NeutralCampaignLaunch;
-  target: Pick<NeutralCampaignLaunch["targets"][number], "connectionId" | "accountId" | "dailyBudget" | "lifetimeBudget" | "nativeLeadForm" | "options">;
+  target: Pick<NeutralCampaignLaunch["targets"][number], "connectionId" | "accountId" | "dailyBudget" | "lifetimeBudget" | "nativeLeadForm" | "options" | "savedAudienceExclusion">;
   resolved: unknown;
   context: CallContext;
   dependencies: PluginCapabilityDependencies;
@@ -27,7 +27,7 @@ export interface CampaignTranslationInput {
 /** Fixed parent slots accept only earlier acknowledged IDs; these are not executable commands. */
 export type MetaPausedPlan = z.infer<typeof campaignDeploymentPlanSchema>;
 type ReviewedPlan = Outcome<MetaPausedPlan> & { review?: {
-  state: "paused"; dailyBudget?: CampaignTranslationInput["target"]["dailyBudget"]; lifetimeBudget?: CampaignTranslationInput["target"]["lifetimeBudget"];
+  state: "paused"; savedAudienceExclusion?: true; dailyBudget?: CampaignTranslationInput["target"]["dailyBudget"]; lifetimeBudget?: CampaignTranslationInput["target"]["lifetimeBudget"];
   window: MetaPausedPlan["adset"]["schedule"]; ages: { min: number; max: number }; gender?: "female" | "male"; interests?: string[]; specialCategory?: SpecialCategory; geography: string; nativeLeadForm?: CampaignTranslationInput["target"]["nativeLeadForm"];
 } };
 const resolvedSchema = z.strictObject({
@@ -46,6 +46,7 @@ const targetOptionsSchema = z.strictObject({
 
 /** Tells the host this translator accepts `lifetimeBudget` in place of `dailyBudget`. */
 export const lifetimeBudgets = true;
+export const savedAudienceExclusions = true;
 
 /** Website traffic/leads/sales translation; supports USD fixtures or live account/Page reads.
  * @param required - Parsed v2 intent, target, account/creative metadata and call-scoped guarded dependencies.
@@ -67,20 +68,32 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
   const resolved = metadata.value;
   const binding = validateResolvedBinding({ campaign, target, resolved });
   if (!binding.ok) return binding;
-  const ads = campaign.ads.map((ad, index) => translatedAd({ input: required, ad, index, resolved, callToAction: objective.value.callToAction }));
   const excluded = exclusions({ ids: options?.excludedAudienceIds });
   const audience = await translateAllowedAudience({ input: required, excluded }, optional);
   if (!audience.ok) return audience;
+  return compilePausedPlan({ required, resolved, objective: objective.value, audience: audience.value, excluded, requestedWindow });
+}
+
+type Good<T> = Awaited<T> extends infer R ? R extends { ok: true; value: infer V } ? V : never : never;
+function compilePausedPlan({ required, resolved, objective, audience, excluded, requestedWindow }: {
+  required: CampaignTranslationInput; resolved: ResolvedMetadata;
+  objective: Good<ReturnType<typeof objectiveOptions>>; audience: Good<ReturnType<typeof translateAudience>>;
+  excluded: ReturnType<typeof exclusions>; requestedWindow: MetaPausedPlan["adset"]["schedule"];
+}): ReviewedPlan {
+  const { campaign, target } = required;
+  const ads = campaign.ads.map((ad, index) => translatedAd({ input: required, ad, index, resolved, callToAction: objective.callToAction }));
   const adsetMarker = digest({ value: [required.context.scope, target.accountId, target.connectionId, campaign.operationId] }).slice(0, 40);
   const plan = parse({ schema: campaignDeploymentPlanSchema, input: {
-    campaign: { kind: "create-campaign", name: campaign.name, objective: objective.value.objective, ...declaredCategory({ campaign, resolved }) },
+    campaign: { kind: "create-campaign", name: campaign.name, objective: objective.objective, ...declaredCategory({ campaign, resolved }) },
     adset: { kind: "create-adset", name: `${campaign.name} [om:${adsetMarker}]`, campaignId: { from: "campaign" },
-      targeting: { ...audience.value.targeting, ...reviewedAges({ campaign, resolved }), ...excluded },
-      billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), ...(target.lifetimeBudget ? { lifetimeBudgetMinor: target.lifetimeBudget.minorUnits } : { dailyBudgetMinor: target.dailyBudget?.minorUnits }), schedule: requestedWindow },
+      targeting: { ...audience.targeting, ...reviewedAges({ campaign, resolved }), ...excluded },
+      billingEvent: "IMPRESSIONS", optimizationGoal: objective.optimizationGoal, ...(objective.promotedObject ? { promotedObject: objective.promotedObject } : {}), ...(target.lifetimeBudget ? { lifetimeBudgetMinor: target.lifetimeBudget.minorUnits } : { dailyBudgetMinor: target.dailyBudget?.minorUnits }), schedule: requestedWindow },
+    ...(target.savedAudienceExclusion && { savedAudienceExclusion: true }),
     ...(ads.length === 1 ? { ad: ads[0] } : { ads }), ...(target.nativeLeadForm && { nativeLeadForm: target.nativeLeadForm }),
   } });
   if (!plan.ok) return plan;
-  return { ...plan, review: pausedReview({ adset: plan.value.adset, currency: resolved.currency, campaign, audience: audience.value.review, nativeLeadForm: plan.value.nativeLeadForm }) };
+  const review = pausedReview({ adset: plan.value.adset, currency: resolved.currency, campaign, audience: audience.review, nativeLeadForm: plan.value.nativeLeadForm });
+  return { ...plan, review: { ...review, ...(plan.value.savedAudienceExclusion && { savedAudienceExclusion: true }) } };
 }
 
 /** Everything that can be refused from the intent alone, before any read. */

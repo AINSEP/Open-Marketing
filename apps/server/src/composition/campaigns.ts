@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { callContextSchema, digestSchema, idSchema, boundedJsonSchema, neutralCampaignLaunchSchema, parseBoundary, chatImageMaxBytes } from '@open-marketing/contracts';
-import type { CallContext, CallOptions, CampaignValidationEvidence, ClockPort, IdPort, NeutralCampaignLaunch, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
+import type { CallContext, CallOptions, CampaignValidationEvidence, ClockPort, IdPort, NeutralCampaignLaunch, SavedAudienceExclusion, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import { campaignRevisionSchema, checkMissingItems, createCampaignService } from '@open-marketing/campaigns';
 import type { CampaignRepoPort, CampaignJobPort, CampaignJob, CampaignSafetyPort, CampaignCapabilityPort } from '@open-marketing/campaigns';
 import { appendJobEvidence, enqueueInlineJob, createSqlJobRepo, jobTenant, JobStoreError } from '@open-marketing/jobs';
@@ -191,7 +191,7 @@ export function bindPausedCampaignDeployment(required: {
     inspect(input: { context: CallContext; campaign: NeutralCampaignLaunch }, optional?: CallOptions): Promise<Outcome<readonly string[]>>;
     prepare(input: { context: CallContext; campaign: NeutralCampaignLaunch; operationId: string }, optional?: CallOptions): Promise<Outcome<{ calls: readonly CampaignConstituent[]; validation: readonly CampaignValidationEvidence[]; reviews?: readonly (DestinationReview | null)[] }>>;
     definitions(input: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>>;
-    execute(input: { context: CallContext; call: CampaignConstituent; signal?: AbortSignal;
+    execute(input: { context: CallContext; call: CampaignConstituent; savedAudienceExclusion?: SavedAudienceExclusion; signal?: AbortSignal;
         checkpoint(input: { step: string; phase: string; references?: unknown; record?: unknown }): Promise<Outcome<void>> }): Promise<Outcome<unknown>>;
     read(input: { context: CallContext; request: EffectRequest; jobId: string }): Promise<Outcome<unknown>>;
 }): OmToolDefinition {
@@ -332,9 +332,9 @@ export function bindPausedCampaignDeployment(required: {
         if (input.index > 0 && dispatched === zeroHandoffCampaignHalt) return localFailure({ code: 'forbidden', message: 'Campaign halt prevented the next destination; reconcile earlier writes' });
         return dispatched;
     }
-    async function dispatchVerifiedChild(input: { context: CallContext; call: CampaignConstituent; jobId: string; signal?: AbortSignal }): Promise<Outcome<unknown>> {
+    async function dispatchVerifiedChild(input: { context: CallContext; request: EffectRequest; call: CampaignConstituent; jobId: string; signal?: AbortSignal }): Promise<Outcome<unknown>> {
         await checkpoint({ ...input, event: 'campaign_dispatch.' + input.call.envelope.operationId, evidence: { phase: 'dispatch', operationId: input.call.envelope.operationId } });
-        const result = await required.execute({ context: input.context, call: input.call, signal: input.signal,
+        const result = await required.execute({ context: input.context, call: input.call, savedAudienceExclusion: reviewedExclusion(input), signal: input.signal,
             checkpoint: evidence => jobs.checkpoint({ context: input.context, jobId: input.jobId, event: 'campaign_step.' + input.call.envelope.operationId + '.' + evidence.step, evidence: { ...evidence, operationId: input.call.envelope.operationId } }) });
         if (!result.ok) return result;
         const bounded = boundedJsonSchema.safeParse(result.value);
@@ -376,7 +376,7 @@ Fails when: Required campaign details are missing (invalid_input), the review ch
         search: { keywords: ['send paused campaign', 'upload ad draft to platform', 'deploy without spending'],
             queries: ['Can you send this to my ad accounts but keep it paused?', 'Upload the saved campaign to the ad platform and leave the ads off.'] },
         effects: ['write'], policy: 'write', sideEffects: 'external', exactApproval: true, revision: '5',
-        review: 'Allow sends this campaign and its images to the listed ad accounts. It stays paused or in draft. No spend. Turning ads on requires separate approval.',
+        review: 'Allow sends this campaign, its images and any selected consented audience to the listed ad accounts. It stays paused or in draft. No spend. Turning ads on requires separate approval.',
         prepareReview,
         inputSchema: toolInputSchema({ schema: deploymentInput }), parse: input => { const parsed = deploymentInput.safeParse(input.input); return parsed.success ? { ok: true, value: parsed.data } : localFailure({ code: 'invalid_input', message: 'Invalid neutral campaign key' }); }, async prepareEffect(input, optional) {
             const draft = await loadDraft({ context: input.context, input: input.call.input });
@@ -386,6 +386,14 @@ Fails when: Required campaign details are missing (invalid_input), the review ch
 function changedExecutable(): Outcome<never> {
     return localFailure({ code: 'conflict', message: 'Campaign destination executable changed. Request fresh approval.' });
 }
+/** Grant member access only for the selection on this approved destination. */
+function reviewedExclusion({ request, call }: { request: EffectRequest; call: CampaignConstituent }): SavedAudienceExclusion | undefined {
+    const { campaign } = deploymentDraft.parse(request.arguments);
+    const { connectionId, accountId } = call.envelope;
+    return campaign.targets.find(target => target.connectionId === connectionId && target.accountId === accountId
+        && targetsPlugin({ call, pluginId: target.pluginId }))?.savedAudienceExclusion;
+}
+
 /** Bind every closed call to its reviewed plugin and account, regardless of translation order. */
 function matchesReviewedPlugins({ review, calls }: { review: z.infer<typeof deploymentReview>; calls: readonly CampaignConstituent[] }): boolean {
     return review.campaign.targets.every((target, index) => calls.some(call => call.envelope.connectionId === target.connectionId

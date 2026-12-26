@@ -5,7 +5,7 @@ export { segmentRulesSchema, type Segment, type SegmentRules } from './audience-
  * the leads feature; a segment stores rules, never people. Sending a segment to an ad platform goes
  * through contacts (consent-checked destination hashes) and a caller-owned upload port. */
 import { z } from 'zod';
-import { idSchema, type CallContext, type CallOptions, type ClockPort, type Outcome, type UnitOfWork } from '@open-marketing/contracts';
+import { idSchema, type CallContext, type CallOptions, type ClockPort, type Outcome, type UnitOfWork, type CampaignExclusionMembers, type SavedAudienceExclusion } from '@open-marketing/contracts';
 import { type Lead, type LeadsService } from '@open-marketing/leads';
 import type { ContactService } from '@open-marketing/contacts';
 import type { createSubjectLane } from './subject-lane.js';
@@ -60,11 +60,58 @@ async function members(input: Scope & { deps: AudienceDeps; value: z.infer<typeo
     return result.ok ? { ok: true as const, value: { segment, ...result.value } } : result;
 }
 
+function sharingIdentifiers(input: Scope & { deps: AudienceDeps; subjectId: string; pluginId: string }, options?: CallOptions) {
+    return input.deps.contacts!.identifiersFor({ context: input.context, subjectId: input.subjectId, destination: input.pluginId, purpose: 'custom_audience' }, options);
+}
+
+/** Reopen the reviewed rules, then check permission under the contact lane at each upload. */
+async function sendCampaignExclusion(input: Scope & { deps: AudienceDeps; selection: SavedAudienceExclusion; pluginId: string;
+    add: Parameters<CampaignExclusionMembers['send']>[0]['add'] }, options?: CallOptions): Promise<Outcome<void>> {
+    const { deps, selection } = input;
+    if (!deps.contacts || !deps.subjectLane) return localFailure({ message: 'Campaign audience sharing unavailable' });
+    const reviewed = { segment: await load({ ...input, segmentId: selection.segmentId }), selection };
+    if (!matchesAudienceSelection(reviewed)) return changedExclusion();
+    const evaluated = await evaluate({ ...input, segment: reviewed.segment, limit: 500, signal: options?.signal });
+    if (!evaluated.ok) return evaluated;
+    if (evaluated.value.truncated) return localFailure({ code: 'limit_exceeded', message: 'Use a saved exclusion list with at most 500 matching leads' });
+    return shareCampaignMembers({ ...input, lane: deps.subjectLane, items: evaluated.value.items }, options);
+}
+
+async function shareCampaignMembers(input: Parameters<typeof sendCampaignExclusion>[0] & { lane: NonNullable<AudienceDeps['subjectLane']>; items: SegmentMember[] },
+    options?: CallOptions): Promise<Outcome<void>> {
+    const uploaded = new Set<string>();
+    for (const subjectId of new Set(input.items.map(item => item.subjectId))) {
+        const result = await input.lane.run({ context: input.context, subjectIds: [subjectId],
+            work: () => shareCampaignMember({ ...input, subjectId, uploaded }, options) }, options);
+        if (!result.ok) return result;
+    }
+    return uploaded.size > 0 ? { ok: true, value: undefined } : localFailure({ code: 'invalid_input', message: 'The exclusion list has no consented email contacts for this destination' });
+}
+
+async function shareCampaignMember(input: Parameters<typeof sendCampaignExclusion>[0] & { subjectId: string; uploaded: Set<string> },
+    options?: CallOptions): Promise<Outcome<void>> {
+    const identifiers = await sharingIdentifiers(input, options);
+    if (!identifiers.ok) return identifiers.error.code === 'forbidden' ? { ok: true, value: undefined } : identifiers;
+    const emailSha256 = identifiers.value.identifiers.email;
+    if (!emailSha256 || input.uploaded.has(emailSha256)) return { ok: true, value: undefined };
+    const result = await input.add({ emailSha256 }, options);
+    if (result.ok) input.uploaded.add(emailSha256);
+    return result;
+}
+
+export function matchesAudienceSelection(input: { segment: Segment | null; selection: SavedAudienceExclusion }): input is { segment: Segment; selection: SavedAudienceExclusion } {
+    const { segment, selection } = input;
+    return segment !== null && segment.segmentId === selection.segmentId && segment.revision === selection.revision && segment.name === selection.name;
+}
+export function changedExclusion() {
+    return localFailure<never>({ code: 'conflict', message: 'The saved exclusion audience changed or is unavailable. Choose it again before requesting approval.' });
+}
+
 type SendOutcome = 'accepted' | 'unknown' | 'not_permitted' | 'no_email' | 'failed';
 /** One subject: consent-checked destination hash from contacts, then one upload. Never throws. */
 async function sendOne(input: Scope & { deps: AudienceDeps; value: z.infer<typeof sendInput>; subjectId: string; operationId?: string; signal?: AbortSignal }): Promise<SendOutcome> {
     const { deps, value } = input;
-    const hashed = await deps.contacts!.identifiersFor({ context: input.context, subjectId: input.subjectId, destination: value.pluginId, purpose: 'custom_audience' }, { signal: input.signal });
+    const hashed = await sharingIdentifiers({ ...input, pluginId: value.pluginId }, { signal: input.signal });
     if (!hashed.ok) return hashed.error.code === 'forbidden' ? 'not_permitted' : 'failed';
     const emailSha256 = hashed.value.identifiers.email;
     if (!emailSha256) return 'no_email';
@@ -104,6 +151,7 @@ export function bindAudience(deps: AudienceDeps) {
         get: async (input: Scope & { segmentId: string }) => (await load({ ...input, deps })) ?? null,
         members: (input: Scope & { value: z.infer<typeof membersInput> }, optional?: CallOptions) => members({ ...input, deps, signal: optional?.signal }),
         send: (input: Scope & { value: z.infer<typeof sendInput>; operationId?: string }, optional?: CallOptions) => send({ ...input, deps, signal: optional?.signal }),
+        sendCampaignExclusion: (input: Scope & Omit<Parameters<typeof sendCampaignExclusion>[0], 'context' | 'deps'>, optional?: CallOptions) => sendCampaignExclusion({ ...input, deps }, optional),
         remove: (input: Scope & { value: z.infer<typeof segmentKey> }) => deps.unit.transaction({ work: ({ session }) => remove({ ...input, session }) }),
     };
 }

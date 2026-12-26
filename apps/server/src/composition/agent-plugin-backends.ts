@@ -53,18 +53,22 @@ import { bindCatalogAudit } from './catalog.js';
 import { bindCampaignActivationJobs, pluginOperationKey, type ActivationIntent, type ActivationReadback } from './campaign-activation-jobs.js';
 
 export type { AgentPluginState } from '../addons.js';
+import type { Audience } from './audience-segments.js';
+import { changedExclusion, matchesAudienceSelection } from './audience-segments.js';
+import type { SavedAudienceExclusion } from '@open-marketing/contracts';
+
+type ConversionStorage = { unit: UnitOfWork; policyForTransaction(required: { unit: UnitOfWork }): PolicyService };
 /** Native namespace import and fetch are injected by serve; fixtures replace both without networking. */
 export type AgentPluginEffects = { organicImageDestination?: OrganicImageDestination; fetch: typeof fetch; loadModule(required: { moduleUrl: string }): Promise<object>;
     moduleDigest(required: { moduleUrl: string }): Promise<string>;
     wait(required: { milliseconds: number }, optional?: CallOptions): Promise<Outcome<void>> };
-type ConversionStorage = { unit: UnitOfWork; policyForTransaction(required: { unit: UnitOfWork }): PolicyService };
 type Dependencies = AgentPluginEffects & { activationHost?: CampaignActivationHost; trace?: WorkTrace } & { egressLane: ReturnType<typeof createEgressLane>; addons: Pick<Addons, 'list'>; projectRoot: string; clock: ClockPort; observer: ObserverPort;
     state(required: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null>;
     discoverAgentPlugins?: DiscoverAgentPlugins;
     integrations: Pick<Integrations, 'access'> & {
         list?(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<{ connectionId: string; pluginId: string; status: string }>>> };
     accounts: AccountBindingLookupPort; accountList?: AccountBindingListPort; publicOrigin?: string; safetyRepo: Pick<SafetyRepoPort, 'snapshot'>;
-    jobs: ReturnType<typeof bindAgentPluginJobs>; activationReadback?: ActivationReadback; media?: Pick<MediaLibrary, 'readImage'>; messaging?: { contacts: Pick<ContactService, 'resolve'>; policy: Pick<PolicyService, 'snapshot'>; paidSending: Pick<PaidSendingAllowances, 'reserve' | 'settle'> }; safety?: SafetyService; confirmations?: ConfirmationExchangePort; accountLocks: AccountDispatchLockPort; subjectLane: ReturnType<typeof createSubjectLane> }
+    jobs: ReturnType<typeof bindAgentPluginJobs>; audience?: () => Pick<Audience, 'get' | 'sendCampaignExclusion'> | undefined; activationReadback?: ActivationReadback; media?: Pick<MediaLibrary, 'readImage'>; messaging?: { contacts: Pick<ContactService, 'resolve'>; policy: Pick<PolicyService, 'snapshot'>; paidSending: Pick<PaidSendingAllowances, 'reserve' | 'settle'> }; safety?: SafetyService; confirmations?: ConfirmationExchangePort; accountLocks: AccountDispatchLockPort; subjectLane: ReturnType<typeof createSubjectLane> }
     & ({ mode: 'production' } & ConversionStorage | { mode: 'read_only' | 'sandbox' | 'paused_campaigns' } & Partial<ConversionStorage>);
 type Namespace = Record<string, unknown>;
 type Factory<T> = (required: Record<string, unknown>) => T;
@@ -78,7 +82,7 @@ const selectionSchema = z.strictObject({ operationId: idSchema.describe('Stable 
 type Selection = z.infer<typeof selectionSchema>;
 type Invocation = Parameters<OmToolDefinition['invoke']>[0];
 type ExecutableState = AgentPluginState & { packageRevision?: string };
-type Execution = { activation?: { createCapabilities: PluginCapabilitiesFactory; guard?: Invocation['activationGuard'] }; egress?: EgressAttempt; egressFailure?: Extract<Outcome<never>, { ok: false }>; campaignHandoff?: { writeStarted: boolean }; dependencies: Dependencies; context: CallContext; pluginId: string; state: ExecutableState; module: Namespace; contribution: Contribution; input: Selection; signal?: AbortSignal; stopPermit?: HaltStopPermit; authorization?: FrozenDispatchRequest; dispatchPermit?: DispatchPermit; checkpoint?: DeploymentCheckpoint; evidence?: Record<string, unknown>[] };
+type Execution = { savedAudienceExclusion?: SavedAudienceExclusion; activation?: { createCapabilities: PluginCapabilitiesFactory; guard?: Invocation['activationGuard'] }; egress?: EgressAttempt; egressFailure?: Extract<Outcome<never>, { ok: false }>; campaignHandoff?: { writeStarted: boolean }; dependencies: Dependencies; context: CallContext; pluginId: string; state: ExecutableState; module: Namespace; contribution: Contribution; input: Selection; signal?: AbortSignal; stopPermit?: HaltStopPermit; authorization?: FrozenDispatchRequest; dispatchPermit?: DispatchPermit; checkpoint?: DeploymentCheckpoint; evidence?: Record<string, unknown>[] };
 type MailInvocation = { context: CallContext; pluginId: string; request: Omit<Parameters<AlertMailPort['send']>[0], 'context' | 'pluginId'> };
 type MailAttempt = { egressed: boolean; refused: boolean };
 type WebhookInvocation = { context: CallContext; pluginId: string; connection: { connectionId: string; accountId: string };
@@ -130,7 +134,7 @@ export function bindAgentPluginBackends(required: Dependencies) {
             const digests: string[] = [];
             for (const target of input.campaign.targets) {
                 const checked = await pluginJobBoundary({ ...required, context: input.context,
-                    execute: () => pausedCampaignExecution({ dependencies: required, context: input.context, target }, options) });
+                    execute: () => inspectDestination({ dependencies: required, context: input.context, target }, options) });
                 if (!checked.ok) return checked;
                 digests.push(checked.value.state.revision);
             }
@@ -776,7 +780,7 @@ async function pluginDependencies(required: Execution): Promise<Outcome<PluginCa
         const signal = AbortSignal.any(signals);
         let admission: Outcome<void> | undefined;
         const admit = input.admit;
-        const result = await lane.run<Response | T>({ key, effect, attempt: required.egress,
+        const run = () => lane.run<Response | T>({ key, effect, attempt: required.egress,
           ...(admit ? { admit: () => (admission = admit({})) } : {}), async work({ markStarted, observeResponse }) {
             const wire = { ...required, url, options, signal, markStarted };
             const reply = await (required.activation ? guardedActivationFetch(wire) : guardedFetch(wire));
@@ -784,6 +788,9 @@ async function pluginDependencies(required: Execution): Promise<Outcome<PluginCa
             observeResponse({ response: reply.value });
             return { ok: true, value: await classify({ response: reply.value }) };
         } }, { signal });
+        // Sharing holds the subject lane, so take the account lock before the egress lane.
+        const result = await (required.savedAudienceExclusion && options?.method?.toUpperCase() === 'POST'
+            ? writeWithBarrier({ execution: { ...required, signal }, execute: run }) : run());
         if (result.ok) return result.value;
         if (result !== admission) required.egressFailure = result;
         return requireEgress({ allowed: false, message: result.error.message });
@@ -957,12 +964,24 @@ async function destinationRefusal(required: { dependencies: Dependencies; contex
     return prefix + 'plugin changed during the check; try again';
 }
 
+async function inspectDestination(input: Parameters<typeof pausedCampaignExecution>[0], options?: CallOptions): Promise<Outcome<Execution>> {
+    const { savedAudienceExclusion: selection } = input.target;
+    if (selection) {
+        const audience = input.dependencies.audience?.();
+        const segment = await audience?.get({ context: input.context, segmentId: selection.segmentId });
+        if (!matchesAudienceSelection({ segment: segment ?? null, selection })) return changedExclusion();
+    }
+    return pausedCampaignExecution(input, options);
+}
+
 /** Why this plugin cannot translate the target, or undefined when it can. */
 function translatorRefusal({ module, target }: { module: Namespace; target: NeutralCampaignLaunch['targets'][number] }): Outcome<never> | undefined {
     if (typeof module.translateCampaign !== 'function') return localFailure({ code: 'not_implemented', message: 'NEEDS: live campaign translator' });
     // A translator that does not declare support would read a lifetime draft as having no budget at all.
     if (target.lifetimeBudget && module.lifetimeBudgets !== true)
         return localFailure({ code: 'invalid_input', message: `${target.pluginId} supports daily budgets only. Use dailyBudget for this destination.` });
+    if (target.savedAudienceExclusion && module.savedAudienceExclusions !== true)
+        return localFailure({ code: 'invalid_input', message: 'This destination does not support saved audience exclusions' });
     return undefined;
 }
 
@@ -1024,7 +1043,7 @@ const neutralSpecialCategory = z.enum(['housing', 'employment', 'financial_servi
 const destinationReviewSchema = z.strictObject({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema.optional(), lifetimeBudget: moneySchema.optional(),
     window: timeWindowSchema, nativeLeadForm: nativeLeadFormSchema.optional(), ages: z.strictObject({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
     gender: z.enum(['female', 'male']).optional(), interests: z.array(z.string().min(1).max(200)).min(1).max(10).optional(),
-    specialCategory: neutralSpecialCategory, geography: z.string().min(1).max(1400) });
+    specialCategory: neutralSpecialCategory, savedAudienceExclusion: z.literal(true).optional(), geography: z.string().min(1).max(1400) });
 export type DestinationReview = z.infer<typeof destinationReviewSchema>;
 
 /** A destination must echo each requested audience filter in its review; a plugin that drops one is refused, never silently widened. */
@@ -1052,6 +1071,8 @@ export function checkDestinationReview(required: { campaign: NeutralCampaignLaun
         return localFailure({ code: 'conflict', message: 'Prepared budget, currency or flight differs from the draft' });
     if (canonicalDigest({ value: review?.nativeLeadForm ?? null }) !== canonicalDigest({ value: target.nativeLeadForm ?? null }))
         return localFailure({ code: 'conflict', message: 'The destination cannot verify the requested native lead form' });
+    if (Boolean(target.savedAudienceExclusion) !== (review?.savedAudienceExclusion === true))
+        return localFailure({ code: 'conflict', message: 'The destination cannot verify the requested saved audience exclusion' });
     const unmet = unmetTargeting({ audience: campaign.audience, specialCategory: campaign.specialCategory, review });
     if (unmet) return localFailure({ code: 'invalid_input', message: unmet });
     return exposureMatches({ target, window });
@@ -1154,7 +1175,7 @@ async function activationDeployment(required: { context: CallContext; operationI
     return { ok: true as const, value: { call, request, campaignId: campaignId.data.campaign, entityIds: receipt.entityIds } };
 }
 
-type CampaignExecution = { context: CallContext; call: CampaignConstituent; checkpoint: DeploymentCheckpoint; evidence?: Record<string, unknown>[]; signal?: AbortSignal };
+type CampaignExecution = { context: CallContext; call: CampaignConstituent; savedAudienceExclusion?: SavedAudienceExclusion; checkpoint: DeploymentCheckpoint; evidence?: Record<string, unknown>[]; signal?: AbortSignal };
 /** Closed paused writes use the existing host account barrier. Recovery can only read. */
 async function executeCampaign(required: CampaignExecution & { dependencies: Dependencies }): Promise<Outcome<unknown>> {
     const authority = campaignExecutionAuthority(required);
@@ -1173,7 +1194,9 @@ async function executeCampaign(required: CampaignExecution & { dependencies: Dep
         campaignHandoff: required.evidence === undefined ? { writeStarted: false } : undefined };
     if (canonicalDigest({ value: definition(execution).inputSchema }) !== required.call.schemaFingerprint) return localFailure({ code: 'conflict', message: 'Campaign schema changed' });
     if (!await bindingCurrent(execution)) return localFailure({ code: 'forbidden', message: 'Campaign authority changed' });
-    return required.evidence ? deployment(execution) : writeWithBarrier({ execution, execute: () => dispatchPausedCampaign(execution) });
+    if (required.evidence) return deployment(execution);
+    if (required.savedAudienceExclusion) return dispatchPausedCampaign(execution);
+    return writeWithBarrier({ execution, execute: () => dispatchPausedCampaign(execution) });
 }
 async function dispatchPausedCampaign(execution: Execution): Promise<Outcome<unknown>> {
     const { accountId } = execution.input;
@@ -1769,7 +1792,7 @@ function invocationAllowed(required: Execution): Outcome<void> {
     return { ok: true, value: undefined };
 }
 /** Financial calls already hold withDispatch. Ordinary writes share halt's barrier through egress. */
-async function writeWithBarrier(required: { execution: Execution; execute(): Promise<Outcome<unknown>> }): Promise<Outcome<unknown>> {
+async function writeWithBarrier<T>(required: { execution: Execution; execute(): Promise<Outcome<T>> }): Promise<Outcome<T>> {
     const { execution } = required;
     const locks = execution.dependencies.accountLocks;
     if (execution.dispatchPermit && toolPolicy({ effects: execution.contribution.effects }) === 'spend') return required.execute();
@@ -1862,13 +1885,19 @@ async function deployment(required: Execution): Promise<Outcome<unknown>> {
     if (!required.checkpoint) return localFailure({ message: 'Campaign checkpoint unavailable' });
     const input: CampaignDeploymentRequired = { context: required.context, operationId: required.input.operationId, plan: required.input.arguments.plan,
         connectionId: required.input.connectionId, accountId: dependencies.value.configuration.accountId, dependencies: dependencies.value, assets: campaignAssets(required),
-        checkpoint: required.checkpoint, saved: { references: savedDeploymentReferences({ evidence: required.evidence ?? [] }),
+        exclusionMembers: campaignExclusionMembers(required), checkpoint: required.checkpoint, saved: { references: savedDeploymentReferences({ evidence: required.evidence ?? [] }),
             record: required.evidence?.filter(entry => entry.record).at(-1)?.record ?? null } };
     const result = await exported<(input: CampaignDeploymentRequired, optional?: CallOptions) => Promise<Outcome<unknown>>>({
         module: required.module, name: required.evidence !== undefined ? 'readCampaignDeployment' : 'deployCampaignPaused' })(input, { signal: required.signal });
     if (required.egressFailure === zeroHandoffCampaignHalt && required.campaignHandoff?.writeStarted === false) return zeroHandoffCampaignHalt;
     return result.ok ? parseBoundary({ schema: campaignDeploymentReceiptSchema, input: result.value }) : result;
 }
+function campaignExclusionMembers({ context, pluginId, dependencies, savedAudienceExclusion: selection }: Execution): CampaignDeploymentRequired['exclusionMembers'] {
+    const audience = dependencies.audience?.();
+    if (!selection || !audience) return undefined;
+    return { send: ({ add }, options) => audience.sendCampaignExclusion({ context, pluginId, selection, add }, options) };
+}
+
 /** Bind image reads to the authenticated campaign scope; bytes stay outside reviewed JSON. */
 function campaignAssets(required: Execution): CampaignDeploymentRequired['assets'] {
     const media = required.dependencies.media;

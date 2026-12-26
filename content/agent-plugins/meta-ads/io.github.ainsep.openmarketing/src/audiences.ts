@@ -48,8 +48,14 @@ async function addMember(required: Pick<Request, "configuration" | "dispatch"> &
     if (audience.value.account_id !== accountId || audience.value.subtype !== "CUSTOM") return failure({ code: "forbidden", message: "Meta audience ownership or subtype mismatch" });
     if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Meta audience upload cancelled" });
     const receipt = await requestAudience({ ...request, method: "POST" }, optional);
-    return decodeReceipt({ audienceId: input.value.audienceId, receipt });
+    return decodeAudienceReceipt({ audienceId: input.value.audienceId, receipt });
   } catch { return failure({ code: "unavailable", message: "Meta audience boundary unavailable" }); }
+}
+
+/** Shared one-contact payload. A retry must never invent a fresh upload session. */
+export function audienceMemberParameters({ emailSha256, argumentsDigest }: { emailSha256: string; argumentsDigest: string }): Record<string, string> {
+  const session = { session_id: Number.parseInt(argumentsDigest.slice(0, 13), 16), batch_seq: 1, last_batch_flag: true };
+  return { payload: JSON.stringify({ schema: "EMAIL_SHA256", data: [emailSha256] }), session: JSON.stringify(session) };
 }
 
 /** Reuse guarded dispatch; the stable full-input digest binds both effects and the single session.
@@ -58,10 +64,7 @@ async function addMember(required: Pick<Request, "configuration" | "dispatch"> &
 async function requestAudience(required: Request & { method: "GET" | "POST" }, optional?: CallOptions): Promise<Outcome<unknown>> {
   const { configuration, context, input, method } = required;
   const argumentsDigest = digest({ value: [context.correlationId, input.audienceId, input.emailSha256] });
-  const session = { session_id: Number.parseInt(argumentsDigest.slice(0, 13), 16), batch_seq: 1, last_batch_flag: true };
-  const parameters: Record<string, string> = method === "GET" ? { fields: "account_id,subtype" } : {
-    payload: JSON.stringify({ schema: "EMAIL_SHA256", data: [input.emailSha256] }), session: JSON.stringify(session),
-  };
+  const parameters = method === "GET" ? { fields: "account_id,subtype" } : audienceMemberParameters({ emailSha256: input.emailSha256, argumentsDigest });
   try {
     return await required.dispatch({ context, connectionId: configuration.connectionId, operationId: argumentsDigest,
       effect: { operationId: argumentsDigest, connectionId: configuration.connectionId, accountId: configuration.accountId, effects: [method === "GET" ? "read" : "write"], argumentsDigest, moneyExposure: null, requiredLimit: null },
@@ -71,7 +74,7 @@ async function requestAudience(required: Request & { method: "GET" | "POST" }, o
 }
 
 /** Upload acceptance is not a match; preserve definite pre-send refusals, redact samples, never retry. O(1). */
-function decodeReceipt(required: { audienceId: string; receipt: Outcome<unknown> }): Outcome<Result> {
+export function decodeAudienceReceipt(required: { audienceId: string; receipt: Outcome<unknown> }): Outcome<Result> {
   const unknown: Outcome<Result> = { ok: true, value: { audienceId: required.audienceId, status: "unknown" } };
   if (!required.receipt.ok) return required.receipt.error.code === "cancelled" || required.receipt.error.code === "forbidden" ? required.receipt : unknown;
   const receipt = receiptSchema.safeParse(required.receipt.value);

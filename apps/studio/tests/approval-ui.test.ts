@@ -77,6 +77,19 @@ it.each(['traffic', 'leads', 'sales'])('shows %s validation on one grouped exact
   expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
   expect(screen.getByRole<HTMLFieldSetElement>('group', { name: 'Approval choices' }).disabled).toBe(false);
 });
+it('names the saved exclusion on its selected account before platform preparation', () => {
+  const { runtime } = testRuntime();
+  const sample = groupedCard({ runtime });
+  const [first, second] = sample.arguments.campaign.targets;
+  const targets = [{ ...first, savedAudienceExclusion: { segmentId: 'segment-one', revision: 1, name: 'Existing subscribers' } }, second];
+  const card: ConfirmationCard = { ...sample, classification: 'write', allowedChoices: ['allow', 'cancel'],
+    arguments: { tool: sample.arguments.tool, campaign: { ...sample.arguments.campaign, targets } } };
+  render(createElement(ApprovalCard, { card, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  const account = screen.getByText('Account account-us').closest('li')!;
+  expect(within(account).getByText('Exclude Existing subscribers · Send consented contacts to a separate audience')).toBeDefined();
+  expect(screen.getAllByText(/Exclude Existing subscribers ·/)).toHaveLength(1);
+});
+
 it('shows the exact paused intent without vendor calls or validation in the existing card', () => {
   const { runtime } = testRuntime();
   const sample = groupedCard({ runtime });
