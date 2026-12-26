@@ -82,15 +82,19 @@ export async function completeConnectorBrowserSignIn({ request, hosted, context,
     const browserBinding = request.headers?.cookie?.match(/(?:^|;\s*)om_mcp_oauth=([a-f0-9]{64})(?:;|$)/)?.[1];
     if (!serverId.success || !params.success || !browserBinding) return { status: 400, body: 'Invalid connector sign-in callback.', headers: { 'cache-control': 'no-store' } };
     const redirectUri = hosted.callback({ serverId: serverId.data });
-    const headers = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'set-cookie': browserCookie({ value: '', redirectUri }) };
+    const headers = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' };
+    const clearBinding = { 'set-cookie': browserCookie({ value: '', redirectUri }) };
     try {
         await hosted.oauth.completeAuthorizationCallback({ serverId: serverId.data, redirectUri, params: params.data, browserBinding });
-        return { status: 303, body: '', headers: { ...headers, location: '/#/connect' } };
+        return { status: 303, body: '', headers: { ...headers, ...clearBinding, location: '/#/connect' } };
     } catch (error) {
         const failure = connectorFailure({ error }).error;
-        observer.observe({ operation: 'connector.oauth.callback', outcome: failure.message.split(':', 1)[0]!,
+        const outcome = failure.message.split(':', 1)[0]!;
+        observer.observe({ operation: 'connector.oauth.callback', outcome,
             correlationId: context.correlationId, traceId: context.traceId });
-        return { status: 400, body: failure.message, contentType: 'text/plain; charset=utf-8', headers };
+        // An older tab can return after a newer attempt has set the browser's cookie.
+        return { status: 400, body: failure.message, contentType: 'text/plain; charset=utf-8',
+            headers: outcome === 'OAUTH_INVALID_STATE' ? headers : { ...headers, ...clearBinding } };
     }
 }
 
