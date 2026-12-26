@@ -1,7 +1,7 @@
 import { useT } from '@jini-ai/ui';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { Button } from '@jini-ai/ui-kit/react';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
-import { LoadFailure } from '../../shared/ui/LoadFailure.js';
 import type { savedText } from './model.js';
 import { useCopySavedText, useSavedText } from './saved-text.hooks.js';
 
@@ -12,7 +12,8 @@ export function SavedText({ api, runtime }: { api: StudioApiPort; runtime: Studi
     <div className="canvas-card-body">
       <Button onPress={view.refresh} disabled={view.state === 'loading'}>{t('Refresh')}</Button>
       {view.state === 'loading' && <p role="status">{t('Loading…')}</p>}
-      {view.state === 'failed' && <LoadFailure message={t('Saved text unavailable.')} onRetry={view.retry} />}
+      {view.state === 'failed' && <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')}
+        message={t('Saved text unavailable.')} onRetry={view.retry} />}
       {view.page?.items.length === 0 && <p>{t('No saved text yet.')}</p>}
       {view.page?.items.map(renderSavedText)}
       {view.page?.cursor && <Button onPress={view.next}>{t('Next page')}</Button>}
