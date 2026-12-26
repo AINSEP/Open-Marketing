@@ -183,6 +183,7 @@ jobs:
           pnpm "${filters[@]}" --no-bail --workspace-concurrency=1 run test "${related[@]}" \
             --coverage.enabled --coverage.include='src/**/*.{ts,tsx,js,mjs,cjs,cts}' --coverage.include='index.ts' \
             --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary \
+            --reporter=default --reporter=json --outputFile.json=test-results/ci-cases.json \
             2>&1 | tee test.log
       - name: Coverage summary
         if: ${{ !cancelled() && env.SELECTED == 'true' }}
@@ -195,6 +196,7 @@ jobs:
             test.log
             **/coverage/coverage-summary.json
             **/coverage/coverage-final.json
+            **/test-results/ci-cases.json
             !**/node_modules/**
           retention-days: 7
 
@@ -235,10 +237,11 @@ jobs:
           status=0
           related=()
           if [[ "$FULL" != true ]]; then related=(--changed="$BASE" --passWithNoTests); fi
-          coverage=(--coverage.enabled
+          reporting=(--coverage.enabled
             --coverage.include='io.github.ainsep.openmarketing/{src,bin}/**/*.{ts,tsx,js,mjs,cjs,cts}'
             --coverage.include='io.github.ainsep.openmarketing/*.{ts,tsx,js,mjs,cjs,cts}'
-            --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary)
+            --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary
+            --reporter=default --reporter=json --outputFile.json=test-results/ci-cases.json)
           for dir in content/agent-plugins/*/; do
             if [[ "$FULL" != true ]] && ! jq -e --arg dir "${dir%/}" 'index($dir) != null' <<< "$PLUGIN_DIRS" >/dev/null; then
               continue
@@ -257,7 +260,7 @@ jobs:
               runner=(env ELECTRON_DISABLE_SANDBOX=1 xvfb-run -a)
             fi
             echo "::group::$dir"
-            "${runner[@]}" "${command[@]}" "${related[@]}" "${coverage[@]}" 2>&1 | tee -a test.log || status=1
+            "${runner[@]}" "${command[@]}" "${related[@]}" "${reporting[@]}" 2>&1 | tee -a test.log || status=1
             echo "::endgroup::"
           done
           exit "$status"
@@ -272,6 +275,7 @@ jobs:
             test.log
             content/agent-plugins/**/coverage/coverage-summary.json
             content/agent-plugins/**/coverage/coverage-final.json
+            content/agent-plugins/**/test-results/ci-cases.json
             !**/node_modules/**
           retention-days: 7
 
