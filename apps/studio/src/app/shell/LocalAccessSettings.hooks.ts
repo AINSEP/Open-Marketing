@@ -13,12 +13,11 @@ export function useLocalAccessSettings({ api, runtime }: { api: StudioApiPort; r
   const [failed, setFailed] = useState(false);
   const [reading, setReading] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const retry = access ? () => setAttempt(value => value + 1) : undefined;
+  const retry = access ? () => { setReading(true); setAttempt(value => value + 1); } : undefined;
 
   useEffect(() => {
     if (!access || busy) return;
     const controller = runtime.abort();
-    setReading(true);
     void access.read({ signal: controller.signal }).then(result => {
       if (controller.signal.aborted) return;
       setReading(false);

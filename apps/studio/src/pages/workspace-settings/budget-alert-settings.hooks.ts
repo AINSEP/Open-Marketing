@@ -15,7 +15,6 @@ export function useBudgetAlertSettings(host: SettingsHost) {
   useEffect(() => {
     if (!host.api.budgetAlerts) return;
     const active = host.runtime.abort();
-    setReading(true);
     void host.api.budgetAlerts.read({ signal: active.signal }).then(result => {
       if (active.signal.aborted) return;
       setReading(false);
@@ -41,7 +40,7 @@ export function useBudgetAlertSettings(host: SettingsHost) {
   }
 
   return { settings, link, busy, error, reading, loadFailed,
-    retry: () => setAttempt(current => current + 1),
+    retry: () => { setReading(true); setAttempt(current => current + 1); },
     changeSwitch: ({ checked }: { checked: boolean }) => { void save({ pauseOnAlert: checked }); },
     changeLink: (event: ChangeEvent<HTMLInputElement>) => setLink(event.target.value),
     saveLink: () => { void save({ notificationLink: link.trim() }); },
