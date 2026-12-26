@@ -1,3 +1,4 @@
+import { createObservabilityClient } from '@jini-ai/observability/client';
 import { diagnosticRetentionPath, diagnosticRetentionViewSchema } from '@open-marketing/contracts';
 import { databaseBackupPath, databaseBackupViewSchema } from '@open-marketing/contracts';
 import { audienceEmailsSchema, connectorGrantListSchema, connectorGrantRevokedSchema, connectorGrantsPath, chatDocumentMaxBytes, conversationMoveSchema } from '@open-marketing/contracts';
@@ -374,6 +375,10 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
             setSwitch: input => action({ name: 'om_budget_alerts_set', input: input.request, schema: budgetAlertSettingsSchema, signal: input.signal }),
             setLink: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/budget-alerts/link', schema: budgetAlertSettingsSchema, inputSchema: budgetAlertLinkSchema }),
         },
+        diagnostics: origin.ok ? createObservabilityClient({ baseUrl: new URL('/api/observability/data', origin.value).href,
+            fetch: (url, init) => dependencies.fetch(url, { ...init, credentials: 'same-origin', redirect: 'error',
+                signal: AbortSignal.timeout(defaultLimits.timeoutMs) }),
+        }) : undefined,
         observability: {
             summary: input => addonRead({ dependencies: required, origin, path: observabilitySummaryPath, schema: observabilitySummarySchema, querySchema: z.strictObject({ window: observabilityWindowSchema }), query: { window: input.window }, signal: input.signal }),
             trace: input => addonRead({ dependencies: required, origin, path: observabilityTracesPath + '/' + encodeURIComponent(input.traceId), schema: traceDetailSchema, querySchema: z.strictObject({}), query: {}, signal: input.signal }),
