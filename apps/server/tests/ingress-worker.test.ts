@@ -858,6 +858,33 @@ it('resolves the captured email and phone to one consented contact', async () =>
     } finally { await f.close(); }
 });
 
+it.each([
+    { name: 'a phone-only call-back form', fields: [{ id: 'callback_number', label: 'Callback number', type: 'phone' as const, required: true }],
+        answers: { callback_number: '+12025550123' }, identifier: { kind: 'phone' as const, raw: '+12025550123' } },
+    { name: 'an email field with its own id', fields: [{ id: 'work_email', label: 'Work email', type: 'email' as const, required: true }],
+        answers: { work_email: 'work@example.test' }, identifier: { kind: 'email' as const, raw: 'work@example.test' } },
+])('turns an enquiry from $name into a lead', async ({ fields, answers, identifier }) => {
+    const f = await fixture({});
+    try {
+        const { forms, identity } = f.adapters();
+        const original = await forms.publications.findBySlug({ context: f.context, slug: 'lead' });
+        if (!original.ok || !original.value) throw new Error('Missing fixture publication');
+        const wording = 'Send me sandbox product updates by email.';
+        const publication = { ...original.value, publicationId: 'other-publication', version: 2,
+            fields: [...fields, { id: 'marketing', label: 'Email updates', type: 'checkbox' as const, required: false }],
+            consent: original.value.consent.filter(item => item.fieldId === 'marketing') };
+        expect(publication.consent[0]?.wording).toBe(wording);
+        expect(await forms.forms.publish({ context: f.context, publication })).toMatchObject({ ok: true });
+        const page = await form({ fixture: f });
+        const receipt = await submit({ fixture: f, fields: { ...page.fields, ...answers, marketing: 'on' } as unknown as Record<string, string> });
+        expect(await forms.accept({ context: f.context, ...receipt })).toMatchObject({ ok: true });
+        expect(await identity.contacts.resolve({ context: f.context, identifier })).toMatchObject({ ok: true });
+        expect(count({ fixture: f, table: 'lead' })).toBe(1);
+        // Email consent is recorded only when there is an address it could apply to.
+        expect(count({ fixture: f, table: 'policy_evidence' })).toBe(identifier.kind === 'email' ? 1 : 0);
+    } finally { await f.close(); }
+});
+
 it('an omitted checkbox preserves the grant and explicit false withdraws it', async () => {
     const f = await fixture({});
     try {
