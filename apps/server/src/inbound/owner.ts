@@ -24,7 +24,7 @@ import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunR
 import type { ApproverRef, CallContext, CallOptions, Outcome, PageQuery, StudioContribution } from '@open-marketing/contracts';
 import type { FormSubjectPort } from '@open-marketing/forms';
 import type { AuditService } from '@open-marketing/audit';
-import { readStudioActivity } from './studio-activity.js';
+import { readStudioActivity, type ReadActivityTools } from './studio-activity.js';
 import { stageSchema as leadStageInputSchema, type LeadsService } from '@open-marketing/leads';
 import { missingItems, type CampaignDetail } from '@open-marketing/campaigns';
 import type { CampaignRecord, CampaignRepoPort, NeutralCampaignRecord } from '@open-marketing/campaigns';
@@ -60,6 +60,7 @@ export interface OwnerServices {
     readonly confirmations: ConfirmationExchangePort;
     formSubjects?: Pick<FormSubjectPort, 'list'>;
     audit?: AuditService;
+    readActivityTools?: ReadActivityTools;
     leads?: LeadsService;
     runs?: Omit<OwnerRunPort, 'start'> & {
         start(required: Parameters<OwnerRunPort['start']>[0], optional?: Omit<AssistantRunRequest, 'prompt'>): ReturnType<OwnerRunPort['start']>;
@@ -386,7 +387,7 @@ async function workspaceLanguage(required: OwnerInput): Promise<HttpResponse> {
 async function usageSharing(required: OwnerInput): Promise<HttpResponse> {
     const { request, services: { usage } } = required;
     const schema = productUsageSettingsSchema;
-    if (!usage) return respond({ outcome: localFailure<never>({ message: 'Usage sharing setting unavailable' }), schema });
+    if (!usage) return respond({ outcome: localFailure<never>({ message: 'Usage setting unavailable' }), schema });
     if (request.method === 'GET') return respond({ outcome: { ok: true, value: usage.settings({}) }, schema });
     const body = await requestBody(required);
     const parsed = body.ok ? parseBoundary({ schema, input: body.value }) : body;

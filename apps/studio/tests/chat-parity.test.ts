@@ -1113,6 +1113,29 @@ it('reserves overlapping batches before upload and releases failed or aborted re
  } finally { host.dispose(); }
 });
 
+it('keeps a file selected in an empty composer until an explicit send', async () => {
+  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage' } });
+  const user = userEvent.setup();
+  const file = new File(['draft attachment'], 'notes.txt');
+  const start = vi.fn(host.props.api.start);
+  host.props.api.start = start;
+  host.props.api.attachments = { upload: async input => ({ ok: true, value: attachmentReference(input) }) };
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    await user.upload(screen.getByTestId('composer-attachment-input'), file);
+    const staged = within(await screen.findByTestId('composer-attachment-tray'));
+    expect(await staged.findByRole('button', { name: 'Remove notes.txt' })).toBeDefined();
+    expect(start).not.toHaveBeenCalled();
+    await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Read these notes');
+    expect(start).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      message: expect.objectContaining({ role: 'user', text: 'Read these notes' }), attachments: [attachmentReference({ file })],
+    })));
+  } finally { host.completion.resolve(); host.dispose(); }
+});
+
 it('counts queued images and documents until cancellation or run acceptance and opens capacity for the next turn', async () => {
   const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage' } });
   const received: (readonly ChatAttachmentRef[])[] = [];
@@ -1286,6 +1309,90 @@ it('keeps reported token counts and leaves unreported ones absent', () => {
  expect(events[0]).toMatchObject({ kind: 'usage', inputTokens: 12, durationMs: 4000 });
  expect(events[0]).not.toHaveProperty('costUsd');
  expect(events[1]).toEqual({ kind: 'ext', name: 'om.usage-tokens', data: { count: 12 } });
+});
+
+it.each([false, true])('uses the saved stop-on-close preference while a reply is running (%s)', async stopOnClose => {
+  const host = serverUsageFixture({ usage: { kind: 'usage' }, cancelled: false });
+  const snapshot = status();
+  snapshot.settings.chatBehavior = { stopOnClose, alwaysOn: false, compactHistory: false };
+  host.props.api.settings = async () => ({ ok: true, value: snapshot });
+  const cancel = vi.fn(async ({ runId }: { runId: string }) => ({ ok: true as const, value: { runId, status: 'cancelled' as const } }));
+  host.props.api.cancel = cancel;
+  try {
+    await host.props.session.refresh();
+    const user = userEvent.setup();
+    const props = { ...host.props, sample: false, available: true, open: true, toggle() {} };
+    const view = render(createElement(OMChatPane, props));
+    openChatSettings();
+    await user.click(screen.getByRole('tab', { name: 'Agent behavior' }));
+    expect((screen.getByRole('switch', { name: 'Stop the AI when I close the chat' }) as HTMLInputElement).checked).toBe(stopOnClose);
+    expect((screen.getByRole('switch', { name: 'Always on' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('switch', { name: 'Compact chat history' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('switch', { name: 'Use multiple agents' }) as HTMLInputElement).checked).toBe(true);
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Report progress');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Server reply');
+    view.rerender(createElement(OMChatPane, { ...props, open: false }));
+    expect(cancel).toHaveBeenCalledTimes(stopOnClose ? 1 : 0);
+    if (stopOnClose) expect(cancel).toHaveBeenCalledWith(expect.objectContaining({ runId: 'server-run', reason: 'owner' }));
+  } finally { host.completion.resolve(); host.dispose(); }
+});
+
+it('keeps two pending operations distinct across redelivery and a fresh chat session', async () => {
+  const host = testStudio(), reloaded = testStudio();
+  const secondReady = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const conversationId = 'approval-thread';
+  const runId = 'approval-run';
+  const first: ConfirmationCard = { cardId: 'approve-one', operationId: 'operation-one', argumentsDigest: 'a'.repeat(64),
+    classification: 'destructive', expiresAt: 60000, allowedChoices: ['allow', 'cancel'],
+    arguments: { tool: 'om_conversations_delete', input: { conversationId: 'first-target' } } };
+  const second: ConfirmationCard = { ...first, cardId: 'approve-two', operationId: 'operation-two', argumentsDigest: 'b'.repeat(64),
+    arguments: { tool: 'om_conversations_delete', input: { conversationId: 'second-target' } } };
+  const approvalCard = vi.fn(async ({ cardId }: { cardId: string }) => ({ ok: true as const, value: cardId === first.cardId ? first : second }));
+  const submit = vi.fn(host.props.api.approve);
+  host.props.api.approve = submit;
+  reloaded.props.api.approve = submit;
+  host.props.api.settings = async () => ({ ok: true, value: status() });
+  host.props.api.start = async () => ({ ok: true, value: { runId, conversationId, status: 'pending', expiresAt: 61000 } });
+  host.props.api.events = async function* (): ReturnType<typeof host.props.api.events> {
+    const identity = { protocolVersion: 1 as const, runId, correlationId: 'correlation', traceId: 'trace' };
+    yield { ok: true, value: { ...identity, eventId: 'first', sequence: 1, kind: 'tool_requested', payload: { type: 'confirmation', card: first } } };
+    await secondReady.promise;
+    yield { ok: true, value: { ...identity, eventId: 'delta', sequence: 2, kind: 'delta', payload: { type: 'text_delta', text: 'Two operations await approval.' } } };
+    yield { ok: true, value: { ...identity, eventId: 'second', sequence: 3, kind: 'tool_requested', payload: { type: 'confirmation', card: second } } };
+    yield { ok: true, value: { ...identity, eventId: 'repeat', sequence: 4, kind: 'tool_requested', payload: { type: 'confirmation', card: first } } };
+    await finish.promise;
+  };
+  reloaded.props.api.approvalCard = approvalCard;
+  reloaded.props.api.conversation = async ({ conversationId: id }) => ({ ok: true, value: {
+    conversation: { conversationId: id, title: 'Fixture chat', createdAt: 1, updatedAt: 1 }, cursor: null,
+    messages: id === conversationId ? [{ id: 'saved-reply', role: 'assistant', text: 'Two operations await approval.',
+      runId, approvalCardIds: [first.cardId, second.cardId] }] : [],
+  } });
+  const assertCards = async () => {
+    const reply = (await screen.findByText('Two operations await approval.')).closest<HTMLElement>('.jini-message-assistant')!;
+    await waitFor(() => expect(within(reply).getAllByRole('button', { name: 'Allow once' })).toHaveLength(2));
+    expect(screen.getAllByRole('button', { name: 'Allow once' })).toHaveLength(2);
+  };
+  try {
+    await host.props.session.refresh();
+    const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    const user = userEvent.setup();
+    await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Review two operations');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByRole('button', { name: 'Allow once' });
+    await act(async () => { secondReady.resolve(); });
+    await assertCards();
+    view.unmount();
+    render(createElement(OMChatPane, { ...reloaded.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    await act(async () => reloaded.props.session.selectConversation({ conversationId: 'other-thread' }));
+    expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+    await act(async () => reloaded.props.session.selectConversation({ conversationId }));
+    await assertCards();
+    expect(approvalCard.mock.calls.map(([{ cardId }]) => cardId).sort()).toEqual([first.cardId, second.cardId]);
+    expect(submit).not.toHaveBeenCalled();
+  } finally { secondReady.resolve(); finish.resolve(); host.dispose(); reloaded.dispose(); }
 });
 
 it('renders the approval decision beside its saved assistant reply after reopening a chat', async () => {

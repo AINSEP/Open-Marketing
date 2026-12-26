@@ -101,7 +101,7 @@ function chromePaths({ env, platform }: { env: Readonly<Record<string, string | 
 }
 
 function fileExists({ path }: { path: string }): Promise<boolean> {
-    return access(path).then(() => true, () => false);
+    return access(path).then(() => true, () => { /* This is a presence probe. Unreadable files are treated as unavailable. */ return false; });
 }
 
 export function bindOfficeLibrary({ media }: Pick<Parameters<typeof bindOfficeFiles>[0], 'media'>) {

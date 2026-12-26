@@ -1,7 +1,7 @@
 /** Filter tool-shaped prose before any delta is published or saved. Keep Markdown code fences intact. */
 type JsonCursor = { depth: number; quoted: boolean; escape: boolean };
 const toolNamespaces = ['om_', 'vendor_', 'mcp_', 'media_', 'page.', 'navigation.'];
-// Website addresses such as /home/pricing and /users/list are ordinary report content, so only `/Users/` counts.
+// Website addresses such as /home/pricing are ordinary report content, so match the actual home on Linux.
 const localStarts = ['file://', '/Users/', '~/'];
 const pathStart = String.raw`(?:file:\/\/|\/Users\/|~\/|[A-Za-z]?:[\\/]Users[\\/])`;
 const fenceStart = '`{3,}|~{3,}';
@@ -36,13 +36,17 @@ function incompleteFence({ match, rest, finish }: { match: RegExpExecArray; rest
  return !finish && Boolean(match[1]) && match.index + match[0].length === rest.length;
 }
 
-export function createReplyFilter({ tools }: { tools: readonly string[] }) {
+export function createReplyFilter({ tools, localHome }: { tools: readonly string[]; localHome?: string }) {
+ const home = localHome?.replace(/[\\/]+$/u, '');
+ const homePrefix = home ? home + (home.includes('\\') ? '\\' : '/') : '';
+ const escapedHome = homePrefix.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+ const paths = homePrefix ? '(?:' + escapedHome + '|' + pathStart + ')' : pathStart;
  const names = [...new Set(['visualize', ...tools.filter(name => /^[\w.-]+$/.test(name))])];
  const explicitNames = names.map(name => name.replaceAll('.', '\\.'));
  const delegatedNames = toolNamespaces.map(prefix => prefix.replaceAll('.', '\\.') + '[\\w.-]+');
  const calls = [...explicitNames, ...delegatedNames].join('|');
- const marker = new RegExp(`(${fenceStart})|(?<![\\w/:])(${pathStart})|(?<![\\w.-])(?:${calls})\\{`);
- const prefixes = [...names, ...toolNamespaces, ...localStarts, ':\\users\\', ':/users/'].map(value => value.toLowerCase());
+ const marker = new RegExp(`(${fenceStart})|(?<![\\w/:])(${paths})|(?<![\\w.-])(?:${calls})\\{`);
+ const prefixes = [...names, ...toolNamespaces, ...localStarts, homePrefix, ':\\users\\', ':/users/'].map(value => value.toLowerCase());
  let pending = '';
  let fence = '';
  let skippingPath = false;

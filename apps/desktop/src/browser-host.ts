@@ -2,6 +2,7 @@
  * Each tab's in-process debugger (webContents.debugger) carries raw CDP; nothing listens on a port.
  * Windows open only when the server asks. Ported from the S0 spike (ADS-memory/.local-artifacts/browser-driver-design-2026-12-02).
  */
+import { randomUUID } from "node:crypto";
 import type { BrowserWindow, BrowserWindowConstructorOptions, DownloadItem, Event, Session, WebContents } from "electron";
 import { z } from "zod";
 import type { ServerChannel } from "./ports.js";
@@ -12,7 +13,7 @@ export interface BrowserHostEffects {
  createSession(required: { partition: string }): Session;
  createWindow(required: BrowserWindowConstructorOptions): BrowserWindow;
  fromWebContents(required: { contents: WebContents }): BrowserWindow | null;
- makeDirectory(required: { path: string }): Promise<void>;
+ makeDirectory(required: { path: string }): void;
  chromeVersion: string;
 }
 
@@ -55,6 +56,7 @@ const guestPreferences = (required: { session: Session }) => ({ session: require
  * @complexity O(tabs) state; one CDP command per server message. */
 export function createBrowserHost(required: BrowserHostEffects & { channel: ServerChannel; downloadsDir: string }): { close(): void } {
  const tabs = new Map<number, { contents: WebContents; opener?: number }>();
+ const ownedContents = new Set<WebContents>();
  let session: Session | undefined;
  let connected = false;
  let seq = 0;
@@ -63,7 +65,7 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
 
  function onDownload(item: DownloadItem, contents: WebContents | undefined): void {
   const name = safeName({ name: item.getFilename() });
-  const path = required.downloadsDir + "/" + Date.now().toString(36) + "-" + name;
+  const path = required.downloadsDir + "/" + randomUUID() + "-" + name;
   item.setSavePath(path);
   item.once("done", (_event, state) => send({ t: "download", tabId: contents?.id, name, path, bytes: item.getReceivedBytes(), state }));
  }
@@ -77,7 +79,13 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
   created.setPermissionCheckHandler((_contents, permission) => allowedPermissions.has(permission));
   created.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !URL.canParse(details.url) || !requestProtocols.has(new URL(details.url).protocol) }));
   created.on("will-download", (event, item, contents) => {
-   void required.makeDirectory({ path: required.downloadsDir }).then(() => onDownload(item, contents), () => item.cancel());
+   // Electron only accepts a save path during this event.
+   try {
+    required.makeDirectory({ path: required.downloadsDir });
+    onDownload(item, contents);
+   } catch {
+    item.cancel();
+   }
   });
   session = created;
   return created;
@@ -93,9 +101,13 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
  /** Lifetime wiring for one guest page (top window or adopted popup). */
  function register({ contents, opener }: { contents: WebContents; opener?: number }): number {
   const tabId = contents.id;
+  ownedContents.add(contents);
   contents.debugger.on("message", (_event, method, params, sessionId) => send({ t: "cdp", tabId, method, params, sessionId: sessionId || undefined }));
   contents.debugger.on("detach", (_event, reason) => { tabs.delete(tabId); send({ t: "gone", tabId, reason }); });
-  contents.once("destroyed", () => { if (tabs.delete(tabId)) send({ t: "gone", tabId, reason: "destroyed" }); });
+  contents.once("destroyed", () => {
+   ownedContents.delete(contents);
+   if (tabs.delete(tabId)) send({ t: "gone", tabId, reason: "destroyed" });
+  });
   // DevTools and the debugger cannot share a page: the agent lets go while DevTools is open and takes the page back after.
   contents.on("devtools-opened", () => { if (contents.debugger.isAttached()) contents.debugger.detach(); });
   contents.on("devtools-closed", () => { if (!contents.isDestroyed()) attach({ contents, opener }); });
@@ -116,7 +128,7 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
   const window = required.createWindow({ show: false, width: 1200, height: 860, title: "Open Marketing browser", webPreferences: guestPreferences({ session: guestSession() }) });
   window.showInactive();
   const tabId = register({ contents: window.webContents });
-  window.loadURL(url).catch(() => undefined);
+  window.loadURL(url).catch(() => { /* This command returns a tab ID immediately. Page-load failures arrive through the attached CDP events. */ return undefined; });
   return tabId;
  }
 
@@ -157,7 +169,8 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
    if (closed) return;
    closed = true;
    unsubscribe();
-   for (const { contents } of tabs.values()) { if (!contents.isDestroyed()) required.fromWebContents({ contents })?.destroy(); }
+   for (const contents of ownedContents) { if (!contents.isDestroyed()) required.fromWebContents({ contents })?.destroy(); }
+   ownedContents.clear();
    tabs.clear();
   },
  };

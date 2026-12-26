@@ -5,7 +5,7 @@ import { caps } from '../budget.mjs';
 
 /**
  * Long-context case: the compatible live cases run in one app and one conversation, so a late turn
- * carries every earlier message and tool result. Run it by name only:
+ * carries every earlier message and tool result. To run it on its own:
  *   node development/e2e/run.mjs --surface web --runtime claude --headed --scenario 87-long
  *
  * Order matters. The account question needs a fresh chat, the campaign edit needs a single saved

@@ -1,5 +1,5 @@
 import { callContextSchema, pluginConfigurationSchema } from "@open-marketing/contracts";
-import type { PluginCapabilityDependencies, PluginToolsFactory } from "@open-marketing/contracts";
+import type { PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginToolsFactory } from "@open-marketing/contracts";
 import { discoverAccounts } from "./account-discovery.js";
 import { parseTool, vendorIdSchema } from "./commands.js";
 import type { LinkedInCommand } from "./commands.js";
@@ -8,7 +8,7 @@ import { createLinkedInAdsAdapter, failure, linkedInApiVersion, readAccountCurre
 /** Inert fixed tool ABI; the host owns approval and guarded fetch. Each call resolves currency
  * and credentials afresh. O(b<=1MiB), one metadata GET plus one bounded vendor call, no retries.
  * @example createTools({ configuration, credentials, fetch, clock, observer, wait }).invoke(call) */
-export function createTools(required: PluginCapabilityDependencies): ReturnType<PluginToolsFactory> {
+export function createTools(required: PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>): ReturnType<PluginToolsFactory> {
   return { async invoke(call, optional) {
     try {
       if (call.name === "accounts_discover") return await discoverAccounts({ dependencies: required, call }, optional);

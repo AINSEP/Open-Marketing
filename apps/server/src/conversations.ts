@@ -35,7 +35,7 @@ export interface Conversations {
  read(required: { context: CallContext; conversationId: string; query: PageQuery }): Promise<Outcome<Conversation>>;
  cliLaunches?(required: { context: CallContext }): Promise<Outcome<import('@open-marketing/contracts').CliLaunchAudit[]>>;
  settings(required: { context: CallContext; refresh?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
- setSettings(required: { context: CallContext; settings: AssistantSettings; ifUnset?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
+ setSettings(required: { context: CallContext; settings: AssistantSettings; behaviorOnly?: boolean; ifUnset?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
  runConfiguration(required: { context: CallContext }): Promise<Outcome<RunConfiguration>>;
  modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }, options?: { configuration?: RunConfiguration; attachmentCount?: number }): Promise<Outcome<AssistantContext>>;
 }
@@ -145,6 +145,7 @@ export function createConversations(required: Dependencies): Conversations {
   async function writeSettings(input: { context: CallContext; discovery: AgentPluginDiscovery; settings: AssistantSettings; stored?: Record<string, string[] | null>; patch?: Record<string, string[] | null>; ifUnset?: boolean; fallback: AssistantSettings }): Promise<void> {
    // Runtime switches and older clients omit permission preferences. Merge explicit changes atomically.
    const onConflict = input.ifUnset ? 'DO NOTHING' : `DO UPDATE SET settings_json=json_patch(excluded.settings_json,json_object(
+    'chatBehavior',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.chatBehavior','{}'),coalesce(excluded.settings_json -> '$.chatBehavior','{}')),'{}')),
     'fullCliAccess',json(coalesce(excluded.settings_json -> '$.fullCliAccess',om_assistant_settings.settings_json -> '$.fullCliAccess','null')),
     'cliCapabilities',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliCapabilities','{}'),coalesce(excluded.settings_json -> '$.cliCapabilities','{}')),'{}')),
     'nativeBrowserExtensions',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.nativeBrowserExtensions','{}'),coalesce(excluded.settings_json -> '$.nativeBrowserExtensions','{}')),'{}')),
@@ -241,6 +242,17 @@ export function createConversations(required: Dependencies): Conversations {
    if (!parsed.ok) return parsed;
    if (!canChangeCliPermissions({ principal: input.context.principal, settings: parsed.value }))
     return localFailure({ code: 'forbidden', message: 'Only the owner can change CLI permissions.' });
+   if (input.behaviorOnly) {
+    const { chatBehavior } = parsed.value;
+    if (!chatBehavior || input.ifUnset) return localFailure({ code: 'invalid_input', message: 'Expected a chat behavior change.' });
+    // Merge against the row at write time, even if the picker in this tab is stale.
+    await required.db.query({ text: `INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json)
+     VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) DO UPDATE SET
+     settings_json=json_patch(om_assistant_settings.settings_json,$4)`,
+     values: [input.context.scope.ownerId, input.context.scope.workspaceId,
+      JSON.stringify({ ...defaults, chatBehavior }), JSON.stringify({ chatBehavior })] });
+    return settings(input);
+   }
    const current = await readStoredSettings({ context: input.context, db: required.db });
    if (!current.ok) return current;
    const discovery = settingsDiscovery(input);
@@ -279,6 +291,12 @@ async function readStoredSettings(required: { context: CallContext; db: Campaign
  const parsed = parseBoundary({ schema: assistantSettingsSchema, input: value === undefined ? defaults : JSON.parse(String(value)) });
  return parsed.ok ? { ok: true, value: { exists: value !== undefined, settings: parsed.value } } : parsed;
 }
+/** Load the saved setting at startup without discovering CLI runtimes or checking integrations. */
+export async function compactChatHistoryOnStartup(required: Parameters<typeof readStoredSettings>[0]): Promise<Outcome<boolean>> {
+ const settings = await readStoredSettings(required);
+ return settings.ok ? { ok: true, value: settings.value.settings.chatBehavior?.compactHistory !== false } : settings;
+}
+
 function canChangeCliPermissions(required: { principal: CallContext['principal']; settings: AssistantSettings }): boolean {
  if (required.principal.kind === 'owner') return true;
  const { fullCliAccess, cliCapabilities, cliProviderKeys } = required.settings;

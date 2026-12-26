@@ -12,7 +12,8 @@ export type BudgetPausePorts = {
     pause(input: { context: CallContext; campaign: CampaignKey; connectionId: string; operationId: string }): Promise<boolean>;
     /** Whether an earlier try of this job already sent the pause, so a retry can still say we paused it. */
     pauseSent(input: { context: CallContext; operationId: string }): Promise<boolean>;
-    markPauseSent(input: { context: CallContext; operationId: string }): Promise<void>;
+    /** True only for the caller that claimed the pause. */
+    markPauseSent(input: { context: CallContext; operationId: string }): Promise<boolean>;
     name(input: { context: CallContext; campaign: CampaignKey }): Promise<string | null>;
     /** Returns the number of new notices; repeats of one outcome are dropped. */
     record(input: { context: CallContext; candidate: AlertCandidate }): Promise<Outcome<number>>;
@@ -88,8 +89,7 @@ export async function runBudgetPause(required: Run): Promise<Outcome<void>> {
     const reason = skipReason({ reading: reading.value, localDay, now: required.now });
     if (reason === 'already_paused' && await ports.pauseSent(required)) return finish({ ...required, outcome: 'paused', evidence });
     if (reason) return skip({ ...required, reason, evidence });
-    await ports.markPauseSent(required);
-    if (await confirmPause({ ...required, connectionId })) return finish({ ...required, outcome: 'paused', evidence });
+    if (await ports.markPauseSent(required) && await confirmPause({ ...required, connectionId })) return finish({ ...required, outcome: 'paused', evidence });
     return finish({ ...required, outcome: 'not_paused', reason: 'pause_unconfirmed', evidence });
 }
 /** A thrown or unconfirmed pause counts only if a fresh status read shows the campaign paused. */

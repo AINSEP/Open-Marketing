@@ -1081,6 +1081,20 @@ describe('owner-selected provider keys', () => {
    expect(f.launchEnvs).toEqual([]);
   } finally { own.resolve([]); concurrent.resolve([f.detection]); await f.close(); }
  });
+ it('records one login shell failure and launches with the fallback environment', async () => {
+  const observe = vi.fn();
+  const login = vi.fn(async () => { throw new Error(fake); });
+  const f = await fixture({ observer: { observe }, loginEnvironment: login, providerEnvSource: () => ({ SUBQ_API_KEY: fake }) });
+  fullAccess({ fixture: f }); Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   expect(login).toHaveBeenCalledTimes(1);
+   expect(f.launchEnvs[0]).toMatchObject({ SUBQ_API_KEY: fake });
+   const failures = observe.mock.calls.filter(([event]) => event.outcome === 'login_environment_failed');
+   expect(failures).toEqual([[expect.objectContaining({ operation: 'agent.cli.progress', runId: 'run' })]]);
+   expect(JSON.stringify(failures)).not.toContain(fake);
+  } finally { await f.close(); }
+ });
  it('reads the login shell once per launch when the loginEnvironment capability is on', async () => {
   const login = vi.fn(loginEnvironment); const f = await fixture({ loginEnvironment: login });
   fullAccess({ fixture: f }); Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
@@ -1090,6 +1104,21 @@ describe('owner-selected provider keys', () => {
    expect(f.launchEnvs[0]).toMatchObject({ SUBQ_API_KEY: fake, PATH: '/offline' });
   } finally { await f.close(); }
  });
+});
+
+it('explicitly opts out of live sessions when Always on is disabled', async () => {
+ const f = await cliFixture({ adapter: 'structural', runtimeId: 'claude' });
+ try {
+  const run = cliRequest({ runId: 'single', conversationId: 'chat' });
+  const context = { ...f.context, settings: { ...f.context.settings, chatBehavior: { alwaysOn: false } } };
+  const turn = f.cli.run({ run, context, tools: f.client.tools, signal: f.deadlineController.signal,
+   executeTool: async () => ({ content: 'ok' }), onText() {}, onTextBoundary() {}, onUsage() {} });
+  await vi.waitFor(() => expect(f.executorRuns).toHaveLength(1));
+  await f.lifecycle.emit({ runId: run.runId, input: { event: 'agent', data: { type: 'text_delta', delta: 'reply' } } });
+  await f.finish({ runId: run.runId });
+  await turn;
+  expect(f.executorRuns[0].liveChat).toBe(false);
+ } finally { await f.close(); }
 });
 
 it('routes owner turns through the same executor with stable, conversation-scoped live chat identity', async () => {

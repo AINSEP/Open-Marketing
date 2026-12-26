@@ -24,7 +24,7 @@ export function createTransactionalCreativeJob(required: { transaction: Creative
         const current = await ports.repo.get({ context: input.context, generationId: input.intent.generationId });
         if (current.ok && !sameEvidence({ left: current.value.request, right: input.intent.request })) return failure({ code: "conflict", message: "Operation already binds different arguments" });
         if (!current.ok) {
-          if (current.error.code !== "unavailable") return current;
+          if (current.error.reason !== "not_found") return current;
           const saved = await ports.repo.save({ context: input.context, status: input.intent, expectedRevision: -1 });
           if (!saved.ok) return saved;
         }

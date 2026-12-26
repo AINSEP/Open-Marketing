@@ -1,0 +1,15 @@
+{
+  "id": "x-video",
+  "title": "Post or schedule a video on X",
+  "summary": "Use the connected browser to post a Media video now or schedule it on X.",
+  "explanation": "Open the shared X tab with om_browser_tabs and read the signed-in handle with om_browser_look. Stop on a mismatch and tell the owner which handle is signed in, or stop and ask to verify if unclear. Find the saved video and filename with om_media_list. For a scheduled post, ask first if the date, time or zone is unclear; then navigate to https://x.com/compose/post/schedule with om_browser_tabs first (if that does not open the date and time box, use om_browser_handoff for just that step). Never click the \"Schedule post\" or \"Will send on\" control with om_browser_act. Set month, day, year, hour, minute and AM/PM, check or convert the time zone shown, read back date, time and zone, and press Confirm with om_browser_act (if it is refused as a final action, use om_browser_handoff for just that click). Take a fresh look with om_browser_look and check the \"Will send on\" line. Then, in the same tab without navigating away (or in the post box to post now), write the exact caption, upload the Media ID to the file input with om_browser_act, and wait for the video to finish processing. Take a fresh look for the account and final Schedule or Post refs. Call om_browser_commit with kind post, the exact button label, account ref, destination, caption, video filename and exact date, time and zone in summary (or say it will post now), and ask the owner to answer the one Open Marketing approval card. After the click, verify in Scheduled posts by account, caption, video and time, or on the profile for an immediate post. If the result is unclear, say what you could and could not verify before trying any further action.",
+  "tools": [
+    "om_browser_tabs",
+    "om_browser_look",
+    "om_media_list",
+    "om_browser_act",
+    "om_browser_handoff",
+    "om_browser_commit"
+  ],
+  "approval": "Wait for the owner to answer the exact approval card before the final Post or Schedule click. A declined card ends the action."
+}

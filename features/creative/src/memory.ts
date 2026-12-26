@@ -3,7 +3,7 @@ import { generationCostQuoteSchema, parseBoundary } from "@open-marketing/contra
 import type { CallContext, GenerationApprovalRequirement, GenerationCostQuote, Outcome, ObserverPort, ObserverEvent } from "@open-marketing/contracts";
 import type { CreativeAssetPort, CreativeAuditPort, CreativeJobPort, CreativeRepoPort, CreativeSpendPort, GenerationCapabilityPort } from "./ports.js";
 import type { GenerationCostObservation, GenerationProvenance, GenerationStatus } from "./types.js";
-import { costSchema, evidenceId, failure, freezeValue, generationOutputSchema, pollRequestSchema, provenanceSchema, receipt, sameEvidence, scopedKey, success, validContext } from "./rules.js";
+import { generationNotFound, costSchema, evidenceId, failure, freezeValue, generationOutputSchema, pollRequestSchema, provenanceSchema, receipt, sameEvidence, scopedKey, success, validContext } from "./rules.js";
 import { validateStatus } from "./repository-rules.js";
 export { createMemoryCreativeRepo } from "./memory-repo.js";
 export type { MemoryCreativeRepo, MemoryCreativeRepoState } from "./memory-repo.js";
@@ -48,7 +48,7 @@ export function createMemoryGenerationCapability(required: { repo?: CreativeRepo
       if (!validContext(input)) return failure({ code: "forbidden", message: "Invalid creative scope" });
       const status = statuses.get(scopedKey({ context: input.context, id: input.generationId }));
       if (status !== undefined) return validateStatus({ status: structuredClone(status) });
-      if (required.repo === undefined) return failure({ code: "unavailable", message: "Generation not found" });
+      if (required.repo === undefined) return generationNotFound();
       return required.repo.get(input);
     },
     async pollDue(input) {
@@ -65,7 +65,7 @@ export function createMemoryGenerationCapability(required: { repo?: CreativeRepo
     },
     async cancel(input) {
       calls.push({ context: input.context, operation: "cancel" });
-      if (required.repo === undefined) return failure({ code: "unavailable", message: "Generation not found" });
+      if (required.repo === undefined) return generationNotFound();
       const status = await required.repo.get(input);
       if (!status.ok) return status;
       return success({ value: { ...status.value, state: "cancelled" } });
@@ -140,7 +140,7 @@ export function createMemoryCreativeJob(required: { repo?: CreativeRepoPort; rej
       if (input.operationId !== input.intent.request.operationId || input.argumentsDigest !== input.intent.request.argumentsDigest) return failure({ code: "conflict", message: "Outbox identity does not bind intent" });
       const existing = await required.repo.get({ context: input.context, generationId: input.intent.generationId });
       if (existing.ok) return duplicateJob({ previous: existing.value, next: input.intent, context: input.context });
-      if (existing.error.code !== "unavailable") return existing;
+      if (existing.error.reason !== "not_found") return existing;
       const saved = await required.repo.save({ context: input.context, status: input.intent, expectedRevision: -1 });
       if (!saved.ok) return concurrentJob({ repo: required.repo, context: input.context, intent: input.intent, outcome: saved });
       const key = scopedKey({ context: input.context, id: input.operationId });

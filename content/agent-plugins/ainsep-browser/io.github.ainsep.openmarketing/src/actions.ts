@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import { browserRefusal } from "@open-marketing/contracts";
 import type { BrowserAction, Outcome } from "@open-marketing/contracts";
 
@@ -48,12 +49,18 @@ function fillForm(required: { action: Of<"fill_form">; context: Context }): Outc
   return ok({ name: "browser_fill_form", args: { tabId: required.context.tabId, fields } });
 }
 
-function upload(required: { action: Of<"upload">; context: Context }): Outcome<ToolCall> {
-  const staged = required.action.files.flatMap(file => ("stagedId" in file ? [file.stagedId] : []));
-  if (staged.length !== required.action.files.length) {
-    return browserRefusal({ reason: "needs_user", detail: "attach the file in the AINSEP sidebar for this tab, then upload its staged id" });
+export const attachInSidebar = "attach the file in the AINSEP sidebar for this tab, then upload its staged id";
+
+function upload(required: { action: Of<"upload">; context: Context; localFiles?: readonly string[] }): Outcome<ToolCall> {
+  const { action, context, localFiles } = required;
+  const args = { tabId: context.tabId, ref: action.ref };
+  const fileIds = action.files.flatMap(file => "stagedId" in file ? [file.stagedId] : []);
+  if (fileIds.length === action.files.length) return ok({ name: "browser_upload", args: { ...args, fileIds } });
+  if (fileIds.length) return unsupported({ detail: "Upload Media files and sidebar files in separate calls." });
+  if (localFiles?.length !== action.files.length || !localFiles.every(isAbsolute)) {
+    return browserRefusal({ reason: "needs_user", detail: attachInSidebar });
   }
-  return ok({ name: "browser_upload", args: { tabId: required.context.tabId, ref: required.action.ref, fileIds: staged } });
+  return ok({ name: "browser_upload", args: { ...args, paths: localFiles } });
 }
 
 function download(required: { action: Of<"download">; context: Context }): Outcome<ToolCall> {
@@ -78,7 +85,7 @@ function clickAt(required: { action: Of<"click_at">; context: Context }): Outcom
 
 /** Maps one port action to its AINSEP tool. resize and script have no AINSEP tool and are never declared.
  * @complexity O(fields) */
-export function planAct(required: { action: BrowserAction; context: Context }): Outcome<ToolCall> {
+export function planAct(required: { action: BrowserAction; context: Context; localFiles?: readonly string[] }): Outcome<ToolCall> {
   const { action, context } = required;
   const tabId = context.tabId;
   switch (action.kind) {
@@ -90,7 +97,7 @@ export function planAct(required: { action: BrowserAction; context: Context }): 
     case "hover": return chromeOnly({ context, call: { name: "browser_hover", args: { tabId, ref: action.ref } } });
     case "fill_form": return fillForm({ action, context });
     case "dialog": return chromeOnly({ context, call: { name: "browser_dialog", args: { tabId, action: action.action, ...(action.action === "accept" && action.text !== undefined ? { text: action.text } : {}) } } });
-    case "upload": return upload({ action, context });
+    case "upload": return upload({ action, context, localFiles: required.localFiles });
     case "download": return download({ action, context });
     case "click_at": return clickAt({ action, context });
     case "drag": return chromeOnly({ context, call: { name: "browser_drag", args: { tabId, ref: action.ref, targetRef: action.targetRef } } });

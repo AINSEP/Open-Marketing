@@ -72,7 +72,12 @@ function modelRuns(options: { beforeRecord?: (input: { event: RunEvent }) => Pro
     const saved = new Map<string, RunEvent[]>();
     let runSequence = 0;
     const persistence: AssistantRuns = {
-        start: ({ launch }) => launch({ runId: 'run-' + ++runSequence, conversationId: 'chat', mode: 'model', expiresAt: 10000 }),
+        // Like the stored runs, admit a new delivery before it takes a run ID.
+        async start({ beforeAccept, launch }) {
+            const admission = beforeAccept?.();
+            if (admission && !admission.ok) return admission;
+            return launch({ runId: 'run-' + ++runSequence, conversationId: 'chat', mode: 'model', expiresAt: 10000 });
+        },
         async record({ event }) {
             await options.beforeRecord?.({ event });
             const events = saved.get(event.runId) ?? [];

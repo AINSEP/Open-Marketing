@@ -53,7 +53,7 @@ test('the driver client polls, correlates steps and aborts an outstanding poll o
     const pending = driver.result({ step: second });
     const cancelled = assert.rejects(pending, { name: 'AbortError' });
     for (let attempt = 0; attempt < 100; attempt++) {
-      if (await access(join(state, 'waiting')).then(() => true, () => false)) break;
+      if (await access(join(state, 'waiting')).then(() => true, () => { /* The marker is absent until the child reaches the expected wait. */ return false; })) break;
       await new Promise(resolve => setTimeout(resolve, 10));
     }
     await access(join(state, 'waiting'));

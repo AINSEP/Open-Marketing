@@ -49,13 +49,13 @@ function fixture(_required: Record<string, never>) {
 it('logs why a run failed without logging the prompt', async () => {
     const { promise: seen, resolve } = Promise.withResolvers<string>();
     const client: SandboxContextClient = {
-        async load() { return { ok: false, error: { code: 'unavailable', message: 'fixture', retryable: false } }; },
+        async load() { return { ok: false, error: { code: 'expired', message: 'The context grant expired', retryable: false } }; },
         async publish() { return { ok: true, value: undefined }; },
     };
     const runtime = createSandboxRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'event' }, contextClient: client },
-        { observer: { observe(event) { resolve(event.operation + ' ' + event.outcome); } } });
+        { observer: { observe(event) { resolve(event.operation + ' ' + event.outcome + ' ' + event.vendorMessage); } } });
     value({ result: await runtime.startRun(run({})) });
-    expect(await seen).toBe('agent.sandbox.run Context unavailable');
+    expect(await seen).toBe('agent.sandbox.run expired The context grant expired');
     await runtime.dispose({});
 });
 

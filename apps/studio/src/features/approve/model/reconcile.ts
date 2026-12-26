@@ -12,11 +12,11 @@ export async function reconcileApproval(required: { api: StudioApiPort; runtime:
   while (!signal.aborted) {
     const now = runtime.clock.now({});
     if (now >= required.expiresAt) return "expired";
-    const read = await api.operation?.({ operationId: required.operationId, signal }).catch(() => undefined);
+    const read = await api.operation?.({ operationId: required.operationId, signal }).catch(() => { /* A failed read is inconclusive. Reconcile until the card expires. */ return undefined; });
     if (signal.aborted) break;
     const settled = settledStatus({ read, operationId: required.operationId });
     if (settled) return settled;
-    await runtime.timers.wait({ delayMs: Math.min(1000, required.expiresAt - now), signal }).catch(() => undefined);
+    await runtime.timers.wait({ delayMs: Math.min(1000, required.expiresAt - now), signal }).catch(() => { /* Cancellation can interrupt the delay. The loop stops at its signal check. */ return undefined; });
   }
   return "failed";
 }

@@ -12,13 +12,14 @@ import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, R
 import { createAgentControlClient } from '../agent-client/index.js';
 import { failure, routes, type HttpRuntime } from '../cli/http.js';
 import type { AssistantRuns, RunAi } from '../runs.js';
-import type { OwnerRunPort } from '../ports.js';
+import type { OwnerRunOptions, OwnerRunPort } from '../ports.js';
+import { runSurface } from '../product-usage/capture.js';
 import { runDeadlineMs } from '../run-limits.js';
 import { agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliProviderEnvAllowed, cliProviderEnvValue, cliRunSchema, cliSessionSchema, modelFailureSchema, reportedUsageSchema } from '@open-marketing/contracts';
 import { publicAssistantEvent } from '../conversation-cli-sessions.js';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
-import type { AssistantRunRequest, StudioScreen } from '@open-marketing/contracts';
+import type { StudioScreen } from '@open-marketing/contracts';
 import { readCliDiagnostics, type CliDiagnostic } from './agent-cli-diagnostics.js';
 import { redactFailureText } from '../failure-detail.js';
 import { createRunFailure, type AssistantTraceHost } from './assistant-trace.js';
@@ -435,19 +436,22 @@ export function createLocalAgent(required: {
     }
 
     const owner: OwnerRunPort = {
-        async start({ context, prompt }, options: Omit<AssistantRunRequest, 'prompt'> = {}) {
-            if (!available || !client) return failure({ code: 'unavailable', message: 'OM agent unavailable' });
-            // A stale attachment is retryable only while no durable turn exists.
-            const attachment = required.frontend?.checkAttachment({ context, ...options });
-            if (attachment && !attachment.ok) return attachment;
-            const capacity = releaseFinishedRun({ runs, tokens });
-            if (!capacity.ok) return capacity;
+        async start({ context, prompt }, options: OwnerRunOptions = {}) {
+            // Recovering a receipt does not consume capacity or require a live agent or attachment.
+            const beforeAccept = (): Outcome<void> => {
+                if (!available || !client) return failure({ code: 'unavailable', message: 'OM agent unavailable' });
+                const attachment = required.frontend?.checkAttachment({ context, ...options });
+                if (attachment && !attachment.ok) return attachment;
+                return releaseFinishedRun({ runs, tokens });
+            };
             if (required.persistence) {
                 const { frontendSessionId, frontendBindToken, watch, screen, replyLength } = options;
                 const excludedAgentPluginIds = options.excludedAgentPluginIds?.slice();
-                return required.persistence.start({ context, prompt, typed: options.typed, conversationId: options.conversationId, attachments: options.attachments,
+                return required.persistence.start({ beforeAccept, context, prompt, typed: options.typed, conversationId: options.conversationId, attachments: options.attachments, surface: runSurface(options),
                     launch: input => begin({ ...input, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds, watch, screen, replyLength }) });
             }
+            const admission = beforeAccept();
+            if (!admission.ok) return admission;
             if (options.attachments?.length) return failure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send attachments.' });
             return begin({ context, prompt, ...options, mode: 'sandbox', runId: required.ids.next({}), conversationId: options.conversationId ?? required.ids.next({}), expiresAt: required.clock.now({}) + runDeadlineMs });
         },

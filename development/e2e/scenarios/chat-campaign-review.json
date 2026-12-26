@@ -1,0 +1,47 @@
+{
+  "id": "92-review",
+  "why": "Create a local campaign in chat, open the returned campaign on its page, edit it in the page and review a fixture post.",
+  "guards": "Uses scripted turns, keeps the campaign paused and cancels the post review.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Create a paused campaign named Spring fixture and open it.", "reply": "I opened the paused Spring fixture campaign."},
+    {"do": "visible", "target": {"text": "Spring fixture", "within": "[data-selected-campaign=\"true\"]"}},
+    {"do": "saveSelection", "target": {"css": "[data-selected-campaign=\"true\"]"}, "save": "selection"},
+    {"do": "click", "target": {"role": "button", "name": "Edit campaign"}},
+    {"do": "fill", "target": {"role": "textbox", "name": "Campaign name"}, "value": "Spring fixture revised"},
+    {"do": "click", "target": {"role": "button", "name": "Save changes"}},
+    {"do": "visible", "target": {"text": "Spring fixture revised", "within": "[data-selected-campaign=\"true\"]"}},
+    {"do": "api", "path": "/api/campaigns/{{selection.campaignId}}", "expect": {"id": "{{selection.campaignId}}", "title": "Spring fixture revised", "status": "paused"}},
+    {"do": "prompt", "text": "Review a post with the new campaign name. Do not publish.", "reply": "The review was canceled.",
+      "decisions": [{"choice": "cancel", "card": {"classification": "write", "arguments": {"tool": "om_post_guard", "input": {
+        "origin": "https://social.example", "destination": "Fixture feed", "observedAccount": {"handle": "fixture", "label": "Fixture"},
+        "content": "Spring fixture revised", "media": []
+      }}}}]}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_campaign_save_local", "input": {
+      "state": "paused", "campaign": {"schemaVersion": 2, "operationId": "spring-fixture", "name": "Spring fixture", "objective": "traffic",
+        "schedule": {"window": {"start": "{{scheduleStart}}", "end": "{{scheduleEnd}}"}, "timezone": "UTC"},
+        "audience": {"countries": ["US"]}, "ads": [], "targets": []}
+    }}}]},
+    {"after": "om_campaign_save_local", "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "navigation.open",
+      "input": {"page": "campaigns", "item": "{{result.om_campaign_save_local.campaignId}}"}}}]},
+    {"after": "navigation.open", "text": ["I opened the paused Spring fixture campaign."]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_post_guard", "input": {
+      "origin": "https://social.example", "destination": "Fixture feed", "observedAccount": {"handle": "fixture", "label": "Fixture"},
+      "content": "Spring fixture revised", "media": []
+    }}}]},
+    {"after": "om_post_guard", "text": ["The review was canceled."]}
+  ],
+  "expect": {
+    "cards": 1,
+    "noPost": true,
+    "forbiddenCalls": ["om_browser_act", "om_browser_commit"],
+    "calls": [
+      {"name": "om_campaign_save_local", "result": {"status": "completed"}},
+      {"name": "navigation.open", "result": {"status": "completed", "output": {"page": "campaigns", "selection": "confirmed"}}}
+    ]
+  }
+}

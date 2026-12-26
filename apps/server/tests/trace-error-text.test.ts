@@ -50,6 +50,15 @@ it('saves the code, masked message and masked stack on this computer', () => {
     expect(report!.context.attributes).toEqual({ 'om.error': 'TypeError', 'om.code': 'ENOENT' });
 });
 
+it('keeps the masked message and code of a thrown application failure', () => {
+    const { port, seen } = sink();
+    const error = { code: 'conflict', message: 'Already saved for owner-token-value', retryable: false };
+    maskedErrors({ port }, { exactSecrets: ['owner-token-value'] })
+        .reportError({ error, context: { operation: 'server.http.owner' } });
+    expect(seen[0]?.error).toMatchObject({ code: 'conflict', message: expect.stringContaining('Already saved for') });
+    expect((seen[0]?.error as Error).message).not.toContain('owner-token-value');
+});
+
 it('keeps the causes of an error, and the members of a group, under its stack', () => {
     const { port, seen } = sink();
     const refused = Object.assign(new TypeError('refused for person@example.test'), { code: 'ECONNREFUSED' });

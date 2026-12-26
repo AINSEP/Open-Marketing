@@ -34,20 +34,28 @@
   display: none;
 }
 
-.jini-connectors-page__header .jini-connectors-page__settings {
+.jini-connectors-page__header .jini-connectors-page__settings,
+.jini-connectors-card__actions a.jini-connectors-card__action,
+.jini-connectors-page__url-status > a[target="_blank"] {
   display: inline-flex;
   align-items: center;
   min-height: var(--jini-control-height, 35px);
-  margin-inline-start: auto;
   padding-inline: var(--jini-space-3);
   border: var(--jini-border-width) solid var(--jini-control-border);
   border-radius: var(--jini-radius-sm);
   background: var(--jini-control-bg);
   color: var(--jini-text);
   box-shadow: var(--jini-control-shadow);
+  text-decoration: none;
 }
 
-.jini-connectors-page__header .jini-connectors-page__settings:hover {
+.jini-connectors-page__header .jini-connectors-page__settings {
+  margin-inline-start: auto;
+}
+
+.jini-connectors-page__header .jini-connectors-page__settings:hover,
+.jini-connectors-card__actions a.jini-connectors-card__action:hover,
+.jini-connectors-page__url-status > a[target="_blank"]:hover {
   background: var(--jini-surface);
 }
 

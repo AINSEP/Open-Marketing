@@ -116,7 +116,11 @@ export function bindCampaignJobs(required: { unit: UnitOfWork; repo: CampaignRep
 async function campaignBoundary<T>(required: { context: CallContext; observer: ObserverPort; execute: () => Promise<Outcome<T>> }): Promise<Outcome<T>> {
     let result: Outcome<T>;
     try { result = await required.execute(); }
-    catch (error) { result = localFailure({ code: error instanceof JobStoreError ? error.code : 'unavailable', message: 'Campaign jobs boundary unavailable' }); }
+    catch (error) {
+        result = error instanceof JobStoreError
+            ? localFailure({ code: error.code, message: error.message })
+            : localFailure({ message: 'Campaign job storage did not complete the requested operation' });
+    }
     try { required.observer.observe({ operation: 'server.campaign.jobs', outcome: result.ok ? 'ok' : result.error.code,
         correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); } catch { /* Diagnostics cannot change intent. */ }
     return result;

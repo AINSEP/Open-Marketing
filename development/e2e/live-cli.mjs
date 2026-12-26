@@ -16,7 +16,7 @@ import { until } from './environment.mjs';
 async function cliBinary({ executable }) {
   for (const directory of (process.env.PATH ?? '').split(delimiter).filter(Boolean)) {
     const path = resolve(directory, executable);
-    if (await access(path, constants.X_OK).then(() => true, () => false)) return path;
+    if (await access(path, constants.X_OK).then(() => true, () => { /* An unavailable candidate should not stop executable discovery. */ return false; })) return path;
   }
   throw new Error('The requested CLI binary is missing: ' + executable);
 }
@@ -173,7 +173,7 @@ async function claudeTurns({ lock }) {
   const projects = [...new Set(lock.map(row => row.project))].filter(name => /^-[-a-zA-Z0-9]+$/.test(name));
   const files = (await Promise.all(projects.map(async name => {
     const dir = join(home, 'projects', name);
-    return (await readdir(dir).catch(() => [])).filter(file => /^[a-f0-9-]+\.jsonl$/i.test(file)).map(file => join(dir, file));
+    return (await readdir(dir).catch(() => { /* No session directory means there are no session files to inspect. */ return []; })).filter(file => /^[a-f0-9-]+\.jsonl$/i.test(file)).map(file => join(dir, file));
   }))).flat();
   return files.slice(0, 32).flatMap(file =>
     rows({ file }).filter(({ type, message }) =>
@@ -183,7 +183,7 @@ async function claudeTurns({ lock }) {
 
 async function effectiveTurns({ home }) {
   const dir = join(home, 'sessions');
-  const files = await readdir(dir, { recursive: true }).catch(() => []);
+  const files = await readdir(dir, { recursive: true }).catch(() => { /* No tool evidence directory means no tool evidence was captured. */ return []; });
   const turns = await Promise.all(files.filter(file => file.endsWith('.jsonl')).slice(0, 32).map(async file =>
     rows({ file: join(dir, file) }).filter(({ type }) => type === 'turn_context').map(({ payload }) =>
       ({ model: payload.model, effort: payload.effort ?? payload.reasoning_effort }))));

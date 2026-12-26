@@ -17,7 +17,7 @@
   --jini-rail-text: var(--jini-text); --jini-rail-muted: var(--jini-muted);
   --jini-overlay-bg: #18221f55; --jini-overlay-backdrop: none;
   --jini-overlay-shadow: 0 16px 56px #18221f1f;
-  --jini-control-bg: var(--jini-bg); --jini-control-border: #bcc9c1;
+  --jini-control-bg: var(--jini-bg); --jini-control-border: #849289;
   --jini-control-shadow: none; --jini-control-shadow-hover: 0 1px 3px #18221f0d;
   --jini-control-shadow-pressed: inset 0 1px 2px #18221f14; --jini-control-shadow-inset: none;
   --jini-shadow-xs: none; --jini-shadow-sm: 0 2px 4px #18221f0a;
@@ -68,7 +68,7 @@
   --jini-rail-text: var(--jini-text); --jini-rail-muted: var(--jini-muted);
   --jini-overlay-bg: #00000080; --jini-overlay-backdrop: none;
   --jini-overlay-shadow: 0 16px 56px #00000055;
-  --jini-control-bg: #202326; --jini-control-border: #62696e;
+  --jini-control-bg: #202326; --jini-control-border: #6b7277;
   --jini-control-shadow: none; --jini-control-shadow-hover: 0 1px 3px #00000033;
   --jini-control-shadow-pressed: inset 0 1px 2px #00000055; --jini-control-shadow-inset: none;
   --jini-shadow-xs: none; --jini-shadow-sm: 0 2px 4px #00000022;

@@ -95,7 +95,7 @@ function credentialSaved(required: { card: CredentialCard; matches: IntegrationS
 }
 
 async function readSecretStatus(required: { addons: KeysApi; pluginId: string; signal: AbortSignal }): Promise<boolean | null> {
-  const result = await required.addons.pluginSecretStatus({ pluginId: required.pluginId, signal: required.signal }).catch(() => undefined);
+  const result = await required.addons.pluginSecretStatus({ pluginId: required.pluginId, signal: required.signal }).catch(() => { /* An unavailable status is surfaced without inferring whether the key exists. */ return undefined; });
   return result?.ok ? result.value.configured : null;
 }
 

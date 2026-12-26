@@ -2,8 +2,20 @@ import assert from 'node:assert/strict';
 import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { until } from '../environment.mjs';
 import { matches, query } from '../evidence.mjs';
 import { witnessedGateways } from './execute-evidence.mjs';
+
+const unlinked = { connectionId: 'fixture-connection', accountId: '123' };
+
+/** Catalog tools that need a real account or credential to succeed, with an input each must refuse. */
+const refusedInputs = [
+  { names: /^(?:vendor_.*_campaign_deploy_paused|vendor_linkedin_ads_(?:activate|set_budget)|vendor_tiktok_ads_tiktok_ads_activate_entity)$/,
+    input: { ...unlinked, arguments: {} } },
+  { names: /^vendor_(?:meta_ads_setup_check_v1|linkedin_ads_lead_forms-list_v1)$/,
+    input: { ...unlinked, arguments: { unexpected: true } } },
+  { names: /^mcp_[a-f0-9]{16}_calendar_\w*remote_/, input: { arguments: { unexpected: true } } },
+];
 
 export async function copyToolCatalog({ ctx }) {
   const source = join(ctx.state, 'tool-catalog.json');
@@ -11,25 +23,44 @@ export async function copyToolCatalog({ ctx }) {
   const catalog = JSON.parse(await readFile(source, 'utf8'));
   ctx.coveredTools ??= [];
   await qualifyManualLead({ ctx });
+  await exerciseSwipeLibrary({ ctx });
+  await exerciseAccountFreeReads({ ctx, catalog });
   for (const { name, available } of catalog) {
-    if (available && /^(?:vendor_.*_campaign_deploy_paused|vendor_linkedin_ads_(?:activate|set_budget)|vendor_tiktok_ads_tiktok_ads_activate_entity)$/.test(name))
-      await checkVendorValidation({ ctx, name });
+    const refused = refusedInputs.find(({ names }) => names.test(name));
+    if (available && refused) await checkRefusedInput({ ctx, name, input: refused.input });
   }
 }
 
-/** These tools now accept calls through the catalog. Plugin argument validation must run before a card or egress. */
-async function checkVendorValidation({ ctx, name }) {
+/** These tools accept calls through the catalog. Argument validation must run before a card or egress. */
+async function checkRefusedInput({ ctx, name, input }) {
   const { origin, page } = ctx.session;
   const operationId = randomUUID();
   const response = await page.request.post(origin + '/api/tools/call', {
     headers: { origin },
-    data: { name, operationId, input: { operationId, connectionId: 'fixture-connection', accountId: '123', arguments: {} } },
+    data: { name, operationId, input: { operationId, ...input } },
   });
   const payload = await response.json();
-  assert.equal(payload.error?.code, 'invalid_input', 'Malformed plugin arguments must reach validation for ' + name);
+  assert.equal(payload.error?.code, 'invalid_input', 'Malformed tool arguments must reach validation for ' + name);
   assert.equal(query({ db: ctx.files.db, sql: "SELECT COUNT(*) AS n FROM safety_confirmations WHERE json_extract(payload,'$.operationId')=?", params: [operationId] })[0].n,
-    0, 'Malformed plugin arguments opened a card for ' + name);
+    0, 'Malformed tool arguments opened a card for ' + name);
   ctx.coveredTools.push(name);
+}
+
+/** No account is linked: there are no setup targets, and the bundled calendar server asks for sign-in. */
+async function exerciseAccountFreeReads({ ctx, catalog }) {
+  const call = ({ name, operationId = randomUUID(), input }) =>
+    ctx.api({ path: '/api/tools/call', body: { name, operationId, input } });
+  const targets = await call({ name: 'om_campaign_setup_check', input: {} });
+  assert.equal(targets.status, 'completed');
+  assert.deepEqual(targets.output, { items: [], hasMore: false });
+  const events = catalog.find(({ name }) => name.endsWith('_calendar_list_remote_events'));
+  assert(events?.available, 'The bundled calendar server must offer its commands');
+  const operationId = randomUUID();
+  const listed = await call({ name: events.name, operationId,
+    input: { operationId, arguments: { timeMin: '2030-01-01T00:00:00Z', timeMax: '2030-01-02T00:00:00Z' } } });
+  assert.equal(listed.status, 'completed');
+  assert(JSON.stringify(listed.output).includes('signInRequired'), 'A calendar read without a credential must ask for sign-in');
+  ctx.coveredTools.push('om_campaign_setup_check', events.name);
 }
 
 async function qualifyManualLead({ ctx }) {
@@ -45,6 +76,38 @@ async function qualifyManualLead({ ctx }) {
   const rows = query({ db: ctx.files.db, sql: 'SELECT stage, revision FROM lead WHERE lead_id=?', params: [leadId] });
   assert.deepEqual(rows, [{ stage: 'qualified', revision: revision + 1 }]);
   ctx.coveredTools.push('om_leads_set_stage');
+}
+
+/** Exercise local records through the shared owner endpoint and exact destructive card. */
+async function exerciseSwipeLibrary({ ctx }) {
+  assert(!ctx.live, 'Swipe coverage uses a synthetic local record');
+  const call = ({ name, operationId = randomUUID(), input }) =>
+    ctx.api({ path: '/api/tools/call', body: { name, operationId, input } });
+  const entry = { title: 'Fixture heading', sourceLink: 'https://example.invalid/idea', note: 'Try a shorter heading.', tags: ['fixture'] };
+  const saved = await call({ name: 'om_swipe_add', input: entry });
+  assert.equal(saved.status, 'completed');
+  const { id } = saved.output;
+  assert.deepEqual(saved.output, { ...entry, id });
+  const search = () => call({ name: 'om_swipe_search', input: { query: entry.title, tag: 'fixture' } });
+  assert.deepEqual((await search()).output, { items: [saved.output] });
+  const operationId = randomUUID();
+  const requested = await call({ name: 'om_swipe_remove', operationId, input: { id } });
+  assert.equal(requested.status, 'pending');
+  const path = '/api/safety/approvals/' + encodeURIComponent(requested.cardId);
+  const card = await ctx.api({ path });
+  assert(matches({ value: card, expected: { operationId, classification: 'destructive',
+    arguments: { tool: 'om_swipe_remove', input: { id } } } }));
+  assert.deepEqual(card.allowedChoices, ['allow', 'cancel']);
+  assert.deepEqual((await search()).output, { items: [saved.output] });
+  await ctx.api({ path: path + '/answer', body: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
+  const receipt = await until({ label: 'swipe removal receipt', check: async () => {
+    const current = await ctx.api({ path: '/api/tools/operations/' + operationId });
+    return current.status !== 'pending' && current;
+  } });
+  assert.equal(receipt.status, 'completed');
+  assert.deepEqual(receipt.output, { id, deleted: true });
+  assert.deepEqual((await search()).output, { items: [] });
+  ctx.coveredTools.push('om_swipe_add', 'om_swipe_search', 'om_swipe_remove');
 }
 
 export function rememberToolEvidence({ ctx, expected }) {

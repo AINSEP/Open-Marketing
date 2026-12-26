@@ -44,7 +44,7 @@ const requiredSections = ['Use when:', 'Returns:', 'Fails when:'];
 // Retire each explicit deferral once its command passes the catalog lint.
 const deferredGroups = JSON.parse(readFileSync(
     new URL('./fixtures/tool-description-deferred.json', import.meta.url), 'utf8',
-)) as Record<'vendor' | 'jini-studio' | 'jini-guide', string[]>;
+)) as Record<'vendor' | 'jini-studio' | 'jini-guide' | 'jini-calendar', string[]>;
 const deferredCommandIds = Object.values(deferredGroups).flat();
 
 function commandIssues({ command }: { command: SurfaceCommand }) {

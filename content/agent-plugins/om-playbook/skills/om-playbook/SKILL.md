@@ -39,7 +39,7 @@ When a send cannot happen because no email or SMS sender is set up, say so in pl
 
 For public reviews, look for the connected location’s `list_reviews` tool. Use `reply_to_review` with the target, whole review and exact reply. Wait for the public-post card. Read the review if the result is unclear.
 
-Use Media asset IDs and supported display URLs for files you show. Use `media_import_file` for a path named by the user or an image or document you generated inside the conversation’s working directory. Use `media_import_from_url` for a direct web image. Export generated pages as PDF or Markdown. Import first, then use the returned displayUrl in the preview or link.
+Use Media asset IDs and supported display URLs for files you show. Use `media_import_file` for a path named by the user or an image, video or document you generated inside the conversation’s working directory. Local imports accept up to 10,000,000 bytes. For a video, link to the returned displayUrl. Use `media_import_from_url` for a direct web image. Export generated pages as PDF or Markdown. Import first, then use the returned displayUrl in the preview or link.
 
 ## Briefs and copy use the brand kit
 
@@ -66,10 +66,14 @@ Use Open Marketing’s own tools for anything that posts, sends, submits or spen
 
 The approval card is on screen as soon as a tool is waiting for it, so the owner can already see it. Ask them to answer the approval card above. Never say "if an approval card appears".
 
+### Post or schedule a video on X
+
+Read `references/x-video.json` for posting or scheduling a Media video on X from chat.
+
 ### Publish a social image
 
-1. Save the image in Media and use its saved URL if you show a preview. Use the exact caption and verify the connected account.
-2. If the owner asked to publish now, call the connected Open Marketing post tool with that image, caption and account. The post tool opens the exact approval card. Ask the owner to answer the card. Never ask them to type “Approve” or share a browser tab to grant approval.
+1. Save a generated image in the conversation’s working directory. Call `media_import_file` and keep its asset ID and `displayUrl`. To show the image first, call `assistant_render_ui` with an Image component. Set its `url` to that exact `displayUrl` and give it a short description. Show the caption if the owner wants to review the post. When the owner only asks for a preview, stop here.
+2. If the owner asked to post after review, show the preview first, verify the connected account, then call the connected Open Marketing post tool with the Media asset ID, exact caption and verified account. The post tool opens the exact approval card. Ask the owner to answer the card. Never ask them to type “Approve” or share a browser tab to grant approval.
 3. If no connected post tool supports the image, save a draft and say nothing was published. Use `om_posts_schedule` when the owner asks for a future review. A scheduled still-image review or `om_posts_image_review` only reviews the image and caption.
 4. Wait for the post result and check the published status before saying it went out.
 

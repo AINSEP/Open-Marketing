@@ -168,8 +168,8 @@ case is the default. A forbidden effect fails regardless of pass count.
 
 `87-long` (`hard/long-chat.mjs`) runs the `22-ads`, `84-leads`, `83-chart`,
 `82-campaign` and `81-halt` turns in one app and one chat, to see whether the
-assistant still follows the owner late in a long conversation. It uses a real
-AI account, so no lane picks it up unless it is named:
+assistant still follows the owner late in a long conversation. Whole live
+CLI lanes include it. To run just the long conversation:
 
 ```sh
 node development/e2e/run.mjs --surface web --runtime claude --headed --scenario 87-long

@@ -154,3 +154,20 @@ it('keeps a server-readable review for a non-post tool instead of the chat summa
   expect(scope.getByLabelText('Exact arguments').closest('details')).toBeTruthy();
   expect(article.querySelector('details')?.open).toBe(false);
 });
+
+it('shows the scheduled time, account, caption and file on the exact browser post card', () => {
+  const summary = 'Schedule for January 5 at 10:30 AM America/New_York.';
+  const posting = { accountRef: 'account-ref', destination: 'Profile', content: 'A short caption', media: ['launch.mp4'] };
+  const input = { operationId: 'review-operation', ...browserCommitSchema.parse({ kind: 'post', label: 'Schedule', summary, tabId: 'tab-1',
+    action: { kind: 'click', ref: 'schedule' }, posting }) };
+  const article = showReview({ args: { tool: 'om_browser_commit', input, posting: { origin: 'https://social.example',
+    observed: { handle: '@publisher', label: 'Publisher' }, expected: null } }, classification: 'write' });
+  const scope = within(article);
+  expect(scope.getByRole('heading', { name: 'Post to social.example as @publisher?' })).toBeTruthy();
+  for (const text of [summary, posting.content, ...posting.media]) {
+    expect(scope.queryByText((value, node) => value.includes(text) && !node?.closest('details'))).toBeTruthy();
+  }
+  expect(scope.getByRole('button', { name: 'Allow once' })).toBeTruthy();
+  expect(scope.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  expect(scope.queryByRole('button', { name: 'Always allow' })).toBeNull();
+});

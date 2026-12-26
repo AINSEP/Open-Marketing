@@ -17,7 +17,7 @@ import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { homedir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as waitFor } from 'node:timers/promises';
-import type { ClockPort, Outcome } from '@open-marketing/contracts';
+import { failureCause, type ClockPort, type Outcome } from '@open-marketing/contracts';
 import type { KeyringConfiguration } from '@open-marketing/credentials';
 import { z } from 'zod';
 import { createOAuthUrlGuard, type OAuthHttpPorts } from '@jini-ai/oauth';
@@ -29,10 +29,10 @@ import { loadBundledCalendar } from './calendar-package.js';
 import { loadBundledOffice } from './office-package.js';
 import { createWebReader } from './web-reader.js';
 import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
-import { keepDesktopCrashes } from './crash-channel.js';
+import { installServerCrashRecorder, keepDesktopCrashes, nodeCrashMonitor, recordStartupWindow } from './crash-channel.js';
 import { processChannel } from './desktop-bridge.js';
 import { serveSignInLinks, stopWithLauncher } from './sign-in-channel.js';
-import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
+import { localFailure, localStateRoot, parseLocalEnvironment, readLocalFile, type LocalFilesystem } from './local-auth.js';
 import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
 /** The bundled Jini Calendar, loaded through this file's URL import; absent unless OM declares it. */
 export function bundledCalendar(required: { projectRoot: string }) {
@@ -70,16 +70,22 @@ export function createNodeBootIo(required: { projectRoot: string; studioRoot: st
     const require = createRequire(import.meta.url);
     const outbound = optional.outbound ?? createOutboundTiming();
     const timedFetch = outbound.wrap({ fetch });
-    const connectorClient = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
+    const guardedPublicClient = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
         allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 0,
         connectTimeoutMs: 15000, maxResponseBytes: 4 * 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024,
     } });
     const connectorExchange = createNodeFederationEffects({ stdio: input => new StdioClientTransport(input), fetch: outbound.wrap({ fetch: (input, init) =>
-        guardedFetch({ client: connectorClient, url: String(input), timeoutMs: 15000 }, {
+        guardedFetch({ client: guardedPublicClient, url: String(input), timeoutMs: 15000 }, {
             method: connectorHttpMethod.parse(init?.method), headers: init?.headers,
             body: typeof init?.body === 'string' ? init.body : undefined, signal: init?.signal ?? undefined, redirect: 'error',
         }) }) }).exchange;
-    return { ...required, outbound, connectorFederationExchange: connectorExchange, fs, memoryFiles: fs, importFiles: createNodeGuardedReaderFilesystem({}), ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
+    // Keep the credential-bearing destination out of the general fetch tracer.
+    const budgetNotificationFetch: typeof fetch = (input, init) =>
+        guardedFetch({ client: guardedPublicClient, url: String(input), timeoutMs: 10000 }, {
+            method: 'POST', headers: init?.headers, body: typeof init?.body === 'string' ? init.body : undefined,
+            signal: init?.signal ?? undefined, redirect: 'error',
+        });
+    return { ...required, outbound, budgetNotificationFetch, connectorFederationExchange: connectorExchange, fs, memoryFiles: fs, importFiles: createNodeGuardedReaderFilesystem({}), ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
         addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}, { timed: outbound.wrapClient }),
@@ -189,8 +195,7 @@ async function createMaster(required: { fs: LocalFilesystem; configuration: Keyr
 /** Own process lifetime, installing signals before boot so shutdown during startup still cleans up.
  * Time/randomness/stdout/process access is limited to this executable composition boundary.
  */
-async function main(): Promise<void> {
-    const clock: ClockPort = { now: () => Date.now() };
+async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.ProcessEnv; startedAt: number }): Promise<void> {
     const ids = { next: () => randomUUID() };
     const outbound = createOutboundTiming();
     // The desktop app keeps stderr as its server log; everywhere else log services read stdout.
@@ -199,11 +204,13 @@ async function main(): Promise<void> {
     let stopping = false;
     let owned: BootedServer | undefined;
     let stopSignInLinks = () => {};
+    let stopStartupWindow = () => {};
     /** Node signal ABI; duplicate signals share the idempotent resource stop. */
     async function stop(): Promise<void> {
         stopping = true;
         if (!owned) return;
         stopSignInLinks();
+        stopStartupWindow();
         const result = await owned.stop({});
         if (!result.ok) { process.stderr.write(result.error.message + '\n'); process.exitCode = 1; }
         process.off('SIGTERM', onSignal);
@@ -223,8 +230,7 @@ async function main(): Promise<void> {
     const channel = processChannel({ process });
     // The browser launcher uses the channel for sign-in links only; it has no in-app browser to drive.
     const desktop = launcher ? undefined : channel;
-    const result = await bootServer({ env: { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
-        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), routines: await bundledScheduler({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
+    const result = await bootServer({ env, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), routines: await bundledScheduler({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
         { desktop });
     if (!result.ok) {
         process.off('SIGTERM', onSignal);
@@ -234,6 +240,12 @@ async function main(): Promise<void> {
         return;
     }
     owned = result.value;
+    stopStartupWindow = recordStartupWindow({ clock, port: owned.observability, startedAt,
+        schedule: ({ afterMs, run }) => {
+            const timer = setTimeout(run, afterMs);
+            timer.unref();
+            return () => clearTimeout(timer);
+        } });
     if (channel) {
         const stopLinks = serveSignInLinks({ channel, renew: () => result.value.renewSignInLink({}) });
         const stopWatching = stopWithLauncher({ events: process, launcher, stop: onSignal });
@@ -246,7 +258,18 @@ async function main(): Promise<void> {
 
 // Node 24.2's entry-point flag also works through the package's symlinked om bin.
 if (import.meta.main) {
-    void main().catch(() => { process.stderr.write('Local server executable failed\n'); process.exitCode = 1; });
+    const clock: ClockPort = { now: () => Date.now() };
+    const uptimeMs = () => Math.floor(process.uptime() * 1000);
+    const startedAt = clock.now({}) - uptimeMs();
+    const env = { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
+        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone };
+    const local = parseLocalEnvironment({ env });
+    const crash = local.ok ? installServerCrashRecorder({ clock, monitor: nodeCrashMonitor({ process }), stateRoot: local.value.stateRoot, uptimeMs }) : undefined;
+    void main({ clock, env, startedAt }).catch((error: unknown) => {
+        crash?.record({ origin: 'startup_exception' });
+        process.stderr.write('Local server executable failed (' + failureCause({ error }) + ')\n');
+        process.exitCode = 1;
+    });
 }
 
 /** Safe bounded skill frontmatter parser. No custom tags, duplicate keys, or alias expansion.

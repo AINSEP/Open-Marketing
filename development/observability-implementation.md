@@ -1,0 +1,10 @@
+# Observability implementation
+
+- **Compose sinks in one place.** Use the diagnostics library's tracker and observability port. The server composition binds a local SQLite sink and an optional OpenTelemetry sink and disposes both during shutdown. Keep the diagnostic database separate from application data. Tests can inject their own tracker.
+- **Carry context across boundaries.** Browser fetches send W3C trace context. The request wrapper validates the incoming parent, uses a route template as the operation name and passes the active parent to the job outbox. The worker restores that parent when it claims the job. Include trace and span IDs in structured logs so operators can join logs to timings.
+- **Measure where the work happens.** Instrument requests, browser page opens, database calls, outbound calls, jobs and assistant runs at their respective boundaries. Record queue wait and attempt separately from job execution. Keep abandoned timings out of completion percentiles and show errors and timeouts as failures.
+- **Bound the work.** Batch local writes off the request path. The default metadata store retains up to 60 days and 250 MB. Record individual database calls from 50 ms, capped at 20 per request, and aggregate faster calls. Bound reader scans and trace detail. Drop failed write batches and surface the failure through diagnostics.
+- **Minimize fields before either sink.** Use route templates, statement kinds, table names, timings and outcomes. Mask error messages and stacks before persistence and export. Redaction handles known secret and contact patterns. Ordinary text can survive, so keep customer input out of errors when constructing them.
+- **Make export opt-in.** Use the standard OTLP endpoint, headers and service name settings. Drop outbound hosts from exported spans. Browser and startup timings stay in local storage under the current export port. Export failures warn without interrupting the operation being measured.
+
+Start with the server's observability composition and use the [timing and logs guide](../docs/observability.md) for operator-facing settings, captured fields and limitations.

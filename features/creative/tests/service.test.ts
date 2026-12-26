@@ -14,6 +14,12 @@ async function dispatchFixture(required: { fixture: ReturnType<typeof serviceFix
 }
 
 describe("Creative lifecycle acceptance", () => {
+  it("stops before quoting when intent storage is unavailable", async () => {
+    const outage = failure<never>({ code: "unavailable", message: "Storage unavailable", retryable: true });
+    const fixture = serviceFixture({ repo: { ...createMemoryCreativeRepo({}), async get() { return outage; } } });
+    expect(await fixture.service.requestGeneration({ context, request: fixture.request })).toEqual(outage);
+    expect(fixture.generation.calls).toEqual([]);
+  });
   it("does not append audit entries for successful idle worker ticks", async () => {
     const fixture = serviceFixture();
     for (let tick = 0; tick < 3; tick += 1) await fixture.service.pollDue({ context, request: { leaseOwner: "worker", leaseMs: 1000, limit: 1 } });

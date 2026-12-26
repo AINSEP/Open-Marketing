@@ -18,7 +18,7 @@ export function BudgetAlertSettings(props: SettingsHost) {
       <SecretInput id="budget-alert-link" className="jini-input" label={t('Notification link')} value={form.link} onChange={form.changeLink}
         maxLength={2048} spellCheck={false} autoComplete="new-password" data-private="true" disabled={form.busy}
         toggleLabels={{ show: t('Show link'), hide: t('Hide link') }} />
-      <span className="muted">{t('Get a message when a campaign is paused. Only Slack and Discord webhook links work.')}</span>
+      <span className="muted">{t('Get a message at a public HTTPS webhook when a campaign is paused.')}</span>
     </div>
     <Button onPress={form.saveLink} disabled={!form.canSave}>{t('Save link')}</Button>
     {form.settings.linkConfigured && <>

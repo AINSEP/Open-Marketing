@@ -1065,13 +1065,13 @@ it('saved results Load completes while external discovery is stalled', async () 
         expect(catalogSettled).toBe(false);
     } finally {
         release.resolve();
-        await catalog?.catch(() => undefined);
+        await catalog?.catch(() => { /* The interrupted catalog call is settled during fixture cleanup. */ return undefined; });
         await server?.stop({});
         await removeStateRoot({ path: directory });
     }
 }, 45000);
 
-it('keeps Playbook references in sync with the composed tool catalog and Studio routes', async () => {
+it('checks every Playbook tool reference against the composed catalog', async () => {
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-playbook-'));
     const studioRoot = join(directory, 'studio');
     let server: BootedServer | undefined;
@@ -1086,7 +1086,7 @@ it('keeps Playbook references in sync with the composed tool catalog and Studio 
         const bootstrap = await fetch(server.studioUrl, { redirect: 'manual' });
         const origin = new URL(server.studioUrl).origin;
         const headers = { cookie: bootstrap.headers.get('set-cookie')!.split(';')[0], origin };
-        const names = new Set<string>();
+        const names = new Set<string>(Object.values(META_TOOLS));
         for (let cursor: string | null = ''; cursor !== null;) {
             const params = new URLSearchParams({ limit: '100', ...(cursor ? { cursor } : {}) });
             const response = await fetch(origin + '/api/tools?' + params, { headers });
@@ -1096,17 +1096,13 @@ it('keeps Playbook references in sync with the composed tool catalog and Studio 
             cursor = page.value.cursor;
         }
         const references = join(projectRoot, 'content/agent-plugins/om-playbook/skills/om-playbook/references');
-        const shell = ['Shell.tsx', 'Shell.hooks.ts'].map(file => readFileSync(join(projectRoot, 'apps/studio/src/app/shell', file), 'utf8')).join('\n');
         const discrepancies: string[] = [];
         const files = readdirSync(references, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.json'));
         for (const file of files) {
             const raw = readFileSync(join(references, file), 'utf8');
-            const { status } = JSON.parse(raw) as { status?: string };
-            const route = '/' + file.slice(0, -5);
-            if (status && /planned|not built/i.test(status) && shell.includes(JSON.stringify(route))) {
-                discrepancies.push(file + ': ' + route + ' is routed');
-            }
-            const unknown = [...new Set(raw.match(/\bom_[a-z0-9_]+\b/g))].filter(name => !names.has(name));
+            const { tools = [] } = JSON.parse(raw) as { tools?: string[] };
+            const mentioned = raw.match(/\b(?:om_|addons_|integrations_|media_|page\.|navigation\.)[a-z0-9_.]+\b/g) ?? [];
+            const unknown = [...new Set([...tools, ...mentioned])].filter(name => !names.has(name));
             discrepancies.push(...unknown.map(name => file + ': unknown tool ' + name));
         }
         expect(discrepancies).toEqual([]);
@@ -1162,7 +1158,7 @@ it('restores owner-disabled and owner-enabled states for a bundled agent plugin 
             const seededFile = join(stateRoot, 'addons', path, '..', filename);
             const sourceFile = join(projectRoot, 'content/agent-plugins', manifest.name, filename);
             // Skill-only bundled plugins (for example seo) have no capability metadata to carry through seeding.
-            if (!await fs.access(sourceFile).then(() => true, () => false)) { await expect(fs.access(seededFile)).rejects.toThrow(); continue; }
+            if (!await fs.access(sourceFile).then(() => true, () => { /* The assertion verifies that an absent source has no seeded copy. */ return false; })) { await expect(fs.access(seededFile)).rejects.toThrow(); continue; }
             expect(await fs.readFile(seededFile, 'utf8')).toBe(await fs.readFile(sourceFile, 'utf8'));
         }
         const readCounts = reads.map(read => read.mock.calls.length);

@@ -172,7 +172,7 @@ it('reattaches after the start deadline even if the accepted chat already entere
   try {
     await session.refreshHistory();
     const started = session.transport.startRun(turn({ text: draft }), display.handlers);
-    void started.catch(() => undefined);
+    void started.catch(() => { /* The test controls settlement explicitly after checking the blocked start. */ return undefined; });
     await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
     host.timer.advance({ ms: 15000 });
     await vi.waitFor(() => expect(session.getSnapshot().conversationId).toBe(conversation.conversationId));

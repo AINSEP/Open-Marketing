@@ -128,7 +128,7 @@ export function walkClasses({ rules, known }) {
 }
 
 export function sheetClasses({ sheet, known }) {
-  try { walkClasses({ rules: sheet.cssRules, known }); } catch {}
+  try { walkClasses({ rules: sheet.cssRules, known }); } catch { /* Cross-origin CSSOM is unreadable. Continue with the other style sheets. */ }
 }
 
 export function unknownClasses({ e, known, found }) {

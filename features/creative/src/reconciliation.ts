@@ -24,6 +24,10 @@ export async function refreshJob(required: { deps: CreativeDependencies; context
   const evidence = validateObservation({ ...required, original: original.value, observed: parsed.value });
   if (!evidence.ok) return evidence;
   const status = projectObservation({ original: original.value, observed: parsed.value });
+  // An unchanged poll must not invalidate the revision held by an in-flight dispatch.
+  if (status.operation === null && original.value.operation === null && !statusChanged({ before: original.value, after: status })) {
+    return finishProjection({ ...required, status: original.value }, optional);
+  }
   const saved = await required.deps.repo.save({ context: required.context, status }, optional);
   if (!saved.ok) return saved;
   return finishProjection({ ...required, status: saved.value }, optional);

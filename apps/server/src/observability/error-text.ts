@@ -2,6 +2,7 @@
  * in an export, and host names are removed before a record leaves it. */
 import { homedir } from 'node:os';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { appErrorSchema } from '@open-marketing/contracts';
 import { redactSecrets } from '@jini-ai/core/redaction';
 import { errorClass } from './errors.js';
 
@@ -36,7 +37,9 @@ function codeOf({ error }: { error: unknown }): string | undefined {
 
 function messageOf({ error }: { error: unknown }): string {
     if (error instanceof Error) return error.message;
-    return typeof error === 'string' ? error : 'not an error object';
+    if (typeof error === 'string') return error;
+    const typed = appErrorSchema.safeParse(error);
+    return typed.success ? typed.data.message : 'not an error object';
 }
 
 /** The errors directly behind one error: its cause, and the members of a group. */
@@ -73,7 +76,7 @@ function fullStack({ error }: { error: unknown }): string | undefined {
 }
 
 function maskedCopy({ error }: { error: unknown }, options: MaskOptions): Error {
-    const saved = new Error(maskErrorText({ text: error instanceof Error ? error.message : String(error) }, options));
+    const saved = new Error(maskErrorText({ text: messageOf({ error }) }, options));
     saved.name = errorClass({ error });
     const stack = fullStack({ error });
     if (stack) saved.stack = maskErrorText({ text: stack }, options);

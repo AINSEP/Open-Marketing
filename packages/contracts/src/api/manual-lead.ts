@@ -7,7 +7,7 @@ export const manualLeadProfileSchema = z.strictObject({
   name: leadLabel.describe('Person’s name as provided.'), source: leadLabel.describe('Where this enquiry came from.'), consent: declaredLeadConsentSchema.describe('Reported consent for this record. It does not grant sending authority.'),
 });
 export const manualLeadAddSchema = manualLeadProfileSchema.extend({
-  email: z.email().trim().max(320).optional().describe('Contact’s email address. Provide email or phone.'),
+  email: z.string().trim().email().max(320).optional().describe('Contact’s email address. Provide email or phone.'),
   phone: z.string().trim().min(4).max(128).optional().describe('National or international number. Provide phone or email.'),
   kind: z.enum(['manual', 'call', 'booking']).optional().describe('Use call for a phone enquiry or booking for a booking enquiry. Defaults to manual.'),
   enquiredAt: z.iso.datetime({ offset: true }).optional()

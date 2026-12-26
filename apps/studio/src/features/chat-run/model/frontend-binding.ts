@@ -113,16 +113,24 @@ export function bindPageActions(required: {
                         wait: args => required.runtime.timers.wait(args) }, options) : result;
             },
         },
-        onError: error => {
-            required.onError({ error });
-            if (recovery.signal.aborted || reconnecting) return;
-            // One bounded Jini retry schedule per outage; repeated errors share the same recovery.
-            reconnecting = retryWhileUnreachable({ load: () => bridge.rebind({ signal: recovery.signal }), signal: recovery.signal,
-                isUnreachable: () => !recovery.signal.aborted }, {
-                wait: ({ ms, signal }) => required.runtime.timers.wait({ delayMs: ms, signal }),
-            }).catch(error => { if (!recovery.signal.aborted) required.onError({ error }); })
-                .finally(() => { reconnecting = undefined; });
-        } });
+        onError: error => { required.onError({ error }); recover({}); },
+    });
+    function recover(_input: Record<string, never>): void {
+        if (recovery.signal.aborted || reconnecting) return;
+        // One bounded Jini retry schedule per outage; repeated errors share the same recovery.
+        reconnecting = retryWhileUnreachable({ load: () => bridge.rebind({ signal: recovery.signal }), signal: recovery.signal,
+            isUnreachable: () => !recovery.signal.aborted }, {
+            wait: ({ ms, signal }) => required.runtime.timers.wait({ delayMs: ms, signal }),
+        }).then(() => {
+            reconnecting = undefined;
+            // A stream can attach and drop before the successful rebind settles. Its error shared
+            // this recovery, so start a new one if that attachment is already gone.
+            if (!sessionId) recover({});
+        }, error => {
+            reconnecting = undefined;
+            if (!recovery.signal.aborted) required.onError({ error });
+        });
+    }
     void bridge.ready.catch(error => required.onError({ error }));
     return { ...bridge, sessionId: () => bridge.bindToken() ? sessionId : undefined,
         close() { recovery.abort(); currentSource = undefined; sessionId = undefined; bridge.close(); } };
