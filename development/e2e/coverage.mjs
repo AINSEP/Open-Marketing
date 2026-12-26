@@ -81,6 +81,8 @@ const tabChecks = {
   timings: ({ scope }) => scope.getByRole('table').or(exact({ scope, text: 'Nothing has been timed in this range yet.' })).first().waitFor(),
   localAccess: ({ scope }) => scope.getByRole('radio', { name: /^Open:/, checked: true }).waitFor(),
   databaseBackup: ({ scope }) => scope.getByRole('checkbox', { name: 'Create a local database backup each day', exact: true, checked: true }).waitFor(),
+  // The credential form is drawn only after the saved export setting has loaded.
+  diagnosticExport: ({ scope }) => exact({ scope, text: 'Store an export credential' }).waitFor(),
   diagnosticRetention: ({ scope }) => scope.getByRole('checkbox', { name: 'Clear old local diagnostics automatically', exact: true, checked: true }).waitFor(),
   agentBehavior: ({ scope }) => scope.getByRole('switch', { name: 'Show contact email addresses', exact: true, checked: false }).waitFor(),
   usageSharing: ({ scope }) => scope.getByRole('checkbox', { name: 'Record anonymous usage', exact: true }).waitFor(),
