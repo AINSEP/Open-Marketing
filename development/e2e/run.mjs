@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { constants } from 'node:fs';
-import { access, appendFile, mkdir, readFile, readdir, realpath, copyFile, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, readdir, realpath, copyFile, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
@@ -327,19 +326,9 @@ function errorDetail({ failure, config, faults, consumed, unpriced }) {
   return consumed ? '' : 'Scripted model turns remained unconsumed';
 }
 
-async function chromiumPath() {
-  const override = process.env.OM_E2E_CHROMIUM ?? process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
-  if (override === undefined) return undefined;
-  assert(isAbsolute(override) && (await stat(override)).isFile(), 'Chromium override must be an absolute executable path');
-  await access(override, constants.X_OK);
-  return override;
-}
-
 async function attemptScratch({ options }) {
-  const executable = await chromiumPath();
   const isolated = await scratch();
   try {
-    if (executable) isolated.env.OM_E2E_CHROMIUM = executable;
     if (options.externalDriverDirectory) isolated.env.JINI_DRIVER_DIR = options.externalDriverDirectory;
     if (options.liveCli) await stageCli({ isolated, runtime: options.runtime });
     return isolated;
