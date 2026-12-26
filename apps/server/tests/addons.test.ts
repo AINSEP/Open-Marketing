@@ -1655,6 +1655,25 @@ it('cancels a ZIP being read, closes its reader and leaves no install behind', a
     } finally { await binding.dispose(); await f.dispose(); }
 });
 
+it('cancels a ZIP after the final chunk even when it matches an installed revision', async () => {
+    const f = await fixture({});
+    const abort = new AbortController();
+    const archive = stubArchive({ entries: [{ kind: 'file', path: 'references/payload.txt', size: 4, async *read() {
+        yield Buffer.from('data');
+        abort.abort();
+    } }] });
+    const binding = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, archiveReader: archive.reader } });
+    try {
+        const upload = filesUpload({ files: { 'SKILL.md': markdown, 'references/payload.txt': 'data' } });
+        const installed = value({ result: await binding.addons.install({ context, request: { upload } }) });
+        const request = { upload: { kind: 'zip' as const, base64: 'AAAA' } };
+        expect(await binding.addons.install({ context, request }, { signal: abort.signal }))
+            .toMatchObject({ ok: false, error: { code: 'cancelled' } });
+        expect(archive.closed()).toBe(true);
+        expect(value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([installed]);
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
 it('restarts an unchanged enabled Agent Plugin without switching it on again', async () => {
     const f = await fixture({});
     const restarted = bindServerAddons(f.dependencies);

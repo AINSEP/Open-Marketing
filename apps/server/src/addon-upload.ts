@@ -21,6 +21,7 @@ export async function decodeAddonUpload(required: { upload: AddonUpload; archive
     try {
         const files = parsed.value.kind === 'files' ? decodeFiles({ upload: parsed.value })
             : await decodeArchive({ bytes: Buffer.from(parsed.value.base64, 'base64'), archiveReader: required.archiveReader }, optional);
+        if (optional?.signal?.aborted) return uploadFailure({ code: 'cancelled', message: 'Add-on upload cancelled' });
         return detectAddonRoot({ files });
     } catch (error) {
         if (optional?.signal?.aborted) return uploadFailure({ code: 'cancelled', message: 'Add-on upload cancelled' });

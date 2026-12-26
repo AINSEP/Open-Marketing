@@ -30,6 +30,19 @@ it('uses whole-number ticks for whole-number data only', () => {
   }
 });
 
+it('keeps invalid dates as gaps on both mount and update', () => {
+  const input = { theme, spec: spec({ overrides: {
+    columns: { a: { meaning: { kind: 'date' }, missing: 'zero' } },
+    data: [{ date: 'First', a: 'invalid date', b: 1 }, { date: 'Second', a: '2026-12-26', b: 2 }],
+  } }) };
+  const instance = mount({ element: element(), ...input });
+  const chart = vendor.instances[0]!;
+  expect(chart.data.datasets[0]!.data).toEqual([null, Date.parse('2026-12-26')]);
+  instance.update(input);
+  expect(chart.data.datasets[0]!.data).toEqual([null, Date.parse('2026-12-26')]);
+  instance.destroy({});
+});
+
 it('registers only line/bar controllers, their elements, scales and used plugins', async () => {
   vi.resetModules();
   await import('../src/provider.js');

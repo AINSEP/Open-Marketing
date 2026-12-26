@@ -60,6 +60,22 @@ describe("bulk writes and deletes", () => {
     expect(f.gated.map(g => g.approval)).toEqual(["card", "card"]);
     expect(f.gated[1]!.effect.effects).toEqual(["destructive"]);
   });
+  it("reports a partial bulk upsert without retrying successful records", async () => {
+    const f = fixture();
+    let requests = 0;
+    const adapter = createHubspotAdapter({ ...f.dependencies, async fetch() {
+      requests++;
+      return Response.json({
+        status: "COMPLETE", results: [{ id: "100", properties: {} }],
+        numErrors: 1, errors: [{ status: "error", category: "VALIDATION_ERROR", message: "Fixture validation error" }],
+      }, { status: 207 });
+    } });
+    const command: HubspotCommand = { kind: "contacts_bulk_upsert", contacts: [{ email: "first@example.test" }, { email: "second@example.test" }] };
+    expect(await adapter.invoke(invocation({ command }))).toMatchObject({
+      ok: false, error: { code: "unavailable", message: "HubSpot only completed part of the batch. Check the records before retrying.", retryable: false },
+    });
+    expect(requests).toBe(1);
+  });
   it("makes zero vendor calls when the gateway denies the card", async () => {
     const f = fixture();
     f.state.allow = false;
