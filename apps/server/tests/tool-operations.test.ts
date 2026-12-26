@@ -26,6 +26,7 @@ for (const backend of ['memory', 'sql'] as const) describe('ToolOperationStore B
     function fixture() {
         const native = new Database(':memory:');
         native.exec(readFileSync(new URL('../migrations/0003_tool_operations.sql', import.meta.url), 'utf8'));
+        native.exec(readFileSync(new URL('../migrations/0021_tool_operation_receipts.sql', import.meta.url), 'utf8'));
         const { unit } = bindServerDatabase({ native, context, observer: { observe() {} } });
         const memory = createMemoryToolOperationStore({});
         return { native, open: () => backend === 'memory' ? memory : createSqlToolOperationStore({ unit }) };
@@ -101,6 +102,7 @@ it('archives the stored ending, so a person removed from it is not written back'
     const native = new Database(':memory:');
     try {
         native.exec(readFileSync(new URL('../migrations/0003_tool_operations.sql', import.meta.url), 'utf8'));
+        native.exec(readFileSync(new URL('../migrations/0021_tool_operation_receipts.sql', import.meta.url), 'utf8'));
         const store = createSqlToolOperationStore({ unit: bindServerDatabase({ native, context, observer: { observe() {} } }).unit });
         const ended = operation();
         ended.state = { status: 'completed', operationId: ended.call.operationId, output: { name: 'Mark Hale' } };

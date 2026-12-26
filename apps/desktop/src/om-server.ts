@@ -35,6 +35,13 @@ const readySchema = z.strictObject({ studioUrl: z.url().max(2048).refine(value =
 }) });
 const noGroup = z.object({ code: z.literal("ESRCH") });
 const stderrTailChars = 4096;
+
+// The packaged shell and server ship separately. Only the reserved server exit status crosses this boundary.
+const newerDatabaseExitCode = 78;
+const newerDatabaseMessage = "Your data was written by a newer version of the app. Update the app to open it. "
+ + "To restore a daily backup instead, quit the app and stop its server. In the local data folder, move om.sqlite and any matching "
+ + "-wal, -shm and -journal files together into a recovery folder. Copy a compatible daily backup from database-backups into the local "
+ + "data folder as om.sqlite, then restart the app.";
 const labelledSecret = /((?:token|secret|passw(?:or)?d|api[_-]?key|authorization|bearer|cookie)["'\s:=]+(?:(?:bearer|basic)\s+)?)[^\s"'&,;]+/gi;
 const queryValue = /([?&][^=\s&#]+=)[^\s&#]+/g;
 const opaqueWord = /[A-Za-z0-9_+=-]{40,}/g;
@@ -155,7 +162,8 @@ function watchChild(required: { child: Child; effects: ServerEffects; bootTimeou
  required.child.once("exit", (code: number | null, signal: NodeJS.Signals | null) => {
   exited = true;
   logExit({ code, signal });
-  publishExit({ outcome: failure({ message: "Local OM server exited; desktop is closing" }) });
+  const message = code === newerDatabaseExitCode ? newerDatabaseMessage : "Local OM server exited; desktop is closing";
+  publishExit({ outcome: failure({ message }) });
  });
  required.child.once("error", (error: Error & { code?: string }) => {
   required.effects.log?.({ message: `OM server could not run: ${error.code ?? error.name}` });

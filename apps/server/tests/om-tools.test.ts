@@ -2081,7 +2081,7 @@ async function readFrontendSseFrame(required: { reader: ReadableStreamDefaultRea
 function durableFixture({ backend, observer }: { backend: 'memory' | 'sql'; observer?: ObserverPort }) {
     const base = fixture({ observer });
     const native = new Database(':memory:');
-    for (const path of ['../../../features/safety/migrations/0002_confirmations.sql', '../migrations/0003_tool_operations.sql'])
+    for (const path of ['../../../features/safety/migrations/0002_confirmations.sql', '../migrations/0003_tool_operations.sql', '../migrations/0021_tool_operation_receipts.sql'])
         native.exec(readFileSync(new URL(path, import.meta.url), 'utf8'));
     const { unit } = bindServerDatabase({ native, context: owner, observer: base.observer });
     const db: SafetySqlDatabase = unit;

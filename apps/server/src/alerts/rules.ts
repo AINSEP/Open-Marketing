@@ -53,6 +53,7 @@ export const weeklyReportSchema = z.strictObject({
 });
 export type WeeklyReport = z.infer<typeof weeklyReportSchema>;
 export const alertCandidateSchema = z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('failure_burst'), dedupKey: idSchema }),
     z.strictObject({ kind: z.literal('approval_waiting'), dedupKey: idSchema, cardId: idSchema }),
     z.strictObject({ kind: z.literal('ad_disapproved'), dedupKey: idSchema, campaign: campaignKeySchema,
         reasons: z.array(z.string().min(1).max(1000)).max(20) }),

@@ -96,8 +96,20 @@ function observeMigration({ observer, event }: { observer?: PgObserver; event: P
     try { observer?.(event); } catch { /* Migration outcome is independent of diagnostics. */ }
 }
 
+/** Jini refuses unknown steps. A version above our highest one means the data came from a newer release. */
+export function isNewerDatabase({ cause }: { cause: unknown }): boolean {
+    if (!(cause instanceof PgFoundationError) || !(cause.cause instanceof PgFoundationError)) return false;
+    return cause.cause.cause instanceof NewerDatabaseError;
+}
+
+class NewerDatabaseError extends Error {}
+
 /** Maintain the public migration-drift code for Jini's typed checksum and legacy prefix failures. */
-function migrationCause({ cause }: { cause: unknown }): unknown {
+function migrationCause({ cause, highestVersion }: { cause: unknown; highestVersion: number }): unknown {
+    if (cause instanceof UnknownAppliedMigrationError && cause.ids.some(id => Number(/^legacy:(\d+):/.exec(id)?.[1]) > highestVersion)) {
+        return new PgFoundationError({ code: 'migration_drift', message: 'Database was written by a newer release',
+            options: { cause: new NewerDatabaseError('Database migrations are newer than this release', { cause }) } });
+    }
     const drift = cause instanceof UnknownAppliedMigrationError || cause instanceof MigrationChecksumError || (cause instanceof Error
         && (cause.message === 'recorded migration history is not an ordered prefix' || /^legacy migration name drift at version \d+$/.test(cause.message)));
     return drift ? new PgFoundationError({ code: 'migration_drift', message: 'Applied migration history does not match this release', options: { cause } }) : cause;
@@ -127,6 +139,6 @@ export async function runMigrations({ pool, migrations }: { pool: PgPool; migrat
         const error = translateSqliteError({ cause });
         destroy = error instanceof PgFoundationError && ['commit_failed', 'rollback_failed'].includes(error.code);
         observeMigration({ observer, event: { operation: 'transaction', status: 'failed', errorClass: 'migration_failed' } });
-        throw new PgFoundationError({ code: 'transaction_failed', message: 'Migration transaction failed', options: { cause: migrationCause({ cause: error }) } });
+        throw new PgFoundationError({ code: 'transaction_failed', message: 'Migration transaction failed', options: { cause: migrationCause({ cause: error, highestVersion: prepared.at(-1)?.version ?? 0 }) } });
     } finally { client.release({ destroy }); }
 }

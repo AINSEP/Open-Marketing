@@ -1,5 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import type { DiagnosticRetentionSettings, Outcome } from '@open-marketing/contracts';
+import { defaultRecordTableLimitMb, defaultRecordTotalLimitMb, type DiagnosticRetentionSettings, type Outcome } from '@open-marketing/contracts';
 import type { StudioRuntime } from '../../shared/api/index.js';
 
 export function useLocalStorageSettings<T extends { enabled: boolean }, V>({ api, runtime }: {
@@ -44,10 +44,21 @@ export function useLocalStorageSettings<T extends { enabled: boolean }, V>({ api
 export function useAgeSettings({ view, save }: { view: DiagnosticRetentionSettings; save(input: DiagnosticRetentionSettings): Promise<void> }) {
   const [enabled, setEnabled] = useState(view.enabled);
   const [days, setDays] = useState(String(view.days));
+  const [failureNotices, setFailureNotices] = useState(view.failureNotices ?? true);
+  const [recordsEnabled, setRecordsEnabled] = useState(view.recordsEnabled ?? true);
+  const [recordsDays, setRecordsDays] = useState(String(view.recordsDays ?? 60));
+  const [recordTableLimitMb, setRecordTableLimitMb] = useState(String(view.recordTableLimitMb ?? defaultRecordTableLimitMb));
+  const [recordTotalLimitMb, setRecordTotalLimitMb] = useState(String(view.recordTotalLimitMb ?? defaultRecordTotalLimitMb));
   return {
-    enabled, days,
+    enabled, days, failureNotices, recordsEnabled, recordsDays, recordTableLimitMb, recordTotalLimitMb,
+    changeRecordTableLimit: (event: ChangeEvent<HTMLInputElement>) => setRecordTableLimitMb(event.currentTarget.value),
+    changeRecordTotalLimit: (event: ChangeEvent<HTMLInputElement>) => setRecordTotalLimitMb(event.currentTarget.value),
+    changeRecordsEnabled: (event: ChangeEvent<HTMLInputElement>) => setRecordsEnabled(event.currentTarget.checked),
+    changeRecordsDays: (event: ChangeEvent<HTMLInputElement>) => setRecordsDays(event.currentTarget.value),
+    changeFailureNotices: (event: ChangeEvent<HTMLInputElement>) => setFailureNotices(event.currentTarget.checked),
     changeEnabled: (event: ChangeEvent<HTMLInputElement>) => setEnabled(event.currentTarget.checked),
     changeDays: (event: ChangeEvent<HTMLInputElement>) => setDays(event.currentTarget.value),
-    submit: (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void save({ enabled, days: Number(days) }); },
+    submit: (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void save({ enabled, days: Number(days), failureNotices, recordsEnabled, recordsDays: Number(recordsDays),
+      recordTableLimitMb: Number(recordTableLimitMb), recordTotalLimitMb: Number(recordTotalLimitMb) }); },
   };
 }
