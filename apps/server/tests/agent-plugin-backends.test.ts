@@ -379,15 +379,21 @@ it.each(['native failure', 'oversized response', 'provider throw after send'])('
         if (scenario === 'oversized response') return new Response('x'.repeat(1048577));
         return Response.json({ id: 'fixture-message' });
     } });
+    const observe = vi.fn();
+    const binding = bindAgentPluginBackends({ ...f.ports, observer: { observe } });
     const create = f.provider.create;
     if (scenario === 'provider throw after send') f.provider.create = ctx => {
         const inner = create(ctx);
-        return { ...inner, async send(input) { await inner.send(input); throw new Error(ctx.credential.token); } };
+        return { ...inner, async send(input) { await inner.send(input); throw new TypeError(ctx.credential.token); } };
     };
     try {
-        const result = await f.binding.mail(f.request);
+        const result = await binding.mail(f.request);
         expect(result).toMatchObject({ ok: false, unknown: true, retryable: false });
         expect(JSON.stringify(result)).not.toContain('fixture-token-for-fixture-mail');
+        if (scenario === 'provider throw after send') {
+            expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'server.plugin.mail', vendorMessage: 'TypeError' }));
+            expect(JSON.stringify(observe.mock.calls)).not.toContain('fixture-token-for-fixture-mail');
+        }
         expect(f.calls).toHaveLength(1); expect(f.reservations()).toBe(1);
     } finally { f.close(); }
 });
