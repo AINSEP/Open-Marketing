@@ -110,30 +110,31 @@ export function createBrowserActions(required: Dependencies) {
     return (status === "sent" || status === "confirmed") && input.target.driver.capabilities({}).uploadsReadBeforeReply === true;
   }
 
+  /** Audit intent first. Release copies when nothing was sent or the driver confirms it read them. */
   async function dispatch(input: DispatchInput, options: CallOptions): Promise<Outcome<BrowserActReceipt>> {
     const copies: BrowserUploadFile[] = [];
-    const files = await localFiles({ ...input, copies }, options);
-    const outcome = files.ok ? await dispatchAction({ ...input, localFiles: files.value }, options) : files;
-    if (copies.length && shouldReleaseCopies({ outcome, target: input.target })) {
-      await Promise.allSettled(copies.map(async copy => copy.release({})));
+    let releaseCopies = true;
+    try {
+      const files = await localFiles({ ...input, copies }, options);
+      if (!files.ok) return files;
+      const digest = required.digest({ value: { tabId: input.tabId, action: input.action } });
+      const references = ["site:" + (input.target.tab.origin ?? "unknown"), "browser:" + (input.fromCommit ? "commit" : "act"), "action:" + input.action.kind];
+      const intent = await required.audit.record({ context: input.context, operationId: input.operationId, phase: "intent", digest, references }, options);
+      if (!intent.ok) return intent;
+      const checked = await recheckPosting(input, options);
+      if (checked.ok) input.onSending?.();
+      // A driver throw or unknown receipt may still leave the browser reading the copy.
+      releaseCopies = !checked.ok;
+      const sent = checked.ok ? await input.target.driver.act({ tabId: input.tabId, action: input.action, localFiles: files.value, protectResult: input.protectResult }, options) : checked;
+      releaseCopies = shouldReleaseCopies({ outcome: sent, target: input.target });
+      const receipt = sent.ok ? ok({ value: await confirm({ target: input.target, receipt: sent.value, condition: input.expect }, options) }) : sent;
+      await required.audit.record({ context: input.context, operationId: input.operationId, phase: "outcome", digest,
+        references: [...references, "receipt:" + (receipt.ok ? receipt.value.status : receipt.error.code)] }, options);
+      if (receipt.ok) afterAct({ ...input, receipt: receipt.value });
+      return receipt;
+    } finally {
+      if (releaseCopies && copies.length) await Promise.allSettled(copies.map(async copy => copy.release({})));
     }
-    return outcome;
-  }
-
-  /** Audit intent (fails closed) → effect → optional expect → audit outcome. Unknown outcomes are reported, never retried. */
-  async function dispatchAction(input: DispatchInput & { localFiles?: string[] }, options: CallOptions): Promise<Outcome<BrowserActReceipt>> {
-    const digest = required.digest({ value: { tabId: input.tabId, action: input.action } });
-    const references = ["site:" + (input.target.tab.origin ?? "unknown"), "browser:" + (input.fromCommit ? "commit" : "act"), "action:" + input.action.kind];
-    const intent = await required.audit.record({ context: input.context, operationId: input.operationId, phase: "intent", digest, references }, options);
-    if (!intent.ok) return intent;
-    const checked = await recheckPosting(input, options);
-    if (checked.ok) input.onSending?.();
-    const sent = checked.ok ? await input.target.driver.act({ tabId: input.tabId, action: input.action, localFiles: input.localFiles, protectResult: input.protectResult }, options) : checked;
-    const receipt = sent.ok ? ok({ value: await confirm({ target: input.target, receipt: sent.value, condition: input.expect }, options) }) : sent;
-    await required.audit.record({ context: input.context, operationId: input.operationId, phase: "outcome", digest,
-      references: [...references, "receipt:" + (receipt.ok ? receipt.value.status : receipt.error.code)] }, options);
-    if (receipt.ok) afterAct({ target: input.target, action: input.action, receipt: receipt.value, fromCommit: input.fromCommit });
-    return receipt;
   }
 
   /** The signed-in account as the page shows it now; null when the element cannot name an account.
