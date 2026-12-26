@@ -38,7 +38,7 @@ Deferred: authenticated tools/list capture and primary hosted behavior, full cam
 
 ## Organic Instagram (I1)
 
-The public entry exports `invokeMetaInstagram`, `tools`, closed command/post schemas and types. The four definitions are `instagram_accounts`, `instagram_publish_post`, `instagram_post_status` and `instagram_media_insights`. The assistant can use them after the Coordinator binds them into the server composition and ONE tool catalog; `mcp.json` remains empty. The plugin remains `admitted:false`, with no new per-endpoint evidence gate.
+The public entry exports `invokeMetaInstagram`, `tools`, closed command/post schemas and types. The four definitions are `instagram_accounts`, `instagram_publish_post`, `instagram_post_status` and `instagram_media_insights`. The host exposes these tools through its tool catalog when the package is enabled and a connection is available. Publishing requires an approval card. The package declares no MCP servers.
 
 The publish tool takes one post: `image {igUserId, caption, imageUrl}`, `carousel {igUserId, caption, items:[{imageUrl}|{videoUrl}]}`, `reel {igUserId, caption, videoUrl}`, or `resume {igUserId, caption, containerId}`, with `kind` naming the variant. The host wraps publish arguments in `command: {kind:"instagram_publish_post", post}`; other tool arguments go directly beside the command's tool-name `kind`. Context, connection and a stable operation ID are supplied by the server. Example:
 
