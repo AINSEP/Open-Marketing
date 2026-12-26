@@ -132,7 +132,11 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
 function catalogToolName({ request }: { request: Omit<Request, 'callContext' | 'operationId'> }): string | undefined {
     const { name, input } = request;
     if (name === META_TOOLS.execute || name === META_TOOLS.executeReadonly) return requestedTool({ request });
-    if (name === META_TOOLS.describe && input && typeof input === 'object' && 'id' in input && typeof input.id === 'string') return input.id;
+    if (name !== META_TOOLS.describe || !input || typeof input !== 'object') return;
+    // Select a catalog before the surface normalizes aliases. It still validates the original arguments.
+    const args = input as Record<string, unknown>;
+    const id = args.id ?? args.toolId ?? args.tool_id ?? args.name;
+    return typeof id === 'string' ? id : undefined;
 }
 
 /** The tool a request names. A gateway call names it in `toolId`. */
