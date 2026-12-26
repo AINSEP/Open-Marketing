@@ -24,6 +24,8 @@ export async function copyToolCatalog({ ctx }) {
   ctx.coveredTools ??= [];
   await qualifyManualLead({ ctx });
   await exerciseSwipeLibrary({ ctx });
+  await exerciseStorageSetting({ ctx, tool: 'om_database_backup', defaults: { enabled: true, keep: 3 }, change: { enabled: true, keep: 5 } });
+  await exerciseStorageSetting({ ctx, tool: 'om_diagnostic_retention', defaults: { enabled: true, days: 60 }, change: { enabled: true, days: 90 } });
   await exerciseAccountFreeReads({ ctx, catalog });
   for (const { name, available } of catalog) {
     const refused = refusedInputs.find(({ names }) => names.test(name));
@@ -108,6 +110,33 @@ async function exerciseSwipeLibrary({ ctx }) {
   assert.deepEqual(receipt.output, { id, deleted: true });
   assert.deepEqual((await search()).output, { items: [] });
   ctx.coveredTools.push('om_swipe_add', 'om_swipe_search', 'om_swipe_remove');
+}
+
+/** Read a local storage setting, then change it: nothing is saved until the exact card is allowed. */
+async function exerciseStorageSetting({ ctx, tool, defaults, change }) {
+  const call = ({ name, operationId = randomUUID(), input }) =>
+    ctx.api({ path: '/api/tools/call', body: { name, operationId, input } });
+  const current = async () => {
+    const read = await call({ name: tool + '_get', input: {} });
+    assert.equal(read.status, 'completed');
+    return read.output;
+  };
+  assert(matches({ value: await current(), expected: defaults }), 'Unexpected default for ' + tool);
+  const operationId = randomUUID();
+  const requested = await call({ name: tool + '_set', operationId, input: change });
+  assert.equal(requested.status, 'pending');
+  const path = '/api/safety/approvals/' + encodeURIComponent(requested.cardId);
+  const card = await ctx.api({ path });
+  assert(matches({ value: card, expected: { operationId, arguments: { tool: tool + '_set', input: change } } }));
+  assert(matches({ value: await current(), expected: defaults }), tool + ' changed before approval');
+  await ctx.api({ path: path + '/answer', body: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
+  const receipt = await until({ label: tool + ' receipt', check: async () => {
+    const operation = await ctx.api({ path: '/api/tools/operations/' + operationId });
+    return operation.status !== 'pending' && operation;
+  } });
+  assert.equal(receipt.status, 'completed');
+  assert(matches({ value: await current(), expected: change }), tool + ' did not save the change');
+  ctx.coveredTools.push(tool + '_get', tool + '_set');
 }
 
 export function rememberToolEvidence({ ctx, expected }) {
