@@ -2,8 +2,9 @@ import { decodeCopy, listCopyRows, savedCopy, upsertCopy, type SavedCopyPort } f
 import { insert, update, listRows, deleteDraft, decode, readDraft, type DraftKey, type SaveDraftInput, type PostDraft } from './post-drafts-store.js';
 export { draftKey, saveDraftInput, listDraftsInput, readDraft, linkDraft, unlinkDraft, type DraftKey, type SaveDraftInput, type PostDraft } from './post-drafts-store.js';
 import { decodeKeysetCursor, encodeKeysetCursor } from '@jini-ai/core/keyset-cursor';
+import { pageFromOverfetch } from '@jini-ai/core/list-page';
 import type { CallContext, ClockPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
-import { fitsToolOutput } from '../om-tool-schema.js';
+import { toolOutputMaxBytes } from '../om-tool-schema.js';
 import { localFailure } from './local-auth.js';
 type Scoped = { context: CallContext };
 
@@ -21,16 +22,20 @@ function pagePosition({ cursor }: { cursor?: string }) {
 
 type PageRow = { updatedAt: number; draftId: string };
 
-function pageOf<T extends PageRow>({ drafts, count }: { drafts: T[]; count: number }) {
-    const items = drafts.slice(0, count);
-    const last = items.at(-1);
-    return { items, cursor: last && drafts.length > count ? encodeKeysetCursor({ createdAt: new Date(last.updatedAt).toISOString(), id: last.draftId }) : null };
+function draftCursor({ updatedAt, draftId }: PageRow): string {
+    return encodeKeysetCursor({ createdAt: new Date(updatedAt).toISOString(), id: draftId });
 }
 
 function fittingPage<T extends PageRow>({ drafts, limit }: { drafts: T[]; limit: number }) {
-    let count = Math.min(limit, drafts.length);
-    while (count > 1 && !fitsToolOutput({ value: pageOf({ drafts, count }) })) count -= 1;
-    return pageOf({ drafts, count });
+    // Reserve the wire envelope and a separator per row. Keep the existing cursor format for active scans.
+    const cursorBytes = Math.max(4, ...drafts.map(draft => Buffer.byteLength(JSON.stringify(draftCursor(draft)))));
+    const envelopeBytes = Buffer.byteLength('{"items":[],"cursor":}') + cursorBytes;
+    const { items, nextCursor } = pageFromOverfetch({ rows: drafts, limit, positionOf: draft => [draft.updatedAt, draft.draftId] }, {
+        maxBytes: toolOutputMaxBytes - envelopeBytes,
+        measureRow: draft => Buffer.byteLength(JSON.stringify(draft)) + 1,
+    });
+    const last = items.at(-1);
+    return { items: [...items], cursor: nextCursor && last ? draftCursor(last) : null };
 }
 
 /** Post drafts need no publisher and are never queued, so saving one can never post it. */
