@@ -86,8 +86,12 @@ export type AssistantProvider = z.infer<typeof assistantProviderSchema>;
 export const modelProtocolSchema = z.enum(['anthropic', 'openai', 'google', 'azure']);
 export type ModelProtocol = z.infer<typeof modelProtocolSchema>;
 const reasoningOptionSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80) });
+export const cliProviderEnvNameSchema = z.string().max(128).refine(name => cliProviderEnvAllowed({ name }), 'Not an allowed provider credential name');
+export const cliProviderIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+/** A provider key a CLI declaration accepts and whether the owner shares it. Names only, never values. */
+const cliProviderKeyStatusSchema = z.strictObject({ provider: cliProviderIdSchema, env: cliProviderEnvNameSchema, shared: z.boolean() });
 export const assistantModelSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80), reasoning: z.array(reasoningOptionSchema).max(8).optional() });
-const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), nativeBrowserLabel: z.string().min(1).max(80).optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional() });
+const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), nativeBrowserLabel: z.string().min(1).max(80).optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional(), providerKeys: z.array(cliProviderKeyStatusSchema).max(16).optional() });
 export const addonPackageMaxBytes = 32 * 1024 * 1024;
 export const addonZipExtension = /\.zip$/i;
 export const addonAttachmentNameSchema = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/);
@@ -197,8 +201,6 @@ export function cliProviderEnvValue(required: { value: unknown }): string | unde
  const { value } = required;
  return typeof value === 'string' && value.trim() !== '' && value.length <= 4096 && !/[\0\r\n]/.test(value) ? value : undefined;
 }
-export const cliProviderEnvNameSchema = z.string().max(128).refine(name => cliProviderEnvAllowed({ name }), 'Not an allowed provider credential name');
-export const cliProviderIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 /** Names only per runtime, as the inventory query `opencode:SUBQ_API_KEY,opencode:OTHER_API_KEY`. Values never travel. */
 export function cliProviderEnvQuery(required: { providerEnv: Readonly<Record<string, readonly string[]>> }): string {
  return Object.entries(required.providerEnv).flatMap(([runtimeId, names]) => names.map(name => runtimeId + ':' + name)).join(',');

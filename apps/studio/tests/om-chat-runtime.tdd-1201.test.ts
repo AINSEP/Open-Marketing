@@ -424,3 +424,23 @@ it('offers a rescan when settings load but the first local inventory check fails
   await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
   await waitFor(() => expect(host.saved()).toEqual(local));
 });
+
+// The OpenCode CLI only gets a provider key the owner shared, and no control could share one.
+it('shares a declared provider key with the CLI from the model menu, off by default', async () => {
+  const keyed: Runtime = { ...codex, id: 'cli:opencode', name: 'OpenCode', runtimeId: 'opencode',
+    providerKeys: [{ provider: 'fixture', env: 'FIXTURE_API_KEY', shared: false }] };
+  const host = await fixture({ settings: { ...local, runtimeId: 'opencode' }, runtimes: [keyed] });
+  const write = vi.fn<NonNullable<typeof host.api.setSettings>>(async ({ settings }) => host.commit(settings));
+  host.api.setSettings = write;
+  render(createElement(OMChatPane, { ...host, sample: false, available: true, open: true, toggle() {} }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Model/ }));
+  const toggle = () => screen.getByRole<HTMLInputElement>('switch', { name: 'Share FIXTURE_API_KEY with this CLI', hidden: true });
+  expect(toggle().checked).toBe(false);
+  fireEvent.click(toggle());
+  await waitFor(() => expect(host.saved().cliProviderKeys).toEqual({ opencode: ['fixture'] }));
+  await waitFor(() => expect(toggle().checked).toBe(true));
+  fireEvent.click(toggle());
+  await waitFor(() => expect(host.saved().cliProviderKeys).toEqual({ opencode: [] }));
+  await waitFor(() => expect(toggle().checked).toBe(false));
+  expect(write).toHaveBeenCalledTimes(2);
+});

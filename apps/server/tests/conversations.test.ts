@@ -18,7 +18,7 @@ import type { ChatMessage as JiniMessage } from '@jini-ai/chat';
 import type { CallContext, ModelProvider, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import { assistantSettingsStatusSchema, boundedJsonSchema, modelProviderSchema } from '@open-marketing/contracts';
 import { readCliRuntimes, selectedCli, selectedProviderEnv } from '../src/cli-runtimes.js';
-import type { CliInventory, AssistantSettings } from '@open-marketing/contracts';
+import type { CliInventory, AssistantSettings, AssistantSettingsStatus } from '@open-marketing/contracts';
 import { emptyUsage } from '../src/model-protocols.js';
 import { readSqlContactEmails } from '@open-marketing/contacts';
 import { bindAudienceEmails } from '../src/composition/audience-emails.js';
@@ -1037,6 +1037,28 @@ it('saves and merges the provider key selection, pruning undeclared entries and 
   value({ result: await f.conversations.setSettings({ context, settings: base }) });
   expect(seen.at(-1)).toEqual({ opencode: ['SUBQ_API_KEY'] });
   value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: [] } } }) });
+  expect(seen.at(-1)).toEqual({});
+ } finally { f.close(); }
+});
+
+it('lists the provider keys each CLI accepts, off until the owner shares one, then hands discovery the env name', async () => {
+ const { seen, cliInventory } = providerKeyFixture();
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory });
+ const base: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
+ const keys = ({ status, runtimeId }: { status: AssistantSettingsStatus; runtimeId: string }) => status.runtimes?.find(row => row.runtimeId === runtimeId)?.providerKeys;
+ try {
+  const before = value({ result: await f.conversations.setSettings({ context, settings: base }) });
+  expect(keys({ status: before, runtimeId: 'opencode' })).toEqual([{ provider: 'subq', env: 'SUBQ_API_KEY', shared: false }]);
+  expect(keys({ status: before, runtimeId: 'codex' })).toBeUndefined();
+  expect(seen.at(-1)).toEqual({});
+  const saved = value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: ['subq'] } } }) });
+  expect(keys({ status: saved, runtimeId: 'opencode' })).toEqual([{ provider: 'subq', env: 'SUBQ_API_KEY', shared: true }]);
+  expect(seen.at(-1)).toEqual({ opencode: ['SUBQ_API_KEY'] });
+  const reread = value({ result: await f.conversations.settings({ context }) });
+  expect(keys({ status: reread, runtimeId: 'opencode' })).toEqual([{ provider: 'subq', env: 'SUBQ_API_KEY', shared: true }]);
+  expect(boundedJsonSchema.safeParse(reread).success).toBe(true);
+  const off = value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: [] } } }) });
+  expect(keys({ status: off, runtimeId: 'opencode' })).toEqual([{ provider: 'subq', env: 'SUBQ_API_KEY', shared: false }]);
   expect(seen.at(-1)).toEqual({});
  } finally { f.close(); }
 });
