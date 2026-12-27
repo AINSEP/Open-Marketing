@@ -78,6 +78,7 @@ import { bindOwnerLanguage } from '../owner-language.js';
 import { openDurableSqlite } from '../storage/durable-sqlite.js';
 import { bindBrowser } from './browser.js';
 import type { DesktopChannel } from './desktop-bridge.js';
+import { desktopReminderNotices } from './desktop-notices.js';
 import { modelProviderSchema } from '@open-marketing/contracts';
 import { readModelProviders, selectedModel } from '../model-providers.js';
 import { handleModelRequest, type ModelCredentials, type ModelUpstream } from '../inbound/model.js';
@@ -742,6 +743,7 @@ export async function bootServer(required: {
             federation: resources.addons?.federation, deliverAuthUrl: resources.frontend.connectorSignIn });
         connectorFederation = connectors.federation;
         resources.routines = await openBootRoutines({ bundled: required.io.routines, stateRoot: config.value.stateRoot,
+            desktop: optional.desktop,
             fs: required.io.fs, openSqlite: required.io.openSqlite, context, unit: database.unit, runs: resources.agent.owner, clock: required.clock, ids: required.ids, observer: required.observer, timeZone: config.value.timezone, jobSpan: timing.job });
         const routines = bootRoutines({ routines: resources.routines, addons: resources.addons, reader: required.io.routines?.page, observer: required.observer });
         services.handleSchedulerRequest = routines?.handleRequest;
@@ -1276,8 +1278,8 @@ function bootOffice(required: { office?: BundledOffice; addons: BootResources['a
 }
 
 /** No scheduler unless serve.ts supplies the bundled plugin. */
-async function openBootRoutines({ bundled, ...input }: Omit<Parameters<typeof openRoutines>[0], 'plugin'> & { bundled: ServerBootIo['routines'] }) {
-    return bundled && openRoutines({ ...input, plugin: bundled.plugin });
+async function openBootRoutines({ bundled, desktop, ...input }: Omit<Parameters<typeof openRoutines>[0], 'plugin' | 'notify'> & { bundled: ServerBootIo['routines']; desktop?: DesktopChannel }) {
+    return bundled && openRoutines({ ...input, plugin: bundled.plugin, notify: desktop && desktopReminderNotices({ channel: desktop }) });
 }
 
 /** The scheduler's tools and page show only while the add-on catalog trusts the bundled package; saved schedules still fire.

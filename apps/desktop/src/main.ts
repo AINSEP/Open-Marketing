@@ -1,6 +1,6 @@
 import type { AppError } from "@open-marketing/contracts";
 /** Electron executable entry; all Node/Electron effects enter the sole composition root here. */
-import { app, BrowserWindow, dialog, Menu, screen, session, shell } from "electron";
+import { app, BrowserWindow, dialog, Menu, Notification, screen, session, shell } from "electron";
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -25,6 +25,7 @@ import { shellFailureCause } from "./failure-cause.js";
 import { browserPartition } from "./browser-host.js";
 import { createDesktopLog } from "./desktop-log.js";
 import { claimOrReport, namedQuit } from "./exit-reasons.js";
+import type { ReminderEffects } from "./reminder-notifications.js";
 import { activateAction, quitsWhenLastWindowCloses } from "./lifecycle.js";
 import { markRun } from "./run-marker.js";
 import { announceStarting, type StartingWindow } from "./starting-window.js";
@@ -131,6 +132,36 @@ function openSettings(): void {
  void primaryWindow.webContents.executeJavaScript('location.hash = "settings"', true)
   .catch((error: unknown) => { console.log(`[om-desktop] could not open Settings: ${error instanceof Error ? error.message : 'unknown error'}`); });
 }
+
+function openReminder(): void {
+ if (!primaryWindow || primaryWindow.isDestroyed()) return;
+ void primaryWindow.webContents.executeJavaScript('location.hash = "activity?tab=alerts"', true)
+  .catch((error: unknown) => { log.error({ message: `could not open the reminder: ${shellFailureCause({ error })}` }); });
+}
+
+const reminderEffects: ReminderEffects = {
+ notifications: {
+  isSupported: () => Notification.isSupported(),
+  create: required => {
+   const notification = new Notification(required);
+   return {
+    on: ({ event, listener }: { event: "click" | "close" | "failed"; listener: (args: { error: string }) => void }) => {
+     if (event === "failed") notification.on("failed", (_event, error) => listener({ error }));
+     else if (event === "click") notification.on("click", () => listener({ error: "" }));
+     else notification.on("close", () => listener({ error: "" }));
+    },
+    show: () => notification.show(),
+   };
+  },
+ },
+ // macOS keeps the app running after its window closes; a clicked reminder brings it back.
+ resolveWindow: async () => {
+  if (!primaryWindow || primaryWindow.isDestroyed()) await desktop?.reopen();
+  return primaryWindow;
+ },
+ openReminder,
+ log: ({ message }) => log.error({ message }),
+};
 
 /** Native quit waits for bounded owned-child cleanup; cleanup errors are shown explicitly. */
 async function quit(): Promise<void> {
@@ -337,7 +368,7 @@ async function start(): Promise<void> {
     return window;
    },
   },
- }, { studioDevUrl, browser: {
+ }, { studioDevUrl, reminders: reminderEffects, browser: {
   createSession: required => session.fromPartition(required.partition),
   createWindow: required => new BrowserWindow(required),
   fromWebContents: required => BrowserWindow.fromWebContents(required.contents),
