@@ -54,7 +54,7 @@ Use when: You have a package ready to add to the workspace.
 Don't use when: The package is already installed and just needs activating — use addons_set_enabled instead. To read an existing add-on’s instructions, search for it and use its read-only tool.
 Arguments: For a ZIP attached to this turn, use upload.kind attachmentRef and pass its exact ref.id and ref.name.
 Returns: An installed add-on summary with id, kind and enabled state. Use those identifiers to inspect it.
-Side effects: Installs and enables a new package. It does not connect it to a vendor account.
+Side effects: Installs and enables a new package, after the owner approves a card because packages can run code. It does not connect it to a vendor account.
 Fails when: The attachment expired (expired), the package is invalid (invalid_input), or installation cannot be completed (unavailable).`, effects: ['write'] },
     { name: 'addons_package_files', description: `List files in an installed add-on or read a specific package file.
 Use when: You want to inspect the package's visible contents or read a known relative path.

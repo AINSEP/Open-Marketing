@@ -21,7 +21,7 @@ import { createOperationLifecycle } from './operation-lifecycle.js';
 import { observeOperationFailure } from './operation-observation.js';
 import { createRefusedToolRecord, createUnknownToolRecord } from './tool-refusals.js';
 
-type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal };
+type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerCard?: boolean; ownerApproved?: true };
 
 type CatalogRequest = { context: CallContext; name?: string; names?: readonly string[]; signal?: AbortSignal };
 type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<readonly OmToolDefinition[]>>;
@@ -134,7 +134,8 @@ export function createOmTools(required: Dependencies): OmTools {
             observeOperationFailure({ observer: required.observer, operation: input, name: 'om.tools.refused', failure: policy.error });
             return policy;
         }
-        const operation = freezeOperation({ ...input, policy: policy.value, clock: required.clock });
+        const ownerCard = await definition.requiresOwnerCard?.({ context: input.context, input: input.call.input });
+        const operation = freezeOperation({ ...input, ownerCard, policy: policy.value, clock: required.clock });
         const admitted = await admit({ context: input.context, operation });
         if (!admitted.ok) return admitted;
         if (admitted.value) return replay({ ...input, prior: admitted.value });
@@ -148,7 +149,7 @@ export function createOmTools(required: Dependencies): OmTools {
         if (!prepared.ok) return failPreparation({ operation, definition, prepared });
         if (!(await retain({ operation })).ok) { operation.state = unknownState({ operation,
             error: { code: 'limit_exceeded', message: 'Prepared financial request exceeds operation retention limit' } }); await persist({ operation }); return resultOf({ operation }); }
-        return dispatchPrepared({ ...input, operation });
+        return dispatchPrepared({ ...input, operation, ownerCard });
     }
     async function failPreparation({ operation, definition, prepared }: { operation: Operation; definition: OmToolDefinition; prepared: Extract<Outcome<void>, { ok: false }> }) {
         if (operation.state.status === 'pending') operation.state = definition.activationDispatch
@@ -290,7 +291,15 @@ function usesWatch(input: Prepared): boolean {
         && !definition.humanInteraction && (!definition.prepareReview || definition.name === 'om_media_trash'));
 }
 
-function runsWithoutApproval({ operation, definition, context }: Prepared): boolean {
+/** An approval the owner gave earlier, such as a scheduled post's, covers only an ordinary write. */
+function approvedEarlier({ operation, context, ownerApproved }: Prepared): boolean {
+    return !!ownerApproved && operation.policy === 'write' && context.principal.kind === 'owner';
+}
+
+function runsWithoutApproval(input: Prepared): boolean {
+    const { operation, definition, context, ownerCard } = input;
+    if (ownerCard) return false;
+    if (approvedEarlier(input)) return true;
     if (operation.policy === 'write' && definition.delegatedOwnerApproval && context.principal.kind !== 'owner') return false;
     return operation.policy === 'read' || (operation.policy === 'write' && !definition.exactApproval
         && !definition.requiresExactApproval?.({ input: operation.call.input }) && toolSideEffects({ definition }) !== 'external');

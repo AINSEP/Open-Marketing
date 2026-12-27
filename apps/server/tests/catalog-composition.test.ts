@@ -1483,49 +1483,170 @@ it('imports a CSV beyond the first page with stable row positions', async () => 
     } finally { await f.close(); }
 });
 
-it('reschedules and cancels organic work, and the one due post waits for its exact owner card', async () => {
-    const publish = vi.fn(async () => ({ ok: true as const, value: { status: 'published', postId: 'fake-post' } }));
-    const tool = 'vendor_fixture_organic_publish_v1';
-    const f = await fixture({ publisher: {
-        name: tool, description: 'Fixture organic publisher', capability: 'Organic publish', typedCapability: 'organic.publish.v1',
+const organicTool = 'vendor_fixture_organic_publish_v1';
+const organicPublisher = { tool: organicTool, connectionId: 'fake-connection', accountId: 'fake-account', arguments: { text: 'Fixtures only' } };
+
+async function organicFixture(required: { publish?: () => Promise<Outcome<unknown>> } = {}) {
+    const publish = vi.fn(required.publish ?? (async () => ({ ok: true as const, value: { status: 'published', postId: 'fake-post' } })));
+    const definition: OmToolDefinition = {
+        name: organicTool, description: 'Fixture organic publisher', capability: 'Organic publish', typedCapability: 'organic.publish.v1',
         effects: ['publish'], policy: 'write', revision: 'fixture-a', ownerOnly: true, inputSchema: { type: 'object' },
         parse: ({ input }) => ({ ok: true, value: input }), invoke: publish,
-    } });
+    };
+    const f = await fixture({ publisher: definition });
+    const initial = f.clock.now({});
+    const input = { publisher: organicPublisher, scheduledAt: initial + 60_000, timeZone: 'America/Los_Angeles' };
+    const approver = { kind: 'local_token' as const, ownerId: f.owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
+    /** Dispatch without answering any card. */
+    const dispatch = (request: { name: string; input: unknown; operationId: string; context?: CallContext }) =>
+        f.tools.dispatch({ context: request.context ?? f.agent, call: { name: request.name, operationId: request.operationId, input: request.input as ToolCall['input'] } });
+    async function answer(required: { operationId: string; choice: 'allow' | 'cancel' }) {
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId: required.operationId }) })!;
+        value({ result: await f.tools.answer({ context: f.owner, approver, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: required.choice } }) });
+        await vi.waitFor(async () => expect(value({ result: await f.tools.operation({ context: f.owner, operationId: required.operationId }) }).status).not.toBe('pending'));
+    }
+    async function due(required: { at: number }) {
+        f.clock.now = () => required.at;
+        while ((await f.workers.processOne()).kind !== 'idle') { /* drain every due job */ }
+    }
+    const items = async () => value({ result: await f.services.organicSchedules!.list({ context: f.owner }) }).items;
+    const cards = async () => value({ result: await f.services.confirmations.list({ context: f.owner, query: { limit: 100 } }) }).items;
+    return { ...f, publish, definition, initial, input, dispatch, answer, due, items, cards };
+}
+
+it('asks once when the assistant schedules a post, then publishes it at the due time with no card', async () => {
+    const f = await organicFixture();
     try {
-        const initial = f.clock.now({});
-        const publisher = { tool, connectionId: 'fake-connection', accountId: 'fake-account', arguments: { text: 'Fixtures only' } };
-        const input = { publisher, scheduledAt: initial + 60_000, timeZone: 'America/Los_Angeles' };
-        const first = await f.call({ name: 'om_posts_schedule', operationId: 'organic-first', input });
-        expect(first).toMatchObject({ status: 'completed', output: { scheduleId: 'organic-first', revision: 1, ...input } });
-        const second = await f.call({ name: 'om_posts_schedule', operationId: 'organic-cancel', input });
-        expect(second).toMatchObject({ status: 'completed', output: { state: 'scheduled' } });
-        const changed = await f.call({ name: 'om_posts_reschedule', input: { scheduleId: 'organic-first', revision: 1,
-            scheduledAt: initial + 120_000, timeZone: 'America/Los_Angeles' } });
-        expect(changed).toMatchObject({ status: 'completed', output: { revision: 2, scheduledAt: initial + 120_000 } });
-        const cancelled = await f.call({ name: 'om_posts_cancel', input: { scheduleId: 'organic-cancel', revision: 1 } });
-        expect(cancelled).toMatchObject({ status: 'completed', output: { state: 'cancelled' } });
-        f.clock.now = () => initial + 60_000;
-        await f.workers.processOne();
-        expect(publish).not.toHaveBeenCalled();
-        f.clock.now = () => initial + 120_000;
-        await f.workers.processOne();
-        const pending = await f.call({ name: 'om_posts_list', input: {} });
-        expect(pending).toMatchObject({ status: 'completed', output: { items: [
-            expect.objectContaining({ scheduleId: 'organic-cancel', state: 'cancelled' }),
-            expect.objectContaining({ scheduleId: 'organic-first', revision: 2, state: 'awaiting_approval' }),
-        ] } });
-        const { reviewOperationId: operationId } = z.object({ reviewOperationId: z.string() }).parse(changed.status === 'completed' ? changed.output : null);
-        const card = value({ result: await f.tools.card({ context: f.owner, operationId }) });
-        expect(card?.arguments).toMatchObject({ tool, input: { connectionId: publisher.connectionId, accountId: publisher.accountId, arguments: publisher.arguments } });
-        expect(card?.allowedChoices).not.toContain('always_allow');
-        expect(publish).not.toHaveBeenCalled();
-        value({ result: await f.tools.answer({ context: f.owner, approver: { kind: 'local_token', ownerId: f.owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
-            response: { cardId: card!.cardId, operationId, argumentsDigest: card!.argumentsDigest, choice: 'allow' } }) });
-        await f.workers.processOne();
-        expect(publish).toHaveBeenCalledTimes(1);
-        expect(await f.call({ name: 'om_posts_list', input: {} })).toMatchObject({ output: { items: expect.arrayContaining([
-            expect.objectContaining({ scheduleId: 'organic-first', state: 'published' }),
-        ]) } });
+        const pending = value({ result: await f.dispatch({ name: 'om_posts_schedule', operationId: 'organic-auto', input: f.input }) });
+        expect(pending).toMatchObject({ status: 'pending' });
+        expect(await f.items()).toEqual([]);
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId: 'organic-auto' }) });
+        expect(card?.allowedChoices).toEqual(['allow', 'cancel']);
+        expect(card?.arguments).toMatchObject({ tool: 'om_posts_schedule', input: f.input });
+        expect(card?.reviewFacts).toEqual(expect.arrayContaining([
+            { label: 'Post text', value: 'Fixtures only' },
+            { label: 'Account', value: expect.stringContaining('fake-account') },
+            { label: 'Publishes at', value: expect.stringContaining('America/Los_Angeles') },
+            { label: 'Media', value: 'None (text only)' },
+        ]));
+        await f.answer({ operationId: 'organic-auto', choice: 'allow' });
+        expect(f.publish).not.toHaveBeenCalled();
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(f.publish.mock.calls[0]).toMatchObject([{ input: { connectionId: 'fake-connection', accountId: 'fake-account', arguments: { text: 'Fixtures only' } } }]);
+        expect(await f.cards()).toEqual([]);
+        expect(await f.items()).toMatchObject([{ scheduleId: 'organic-auto', state: 'published' }]);
+    } finally { await f.close(); }
+});
+
+it('never schedules or sends a post whose card the owner declined', async () => {
+    const f = await organicFixture();
+    try {
+        value({ result: await f.dispatch({ name: 'om_posts_schedule', operationId: 'organic-no', input: f.input }) });
+        await f.answer({ operationId: 'organic-no', choice: 'cancel' });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it('treats the owner’s own scheduling and time change as the approval, and a cancelled post never sends', async () => {
+    const f = await organicFixture();
+    try {
+        for (const operationId of ['owner-kept', 'owner-cancelled'])
+            expect(value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId, input: f.input }) })).toMatchObject({ status: 'completed' });
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_reschedule', operationId: 'move',
+            input: { scheduleId: 'owner-kept', revision: 1, scheduledAt: f.initial + 120_000, timeZone: 'UTC' } }) });
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_cancel', operationId: 'drop', input: { scheduleId: 'owner-cancelled', revision: 1 } }) });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        await f.due({ at: f.initial + 120_000 });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(await f.cards()).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it('asks again before the assistant moves an approved post, and a declined move keeps the old time', async () => {
+    const f = await organicFixture();
+    try {
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'moved', input: f.input }) });
+        const at = ({ scheduledAt }: { scheduledAt: number }) => ({ scheduleId: 'moved', revision: 1, scheduledAt, timeZone: 'UTC' });
+        expect(value({ result: await f.dispatch({ name: 'om_posts_reschedule', operationId: 'refused-move', input: at({ scheduledAt: f.initial + 90_000 }) }) })).toMatchObject({ status: 'pending' });
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId: 'refused-move' }) });
+        expect(card?.allowedChoices).toEqual(['allow', 'cancel']);
+        expect(card?.reviewFacts?.map(fact => fact.label)).toEqual(['Post text', 'Account', 'Publishes at', 'Media', 'Now set for']);
+        await f.answer({ operationId: 'refused-move', choice: 'cancel' });
+        expect(await f.items()).toMatchObject([{ revision: 1, scheduledAt: f.initial + 60_000 }]);
+        value({ result: await f.dispatch({ name: 'om_posts_reschedule', operationId: 'allowed-move', input: at({ scheduledAt: f.initial + 120_000 }) }) });
+        await f.answer({ operationId: 'allowed-move', choice: 'allow' });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        await f.due({ at: f.initial + 120_000 });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(await f.cards()).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it('does not take a model-drawn surface button as the owner’s own approval', async () => {
+    const f = await organicFixture();
+    try {
+        const surface = { ...f.owner, runId: 'fixture-run' };
+        expect(value({ result: await f.dispatch({ context: surface, name: 'om_posts_schedule', operationId: 'button', input: f.input }) })).toMatchObject({ status: 'pending' });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
+
+it.each([
+    ['a schedule saved before automatic publishing', "json_remove(payload,'$.approval')"],
+    ['changed text', "json_set(payload,'$.publisher.arguments.text','Other words')"],
+    ['a changed account', "json_set(payload,'$.publisher.accountId','other-account')"],
+])('keeps the card at the due time for %s', async (_case, change) => {
+    const f = await organicFixture();
+    try {
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'carded', input: f.input }) });
+        f.native.prepare('UPDATE server_organic_schedule SET payload=' + change).run();
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toMatchObject([{ state: 'awaiting_approval' }]);
+        expect(await f.cards()).toHaveLength(1);
+    } finally { await f.close(); }
+});
+
+it('does not send an approved post after its publisher changed', async () => {
+    const f = await organicFixture();
+    try {
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'republished', input: f.input }) });
+        Object.assign(f.definition, { revision: 'fixture-b' });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toMatchObject([{ state: 'review_unavailable' }]);
+    } finally { await f.close(); }
+});
+
+it('binds the card to the publisher it was shown for', async () => {
+    const f = await organicFixture();
+    try {
+        value({ result: await f.dispatch({ name: 'om_posts_schedule', operationId: 'swapped', input: f.input }) });
+        Object.assign(f.definition, { revision: 'fixture-b' });
+        await f.answer({ operationId: 'swapped', choice: 'allow' });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.cards()).toHaveLength(1);
+    } finally { await f.close(); }
+});
+
+it('never sends again after an uncertain outcome, even when the due job runs twice', async () => {
+    const f = await organicFixture({ publish: async () => ({ ok: false, error: { code: 'unavailable', message: 'Vendor reply lost', retryable: true } }) });
+    try {
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'unsure', input: f.input }) });
+        await f.due({ at: f.initial + 60_000 });
+        expect(await f.items()).toMatchObject([{ state: 'unknown' }]);
+        // A crash before the schedule row settled leaves it looking queued when the job is run again.
+        f.native.prepare("UPDATE server_organic_schedule SET state='scheduled'").run();
+        value({ result: await f.services.organicSchedules!.offerReview({ context: f.owner, key: { scheduleId: 'unsure', revision: 1 } }) });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(await f.items()).toMatchObject([{ state: 'unknown' }]);
     } finally { await f.close(); }
 });
 
@@ -1552,8 +1673,8 @@ it('shows an organic review cancelled through the jobs tool and frees its draft 
         expect.soft(await f.call({ name: 'om_posts_list', input: {} })).toMatchObject({ status: 'completed', output: { items: [
             expect.objectContaining({ scheduleId: 'first-review', state: 'cancelled' }),
         ] } });
-        expect(await f.tools.dispatch({ context: f.agent, call: { name: 'om_posts_schedule', operationId: 'second-review', input } }))
-            .toMatchObject({ ok: true, value: { status: 'completed', output: { scheduleId: 'second-review', state: 'scheduled' } } });
+        expect(await f.call({ name: 'om_posts_schedule', operationId: 'second-review', input }))
+            .toMatchObject({ status: 'completed', output: { scheduleId: 'second-review', state: 'scheduled' } });
         expect(publish).not.toHaveBeenCalled();
     } finally { await f.close(); }
 });
@@ -1572,6 +1693,8 @@ it('keeps a due post review answerable while nobody is at the desk', async () =>
         const scheduled = await f.call({ name: 'om_posts_schedule', operationId: 'organic-away',
             input: { publisher, scheduledAt: initial + 60_000, timeZone: 'America/Los_Angeles' } });
         const { reviewOperationId: operationId } = z.object({ reviewOperationId: z.string() }).parse(scheduled.status === 'completed' ? scheduled.output : null);
+        // Saved before posts published by themselves, so it still asks at the due time.
+        f.native.prepare("UPDATE server_organic_schedule SET payload=json_remove(payload,'$.approval')").run();
         f.clock.now = () => initial + 60_000;
         await f.workers.processOne();
         // The owner comes back half an hour after the post came due.

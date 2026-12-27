@@ -18,7 +18,8 @@ export const imageSnapshot = z.strictObject({ assetId: idSchema.describe('Media 
 export const scheduleKey = z.strictObject({ scheduleId: idSchema.describe('Saved schedule ID from the social post list.'), revision });
 export const rescheduleInput = scheduleKey.extend(reviewTime);
 export const listScheduleInput = pageQuerySchema.partial();
-export const scheduleData = scheduleInput.extend({ publisherRevision: idSchema, image: imageSnapshot.optional(), destination: z.string().max(200).optional() });
+export const scheduleData = scheduleInput.extend({ publisherRevision: idSchema, image: imageSnapshot.optional(), destination: z.string().max(200).optional(),
+    approval: digestSchema.optional() });
 export const scheduleState = z.enum(['scheduled', 'cancelled', 'awaiting_approval', 'review_unavailable']);
 export type ScheduleInput = z.infer<typeof scheduleInput>;
 export type RescheduleInput = z.infer<typeof rescheduleInput>;
