@@ -20,8 +20,21 @@ function describeElement(element: Element) {
   const attribute = (input: { name: string }) => el.getAttribute(input.name) ?? undefined;
   const type = tag === "input" ? (el.type || "text") : tag === "button" ? (attribute({ name: "type" }) ?? "submit") : undefined;
   const submits = (tag === "button" && type === "submit") || (tag === "input" && (type === "submit" || type === "image"));
+  const form = el.form;
+  const enterSubmitsForm = !!form && tag === "input" && /^(text|search|url|tel|email|password|number)$/.test(type ?? "");
+  const submitButton = enterSubmitsForm && form.querySelector("button:not([type]),button[type=submit],input[type=submit]");
+  const submitLabel = submitButton && (submitButton.getAttribute("aria-label") ?? submitButton.getAttribute("value") ?? submitButton.textContent);
+  const dialog = el.closest("dialog,[role=dialog],[role=alertdialog]");
+  const formLabels = form && [form.getAttribute("aria-label"), form.getAttribute("name"), form.getAttribute("id"),
+    form.getAttribute("action")?.split(/[?#]/)[0], form.querySelector("legend, h1, h2, h3")?.textContent, submitLabel,
+    ...Array.from(form.querySelectorAll("textarea, [contenteditable], input[name]")).slice(0, 12)
+      .map(field => field.getAttribute("aria-label") ?? field.getAttribute("name") ?? field.getAttribute("placeholder"))];
+  const dialogLabel = dialog && (dialog.getAttribute("aria-label") ?? dialog.querySelector("h1,h2,h3")?.textContent ?? dialog.textContent);
   return { tag: tag.slice(0, 32), inputType: tag === "input" ? type : undefined, autocomplete: attribute({ name: "autocomplete" })?.slice(0, 64),
-    fieldName: attribute({ name: "name" })?.slice(0, 128), fieldId: el.id ? el.id.slice(0, 128) : undefined, submitsForm: submits && el.form !== null,
+    fieldName: attribute({ name: "name" })?.slice(0, 128), fieldId: el.id ? el.id.slice(0, 128) : undefined, submitsForm: submits && form != null,
+    ...(enterSubmitsForm && { enterSubmitsForm }),
+    ...(formLabels && { formContext: formLabels.filter(Boolean).join(" ").replace(/[_/-]/g, " ").slice(0, 512) }),
+    ...(dialogLabel && { dialogContext: dialogLabel.trim().slice(0, 512) }),
     disabled: el.matches(":disabled") || attribute({ name: "aria-disabled" }) === "true", frameOrigin: location.origin.slice(0, 512) };
 }
 

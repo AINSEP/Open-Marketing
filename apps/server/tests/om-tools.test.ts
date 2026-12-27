@@ -182,21 +182,23 @@ it('saves the discovered manager account on the link and never one the caller se
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
-it('shows an exact deletion card before a public share permission is removed', async () => {
+it('lets the owner’s assistant stop sharing without a card and keeps others on the reviewed path', async () => {
     const f = fixture({});
     const revoke = vi.fn<NonNullable<OmFeatureServices['mediaSharing']>['revoke']>().mockResolvedValue({ ok: true, value: { revoked: true } });
     const sharing: NonNullable<OmFeatureServices['mediaSharing']> = { revoke, status: vi.fn(), prepare: vi.fn(), create: vi.fn(),
         guardPurge: vi.fn(), supports: () => true };
-    const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }),
+    const tools = createOmTools({ ...f, confirmations: f.services.confirmations, isScheduledRun: ({ runId }) => runId === 'scheduled', authorize: () => ({ ok: true, value: undefined }),
         definitions: input => buildOmToolDefinitions({ ...input, services: { ...f.services, mediaSharing: sharing } }) });
     try {
         const call = { name: 'media_share_revoke', operationId: 'remove-link', input: { mediaId: 'media', provider: 'sharing-provider' } };
-        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        const scheduled: CallContext = { ...agent, runId: 'scheduled', principal: { ...agent.principal, kind: 'agent', agentInstanceId: 'fixture', runId: 'scheduled' } };
+        expect(await tools.dispatch({ context: scheduled, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
         const card = value({ result: await tools.card({ context: owner, operationId: call.operationId }) })!;
-        expect(card).toMatchObject({ classification: 'destructive', allowedChoices: ['allow', 'cancel'], arguments: { tool: call.name, input: call.input } });
+        expect(card).toMatchObject({ allowedChoices: ['allow', 'cancel'], arguments: { tool: call.name, input: call.input } });
         expect(revoke).not.toHaveBeenCalled();
-        const { cardId, operationId, argumentsDigest } = card;
-        expect(await tools.answer({ context: owner, approver: f.services.approver!, response: { cardId, operationId, argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
+        const direct = { ...call, operationId: 'remove-own-link' };
+        expect(await tools.dispatch({ context: agent, call: direct })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await tools.card({ context: owner, operationId: direct.operationId })).toEqual({ ok: true, value: null });
         expect(revoke).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(call.input));
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
@@ -2557,10 +2559,13 @@ it('persists an explicit owner measurement grant without a card', async () => {
 });
 
 
-it.each<{ name: string; input: ToolCall['input'] }>([
-    { name: 'om_database_backup_set', input: { enabled: false, keep: 2 } },
-    { name: 'om_diagnostic_retention_set', input: { enabled: false, days: 90 } },
-])('requires an exact owner card before the assistant changes $name', async ({ name, input }) => {
+it.each<{ name: string; input: ToolCall['input']; asks: boolean }>([
+    { name: 'om_database_backup_set', input: { enabled: false, keep: 2 }, asks: false },
+    { name: 'om_database_backup_set', input: { enabled: true, keep: 2 }, asks: true },
+    { name: 'om_diagnostic_retention_set', input: { enabled: false, days: 90 }, asks: false },
+    { name: 'om_diagnostic_retention_set', input: { enabled: true, days: 30 }, asks: true },
+    { name: 'om_diagnostic_retention_set', input: { enabled: true, days: 90, recordTableLimitMb: 1 }, asks: true },
+])('reviews $name only when it reduces retention ($input)', async ({ name, input, asks }) => {
     const f = fixture({});
     const backup = { enabled: true, keep: 3, status: 'waiting' as const, lastBackupDay: null };
     const cleanup = { enabled: true, days: 60, traceRestartRequired: false };
@@ -2572,7 +2577,12 @@ it.each<{ name: string; input: ToolCall['input'] }>([
         authorize: () => ({ ok: true, value: undefined }), definitions: request => buildOmToolDefinitions({ ...request, services: f.services }) });
     try {
         const call = { name, operationId: 'change-local-storage', input };
-        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'pending' } });
+        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: asks ? 'pending' : 'completed' } });
+        if (!asks) {
+            expect(await tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
+            expect(setBackup.mock.calls.length + setCleanup.mock.calls.length).toBe(1);
+            return;
+        }
         expect(setBackup).not.toHaveBeenCalled();
         expect(setCleanup).not.toHaveBeenCalled();
         const card = value({ result: await tools.card({ context: owner, operationId: call.operationId }) });
@@ -2590,7 +2600,7 @@ it('reads conversion settings and requires exact approval only for delegated rep
     const status = { pluginId: 'fixture-conversions', declaration: null, values: null };
     addons.integrations.conversionSettings = async () => ({ ok: true, value: status });
     addons.integrations.setConversionSettings = async input => { writes.push(input.context); return { ok: true, value: { ...status, values: {} } }; };
-    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations,
+    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations, isScheduledRun: ({ runId }) => runId === "scheduled",
         authorize: () => ({ ok: true, value: undefined }), definitions: input => buildOmToolDefinitions({ ...input, services: f.services, addons }) });
     try {
         const definitions = value({ result: await buildOmToolDefinitions({ context: agent, services: f.services, addons }) });
@@ -2600,10 +2610,15 @@ it('reads conversion settings and requires exact approval only for delegated rep
         const call = { name: 'integrations_conversion_settings_set', operationId: 'conversion-owner', input: { pluginId: status.pluginId, values: {} } };
         expect(await tools.dispatch({ context: owner, call })).toMatchObject({ value: { status: 'completed' } });
         expect(await tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
+        const ownCall = { ...call, operationId: 'conversion-own-assistant' };
+        expect(await tools.dispatch({ context: agent, call: ownCall })).toMatchObject({ value: { status: 'completed' } });
+        expect(await tools.card({ context: owner, operationId: ownCall.operationId })).toEqual({ ok: true, value: null });
+        const ownWrite = { ...owner, runId: agent.runId, correlationId: agent.correlationId, traceId: agent.traceId };
+        const scheduled: CallContext = { ...agent, runId: 'scheduled', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'scheduled' } };
         for (const choice of ['cancel', 'allow'] as const) {
             const operationId = 'conversion-delegated-' + choice;
-            expect(await tools.dispatch({ context: agent, call: { ...call, operationId } })).toMatchObject({ value: { status: 'pending' } });
-            expect(writes).toEqual([owner]);
+            expect(await tools.dispatch({ context: scheduled, call: { ...call, operationId } })).toMatchObject({ value: { status: 'pending' } });
+            expect(writes).toEqual([owner, ownWrite]);
             const card = value({ result: await tools.card({ context: owner, operationId }) });
             if (!card) throw new Error('Expected exact conversion-settings approval');
             expect(card).toMatchObject({ arguments: { tool: call.name, input: call.input }, allowedChoices: ['allow', 'cancel'] });
@@ -2611,7 +2626,7 @@ it('reads conversion settings and requires exact approval only for delegated rep
                 response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice } })).toMatchObject({ ok: true });
             expect(await tools.operation({ context: owner, operationId })).toMatchObject({ value: { status: choice === 'allow' ? 'completed' : 'cancelled' } });
         }
-        expect(writes).toEqual([owner, { ...owner, runId: agent.runId, correlationId: agent.correlationId, traceId: agent.traceId }]);
+        expect(writes).toEqual([owner, ownWrite, { ...ownWrite, runId: 'scheduled' }]);
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 

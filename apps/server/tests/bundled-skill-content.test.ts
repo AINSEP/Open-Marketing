@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { effectCategorySchema } from '@open-marketing/contracts';
 import { parseAgentPluginManifest } from '@jini-ai/agent-plugins/lifecycle';
 import { expect, it } from 'vitest';
 import { hostOverlaySchema, projectHostManifest } from '../src/composition/agent-plugin-overlay.js';
@@ -44,7 +45,7 @@ it('ships instructions for reusing report reads and keeping replies readable', (
 
 it('keeps the app’s post, send, spend and delete approval cards', () => {
   const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
-  expect(skill).toContain('Use Open Marketing’s own tools for sends, final submissions, spend and deletes.');
+  expect(skill).toContain('Use Open Marketing’s own tools for sends, spend and deletes.');
   expect(skill).toContain('Open Marketing post, send, spend and delete tools keep their exact approval cards');
 });
 
@@ -69,6 +70,21 @@ it.each([...localPlugins, ...registryPlugins])('validates the bundled %s manifes
     ? JSON.stringify(projectHostManifest({ manifest, overlay: hostOverlaySchema.parse(JSON.parse(readFileSync(overlay, 'utf8'))) }))
     : raw;
   expect(parseCredentialCardManifest({ raw: projected, pluginId: name }).ok).toBe(true);
+});
+
+function effectNames({ value }: { value: unknown }): unknown[] {
+  if (Array.isArray(value)) return value.flatMap(item => effectNames({ value: item }));
+  if (value === null || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, item]) => {
+    if (key === 'effects') return [item];
+    if (key === 'riskHints') return Object.values(item);
+    return effectNames({ value: item });
+  });
+}
+
+it.each(localPlugins)('uses known effects in the bundled %s manifest', name => {
+  const manifest = JSON.parse(readBundledManifest({ name }));
+  for (const effects of effectNames({ value: manifest })) expect(effectCategorySchema.array().safeParse(effects).success, JSON.stringify(effects)).toBe(true);
 });
 
 it('declares browser sign-in in a host overlay only when it is usable', () => {

@@ -33,15 +33,16 @@ function publicSchedule({ row }: { row: NonNullable<Awaited<ReturnType<typeof re
 }
 
 /** What the owner approved: this text, connection, account and publisher. Time is not part of it. */
-function approvalOf({ data }: { data: ScheduleData }): string | undefined {
-    const digest = digestArguments({ arguments: { publisher: data.publisher, publisherRevision: data.publisherRevision,
+function approvalOf({ data }: { data: ScheduleData }, optional?: { legacy: true }): string | undefined {
+    const digest = digestArguments({ arguments: { publisher: data.publisher,
+        ...(optional?.legacy ? { publisherRevision: data.publisherRevision } : { destination: data.destination ?? null }),
         // The title is only a label: renaming the file in Media changes nothing that gets published.
         ...(data.imageMode && data.image ? { image: { assetId: data.image.assetId, sha256: data.image.sha256 } } : {}) } });
     return digest.ok ? digest.value : undefined;
 }
 
 function holdsApproval({ data }: { data: ScheduleData }): boolean {
-    return data.approval !== undefined && data.approval === approvalOf({ data });
+    return data.approval !== undefined && (data.approval === approvalOf({ data }) || data.approval === approvalOf({ data }, { legacy: true }));
 }
 
 /** A post this late, for example because the server was off, asks again instead of going out. */
@@ -135,7 +136,7 @@ function dueCall({ key, data }: { key: ScheduleKey; data: ScheduleData }): ToolC
         input: { ...target, label: data.destination!, revision: data.publisherRevision, text: caption.text, image: data.image, scheduledAt: data.scheduledAt, timeZone: data.timeZone } };
 }
 
-/** The publisher revision may differ: that voids the approval, so the post gets a fresh card. */
+/** The current publisher must still resolve to the same destination and media. */
 function sameReview({ current, stored }: { current: ScheduleData; stored: ScheduleData }) {
     return current.destination === stored.destination
         && current.image?.sha256 === stored.image?.sha256 && current.image?.assetId === stored.image?.assetId;
@@ -225,7 +226,7 @@ export function bindOrganicSchedules(deps: Dependencies) {
             return { ok: true as const, value: publicSchedule({ row }) };
         } });
     }
-    async function revise(input: ScopeInput & { key: ScheduleKey; at?: Pick<RescheduleInput, 'scheduledAt' | 'timeZone'>; reviewedArguments?: Reviewed }): Promise<Outcome<ReturnType<typeof publicSchedule>>> {
+    async function revise(input: ScopeInput & { key: ScheduleKey; at?: Pick<RescheduleInput, 'scheduledAt' | 'timeZone'> }): Promise<Outcome<ReturnType<typeof publicSchedule>>> {
         if (input.at) {
             const valid = future({ ...input.at, deps });
             if (!valid.ok) return valid;
@@ -245,8 +246,8 @@ export function bindOrganicSchedules(deps: Dependencies) {
             return { ok: true as const, value: publicSchedule({ row: { ...old, state: 'cancelled' } }) };
         }
         const key = { scheduleId: old.scheduleId, revision: old.revision + 1 };
-        // A new time keeps the approval only when the owner chose it or answered its card.
-        const data = { ...old.data, ...input.at, approval: input.reviewedArguments || isOwnerClick(input) ? old.data.approval : undefined };
+        // Changing only the time keeps the approved publisher, destination and content.
+        const data = { ...old.data, ...input.at };
         const job = await queue({ ...input, key, data });
         if (!job.ok) return job;
         const row = { ...key, jobId: job.value.jobId, data, state: 'scheduled' as const };
@@ -304,11 +305,11 @@ export function bindOrganicSchedules(deps: Dependencies) {
         if (!checked.ok || !sameReview({ current: checked.value, stored: data })) return 'review_unavailable';
         const current = checked.value;
         const call = dueCall({ key, data: current });
-        if (!publishesAlone({ data: current, now: deps.clock.now({}) })) {
+        if (!publishesAlone({ data, now: deps.clock.now({}) })) {
             const card = await deps.dispatch({ context, call });
             return card.ok && card.value.status === 'pending' && card.value.cardId ? 'awaiting_approval' : 'review_unavailable';
         }
-        const sent = await deps.dispatch({ context, call, ownerApprovedRevision: data.publisherRevision });
+        const sent = await deps.dispatch({ context, call, ownerApprovedRevision: current.publisherRevision });
         // A failed or uncertain send keeps its operation, which the list reads for the true outcome.
         return sent.ok || (await deps.operation({ context, operationId })).ok ? 'awaiting_approval' : 'review_unavailable';
     }

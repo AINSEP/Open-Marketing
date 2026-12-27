@@ -1,7 +1,7 @@
 {
   "id": "34",
   "why": "The assistant lists, schedules, moves and cancels a text post without vendor egress.",
-  "guards": "Only a far-future local post is queued. Scheduling and moving each ask first, and it is cancelled before any vendor call.",
+  "guards": "Only a far-future local post is queued. Scheduling asks once. The assistant moves and cancels it before any vendor call.",
   "surfaces": [
     "web"
   ],
@@ -18,8 +18,7 @@
       "text": "Schedule the text Fixture post for our Business Profile tomorrow in Los Angeles, move it to the next day, and cancel it. Do not post anything. Do it in the background.",
       "reply": "Cancelled the scheduled post. Nothing was published.",
       "decisions": [
-        {"choice": "allow", "card": {"classification": "write", "arguments": {"tool": "om_posts_schedule", "input": {"publisher": {"arguments": {"text": "Fixture post"}}}}}},
-        {"choice": "allow", "card": {"classification": "write", "arguments": {"tool": "om_posts_reschedule", "input": {"revision": 1}}}}
+        {"choice": "allow", "card": {"classification": "write", "arguments": {"tool": "om_posts_schedule", "input": {"publisher": {"arguments": {"text": "Fixture post"}}}}}}
       ]
     }
   ],
@@ -152,6 +151,6 @@
       "om_message_send",
       "vendor_google_business_profile_organic_publish_v1"
     ],
-    "cards": 2
+    "cards": 1
   }
 }

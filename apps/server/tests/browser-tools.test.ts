@@ -366,6 +366,35 @@ it('offers recent profile sites to a fresh chat through the tabs tool', async ()
     expect(await tabs.invoke({ context: agent, input: { op: 'list' } })).toEqual({ ok: true, value: { tabs: [] } });
 });
 
+it.each([false, true])('keeps message submission reviewed while ordinary forms run in an attended session (scheduled=%s)', async scheduled => {
+    const url = 'https://social.example/forms';
+    const button = { role: 'button', tag: 'button', submitsForm: true, frameOrigin: 'https://social.example', disabled: false };
+    const f = dispatcher({ isScheduledRun: () => scheduled, pages: { [url]: { url, title: 'Forms', text: '',
+        elements: [
+            { ...button, ref: 'search', name: 'Search', formContext: 'Search products' },
+            { ...button, ref: 'message', name: 'Submit', formContext: 'Contact us, message' },
+        ] } } });
+    try {
+        const opened = await f.browser.service.tabs({ context: agent, request: { op: 'open', url } });
+        const tabId = opened.ok ? opened.value.tabs.at(-1)!.tabId : '';
+        const click = async ({ name }: { name: string }) => {
+            const found = await f.browser.service.look({ context: agent, request: { op: 'find', tabId, query: name } });
+            const ref = found.ok && found.value.op === 'find' ? found.value.matches[0]!.ref : '';
+            return { kind: 'click' as const, ref };
+        };
+        const search = { operationId: 'search-form', tabId, action: await click({ name: 'Search' }) };
+        const result = await f.tools.dispatch({ context: agent, call: { name: 'om_browser_act', operationId: search.operationId, input: search } });
+        expect(result).toMatchObject(scheduled ? { ok: false, error: { message: expect.stringMatching(/^browser\.commit_required/) } }
+            : { ok: true, value: { status: 'completed' } });
+        const message = { operationId: 'message-form', tabId, action: await click({ name: 'Submit' }) };
+        expect(await f.tools.dispatch({ context: agent, call: { name: 'om_browser_act', operationId: message.operationId, input: message } }))
+            .toMatchObject({ ok: false, error: { message: expect.stringMatching(/^browser\.commit_required/) } });
+        const input = { ...message, operationId: 'review-message', kind: 'submit', label: 'Submit', summary: 'Send the contact form message' };
+        expect(await f.tools.dispatch({ context: agent, call: { name: 'om_browser_commit', operationId: input.operationId, input } }))
+            .toMatchObject({ ok: true, value: { status: 'pending', cardId: expect.any(String) } });
+    } finally { await f.tools.dispose({}); }
+});
+
 it('lets a scheduled assistant run click, and holds its post and delete for a card', async () => {
     const url = 'https://social.example/compose';
     const button = ({ ref, name }: { ref: string; name: string }) => ({ ref, name, role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://social.example', disabled: false });

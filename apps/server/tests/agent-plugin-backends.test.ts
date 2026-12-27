@@ -2711,7 +2711,8 @@ it('hubspot tools reach the fake service with the brokered token and carry the a
         expect(Object.fromEntries(f.tools.map(tool => [tool.name.replace('vendor_hubspot_', ''), tool.policy]))).toEqual({
             accounts_discover: 'read', contacts_list: 'read', contacts_search: 'read', deals_list: 'read',
             contact_create: 'write', contact_update: 'write', deal_update: 'write', note_log: 'write',
-            contacts_bulk_upsert: 'destructive', contact_delete: 'destructive' });
+            contacts_bulk_upsert: 'write', contact_delete: 'destructive' });
+        expect(f.tool({ name: 'contacts_bulk_upsert' })).toMatchObject({ exactApproval: true, ownerAssistantWrite: true });
         expect(f.tools.every(tool => tool.unavailableReason === undefined)).toBe(true);
         const call = ({ name, args }: { name: string; args: Record<string, unknown> }) => f.tool({ name }).invoke({ context, input: { operationId: 'op-' + name, connectionId: 'connection', accountId: null, arguments: args } });
         // om_account_bind calls discovery with { accountId }, as for every plugin; a command kind is not part of its input.

@@ -18,23 +18,33 @@ export function storagePreference<T>(required: {
     }
     return {
         read,
-        async write({ value }: { value: T }, optional?: { merge(input: { previous?: T }): Promise<T> }) {
+        async write({ value }: { value: T }, optional?: { merge?(input: { previous?: T }): Promise<T>; permits?(input: { previous: T; next: T }): boolean }) {
             try {
                 const saved = await withFileLock({ lockPath: filePath + '.lock', run: async () => {
-                    const next = optional ? await optional.merge({ previous: await read().catch(() => undefined) }) : value;
+                    const previous = await readForWrite({ read, required: Boolean(optional?.permits), merge: Boolean(optional?.merge) });
+                    const next = optional?.merge ? await optional.merge({ previous }) : value;
                     const data = schema.parse(next);
+                    if (optional?.permits && !optional.permits({ previous: previous!, next: data })) return retentionChanged;
                     await writeJsonFileAtomicAsync({ filePath, data }, {
                         mode: 0o600, refuseSymlink: true, verifyOwnerOnly: true,
                     });
                     return data;
                 } });
-                return { ok: true as const, value: saved };
+                return saved === retentionChanged ? localFailure<never>({ code: 'conflict', message: 'Retention changed. Read it again before saving.' })
+                    : { ok: true as const, value: saved };
             } catch { return localFailure<never>({ message: 'Local storage setting could not be saved' }); }
         },
         exclusive<T>({ run }: { run: () => Promise<T> }) {
             return withFileLock({ lockPath: filePath + '.lock', run });
         },
     };
+}
+
+const retentionChanged = Symbol('retention changed');
+
+function readForWrite<T>({ read, required, merge }: { read(): Promise<T>; required: boolean; merge: boolean }) {
+    if (required) return read();
+    return merge ? read().catch(() => undefined) : undefined;
 }
 
 export type Schedule = (input: { delayMs: number; callback(): void }) => () => void;

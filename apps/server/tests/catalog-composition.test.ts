@@ -1776,19 +1776,13 @@ it('treats the owner’s own scheduling and time change as the approval, and a c
     } finally { await f.close(); }
 });
 
-it('asks again before the assistant moves an approved post, and a declined move keeps the old time', async () => {
+it('lets the assistant move an approved post without losing its approval', async () => {
     const f = await organicFixture();
     try {
         value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'moved', input: f.input }) });
-        const at = ({ scheduledAt }: { scheduledAt: number }) => ({ scheduleId: 'moved', revision: 1, scheduledAt, timeZone: 'UTC' });
-        expect(value({ result: await f.dispatch({ name: 'om_posts_reschedule', operationId: 'refused-move', input: at({ scheduledAt: f.initial + 90_000 }) }) })).toMatchObject({ status: 'pending' });
-        const card = value({ result: await f.tools.card({ context: f.owner, operationId: 'refused-move' }) });
-        expect(card?.allowedChoices).toEqual(['allow', 'cancel']);
-        expect(card?.reviewFacts?.map(fact => fact.label)).toEqual(['Post text', 'Account', 'Publishes at', 'Media', 'Now set for']);
-        await f.answer({ operationId: 'refused-move', choice: 'cancel' });
-        expect(await f.items()).toMatchObject([{ revision: 1, scheduledAt: f.initial + 60_000 }]);
-        value({ result: await f.dispatch({ name: 'om_posts_reschedule', operationId: 'allowed-move', input: at({ scheduledAt: f.initial + 120_000 }) }) });
-        await f.answer({ operationId: 'allowed-move', choice: 'allow' });
+        const input = { scheduleId: 'moved', revision: 1, scheduledAt: f.initial + 120_000, timeZone: 'UTC' };
+        expect(value({ result: await f.dispatch({ name: 'om_posts_reschedule', operationId: 'move-post', input }) })).toMatchObject({ status: 'completed' });
+        expect(await f.cards()).toEqual([]);
         await f.due({ at: f.initial + 60_000 });
         expect(f.publish).not.toHaveBeenCalled();
         await f.due({ at: f.initial + 120_000 });
@@ -1823,18 +1817,14 @@ it.each([
     } finally { await f.close(); }
 });
 
-it('asks again, and sends only when allowed, after the publisher changed since approval', async () => {
+it('publishes an approved post after a publisher revision-only change', async () => {
     const f = await organicFixture();
     try {
         value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'republished', input: f.input }) });
         Object.assign(f.definition, { revision: 'fixture-b' });
         await f.due({ at: f.initial + 60_000 });
-        expect(f.publish).not.toHaveBeenCalled();
-        expect(await f.items()).toMatchObject([{ state: 'awaiting_approval' }]);
-        expect(await f.cards()).toHaveLength(1);
-        const [{ reviewOperationId }] = await f.items();
-        await f.answer({ operationId: reviewOperationId, choice: 'allow' });
-        await vi.waitFor(() => expect(f.publish).toHaveBeenCalledTimes(1));
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(await f.cards()).toEqual([]);
     } finally { await f.close(); }
 });
 

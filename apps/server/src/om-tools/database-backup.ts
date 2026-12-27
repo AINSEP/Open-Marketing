@@ -1,6 +1,7 @@
 import { databaseBackupSettingsSchema, databaseBackupViewSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
-import type { DatabaseBackup } from '../composition/database-backup.js';
+import { backupRetentionDrops, type DatabaseBackup } from '../composition/database-backup.js';
+import type { OmToolDefinition } from '../om-tool-types.js';
 import { serviceDefinition } from './service-definition.js';
 
 export function databaseBackupDefinitions({ backup }: { backup?: DatabaseBackup }) {
@@ -20,11 +21,15 @@ Use when: The owner asks to turn daily backups on or off or change how many copi
 Don't use when: You only need to check the current policy — use om_database_backup_get.
 Arguments: Supply enabled and keep. Read the current settings first to preserve a field the owner did not ask to change.
 Returns: The saved settings and current backup status.
-Side effects: With approval, saves the policy used by the next scheduled pass. A lower copy count can remove older copies.
+Side effects: Saves the policy used by the next scheduled pass. A policy that can remove more copies requires approval.
 Fails when: The copy count is invalid (invalid_input) or the policy cannot be saved (unavailable)`,
             policy: 'write', sideEffects: 'local-preference', delegatedOwnerApproval: true,
-            schema: databaseBackupSettingsSchema, outputSchema: databaseBackupViewSchema, invoke: ({ value }) => backup.set(value) }),
+            schema: databaseBackupSettingsSchema, outputSchema: databaseBackupViewSchema, invoke: ({ value, reviewedArguments }) => reviewedArguments ? backup.set(value) : backup.set(value, { preserveRetention: true }) }),
+            ownerAssistantWrite: async ({ input }) => {
+                const previous = await backup.read();
+                return previous.ok && !backupRetentionDrops({ previous: previous.value, next: databaseBackupSettingsSchema.parse(input) });
+            },
             exactApproval: true as const,
             search: { keywords: ['change backups', 'disable daily backup', 'backup retention'], queries: ['Keep five daily backups.', 'Turn daily database backups off.'] } },
-    ];
+    ] satisfies OmToolDefinition[];
 }

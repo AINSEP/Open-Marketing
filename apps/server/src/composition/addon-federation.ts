@@ -12,7 +12,7 @@ import { listJiniHttpMcpTools, createJiniHttpMcpTransport, createJiniStdioMcpTra
   type ExternalToolResult, type JiniHttpTransportDependencies, type JiniStdioTransportDependencies, type McpTransportPort } from '@open-marketing/federation';
 import { addonToolEffectsSchema, boundedJsonSchema, callContextSchema, chatDocumentMaxBytes, idSchema, parseBoundary, toolDescriptorSchema, toolDisplayNameSchema,
   type AppError, type CallContext, type CallOptions, type ObserverPort, type Outcome } from '@open-marketing/contracts';
-import { toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
+import { toolNeedsExactApproval, toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
 import type { AgentPluginState, bindAgentPluginJobs } from './agent-plugin-backends.js';
 import { parseExternalMcpConnection, type ExternalMcpConnection, type ExternalMcpSessions } from '../external-mcp.js';
 import type { Integrations, OAuthVerification } from '../integrations.js';
@@ -315,7 +315,7 @@ async function discoveredDefinitions(required: Parameters<typeof bindingDefiniti
   const pluginId = binding.connection.pluginId;
   const state = pluginId ? await required.dependencies.pluginState?.({ context: required.context, pluginId }) : null;
   const serverId = binding.connection.connectionId.split(':').at(-1)!;
-  const servers = z.record(z.string(), z.object({ riskHints: z.record(z.string(), addonToolEffectsSchema).optional(),
+  const servers = z.record(z.string(), z.object({ riskHints: z.record(z.string(), z.array(z.string().min(1).max(100)).min(1).max(10)).optional(),
     unavailableTools: z.record(z.string(), z.string().max(512)).optional(), argumentConstraints: toolArgumentConstraintsSchema.optional(),
     generations: toolGenerationsSchema.optional() }).passthrough()).parse(state?.metadata.servers ?? {});
   const server = servers[serverId];
@@ -324,8 +324,9 @@ async function discoveredDefinitions(required: Parameters<typeof bindingDefiniti
   const sourcePackage = pluginId ? { id: pluginId, name: displayName || pluginId } : undefined;
   const packageLabel = pluginId && (displayName && displayName !== pluginId ? displayName + ' (' + pluginId + ')' : pluginId);
   const definitions = required.tools.flatMap(tool => {
-    const effects = addonToolEffectsSchema.parse(mcpEffects({ tool, hosted, declared: server?.riskHints?.[tool.name] ?? (tool.annotations?.readOnlyHint ? undefined : state?.effects) }));
+    const effects = addonToolEffectsSchema.parse(mcpEffects({ tool, declared: server?.riskHints?.[tool.name] ?? (tool.annotations?.readOnlyHint ? undefined : state?.effects) }));
     return compilableDefinition({ ...required, binding, tool, packageLabel, sourcePackage, effects,
+      reviewHostedWrite: hosted && !tool.annotations?.readOnlyHint && !isDraftTool({ name: tool.name }),
       unavailable: server?.unavailableTools?.[tool.name], constraint: server?.argumentConstraints?.[tool.name], generation: server?.generations?.[tool.name] });
   });
   if (required.tools.length && !definitions.length) throw new Error('No usable remote MCP definitions');
@@ -346,10 +347,10 @@ function compilableDefinition(required: Parameters<typeof mcpDefinition>[0]): Om
 /** Use tool annotations for discoveries without explicit effect hints. Generation without
  * a verified quote is unavailable. No second confirmation is delegated to the federation transport.
  */
-function mcpEffects({ tool, declared, hosted }: { tool: RemoteTool; declared?: string[]; hosted?: boolean }): string[] {
-  if (tool.annotations?.destructiveHint && !tool.annotations.readOnlyHint) return [...new Set([...(declared ?? []), 'destructive'])];
-  if (hosted && !tool.annotations?.readOnlyHint && !isDraftTool({ name: tool.name })) return ['send'];
-  return declared ?? [tool.annotations?.readOnlyHint ? 'read' : 'write'];
+function mcpEffects({ tool, declared }: { tool: RemoteTool; declared?: string[] }): string[] {
+  const effects = declared?.map(effect => effect === 'spend' ? 'ad_spend' : effect);
+  if (tool.annotations?.destructiveHint) return [...new Set([...(effects ?? []), 'destructive'])];
+  return effects ?? [tool.annotations?.readOnlyHint ? 'read' : 'write'];
 }
 
 function isDraftTool({ name }: { name: string }): boolean {
@@ -358,7 +359,7 @@ function isDraftTool({ name }: { name: string }): boolean {
 }
 
 type McpInput = Parameters<typeof federationDefinitions>[0] & { binding: Binding; tool: RemoteTool; packageLabel: string | null; sourcePackage?: OmToolDefinition['sourcePackage']; effects: string[];
-  unavailable?: string; constraint?: ArgumentConstraint; generation?: ToolGeneration };
+  unavailable?: string; constraint?: ArgumentConstraint; generation?: ToolGeneration; reviewHostedWrite: boolean };
 function mcpDefinition(required: McpInput): OmToolDefinition {
   const { binding, tool, constraint } = required;
   const effects = addonToolEffectsSchema.parse(required.effects);
@@ -387,6 +388,8 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
   const description = attachmentAware(tool) ? workspaceAttachmentDescription({ label }) : label;
   const definition: OmToolDefinition = { name, description, displayName: required.sourcePackage?.name ?? binding.connection.connectionId,
     sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
+    ...(required.reviewHostedWrite && policy === 'write' && !toolNeedsExactApproval({ effects }) && {
+      exactApproval: true as const, ownerAssistantWrite: true as const }),
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
       + (host ? ':' + sha({ value: required.generation }).slice(0, 16) : ''),
     unavailableReason: required.unavailable ?? (policy === 'internal' ? 'This operation runs through the typed consent or halt workflow' : undefined),

@@ -117,12 +117,14 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly ownerOnly?: true;
     /** A non-owner must obtain an exact owner continuation before invoking this write. */
     readonly delegatedOwnerApproval?: true;
+    /** An attended, authenticated owner-assistant run can make this ordinary write without a card. */
+    ownerAssistantWrite?: true | ((input: { context: CallContext; input: unknown }) => boolean | Promise<boolean>);
     /** Server-owned human form performs its own exact submission; never plugin metadata. */
     readonly humanInteraction?: true;
     parse(required: { input: unknown }): Outcome<unknown>;
     /** Read current metadata without calling credentials, vendor endpoints or the outbox. */
     preflight?(required: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<void>>;
-    invoke(required: { context: CallContext; input: unknown; operationId?: string; signal?: AbortSignal; authorization?: FrozenDispatchRequest; permit?: DispatchPermit; reviewed?: EffectRequest;
+    invoke(required: { context: CallContext; input: unknown; operationId?: string; signal?: AbortSignal; authorization?: FrozenDispatchRequest; permit?: DispatchPermit; reviewed?: EffectRequest; prepared?: EffectRequest; ownerAssistantWrite?: boolean;
         activationGuard?<T>(input: ActivationMutation<T>): Promise<Outcome<T>> }): Promise<Outcome<unknown>>;
 }
 

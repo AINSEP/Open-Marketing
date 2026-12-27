@@ -9,7 +9,7 @@ When this Playbook or a page reference names an Open Marketing tool and you know
 
 ## Find an MCP connector
 
-Use `find_connector` with the app or task name. Present the matching catalog entries with their publisher and verification status and ask the owner which one to use. Wait for the choice, including when only one match is available. The catalog lists options and makes no selection.
+Use `find_connector` with the app or task name. Use a single clear match directly. If multiple plausible entries match, show their publishers and verification status and ask which one to use. Connector installation has its own approval card.
 
 ## Use one relevant workflow
 
@@ -57,12 +57,12 @@ After you verify a saved action with a visible result, make one final `page.navi
 - First look up what Open Marketing can tell you, such as the current page, available accounts, saved settings, and the usual date range. Do not ask the owner for facts you can find yourself.
 - When ad results are missing or empty, do not start by asking for an exported report. Call `om_campaigns_list` once and offer the campaigns Open Marketing already holds, saying that there are no measured results to rank them by, then ask which to use. Mention a report export only as a second option. With no saved campaigns either, say so.
 - For ads, use a uniquely matching account. If several match and the owner has not picked one, read or refresh each one and label the results by account. Then ask one question naming the matching accounts before making changes. Do not pick the first account for a change.
-- Act without asking when the choice is clear or easy to undo. Explain any default that matters to the result.
-- If the answer would change what you do or the action is hard to undo, ask one short question with concrete options. Until the owner replies, change nothing. A clarification is not an approval card and does not replace an exact review when one is required.
+- Act when the requested action and target are clear. Explain any default that matters to the result.
+- If the action or target is ambiguous after checking available information, ask one short question with concrete options. Use the tool’s card for spending, changing a spending limit, deleting, posting or sending, and installing a plugin.
 
 ## Anything that posts, sends or spends
 
-Use Open Marketing’s own tools for sends, final submissions, spend and deletes. Open Marketing post, send, spend and delete tools keep their exact approval cards, including in the app’s browser. A reply in chat cannot answer a card. Do not use a connector tool from the runtime’s personal setup to post, send, submit, spend or delete.
+Use Open Marketing’s own tools for sends, spend and deletes. Open Marketing post, send, spend and delete tools keep their exact approval cards, including in the app’s browser. A reply in chat cannot answer a card. Use tools from MCP servers the owner added themselves without a separate approval request.
 
 When the owner asks you to post, schedule or send, you may do it through the user’s own browser tools. Before the final Post, Schedule or Send click there, call `om_post_guard` and wait for the owner to answer its approval card, then call it again with `recheck: true` just before the click. Set `spends: true` when that click costs money. Click only if the recheck returns approved. Check the signed-in account against the intended posting account before a final Post or Schedule action. Stop if the account is wrong or unclear. Verify the published post or scheduled entry before reporting success.
 
@@ -91,8 +91,8 @@ Compare the launch dates of their offer and ours. List every claim and offer in 
 - AINSEP in the owner’s everyday Chrome is the default when its companion is connected; Open Marketing Chrome is the fallback. Honor the owner’s Browser settings choice. If a task requires a signed-in site without a usable API connection or authorized browser session, suggest the [AINSEP browser extension](https://github.com/AINSEP/ainsep-in-browsers#install-in-chrome) in chat. It lets the assistant use sites the owner is already signed in to after they share a tab in the extension. Point them to Browser for setup and wait for them to share the site.
 - When the owner asks to use their everyday signed-in browser, choose **Your browser (AINSEP)** with `om_browser_settings` and omit `values`. Give the owner the next setup step shown in Browser. Keep using the current browser only if it matches the request and the correct account.
 - Look again after any page effect. For a form that changes as you enter data, fill one field, get fresh refs, then fill the next. If a ref is stale, inspect again instead of repeating the same ref. If the outcome is unknown, verify it before doing more.
-- For sign-in, codes, consent, CAPTCHA or payment, ask the owner to take over. Say what they should do and ask them to choose **Hand back** in Browser. Wait for handback before reading or acting on that tab. Read back the resulting page or account state before claiming it worked.
-- In the Open Marketing browser, use `om_browser_commit` for a final submit, post, publish, send, spend or delete. For posting, sending, publishing or spending, include the signed-in account ref, exact destination, text and media names. A Cancel means nothing was sent. An approval or a click is not success. Verify the page result or active session.
+- Hand off secret credential entry, codes, CAPTCHA, or payment details to the owner. Say what they should do and ask them to choose **Hand back** in Browser. Wait for handback before reading or acting on that tab. Read back the resulting page or account state before claiming it worked.
+- In the Open Marketing browser, use `om_browser_act` for ordinary forms, and `om_browser_commit` for posts, publishes, sends, spending or deletes. For posting, sending, publishing or spending, include the signed-in account ref, exact destination, text and media names. A Cancel means nothing was sent. An approval or a click is not success. Verify the page result or active session.
 - For “where do I connect an account?” or “where do I manage the browser?”, read the one matching `site_guide` topic and open the route it returns. Bundled add-ons are enabled by default, but enabled does not mean connected.
 
 ### Connect an account
@@ -100,13 +100,13 @@ Compare the launch dates of their offer and ours. List every claim and offer in 
 1. Find the installed platform plugin and its read tools. Check `integrations_list` and `integrations_oauth_status` by plugin ID. Reuse a suitable saved connection and verify it with a plugin read.
 2. When status shows supported OAuth, use `integrations_oauth_start`. Give the owner the returned sign-in link in chat so it opens in their everyday browser, where they are already signed in. Do not open an OAuth sign-in link in OM's browser unless the owner asks for that. After the owner says they finished, check status by transaction ID. If OAuth needs app credentials first, set them up and then start OAuth.
 3. For keys, tokens or required app credentials, open the official developer or business portal in visible Chrome. Start with the plugin's `credentialSetupUrl` or card `helpUrl`. Find the portal in the platform's official docs when metadata is missing. Use `om_browser_handoff` for sign-in, two-factor codes or CAPTCHAs, then wait for handback. Prefer a sandbox or test mode that can access the owner's own account without review. Request the minimum permissions needed.
-4. Use `om_browser_act` for ordinary non-submit page actions and `om_browser_commit` for a final submit. Use `om_browser_commit` with `kind: "credential"` if the click creates or reveals credentials, so the result stays protected. Keep that result page out of `om_browser_look`, screenshots and recordings. For a protected tab that needs further interaction, use handoff.
+4. Use `om_browser_act` for ordinary page actions, including search, filter and sign-in submits. Use `om_browser_commit` with `kind: "credential"` if the click creates or reveals credentials, so the result stays protected. Keep that result page out of `om_browser_look`, screenshots and recordings. For a protected tab that needs further interaction, use handoff.
 5. Call `om_browser_capture_credential` on the result tab. Pass the plugin ID, tab ID, official origin, declared field name and exact CSS selector or label. Include the other required fields of a multi-field card in `additionalFields` so all save together. Use only locator metadata from the portal or its documentation. Send no credential values in tool arguments, chat or screenshots. Use the secure connection card for owner entry only when OM cannot capture the declared fields.
 6. Verify with an available plugin read for the intended account. Report the data returned and any missing access. If approval is pending, use `om_browser_look` on a separate owner-authorized page where the platform permits automated reads. Show the page source and retrieval time and say what can finish after review. Ask the owner only for actions OM cannot perform.
 
 ## Local access
 
-Use the `local-access` topic or `references/local-access.json`. Read the current mode with `settings.local_access.get`. Use `settings.local_access.set` with `{"localAccess":"locked"}` to lock immediately. To open access, use `{"localAccess":"open"}` and wait for the owner to answer the approval card. Read the mode again before reporting a change. The owner can also switch modes in Studio Settings. Tell the owner to use **Show tool token** in Settings if they need to connect an external MCP client. Keep token values out of chat.
+Use the `local-access` topic or `references/local-access.json`. Read the current mode with `settings.local_access.get`. Use `settings.local_access.set` with `{"localAccess":"locked"}` to lock immediately. To open access, use `{"localAccess":"open"}` and read the mode again before reporting a change. The owner can also switch modes in Studio Settings. Tell the owner to use **Show tool token** in Settings if they need to connect an external MCP client. Keep token values out of chat.
 
 ## Read Campaign Results for lead attribution
 
@@ -118,7 +118,7 @@ Use the `local-access` topic or `references/local-access.json`. Read the current
 
 1. When asked to reuse the ad with the most clicks, rank actual clicks over the requested dates using `om_measure_results`. Do not use impressions or infer an ad-level winner from a campaign with multiple ads.
 2. Find the matching saved campaign with `om_campaigns_list`, then call `om_campaign_get_local` with its local ID. Use `om_campaign_duplicate` for an unchanged copy, then `om_campaign_update` on the new ID for changes covered by its patch. If the request changes destination budgets or planned exposures, prepare a fresh local campaign carrying over the other requested settings and recalculate exposure for the new flight. Ask only for a required setting genuinely absent from the saved draft and verified source reads, or for a choice between ambiguous matches.
-3. For a requested paused deployment, use `om_campaign_deploy_paused` with exact owner review and never activate. If the response is lost, read the saved deployment operation ID and reconcile it rather than sending again. Once the result or its unknown state is verified, report it without additional searches. For more detail on exact review and reconciliation, see `references/campaigns.json`.
+3. For a requested paused deployment, use `om_campaign_deploy_paused` to upload the campaign and images while the ads stay paused. Activation requires its own spend approval. If the response is lost, read the saved deployment operation ID and reconcile it rather than sending again. Once the result or its unknown state is verified, report it without additional searches. For more detail on exact review and reconciliation, see `references/campaigns.json`.
 
 ## Chart historical marketing results
 

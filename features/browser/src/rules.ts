@@ -8,8 +8,8 @@ export type CommitClass = "none" | "commit" | "pay";
 export type BrowserTool = "tabs" | "look" | "act" | "commit" | "handoff";
 
 /** English commit verbs, including the ones that start ad spending; over-matching only costs a card. Locale lists are a Jini ask (classifyTerminalAction). */
-const commitWords = /\b(post|publish|share|send|schedule|go live|launch|boost|promote|delete|remove|purge|empty trash|tweet|reply)\b/i;
-const payWords = /\b(pay|buy|purchase|checkout|check out|place order|order now)\b/i;
+const commitWords = /\b(post|publish|share|send|schedule|go live|launch|boost|promote|delete|remove|purge|trash|erase|tweet|reply)\b/i;
+const payWords = /\b(pay|payment|buy|purchase|checkout|check out|place order|order now|subscribe|upgrade|donate)\b/i;
 
 /** http(s) origin of a URL, or null for anything else (about:blank, data:, junk). */
 export function originOf(required: { url: string }): string | null {
@@ -57,24 +57,47 @@ export function commitLabelClass(required: { text: string }): CommitClass {
   return commitWords.test(required.text) ? "commit" : "none";
 }
 
-function pressClass(required: { key: string; element?: BrowserElement }): CommitClass {
+type CommitTarget = { element?: BrowserElement; strictSubmit?: boolean };
+
+function pressClass(required: CommitTarget & { key: string }): CommitClass {
   if (!required.key.split("+").includes("Enter")) return "none";
-  return required.element ? clickClass({ element: required.element }) : "commit";
+  const { element, strictSubmit } = required;
+  if (!element) return "commit";
+  if (element.enterSubmitsForm) return formClass({ element, strictSubmit });
+  return clickClass({ ...required, element });
 }
 
-function clickClass({ element }: { element: BrowserElement }): CommitClass {
+const ordinarySubmit = /^(search|filter|apply filters?|sign in|log in)(?:\b|$)/i;
+const confirmControl = /^(confirm|ok|continue|yes|submit)$/i;
+const messageForm = /\b(contact us|compose|message|recipient|email body)\b/i;
+
+function clickClass({ element, strictSubmit }: { element: BrowserElement; strictSubmit?: boolean }): CommitClass {
   const named = commitLabelClass({ text: element.name });
-  return named === "none" && element.submitsForm ? "commit" : named;
+  if (named !== "none") return named;
+  const dialog = confirmControl.test(element.name.trim()) ? commitLabelClass({ text: element.dialogContext ?? "" }) : "none";
+  if (dialog !== "none") return dialog;
+  if (!element.submitsForm) return "none";
+  return formClass({ element, strictSubmit });
+}
+
+function formClass({ element, strictSubmit }: { element: BrowserElement; strictSubmit?: boolean }): CommitClass {
+  if (strictSubmit) return commitLabelClass({ text: element.formContext ?? "" }) === "pay" ? "pay" : "commit";
+  const text = element.formContext;
+  if (text === undefined) return ordinarySubmit.test(element.name.trim()) ? "none" : "commit";
+  const classified = commitLabelClass({ text });
+  if (classified !== "none") return classified;
+  if (ordinarySubmit.test(element.name.trim()) || ordinarySubmit.test(text.trim())) return "none";
+  return messageForm.test(text) ? "commit" : "none";
 }
 
 /** Backstop classifier; the exact card on every real commit is the guarantee.
  * @complexity O(1) */
-export function classifyCommit(required: { action: BrowserAction; element?: BrowserElement; dialogMessage?: string }): CommitClass {
+export function classifyCommit(required: CommitTarget & { action: BrowserAction; dialogMessage?: string }): CommitClass {
   const { action } = required;
   switch (action.kind) {
     case "dialog": return action.action === "accept" ? commitLabelClass({ text: required.dialogMessage ?? "" }) : "none";
-    case "press": return pressClass({ key: action.key, element: required.element });
-    case "click": return required.element ? clickClass({ element: required.element }) : "none";
+    case "press": return pressClass({ ...required, key: action.key });
+    case "click": return required.element ? clickClass({ ...required, element: required.element }) : "none";
     default: return "none";
   }
 }

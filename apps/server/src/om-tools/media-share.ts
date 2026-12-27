@@ -52,7 +52,7 @@ Returns: providers and shares lists. Use a share's provider for revocation or ur
 Side effects: None; read-only.
 Fails when: The media identifier fails validation (invalid_input) or sharing status cannot be read (unavailable)`, outputSchema: mediaShareStatusSchema,
         invoke: ({ context, value, signal }) => sharing.status({ context, ...value, signal }) }),
-    serviceDefinition({ name: 'media_share_revoke', schema: mediaShareRevokeSchema, policy: 'destructive', sideEffects: 'external-stop',
+    { ...serviceDefinition({ name: 'media_share_revoke', schema: mediaShareRevokeSchema, policy: 'write', sideEffects: 'external-stop', ownerOnly: true,
         capability: `Revoke a saved file's public link for one sharing provider.
 Use when: You are the owner and want anyone with the public URL to lose access.
 Don't use when: You still need to identify its provider — use media_share_status instead.
@@ -62,5 +62,5 @@ Side effects: Removes the public access and its recorded link. It does not delet
 Fails when: A scoped owner or catalog operation is required (forbidden), or the provider is unavailable (unavailable)`,
         outputSchema: z.strictObject({ revoked: z.literal(true) }), invoke: ({ context, value, operationId, signal }) => operationId
             ? sharing.revoke({ context, ...value, operationId, signal })
-            : Promise.resolve(localFailure({ code: 'forbidden', message: 'Stop sharing requires a catalog operation' })) })];
+            : Promise.resolve(localFailure({ code: 'forbidden', message: 'Stop sharing requires a catalog operation' })) }), exactApproval: true, ownerAssistantWrite: true }];
 }

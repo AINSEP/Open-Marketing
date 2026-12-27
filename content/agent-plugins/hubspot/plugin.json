@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "hubspot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "Apache-2.0",
   "description": "Read the HubSpot contact, deal and note guidance.\nUse when: checking what the private-app connection can do before choosing a CRM command.\nDon't use when: You need a workspace result immediately — use om_contacts_resolve instead.\nArguments: Use the HubSpot skill shown by this guide.\nReturns: Instructions for choosing a HubSpot CRM action and its inputs.\nSide effects: None; read-only.\nFails when: The HubSpot package is no longer enabled or its revision has changed (conflict).",
   "extensions": {
@@ -18,7 +18,7 @@
           "capabilityId": "crm.records-read.v1",
           "version": 1,
           "pluginId": "hubspot",
-          "schemaFingerprint": "40260dded76ab3001d728f30633912227b5bee7ef53d7ebd982dde7c07d2a8f5",
+          "schemaFingerprint": "f7b992188dc515e8245a85ec42df222a4fb71029329d95d01ed2e6c324b76e6b",
           "admitted": true,
           "effects": [
             "read"
@@ -28,7 +28,7 @@
           "capabilityId": "crm.records-write.v1",
           "version": 1,
           "pluginId": "hubspot",
-          "schemaFingerprint": "40260dded76ab3001d728f30633912227b5bee7ef53d7ebd982dde7c07d2a8f5",
+          "schemaFingerprint": "f7b992188dc515e8245a85ec42df222a4fb71029329d95d01ed2e6c324b76e6b",
           "admitted": true,
           "effects": [
             "write"
@@ -38,7 +38,7 @@
           "capabilityId": "crm.records-delete.v1",
           "version": 1,
           "pluginId": "hubspot",
-          "schemaFingerprint": "40260dded76ab3001d728f30633912227b5bee7ef53d7ebd982dde7c07d2a8f5",
+          "schemaFingerprint": "f7b992188dc515e8245a85ec42df222a4fb71029329d95d01ed2e6c324b76e6b",
           "admitted": true,
           "effects": [
             "destructive"
@@ -48,11 +48,10 @@
           "capabilityId": "crm.records-bulk-write.v1",
           "version": 1,
           "pluginId": "hubspot",
-          "schemaFingerprint": "40260dded76ab3001d728f30633912227b5bee7ef53d7ebd982dde7c07d2a8f5",
+          "schemaFingerprint": "f7b992188dc515e8245a85ec42df222a4fb71029329d95d01ed2e6c324b76e6b",
           "admitted": true,
           "effects": [
-            "write",
-            "destructive"
+            "write"
           ]
         }
       ],
@@ -66,7 +65,7 @@
           "usedFor": [
             "Read and search contacts and deals",
             "Create and update contacts and deals, log notes",
-            "Bulk updates and deletes only after you approve the exact card"
+            "Delete contacts after exact approval"
           ],
           "helpUrl": "https://developers.hubspot.com/docs/api/private-apps",
           "helpLabel": "Private app setup",

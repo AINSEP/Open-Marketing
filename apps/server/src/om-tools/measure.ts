@@ -96,7 +96,7 @@ Fails when: Settings cannot be saved (unavailable)`, policy: 'write', sideEffect
     ];
 }
 
-/** Grant changes use the single owner-only exact-card path across HTTP, CLI and assistant.
+/** Grant changes use the scoped owner settings path across HTTP, CLI and assistant.
  * @complexity O(1) declarations; one schema-bound service call per invocation. */
 export function measurementGrantDefinitions(required: { grants?: OmFeatureServices['measurementGrants'] }) {
     const service = required.grants;
@@ -112,7 +112,7 @@ Fails when: The grant list arguments are invalid (invalid_input) or the grants s
             invoke: ({ context, value: query, signal }) => service.list({ context, query }, { signal }) }),
             search: { keywords: ['sharing permissions', 'conversion access', 'grants'],
                 queries: ['Who has permission to receive conversions?', 'Show me our conversion sharing permissions.'] } },
-        { ...serviceDefinition({ name: 'om_measure_grant', capability: `Record owner-approved permission to share scoped conversion events.
+        { ...serviceDefinition({ name: 'om_measure_grant', capability: `Record permission to share scoped conversion events.
 Use when: You want one connection to receive particular conversion events for a specific purpose.
 Don't use when: You need reporting access or refreshed account numbers — use om_measure_refresh instead.
 Arguments: Use the saved connection and account IDs and the exact conversion definition IDs. Choose a stable grantId and expiration in epoch milliseconds.
@@ -120,16 +120,18 @@ Returns: The stored measurement grant. Use grantId to identify or revoke the per
 Side effects: Records a narrow grant and its audit entry. It does not immediately send data or bypass consent checks.
 Fails when: The owner has not authorized the change (forbidden), the grant was revoked (conflict), or the transaction cannot be confirmed (unavailable)`, policy: 'write', delegatedOwnerApproval: true, schema: grantFieldsSchema,
             invoke: ({ context, value: grant, signal }) => service.grant({ context, grant }, { signal }) }),
+            ownerAssistantWrite: true as const,
             search: { keywords: ['allow tracking sharing', 'conversion grant', 'conversion access'],
                 queries: ['Can you enable conversion sharing for this account?', 'Let this connection receive conversion events.'] } },
         { ...serviceDefinition({ name: 'om_measure_revoke_grant', capability: `Revoke one saved permission to share conversion events.
 Use when: You want to stop future sharing under an existing measurement grant.
 Don't use when: You need to identify the permission first — use om_measure_grants_list instead.
-Arguments: Use grantId from the saved grant list. The owner must approve the change.
+Arguments: Use grantId from the saved grant list.
 Returns: The updated grant record. Check revoked to confirm the change.
 Side effects: Revokes the local grant and records an audit entry. It does not recall events previously shared.
 Fails when: The caller lacks scoped owner authority (forbidden) or the audited revocation cannot be confirmed (unavailable)`, policy: 'write', delegatedOwnerApproval: true, schema: z.strictObject({ grantId: idSchema.describe('Measurement grant identifier from the grants list.') }),
             invoke: ({ context, value, signal }) => service.revoke({ context, ...value }, { signal }) }),
+            ownerAssistantWrite: true as const,
             search: { keywords: ['stop conversion sharing', 'revoke access', 'withdraw conversion grant'],
                 queries: ['Can you stop sharing conversions with this account?', 'Revoke that conversion permission.'] } },
     ];

@@ -15,5 +15,5 @@ Use OM's `om_browser_*` tools for this Open Marketing browser workflow. For a po
 - **Downloads**. Click the download link or give its URL. OM saves the file in its local browser download folder and returns the filename and size.
 - **Not available:** coordinate clicks, drag and drop, scripts, PDF capture, window resizing and separate profiles.
 - **Sign-in, codes, CAPTCHAs and payments** require handoff. Ask the owner to do the private step and choose **Hand back** on the Browser page. Wait until then, take a fresh look and verify the result. For account setup, protect newly created or revealed credentials with `om_browser_commit` using `kind: "credential"`, then save declared fields with `om_browser_capture_credential`.
-- **Final submissions** use `om_browser_commit` for exact review, even if the button only says Continue. Verify the result or active session before reporting success.
+- **Form submissions:** Use `om_browser_act` for search, filters and other ordinary forms. Use `om_browser_commit` for posting, sending, spending or deleting, even if the button only says Submit or Confirm. Verify the result or active session before reporting success.
 - **Unknown outcomes** are never retried blindly: look at the page first.

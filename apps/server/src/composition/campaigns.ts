@@ -256,7 +256,7 @@ export function bindPausedCampaignDeployment(required: {
     const currentDefinition = (input: { context: CallContext; call: CampaignConstituent }) => currentCampaignDefinition({ ...input, definitions: required.definitions });
     /** Recheck the saved draft and executable identities before any provider reads. */
     async function reviewedPlan(input: Parameters<OmToolDefinition['invoke']>[0]): Promise<Outcome<EffectRequest>> {
-        const request = input.reviewed;
+        const request = input.reviewed ?? input.prepared;
         const review = deploymentReview.safeParse(request?.arguments);
         if (!request || !input.operationId || request.envelope.operationId !== input.operationId || !review.success)
             return localFailure({ code: 'forbidden', message: 'Exact paused deployment approval required' });
@@ -367,15 +367,15 @@ export function bindPausedCampaignDeployment(required: {
         return { ok: true, value: undefined };
     }
     return { name, description: `Send a saved campaign to its ad platforms in a paused or draft state.
-Use when: The user explicitly asks to send a saved campaign and its creative to the listed ad accounts. “Save it paused” means save locally, not send. This review cannot start ads or spend. Turning ads on requires separate exact approval.
+Use when: The user explicitly asks to send a saved campaign and its creative to the listed ad accounts. “Save it paused” means save locally, not send. Paused deployment leaves ads off and incurs no ad spend. Turning ads on requires separate exact approval.
 Don't use when: You want to save a campaign only in the workspace — use om_campaign_save_local instead.
-Arguments: Use campaignId from the saved plan. Complete its images, links and target accounts before review. A lifetime budget is Meta only, needs a flight end time, and counts in full against the spend cap because it can be spent in one day.
+Arguments: Use campaignId from the saved plan. Complete its images, links and target accounts before deploying. A lifetime budget is Meta only, needs a flight end time, and counts in full against the spend cap because it can be spent in one day.
 Returns: A deployment receipt can include operationId, hierarchy and per-account outcomes. Use operationId for reconciliation after an uncertain response.
-Side effects: After exact approval it creates non-serving entities at the destinations. Activation and spend require separate approval.
+Side effects: Creates non-serving entities at the destinations. Activation and spend require separate approval.
 Fails when: Required campaign details are missing (invalid_input), the review changed (conflict), or the campaign schedule ended (expired).`, capability: 'Send paused to ad platforms',
         search: { keywords: ['send paused campaign', 'upload ad draft to platform', 'deploy without spending'],
             queries: ['Can you send this to my ad accounts but keep it paused?', 'Upload the saved campaign to the ad platform and leave the ads off.'] },
-        effects: ['write'], policy: 'write', sideEffects: 'external', exactApproval: true, revision: '5',
+        effects: ['write'], policy: 'write', sideEffects: 'external', exactApproval: true, ownerAssistantWrite: true, revision: '6',
         review: 'Allow sends this campaign and its images to the listed ad accounts. It stays paused or in draft. No spend. Turning ads on requires separate approval.',
         prepareReview,
         inputSchema: toolInputSchema({ schema: deploymentInput }), parse: input => { const parsed = deploymentInput.safeParse(input.input); return parsed.success ? { ok: true, value: parsed.data } : localFailure({ code: 'invalid_input', message: 'Invalid neutral campaign key' }); }, async prepareEffect(input, optional) {

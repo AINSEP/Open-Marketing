@@ -105,6 +105,16 @@ async function fixture(required: { campaign?: NeutralCampaignLaunch } = {}) {
         async close() { await tools.dispose({}); native.close(); } };
 }
 
+it('deploys the owner assistant’s paused campaign without a card or a spend request', async () => {
+    const f = await fixture();
+    const agent: CallContext = { ...context, principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'run' } };
+    try {
+        expect(await f.tools.dispatch({ context: agent, call: f.call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await f.tools.card({ context, operationId: f.call.operationId })).toEqual({ ok: true, value: null });
+        expect(f.sends).toEqual(['1', '2', '3']);
+    } finally { await f.close(); }
+});
+
 it('rejects a penny exposure for a 14-day $60/day flight', async () => {
     const campaign: NeutralCampaignLaunch = { schemaVersion: 2, operationId: 'understated', name: 'Fourteen day flight', objective: 'traffic',
         schedule: { window: { start: 2000, end: 2000 + 14 * 86400000 }, timezone: 'UTC' }, audience: { countries: ['US'] },

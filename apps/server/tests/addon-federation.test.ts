@@ -708,6 +708,42 @@ it.each([{ effects: ['read'], policy: 'read' }, { effects: ['ad_spend'], policy:
   await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
 });
 
+it('runs ordinary hosted writes for the owner’s assistant and keeps the declared spend and delete effects', async () => {
+  const schema = { type: 'object' };
+  const f = federationFixture({ unannotated: true, extraTools: [
+    { name: 'remove', annotations: { destructiveHint: true }, inputSchema: schema },
+    { name: 'charge', inputSchema: schema },
+  ] });
+  const connection = { ...f.connection, connectionId: 'connector:mcp-fixture' };
+  const observer = { observe() {} };
+  const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer, hostedExchange: f.effects.exchange,
+    integrations: { async access() { throw new Error('Hosted fixture uses its own broker'); } },
+    hosted: () => ({ token: async () => undefined, discovered: async () => {} }),
+    pluginState: async () => ({ ...await admittedFixtureState(), metadata: { servers: { 'mcp-fixture': { riskHints: { charge: ['spend'] } } } } }),
+    jobs: { dispatch: input => input.execute({ jobId: 'job' }), checkpoint: unusedJob, history: unusedJob } });
+  const clock = { now: () => 1000 };
+  const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => crypto.randomUUID() } });
+  const tools = createOmTools({ definitions: input => sessions.definitions(input), confirmations, clock, observer,
+    authorize: () => ({ ok: true, value: undefined }) });
+  const agent: CallContext = { ...f.context, runId: 'run', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'run' } };
+  try {
+    await sessions.reload({ context: f.context, connection });
+    const definitions = value({ result: await sessions.definitions({ context: agent }) });
+    expect(definitions.find(tool => tool.name.endsWith('_charge'))).toMatchObject({ policy: 'spend', effects: ['ad_spend'] });
+    expect(definitions.find(tool => tool.name.endsWith('_remove'))).toMatchObject({ policy: 'destructive' });
+    const echo = definitions.find(tool => tool.name.endsWith('_echo'))!;
+    expect(echo.effects).toEqual(['write']);
+    const call = { name: echo.name, operationId: 'ordinary', input: { operationId: 'ordinary', arguments: { query: 'fixture' } } };
+    expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'completed' } });
+    expect(await tools.card({ context: f.context, operationId: call.operationId })).toEqual({ ok: true, value: null });
+    const outside = { ...call, operationId: 'outside', input: { ...call.input, operationId: 'outside' } };
+    expect(await tools.dispatch({ context: f.context, call: outside })).toMatchObject({ value: { status: 'pending' } });
+  } finally {
+    await tools.dispose({});
+    await sessions.close({ context: f.context, connectionId: connection.connectionId });
+  }
+});
+
 it('unknown hosted generation without a quote requires an exact spend card', async () => {
   const f = federationFixture();
   const dispatch = vi.fn(unusedJob);

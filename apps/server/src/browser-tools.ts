@@ -72,7 +72,7 @@ const searches: Record<string, { keywords: string[]; queries: string[] }> = {
         queries: ['Click that link on the web page.', 'Type this into the field on the web page.'] },
     // Keep this one short: search divides each matching word by the length of all these words together.
     om_browser_commit: { keywords: ['post to instagram', 'post to social media', 'publish to a website'],
-        queries: ['Press the final submit button on the website.', 'Post this to Instagram in the browser.'] },
+        queries: ['Send this message with the website form.', 'Post this to Instagram in the browser.'] },
     om_browser_handoff: { keywords: ['take over the browser', 'captcha'],
         queries: ['Hand the browser tab over to me so I can sign in.', 'Let me solve the captcha in the browser myself.'] },
     om_browser_stop: { keywords: ['halt browsing'],
@@ -94,7 +94,7 @@ const searches: Record<string, { keywords: string[]; queries: string[] }> = {
 function definition(required: { spec: ToolSpec; revision: string; unavailableReason?: string }): OmToolDefinition {
     const { spec } = required;
     const parse = (input: { input: unknown }) => parseBoundary({ schema: spec.schema, input: input.input });
-    const result = { name: spec.name, capability: spec.description, description: spec.description, revision: required.revision,
+    const result = { name: spec.name, ...(spec.name === 'om_browser_act' && { ownerAssistantWrite: true as const }), capability: spec.description, description: spec.description, revision: required.revision,
         search: searches[spec.name], effects: spec.effects ?? [spec.policy], policy: spec.policy, sideEffects: spec.sideEffects, inputSchema: toolInputSchema({ schema: spec.schema }),
         ...(spec.ownerOnly ? { ownerOnly: true as const } : {}), ...(required.unavailableReason ? { unavailableReason: required.unavailableReason } : {}),
         ...(spec.prepareReview ? { prepareReview: spec.prepareReview } : {}), parse,
@@ -152,20 +152,20 @@ Fails when: The page changed (take a fresh snapshot), a dialog holds the tab (ha
         { name: 'om_browser_act', policy: 'write', schema: actSchema,
             description: `Click, type or perform another non-final action in a browser tab.
 Use when: You need to fill a field, select a menu item, navigate a multi-step form or download an available file.
-Don't use when: The action submits, publishes, sends, deletes or spends — use om_browser_commit instead. Route payment to om_browser_handoff.
+Don't use when: The action posts, publishes, sends, deletes or spends — use om_browser_commit instead. Hand off payment and sign-in credentials.
 Arguments: Use a fresh ref from om_browser_look after each action. Use one field at a time when it changes the page.
 Returns: A receipt with status and observed effects. For eligible PDF downloads, use observed.download.handle with om_browser_file_import.
 Side effects: Interacts with the tab. It cannot authorize a final action. Inspect an unknown outcome before proceeding.
 Fails when: A ref is stale (conflict), the operation requires a commit or the field is sensitive (forbidden), or the backend lacks the action (not_implemented).`,
-            async invoke({ context, value, signal }) {
+            async invoke({ context, value, signal, ownerAssistantWrite }) {
                 const input = value as z.infer<typeof actSchema>;
-                const result = await service.act({ context, operationId: input.operationId, tabId: input.tabId, action: input.action as never, ...(input.expect ? { expect: input.expect } : {}) }, { signal });
+                const result = await service.act({ context, operationId: input.operationId, tabId: input.tabId, action: input.action as never, allowOrdinarySubmit: ownerAssistantWrite, ...(input.expect ? { expect: input.expect } : {}) }, { signal });
                 return result.ok && downloads ? { ok: true, value: downloads.stage({ context, receipt: result.value }) } : result;
             } },
         { name: 'om_browser_commit', policy: 'write', effects: ['publish', 'destructive'], ownerOnly: true, schema: commitSchema,
             description: `Request exact approval to perform a final browser action.
-Use when: The user wants to submit a form, post, publish, send or delete with an exact reviewed target.
-Don't use when: The owner needs to enter payment or sign-in information — use om_browser_handoff instead.
+Use when: The user wants to post, publish, send, delete or spend with an exact reviewed target.
+Don't use when: The owner needs to enter payment or sign-in credentials — use om_browser_handoff instead.
 Arguments: Use the exact current control label, action ref and plain summary. For posting, sending, publishing or spending provide the exact destination, text, media names and account ref. Use kind credential for protected credential results.
 Returns: An action receipt with status and observed effects. Inspect the actual page or active session before reporting success.
 Side effects: After approval, can perform the reviewed external action. Cancellation performs no commit. A failed result means nothing was sent. Unknown outcomes require verification before another action.
@@ -342,11 +342,11 @@ Fails when: The caller is unattended or lacks owner authority (forbidden), site 
     ];
 }
 function postingAccountTool({ set }: { set: NonNullable<BrowserToolBinding['setPostingAccount']> }): OmToolDefinition {
-    const tool = definition({ revision: '2', spec: { name: postingAccountName, policy: 'write', sideEffects: 'local',
+    const tool = definition({ revision: '3', spec: { name: postingAccountName, policy: 'write', sideEffects: 'local', ownerOnly: true,
         schema: postingAccountInput, description: `Save or remove the approved browser posting account for a site.
 Use when: You have identified the account to use when reviewing posts on that site and want to remember it.
 Don't use when: You need to review a particular post or compare the signed-in account — use om_post_guard instead.
-Arguments: Use the exact site origin. Pass null as account to remove its saved account. Assistant changes require owner approval.
+Arguments: Use the exact site origin. Pass null as account to remove its saved account.
 Returns: An object with saved set to true. Use the posting guard to verify the live account before committing a post.
 Side effects: Updates a local account setting. It does not switch signed-in accounts or post anything.
 Fails when: The caller is unauthorized (forbidden) or the site origin or account input is invalid (invalid_input).`,
@@ -354,7 +354,7 @@ Fails when: The caller is unauthorized (forbidden) or the site origin or account
             const changed = await set({ context, ...(value as z.infer<typeof postingAccountInput>) });
             return changed.ok ? { ok: true, value: { saved: true } } : changed;
         } } });
-    return { ...tool, exactApproval: true };
+    return { ...tool, exactApproval: true, ownerAssistantWrite: true };
 }
 
 function withoutOperation(required: { value: unknown }): z.infer<typeof browserCommitSchema> {

@@ -23,7 +23,7 @@ export function serviceDefinition<T>(required: { name: string; capability: strin
             if (!parsed.ok) return parsed;
             const context = required.policy === 'read' && !required.preservePrincipal ? scopedReadContext(input) : input.context;
             const result = await required.invoke({ context, value: parsed.value, operationId: input.operationId, signal: input.signal,
-                ...(input.reviewed && required.prepareReview ? { reviewedArguments: input.reviewed.arguments } : {}) });
+                ...(input.reviewed ? { reviewedArguments: input.reviewed.arguments } : {}) });
             return result.ok && required.outputSchema ? parseBoundary({ schema: required.outputSchema, input: result.value }) : result;
         } };
 }

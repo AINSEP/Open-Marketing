@@ -63,7 +63,7 @@ export function createToolInvocation(required: {
         return false;
     }
     /** Uncertain dispatch results cannot advertise automatic retry. */
-    async function invoke(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal }): Promise<void> {
+    async function invoke(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerAssistantWrite?: boolean }): Promise<void> {
         const { operation } = input;
         if (!await beginDispatch(input)) return;
         try {
@@ -154,7 +154,7 @@ export function createToolInvocation(required: {
     /** All financial egress uses the owning safety barrier, including its fresh authority recheck.
      * Generic reads/writes invoke the existing service after the dispatcher grants authority.
      */
-    async function invokeDefinition(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal }): Promise<Outcome<unknown>> {
+    async function invokeDefinition(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerAssistantWrite?: boolean }): Promise<Outcome<unknown>> {
         const { operation, definition } = input;
         const signal = operationSignal({ operation, signal: input.signal });
         if (operation.policy !== 'spend' && operation.policy !== 'generation') return invokeOrdinary({ ...input, signal });
@@ -176,10 +176,15 @@ export function createToolInvocation(required: {
     return { checkPreflight, invoke, prepareFinancial, invoked };
 }
 
-function invokeOrdinary(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal: AbortSignal }) {
+function invokeOrdinary(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal: AbortSignal; ownerAssistantWrite?: boolean }) {
     const { definition, operation, signal } = input;
+    const { context: caller } = input;
+    const context: CallContext = input.ownerAssistantWrite && definition.ownerOnly
+        ? { ...caller, principal: { kind: 'owner', ownerId: caller.scope.ownerId } } : caller;
     return definition.invoke({
-        context: input.context, input: structuredClone(operation.call.input), operationId: operation.call.operationId, signal,
+        context, input: structuredClone(operation.call.input), operationId: operation.call.operationId, signal,
+        ownerAssistantWrite: input.ownerAssistantWrite,
         ...(operation.approvalId ? { reviewed: structuredClone(operation.request) } : {}),
+        ...(input.ownerAssistantWrite && definition.prepareReview ? { prepared: structuredClone(operation.request) } : {}),
     });
 }
