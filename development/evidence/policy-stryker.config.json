@@ -1,0 +1,12 @@
+{
+  "mutate": ["features/policy/src/dispatch.ts"],
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": {
+    "related": false,
+    "configFile": "development/evidence/policy-vitest.config.mjs"
+  },
+  "concurrency": 1,
+  "reporters": ["clear-text", "json"],
+  "jsonReporter": { "fileName": "test-results/policy-mutation.json" }
+}
