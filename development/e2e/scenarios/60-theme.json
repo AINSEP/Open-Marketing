@@ -31,7 +31,7 @@
           "choice": "allow",
           "exact": true,
           "card": {
-            "classification": "write",
+            "classification": "destructive",
             "arguments": {
               "tool": "om_appearance_theme_pack",
               "input": {
