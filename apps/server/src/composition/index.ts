@@ -672,6 +672,7 @@ export async function bootServer(required: {
             frontend: resources.frontend, trace: resources.trace?.assistant, exactSecrets, onRevoked: async input => { await resources.frontend?.endRun(input); await resources.tools?.cancel(input); } });
         const traceWork = createWorkTrace({ tracker, scope: resources.agent.traceScope });
         services.runs = resources.agent.owner;
+        services.ownerToolIntent = resources.agent.ownerToolIntent;
         const accountLocks = createMemoryAccountDispatchLock({ ids: required.ids });
         const pluginBackends = bindBootPluginBackends({ readOnly: required.env.OM_VENDOR_READ_ONLY === '1', trace: traceWork, io: required.io, addons: resources.addons, services, integrations, accountLocks, confirmations: resources.confirmations, subjectLane,
             publicOrigin: config.value.publicOrigin, accountList: catalogScope.accountBindings,

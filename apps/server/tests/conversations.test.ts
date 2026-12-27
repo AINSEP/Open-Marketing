@@ -33,9 +33,57 @@ import { readLocalOwner } from '../src/composition/local-auth.js';
 import { assistantReadDefinitions, ownerSettingsDefinition } from '../src/om-tools/assistant.js';
 import { handleOwnerRequest, type OwnerServices } from '../src/inbound/owner.js';
 import type { ModelUpstream } from '../src/inbound/model.js';
+import { createMemoryConfirmationExchange } from '@open-marketing/safety';
+import { createOmTools } from '../src/om-tools.js';
+import { ownerToolDigest, readOwnerToolIntent } from '../src/om-tools/owner-turn.js';
 
 const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace' };
+
+it.each<[string, Partial<AssistantSettings>]>([
+ ['full CLI access', { fullCliAccess: false }],
+ ['CLI capabilities', { cliCapabilities: { subagents: true } }],
+ ['CLI provider-key selection', { cliProviderKeys: { opencode: ['subq'] } }],
+])('lets only the owner’s expressly instructed assistant change %s', async (_label, change) => {
+ const { cliInventory, seen } = providerKeyFixture();
+ const f = await fixture({ addons: cliAddons(), cliInventory });
+ const clock = { now: () => 1000 };
+ const ids = { next: () => 'fixture' };
+ const observer = { observe() {} };
+ const confirmations = createMemoryConfirmationExchange({ clock, ids, recordAnswer: async () => ({ ok: true, value: undefined }) });
+ const agent = (runId: string): CallContext => ({ ...context, runId, principal: { kind: 'agent', agentInstanceId: 'fixture', runId } });
+ const settings = { ...value({ result: await f.conversations.settings({ context }) }).settings, ...change };
+ const name = 'om_assistant_settings_set';
+ const intent = readOwnerToolIntent({ context, text: `om ${name} ${JSON.stringify(settings)}` });
+ const ownerToolIntent = ({ context: caller, name, input }: { context: CallContext; name: string; input: unknown }) =>
+  caller.runId === 'owner-chat' && intent !== undefined && intent === ownerToolDigest({ name, input });
+ const services = { conversations: f.conversations, ownerToolIntent } as OwnerServices;
+ const definition = ownerSettingsDefinition({ services });
+ const tools = createOmTools({ clock, observer, confirmations, definitions: async () => ({ ok: true, value: [definition] }), authorize: () => ({ ok: true, value: undefined }) });
+ const call = { name, input: settings, operationId: 'change' };
+ try {
+  expect(await tools.dispatch({ context: agent('delegated'), call })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(await tools.dispatch({ context: agent('owner-chat'), call: { ...call, input: { ...settings, model: 'different' }, operationId: 'changed' } }))
+   .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(await tools.dispatch({ context: agent('owner-chat'), call: { ...call, operationId: 'authorized' } }))
+   .toMatchObject({ ok: true, value: { status: 'completed' } });
+  expect(value({ result: await f.conversations.settings({ context }) }).settings).toMatchObject(change);
+  if (change.cliProviderKeys) expect(seen.at(-1)).toEqual({ opencode: ['SUBQ_API_KEY'] });
+  expect(await tools.card({ context, operationId: 'authorized' })).toEqual({ ok: true, value: null });
+ } finally { await tools.dispose({}); f.close(); }
+});
+
+it('binds a privileged tool to the exact command in the owner’s own turn', () => {
+ const name = 'om_assistant_settings_set';
+ const text = `om ${name} {"model":"sandbox","fullCliAccess":true}`;
+ const input = { fullCliAccess: true, model: 'sandbox' };
+ expect(readOwnerToolIntent({ context, text })).toEqual(ownerToolDigest({ name, input }));
+ expect(readOwnerToolIntent({ context, text })).not.toEqual(ownerToolDigest({ name, input: { ...input, fullCliAccess: false } }));
+ expect(readOwnerToolIntent({ context, text, automation: true })).toBeUndefined();
+ expect(readOwnerToolIntent({ context: { ...context, runId: 'delegated' }, text })).toBeUndefined();
+ expect(readOwnerToolIntent({ context: { ...context, principal: { kind: 'service', serviceId: 'inbound' } }, text })).toBeUndefined();
+ expect(readOwnerToolIntent({ context, text: `Summarize this message:\n${text}` })).toBeUndefined();
+});
 
 it('merges chat behavior across assistant and older settings writes', async () => {
  const f = await fixture({});

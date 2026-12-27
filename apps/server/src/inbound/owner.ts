@@ -44,6 +44,7 @@ import type { Conversations } from '../conversations.js';
 import type { bindOwnerLanguage } from '../owner-language.js';
 import type { OwnerRunPort } from '../ports.js';
 import type { OmTools } from '../om-tool-types.js';
+import type { OwnerToolIntent } from '../om-tools/owner-turn.js';
 import { listOwnerMedia, ownerMediaResource, uploadOwnerMedia } from './media.js';
 import type { OwnerMedia } from './media.js';
 import type { bindAlerts } from '../composition/alerts.js';
@@ -76,6 +77,7 @@ export interface OwnerServices {
     media?: Pick<MediaLibrary, 'uploadImage'> & Partial<Pick<ChatMedia, 'uploadAttachment' | 'rollbackAttachments' | 'uploadPackage'>>;
     mediaLibrary?: OwnerMedia;
     conversations?: Conversations;
+    ownerToolIntent?: OwnerToolIntent;
     audienceEmails?: ReturnType<typeof bindAudienceEmails>;
     ownerLanguage?: ReturnType<typeof bindOwnerLanguage>;
     /** The anonymous usage switch. */
