@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { createElement } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
 import { FormsSettings } from '../src/pages/workspace-settings/index.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
@@ -79,4 +79,55 @@ it('lists each form by a readable title with its field and response counts', asy
   expect(screen.getByRole('cell', { name: 'Event 11' })).toBeTruthy();
   expect(calls).toEqual(['om_forms_list']);
   expect(screen.queryByText('spring-sign-up')).toBeNull();
+});
+
+function formsApi(required: { url?: string; calls?: { name: string; input: unknown }[] }) {
+  const { runtime } = testRuntime();
+  const tool: NonNullable<StudioApiPort['tool']> = async ({ call }) => {
+    required.calls?.push({ name: call.name, input: call.input });
+    if (call.name === 'om_forms_list') return { ok: true, value: { status: 'completed', output: [
+      { slug: 'spring-2', publicationId: 'original', fieldCount: 2, responseCount: 0, title: 'Spring "A" & <B>', ...(required.url ? { url: required.url } : {}) },
+    ] } };
+    return { ok: true, value: { status: 'completed', output: (call.input as { publication: never }).publication } };
+  };
+  return { api: { ...createSampleStudioApi({ runtime }), tool }, runtime };
+}
+
+function fakeClipboard() {
+  const writeText = vi.fn(async () => undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  return { written: () => writeText.mock.calls.flat() };
+}
+
+it('copies a form share link and website code under its own title', async () => {
+  const clipboard = fakeClipboard();
+  render(createElement(FormsSettings, formsApi({ url: 'https://forms.example.test/f/spring-2' })));
+  expect(await screen.findByText(/collects sign-ups and enquiries/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Copy link for Spring "A" & <B>' }));
+  expect(await screen.findByText('Copied. Paste it wherever you need it.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Copy website code for Spring "A" & <B>' }));
+  await waitFor(() => expect(clipboard.written()).toEqual(['https://forms.example.test/f/spring-2',
+    '<a href="https://forms.example.test/f/spring-2">Spring &quot;A&quot; &amp; &lt;B&gt;</a>']));
+});
+
+it('says a link only works on this computer when the workspace has no public address', async () => {
+  const clipboard = fakeClipboard();
+  render(createElement(FormsSettings, formsApi({})));
+  expect(await screen.findByText(/work only on this computer/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Copy website code/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Copy link/ }));
+  await waitFor(() => expect(clipboard.written()).toEqual([window.location.origin + '/f/spring-2']));
+});
+
+it('creates a new form from a name, with name and email questions', async () => {
+  const calls: { name: string; input: unknown }[] = [];
+  render(createElement(FormsSettings, formsApi({ calls })));
+  fireEvent.click(await screen.findByRole('button', { name: 'New form' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Form name' }), { target: { value: 'Spring 2!' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create form' }));
+  expect(await screen.findByText('Form created. Copy its link to share it.')).toBeTruthy();
+  const publish = calls.find(call => call.name === 'om_forms_publish')!.input as { publication: Record<string, unknown> };
+  // "spring-2" is taken, so the new address gets the next free number.
+  expect(publish.publication).toMatchObject({ slug: 'spring-2-2', title: 'Spring 2!', version: 1, consent: [], publishedAt: 1000,
+    fields: [{ id: 'name', label: 'Name', type: 'text', required: false }, { id: 'email', label: 'Email', type: 'email', required: true }] });
 });
