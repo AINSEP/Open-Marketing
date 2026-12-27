@@ -41,7 +41,7 @@ describe("actual packaged Meta manifests and evidence", () => {
     const extension = manifest.extensions["io.github.ainsep.openmarketing"];
     expect(extension.enabled).toBe(true); expect(extension.admitted).toBe(true);
     const envelopes = extension.capabilities.map(value => capabilityEnvelopeSchema.parse({ ...(value as object), pluginDigest }));
-    expect(envelopes).toHaveLength(22);
+    expect(envelopes).toHaveLength(23);
     expect(envelopes.every(value => value.admitted && value.pluginId === "meta-ads")).toBe(true);
     expect(new Set(envelopes.map(value => value.capabilityId)).size).toBe(envelopes.length);
   });
@@ -54,9 +54,15 @@ describe("actual packaged Meta manifests and evidence", () => {
       ["instagram.accounts.v1", ["read"]], ["instagram.publish-post.v1", ["publish"]],
       ["instagram.post-status.v1", ["read"]], ["instagram.media-insights.v1", ["read"]],
     ]);
-    expect(envelopes.filter(value => !value.capabilityId.startsWith("instagram."))).toHaveLength(18);
+    expect(envelopes.filter(value => !value.capabilityId.startsWith("instagram."))).toHaveLength(19);
     const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/instagram.ts", root))).digest("hex");
     expect(envelopes.filter(value => value.capabilityId.startsWith("instagram.")).every(value => value.schemaFingerprint === fingerprint)).toBe(true);
+  });
+  it("declares the exact picture publisher with a publish-only effect", () => {
+    const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/page-image-post.ts", root))).digest("hex");
+    expect(manifest.extensions["io.github.ainsep.openmarketing"].capabilities).toContainEqual({
+      capabilityId: "organic.publish-image.v1", version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: true, effects: ["publish"],
+    });
   });
   it("binds the admitted controls and private evidence to their handler sources", () => {
     const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/campaign-controls.ts", root))).digest("hex");

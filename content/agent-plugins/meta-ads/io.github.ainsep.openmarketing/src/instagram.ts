@@ -4,6 +4,7 @@ import { callContextSchema, definePluginTools, pluginConfigurationSchema, plugin
 import type { CallOptions, ClockPort, EffectEnvelope, ObserverPort, Outcome, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginToolsFactory } from "@open-marketing/contracts";
 import { boundedJson, digest, failure, parse } from "./boundary.js";
 import { bindDispatch, adsGraphVersion, organicGraphVersion } from "./instagram-fetch.js";
+import type { PageAccounts } from "./page-accounts.js";
 import { accountDiscoveryInput, discoverAccounts, type AccountDiscoveryResult } from "./account-discovery.js";
 import { readTokenAccess, tokenAccessInput, type TokenAccessResult } from "./token-access.js";
 import { checkConnection, setupCheckInput, type SetupReport } from "./connection-doctor.js";
@@ -38,6 +39,7 @@ const accountsSchema = z.object({ data: z.array(z.object({ id: vendorIdSchema, n
 const insightsSchema = z.object({ data: z.array(z.object({ name: z.enum(["reach", "views", "total_interactions"]), period: z.string().max(64), values: z.array(z.object({ value: z.number().finite().nonnegative(), end_time: z.string().max(64).optional() })).max(100) })).max(3) });
 export type MetaInstagramResult = MetaInstagramPublishResult
   | AccountDiscoveryResult
+  | PageAccounts
   | TokenAccessResult
   | SetupReport
   | { accounts: readonly { pageId: string; pageName: string; igUserId: string; username?: string }[]; hasMore: boolean }
@@ -49,7 +51,7 @@ export type MetaInstagramResult = MetaInstagramPublishResult
  */
 const declarations = [
   { name: "setup_check", description: "Check token, ad account status, payment, Page, Instagram link and permissions for a paused image ad. App Live mode requires manual confirmation. Call again after fixing setup.", inputSchema: setupCheckInput, effects: ["read"] },
-  { name: "accounts_discover", description: "Discover advertising accounts, or read an explicit numeric accountId including a sandbox account.", inputSchema: accountDiscoveryInput, effects: ["read"] },
+  { name: "accounts_discover", description: "Discover advertising accounts, or read an explicit numeric accountId including a sandbox account. Set accountKind to page to list Pages for picture publishing. Use the returned page-prefixed account ID when linking a Page.", inputSchema: accountDiscoveryInput, effects: ["read"] },
   { name: "token_access", description: "Read what the saved Meta token can reach: validity, expiry, app, scopes and each scope's target IDs. Use it when Meta refuses an account. Never returns the token.", inputSchema: tokenAccessInput, effects: ["read"] },
   { name: "instagram_accounts", description: "Discover Instagram professional accounts connected to Facebook Pages.", inputSchema: accountsInput, effects: ["read"] },
   { name: "instagram_publish_post", description: "Publish an image, ordered carousel or Reel with a caption; resume a known post container. No scheduling.", inputSchema: metaInstagramPostSchema, effects: ["publish"], ownerOnly: true },
@@ -141,7 +143,7 @@ async function invokeCommand(required: { dependencies: Dependencies; call: Insta
   const { dependencies, call } = required;
   const command = dependencies.request.command;
   switch (command.kind) {
-    case "accounts_discover": return discoverAccounts({ call, command: { accountId: command.accountId ?? dependencies.accountId } });
+    case "accounts_discover": return discoverAccounts({ call, command: { accountId: command.accountId ?? dependencies.accountId, accountKind: command.accountKind } });
     case "token_access": return readTokenAccess({ call });
     case "setup_check": return dependencies.accountId
       ? checkConnection({ call, accountId: dependencies.accountId, pageId: command.pageId, now: dependencies.clock.now({}) })
