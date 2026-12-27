@@ -1,5 +1,6 @@
 import { imageReviewName, organicImageDefinitions } from '../src/composition/organic-image-review.js';
 import { organicReviewOperationPrefix } from '../src/composition/organic-schedule-types.js';
+import { themePackCapability } from '@open-marketing/contracts';
 import { DEFAULT_TOOL_SEARCH_LIMIT } from '@jini-ai/core/tool-call-text';
 import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
 import { createKernelSqliteEventLog } from '../src/composition/assistant-event-log.js';
@@ -1450,6 +1451,35 @@ it('marks an image reviewed without a card, and still shows the due scheduled re
         expect(await tools.dispatch({ context: owner, call: { name: imageReviewName, operationId: due, input } }))
             .toMatchObject({ ok: true, value: { status: 'pending' } });
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
+it.each(['post', 'publish', 'send', 'destructive'] as const)('lets a test run approve its own %s card without any spend budget', async effect => {
+    const f = fixture({ testSpendBudget: 0 });
+    try {
+        Object.assign(f.definition, { effects: [effect], policy: effect === 'destructive' ? 'destructive' : 'write' });
+        expect(await f.tools.dispatch({ context: agent, call: f.call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(f.answers).toEqual([expect.objectContaining({ approver: expect.objectContaining({ kind: 'test_agent' }) })]);
+    } finally { await f.tools.dispose({}); }
+});
+
+it.each([{ testSpendBudget: 0, status: 'pending' }, { testSpendBudget: 500, status: 'completed' }])(
+    'counts a paid send against the test budget ($testSpendBudget cents)', async ({ testSpendBudget, status }) => {
+        const f = fixture({ testSpendBudget });
+        try {
+            const schema = z.strictObject({ maxCost: z.strictObject({ currency: z.literal('USD'), minorUnits: z.int() }) });
+            Object.assign(f.definition, { effects: ['send'], inputSchema: toolInputSchema({ schema }), parse: (input: { input: unknown }) => parseBoundary({ schema, input: input.input }),
+                invoke: async () => ({ ok: true, value: { status: 'sent' } }) });
+            const send = (operationId: string) => f.tools.dispatch({ context: agent, call: { ...f.call, operationId, input: { maxCost: { currency: 'USD', minorUnits: 500 } } } });
+            expect(await send('first')).toMatchObject({ ok: true, value: { status } });
+            // The budget is spent once; a second paid send waits for the owner.
+            expect(await send('second')).toMatchObject({ ok: true, value: { status: 'pending' } });
+        } finally { await f.tools.dispose({}); }
+    });
+
+it('classifies removing a theme pack as a delete', () => {
+    const tool = buildUiToolDefinitions({ runtime: { clock: { now: () => 1000 }, ids: { next: () => 'id' } } }).find(item => item.name === themePackCapability)!;
+    expect(tool.argumentPolicy?.({ input: { action: 'remove', id: 'pack' } })).toBe('destructive');
+    expect(tool.argumentPolicy?.({ input: { action: 'install', text: '{}' } })).toBe('write');
 });
 
 /** Minimal D2 seam fixture; source descriptions remain distinct from backend execution. */

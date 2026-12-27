@@ -119,7 +119,10 @@ export function browserControlPolicy({ definition, context, parsed }: {
     return undefined;
 }
 
+/** Buttons that start ad spending, whatever category the assistant gave the click. */
+const spendLabel = /\b(launch|boost|promote)\b/i;
 function browserCommitPolicy({ request }: { request: z.infer<typeof browserCommitSchema> }): Outcome<OmToolPolicy> {
+    if (request.kind === 'spend' || spendLabel.test(request.label)) return { ok: true, value: 'spend' };
     return { ok: true, value: request.kind === 'delete' ? 'destructive' : 'write' };
 }
 

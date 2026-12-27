@@ -1,4 +1,4 @@
-import { failedWithCause } from "@open-marketing/contracts";
+import { moneySchema, failedWithCause } from "@open-marketing/contracts";
 import type { ApprovalCardClass, ApproverContext, ApproverRef, Scope, CallContext, ConfirmationCard, ClockPort, IdPort, Outcome, ApprovalResponse } from "@open-marketing/contracts";
 import { approverContextSchema, approverRefSchema, scopeSchema, epochSchema, approvalReviewCopySchema, confirmationCardSchema, approvalResponseSchema, callContextSchema, idSchema, mayAnswerCard, pageQuerySchema, parseBoundary } from "@open-marketing/contracts";
 import { z } from "zod";
@@ -18,6 +18,7 @@ export const cardRevokeSchema = cardReadSchema.omit({ includeDecision: true }).e
 /** Shared bounded owner pagination boundary. */
 export const cardListSchema = z.strictObject({ context: callContextSchema, query: pageQuerySchema });
 export type MemoryConfirmationExchange = ConfirmationExchangePort & { reset(required: Record<string, never>): void };
+const paidCallSchema = z.object({ input: z.object({ maxCost: moneySchema }) });
 const answerAuthoritySchema = z.strictObject({ card: z.strictObject({ scope: scopeSchema }), approver: z.strictObject({ context: callContextSchema, reference: approverRefSchema }) });
 /** Check trusted owner authority, not merely reference kind. Parsing alone never authenticates.
  * @param required Card scope and server-authenticated caller/reference.
@@ -88,13 +89,19 @@ export function validateAnswer(required: { stored?: StoredCard; context: CallCon
  if (stored.answer !== null) return failure({ code: "conflict", message: "Card response is immutable" });
  return success({ value: undefined });
 }
+/** A paid call, such as a text message, names the most it may charge as `maxCost`. */
+function paidCallCeiling({ stored }: { stored: StoredCard }) {
+ const parsed = paidCallSchema.safeParse(stored.request.arguments);
+ return parsed.success ? parsed.data.input.maxCost : undefined;
+}
 /** Cost for test approval, in USD cents. Unknown spend stays with the owner. */
 export function testApprovalCost(stored: StoredCard): number | undefined {
  const kind = answerCardClass({ stored });
  const quote = stored.request.generation?.quote;
+ const ceiling = paidCallCeiling({ stored });
  const financial = stored.card.classification === "spend" || stored.card.classification === "generation" || quote !== undefined;
- if (!financial) return kind === "post" || kind === "send" || kind === "delete" ? 0 : undefined;
- const money = quote ? (quote.status === "known" ? quote.upperBound : null) : stored.request.envelope.moneyExposure?.amount;
+ if (!financial && ceiling === undefined) return kind === "post" || kind === "send" || kind === "delete" ? 0 : undefined;
+ const money = quote ? (quote.status === "known" ? quote.upperBound : null) : stored.request.envelope.moneyExposure?.amount ?? ceiling;
  return money?.currency === "USD" && Number.isSafeInteger(money.minorUnits) && money.minorUnits >= 0 ? money.minorUnits : undefined;
 }
 

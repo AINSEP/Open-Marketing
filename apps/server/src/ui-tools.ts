@@ -248,6 +248,8 @@ Fails when: The input is invalid (invalid_input) or no authenticated Studio fron
         },
     }), search: { keywords: ['theme pack', 'install a theme'], queries: ['Install this theme pack file.', 'Remove a theme pack I added to Studio.'] },
         requiresExactApproval: ({ input }) => themePackActionSchema.safeParse(input).data?.action === 'remove',
+        // Removing a pack is a delete, so its card is a delete card.
+        argumentPolicy: ({ input }) => themePackActionSchema.safeParse(input).data?.action === 'remove' ? 'destructive' : 'write',
         unavailableReason: frontend ? undefined : 'No authenticated Studio frontend is available' };
 }
 const previewSource = z.object({ component: z.literal('Image'), url: z.string() });

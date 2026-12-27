@@ -393,3 +393,25 @@ it('lets a scheduled assistant run click, and holds its post and delete for a ca
     }
     expect(sent()).toHaveLength(1);
 });
+
+it.each([{ kind: 'spend', label: 'Confirm' }, { kind: 'submit', label: 'Boost' }] as const)('asks with a spend card before a $label click that spends ($kind)', async ({ kind, label }) => {
+    const url = 'https://ads.example/manage';
+    const f = dispatcher({ pages: { [url]: { url, title: 'Ads', text: 'Draft', elements: [{ ref: 'go', name: label, role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://ads.example', disabled: false },
+        { ref: 'account', name: '@shop', role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://ads.example', disabled: false }] } } });
+    const opened = await f.browser.service.tabs({ context: agent, request: { op: 'open', url } });
+    const tabId = opened.ok ? opened.value.tabs.at(-1)!.tabId : '';
+    const found = await f.browser.service.look({ context: agent, request: { op: 'find', tabId, query: label } });
+    const ref = found.ok && found.value.op === 'find' ? found.value.matches[0]!.ref : '';
+    const shown = await f.browser.service.look({ context: agent, request: { op: 'find', tabId, query: '@shop' } });
+    const account = shown.ok && shown.value.op === 'find' ? shown.value.matches[0]!.ref : '';
+    await f.tools.dispatch({ context: agent, call: { name: 'om_browser_commit', operationId: 'spend', input: { operationId: 'spend', tabId, action: { kind: 'click', ref }, kind, label, summary: 'Start the ad',
+        posting: { accountRef: account, destination: 'Ad account', content: 'Summer ad', media: [] } } } });
+    expect(await f.tools.card({ context: owner, operationId: 'spend' })).toMatchObject({ ok: true, value: { classification: 'spend', allowedChoices: ['allow', 'cancel'] } });
+});
+
+it('asks with a spend card when the reviewed click in the owner browser spends money', async () => {
+    const f = dispatcher();
+    const input = { origin: 'https://ads.example', destination: 'Ad account', observedAccount: { handle: 'shop', label: 'Shop' }, content: 'Boost for $20', media: [], spends: true };
+    await f.tools.dispatch({ context: agent, call: { name: 'om_post_guard', operationId: 'guard', input } });
+    expect(await f.tools.card({ context: owner, operationId: 'guard' })).toMatchObject({ ok: true, value: { classification: 'spend', allowedChoices: ['allow', 'cancel'] } });
+});
