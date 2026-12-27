@@ -46,7 +46,7 @@ function replyOnLivePipe({ child, mcp, deleteFixture }: { child: ReturnType<type
   send({ type: 'result', subtype: 'success', is_error: false, session_id: '019eef4f-7409-7c82-bebe-30504eed3959', result: 'Live reply' });
  };
  // Each synthetic stream frame is a newline-delimited JSON message.
- function receive(line: string): void {
+ function receive({ line }: { line: string }): void {
   const frame = JSON.parse(line);
   switch (frame.type) {
    case 'control_request':
@@ -66,7 +66,7 @@ function replyOnLivePipe({ child, mcp, deleteFixture }: { child: ReturnType<type
     return;
   }
  }
- child.stdin.on('data', chunk => String(chunk).trim().split('\n').forEach(receive));
+ child.stdin.on('data', chunk => String(chunk).trim().split('\n').forEach(line => receive({ line })));
 }
 
 /** Same OM runtime contract with either a structural executor or published Jini subprocess adapter. */

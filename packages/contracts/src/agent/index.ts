@@ -70,9 +70,9 @@ const studioToolFailureReasonSchema = z.union([
  z.templateLiteral([studioToolFailureText.chartProblemPrefix, z.union([
   z.literal('a combo chart needs at least two series: the first is drawn as bars, the second as a line'),
   z.string().regex(/^a (?:funnel|heatmap|combo) chart needs (?:a categoryKey|at least one series|at least one data row|at least one number to draw)$/),
-  z.string().regex(/^a funnel chart needs a value above zero in column "[\p{L}\p{N}_. -]{1,120}"$/u),
-  z.string().regex(/^data row [1-9][0-9]{0,3}, column "[\p{L}\p{N}_. -]{1,120}" must be a (?:number of zero or more|finite number or null)$/u),
  ]), '.']),
+ z.string().regex(/^Cannot draw this chart: a funnel chart needs a value above zero in column "[\p{L}\p{N}_. -]{1,120}"\.$/u),
+ z.string().regex(/^Cannot draw this chart: data row [1-9][0-9]{0,3}, column "[\p{L}\p{N}_. -]{1,120}" must be a (?:number of zero or more|finite number or null)\.$/u),
  z.templateLiteral(['Invalid ', z.enum(['query', 'query.tab']), studioToolFailureText.query]),
  z.templateLiteral(['Invalid components[', z.string().regex(/^[0-9]{1,2}$/), studioToolFailureText.component]),
 ]);

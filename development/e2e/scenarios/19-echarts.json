@@ -1,5 +1,5 @@
 {
-  "id": "19-echarts-types",
+  "id": "19-echarts",
   "why": "Funnel stages, a heatmap with gaps, and a combo with three metrics render through the assistant chart tool.",
   "guards": "Require three ECharts receipts and painted canvases backed by the original numbers.",
   "surfaces": ["web"],
