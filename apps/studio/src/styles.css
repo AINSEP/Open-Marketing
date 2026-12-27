@@ -393,6 +393,9 @@ select.jini-select.jini-input {
 .approval-review-facts { display:grid; gap:var(--jini-space-2); margin-block:var(--jini-space-3) }
 .approval-review-facts dt { font-weight:600 }
 .approval-review-facts dd { margin:0 }
+.approval-picture { margin:var(--jini-space-3) 0 0 }
+.approval-picture img { display:block; max-width:100%; max-height:320px; object-fit:contain }
+.approval-picture figcaption { max-height:12rem; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
 .approval-arguments { display:grid; gap:var(--jini-space-2); margin-block:var(--jini-space-3); min-width:0 }
 .approval-arguments dt { font-weight:600 }
 .approval-arguments dd { margin:0; overflow-wrap:anywhere; white-space:pre-wrap }

@@ -20,6 +20,7 @@ export function ApprovalCard(props: CardProps) {
   if (props.card.decision) return <details className="approval-card om-chat-approval">
     <summary>{t(props.card.decision === 'approved' ? 'Approved' : 'Denied')} · {card.reviewTitle ?? props.preview?.title ?? card.title}</summary>
     {props.preview?.description && <p>{props.preview.description}</p>}
+    {card.picture && <PicturePost picture={card.picture} />}
     {card.reviewFacts && <dl className="approval-review-facts">{card.reviewFacts.map(renderReviewFact)}</dl>}
     <ReviewDetails card={card} />
   </details>;
@@ -55,6 +56,7 @@ function ReadableReview({ card, titleId }: { card: Card; titleId?: string }) {
   const title = card.reviewTitle ?? card.title;
   return <article className="approval-card om-chat-approval" aria-label={title}>
     <ReviewHeading title={title} titleId={titleId} />
+    {card.picture && <PicturePost picture={card.picture} />}
     {card.reviewFacts && <dl className="approval-review-facts">{card.reviewFacts.map(renderReviewFact)}</dl>}
     {card.draft && <PreviewDraft preview={{ content: card.draft.content, media: card.draft.media }} />}
     {!card.reviewFacts?.length && !card.draft && <ArgumentList args={card.readableArguments} />}
@@ -117,6 +119,14 @@ function BudgetCapReview({ capEdit, amount }: { capEdit: Card['capEdit']; amount
     <button type="button" disabled={!capEdit.canRevise} onClick={capEdit.revise}>{t('Review tool call')}</button>
     {capEdit.status === 'failed' && <p role="status">{t('Choice could not be confirmed · refresh from the server before retrying')}</p>}
   </div>;
+}
+
+function PicturePost({ picture }: { picture: NonNullable<Card['picture']> }) {
+  const t = useApprovalText();
+  return <figure className="approval-picture">
+    {picture.url && <img src={picture.url} alt={t('Image')} />}
+    <figcaption data-agent-private>{picture.caption}</figcaption>
+  </figure>;
 }
 
 type ReviewFact = { label: string; value: string };

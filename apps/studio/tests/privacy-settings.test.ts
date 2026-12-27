@@ -21,7 +21,7 @@ it('shows pending and finished erasure status through the existing read tool', a
     const panel = await screen.findByRole('tabpanel', { name: 'Privacy' });
     const fields = within(panel);
     expect(tool.mock.calls.some(([input]) => input.call.name === 'om_privacy_status')).toBe(false);
-    fireEvent.change(fields.getByLabelText('Erasure request ID'), { target: { value: 'request-1' } });
+    fireEvent.change(await fields.findByLabelText('Erasure request ID'), { target: { value: 'request-1' } });
     fireEvent.click(fields.getByRole('button', { name: 'Check status' }));
     expect(await fields.findByText('Finishing up')).toBeDefined();
     expect(fields.queryByText('Done')).toBeNull();

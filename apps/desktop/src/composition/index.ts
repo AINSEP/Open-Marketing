@@ -6,6 +6,7 @@ import { createServerSupervisor, type ServerEffects } from "../om-server.js";
 import { createElectronHost, type ElectronEffects } from "../electron-host.js";
 import { createBrowserHost, type BrowserHostEffects } from "../browser-host.js";
 import { requestSignInLink } from "../sign-in-link.js";
+import { createReminderNotifications, type ReminderEffects } from "../reminder-notifications.js";
 
 const success: Outcome<void> = { ok: true, value: undefined };
 const cancelled: Outcome<never> = { ok: false, error: { code: "cancelled", message: "Desktop startup was stopped", retryable: false } };
@@ -48,7 +49,7 @@ export function packagedEnv(required: { resourcesPath: string; home: string }, o
 type AttachBrowser = (required: { channel: ServerChannel }) => { close(): void };
 type CrashReport = { kind: "renderer" | "child"; reason: string; exitCode: number; process?: string };
 
-export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?: string; attachBrowser?: AttachBrowser; onStartupCleanupFailure?: (error: AppError) => void } & (
+export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?: string; attachBrowser?: AttachBrowser; attachReminders?: AttachBrowser; onStartupCleanupFailure?: (error: AppError) => void } & (
  { mode?: "local-sandbox"; children: ChildSupervisorPort } | { mode: "remote"; children?: ChildSupervisorPort }
 )): { start(): Promise<Outcome<void>>; stop(): Promise<Outcome<void>>; reopen(): Promise<Outcome<void>>;
  /** A new single-use link for signing in from a browser. Requires an active local server. */
@@ -61,12 +62,14 @@ export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?:
  let unsubscribe = () => {};
  let terminal: Outcome<void> | undefined;
  let browser: { close(): void } | undefined;
+ let reminders: { close(): void } | undefined;
  let channel: ServerChannel | undefined;
  const { mode, children } = required;
 
  /** Attempt both owned resources; a failed window close must not leak the server. */
  async function cleanup(): Promise<Outcome<void>> {
   browser?.close();
+  reminders?.close();
   const closed = await required.host.close({});
   if (mode === "remote") return closed;
   const reaped = await children.stop({ child: "server" });
@@ -82,6 +85,7 @@ export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?:
   // The in-app browser is driven only by the owned local server, over its IPC channel.
   channel = ready.value.channel;
   if (ready.value.channel && required.attachBrowser) browser = required.attachBrowser({ channel: ready.value.channel });
+  if (ready.value.channel) reminders = required.attachReminders?.({ channel: ready.value.channel });
   unsubscribe = ready.value.onExit({ listener: outcome => {
    terminal = outcome;
    void stop();
@@ -150,7 +154,7 @@ function resolveRemote(required: { studioUrl?: string }): Outcome<string> {
  * @returns An inert desktop lifecycle, or a safe configuration failure.
  * @complexity O(1) bounded configuration and adapter construction.
  */
-export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: ServerEffects; electron: ElectronEffects; partition: string; onStartupCleanupFailure?: (error: AppError) => void; showError: (required: AppError) => void }, optional: { studioDevUrl?: string; browser?: BrowserHostEffects } = {}): Outcome<ReturnType<typeof createDesktopApp>> {
+export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: ServerEffects; electron: ElectronEffects; partition: string; onStartupCleanupFailure?: (error: AppError) => void; showError: (required: AppError) => void }, optional: { studioDevUrl?: string; browser?: BrowserHostEffects; reminders?: ReminderEffects } = {}): Outcome<ReturnType<typeof createDesktopApp>> {
  const mode = required.env.OM_MODE ?? "local-sandbox";
  let input: unknown;
  if (mode === "remote") input = { mode, studioUrl: required.env.OM_STUDIO_URL };
@@ -176,5 +180,7 @@ export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: Serve
  const effects = optional.browser;
  const downloadsDir = join(parsed.data.stateRoot, "browser-downloads");
  const attachBrowser: AttachBrowser | undefined = effects && (input => createBrowserHost({ ...effects, channel: input.channel, downloadsDir }));
- return { ok: true, value: createDesktopApp({ host, children, attachBrowser, onStartupCleanupFailure: required.onStartupCleanupFailure }) };
+ const reminderEffects = optional.reminders;
+ const attachReminders: AttachBrowser | undefined = reminderEffects && (input => createReminderNotifications({ ...reminderEffects, channel: input.channel }));
+ return { ok: true, value: createDesktopApp({ host, children, attachBrowser, attachReminders, onStartupCleanupFailure: required.onStartupCleanupFailure }) };
 }

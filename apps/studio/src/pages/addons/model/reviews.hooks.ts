@@ -14,7 +14,7 @@ const mailDraft = draftContent.extend({
 });
 const postReview = z.object({
   ...reviewTime, scheduleId: idSchema, revision: z.number().int().positive(), state: z.string().max(50),
-  destination: z.string().max(200).optional(), image: z.object({ assetId: idSchema, title: z.string().max(256) }).optional(),
+  imageMode: z.literal('publish').optional(), destination: z.string().max(200).optional(), image: z.object({ assetId: idSchema, title: z.string().max(256) }).optional(),
   publisher: z.object({ accountId: idSchema, arguments: z.object({ text: z.string() }) }),
   reviewOperationId: idSchema, cardId: idSchema.optional(),
 });

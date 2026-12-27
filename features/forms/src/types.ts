@@ -20,6 +20,8 @@ export interface FormPublication {
   readonly publicationId: string;
   readonly formDefinitionId: string;
   readonly slug: string;
+  /** Readable name; publications made before titles existed have none. */
+  readonly title?: string;
   readonly version: number;
   readonly fields: readonly FieldDescriptor[];
   readonly consent: readonly ConsentWording[];
@@ -43,7 +45,7 @@ export interface FormSubjectReceipt {
 /** Discard creates no durable receipt, subject or job. Accepted/duplicate share the original identity. */
 export type PublicSubmissionResult = { readonly status: "accepted" | "duplicate"; readonly receipt: SubmissionReceipt } | { readonly status: "discarded" };
 /** A public identity and how many fields the form has, not the fields, answers or consent metadata. */
-export type PublishedForm = Pick<FormPublication, "slug" | "publicationId"> & { readonly fieldCount: number };
+export type PublishedForm = Pick<FormPublication, "slug" | "publicationId" | "title"> & { readonly fieldCount: number };
 /** Frozen service; adapters validate unknown bodies before invoking published submitForm. */
 export interface FormsService {
   publish(required: { context: CallContext; publication: FormPublication }, optional?: CallOptions): Promise<Outcome<FormPublication>>;
