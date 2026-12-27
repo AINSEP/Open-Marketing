@@ -217,11 +217,16 @@ it('keeps a Google negative keyword proposal with its query evidence for review'
   expect(skill).toContain('marked as proposed and not');
 });
 
-it('allows requested posts and schedules through the owner browser with an account check', () => {
+it('allows requested posts and sends through the owner browser only after the Open Marketing card', () => {
   const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
   const section = skill.slice(skill.indexOf('## Anything that posts, sends or spends'), skill.indexOf('### Post or schedule a video'));
-  expect(section).toMatch(/publish or schedule[\s\S]*user’s own browser tools without an Open Marketing approval card/);
+  expect(section).toMatch(/post, schedule or send[\s\S]*user’s own browser tools[\s\S]*`om_post_guard`[\s\S]*approval card/);
   expect(section).toContain('Check the signed-in account against the intended posting account');
+});
+
+it.each(['om-playbook/skills/om-playbook/SKILL.md', 'om-playbook/skills/content-repurposing/SKILL.md', 'om-playbook/skills/om-playbook/references/creative.json',
+  'om-playbook/skills/om-playbook/references/browser.json', 'om-playbook/skills/om-playbook/references/x-video.json'])('never tells the assistant to post from the owner browser without a card (%s)', path => {
+  expect(read({ path })).not.toMatch(/without an Open Marketing approval card/);
 });
 
 it('routes social image publication from the preview to the connected post tool and its card', () => {
