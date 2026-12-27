@@ -3,16 +3,16 @@ import { z } from 'zod';
 import type { AssistantSettings, ModelProtocol, ModelProvider, Outcome } from '@open-marketing/contracts';
 
 const jsonRecord = z.record(z.string(), z.json());
-const messages = z.array(z.strictObject({ role: z.enum(['user', 'assistant']), content: z.union([z.string(), z.array(jsonRecord).max(100)]) })).min(1).max(90);
+const messages = z.array(z.strictObject({ role: z.enum(['user', 'assistant']), content: z.union([z.string(), z.array(jsonRecord).max(100)]) })).min(1).max(1000);
 const limit = z.number().int().min(1).max(4096);
 const anthropic = z.strictObject({ model: z.string().min(1).max(256), stream: z.literal(true), max_tokens: limit, messages,
  system: z.string().max(131072).optional(), tools: z.array(z.strictObject({ name: z.string().min(1).max(256), description: z.string().max(4096).optional(), input_schema: jsonRecord, strict: z.boolean().optional() })).max(100).optional() });
 const functionSchema = z.strictObject({ name: z.string().min(1).max(256), description: z.string().max(4096).optional(), parameters: jsonRecord, strict: z.boolean().optional() });
 /** GPT-5 and o-series models take max_completion_tokens; every other OpenAI-compatible model takes max_tokens. Exactly one is required. */
 const openai = z.strictObject({ model: z.string().min(1).max(256), stream: z.literal(true), max_completion_tokens: limit.optional(), max_tokens: limit.optional(),
- stream_options: z.strictObject({ include_usage: z.literal(true) }), messages: z.array(jsonRecord).min(1).max(90), tools: z.array(z.strictObject({ type: z.literal('function'), function: functionSchema })).max(100).optional() })
+ stream_options: z.strictObject({ include_usage: z.literal(true) }), messages: z.array(jsonRecord).min(1).max(1000), tools: z.array(z.strictObject({ type: z.literal('function'), function: functionSchema })).max(100).optional() })
  .refine(body => (body.max_completion_tokens === undefined) !== (body.max_tokens === undefined), { message: 'Send exactly one of max_tokens or max_completion_tokens' });
-const google = z.strictObject({ contents: z.array(jsonRecord).min(1).max(90), systemInstruction: jsonRecord.optional(), tools: z.array(z.strictObject({ functionDeclarations: z.array(functionSchema.omit({ strict: true })).max(100) })).max(1).optional(), toolConfig: z.strictObject({ functionCallingConfig: z.strictObject({ mode: z.literal('VALIDATED') }) }).optional(), generationConfig: z.strictObject({ maxOutputTokens: limit }) });
+const google = z.strictObject({ contents: z.array(jsonRecord).min(1).max(1000), systemInstruction: jsonRecord.optional(), tools: z.array(z.strictObject({ functionDeclarations: z.array(functionSchema.omit({ strict: true })).max(100) })).max(1).optional(), toolConfig: z.strictObject({ functionCallingConfig: z.strictObject({ mode: z.literal('VALIDATED') }) }).optional(), generationConfig: z.strictObject({ maxOutputTokens: limit }) });
 
 const count = z.number().int().nonnegative().max(1e9);
 const anthropicCounts = z.object({ input_tokens: count.optional(), output_tokens: count.optional(), cache_read_input_tokens: count.optional(), cache_creation_input_tokens: count.optional(), cache_creation: z.object({ ephemeral_5m_input_tokens: count, ephemeral_1h_input_tokens: count }).optional() });

@@ -12,7 +12,7 @@ import type { AssistantEventReads, UsageScope } from './assistant-event-reads.js
  * An absent completion proves an unknown outcome after interruption or process loss. O(1) write.
  */
 export async function appendUsage(required: { db: CampaignSqlPort; grant: RunGrantMetadata; requestId: string; kind: 'intent' | 'completion'; provider: string; model: string; now: number; usage?: RequestUsage }): Promise<void> {
- const written = await required.db.query({ text: 'INSERT INTO om_model_usage(request_id,kind,run_id,owner_id,workspace_id,recorded_at,input_tokens,output_tokens,evidence_json) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9 WHERE $2=\'completion\' OR (SELECT COUNT(*) FROM om_model_usage WHERE run_id=$3 AND owner_id=$4 AND workspace_id=$5 AND kind=\'intent\')<25',
+ const written = await required.db.query({ text: 'INSERT INTO om_model_usage(request_id,kind,run_id,owner_id,workspace_id,recorded_at,input_tokens,output_tokens,evidence_json) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9 WHERE $2=\'completion\' OR (SELECT COUNT(*) FROM om_model_usage WHERE run_id=$3 AND owner_id=$4 AND workspace_id=$5 AND kind=\'intent\')<=100',
   values: [required.requestId, required.kind, required.grant.runId, required.grant.scope.ownerId, required.grant.scope.workspaceId, required.now,
    required.usage?.input ?? null, required.usage?.output ?? null,
    JSON.stringify({ provider: required.provider, model: required.model, usage: required.usage })] });
