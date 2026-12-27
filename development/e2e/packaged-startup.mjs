@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { performance } from 'node:perf_hooks';
@@ -43,41 +44,48 @@ function launchEnvironment({ base, host, platform }) {
     OM_DESKTOP_DISABLE_UPDATER: '1' };
 }
 
-async function measure({ executablePath, probe }) {
+async function measure({ executablePath, probe, base }) {
+  const started = performance.now();
+  const app = await _electron.launch({ executablePath, args: ['--lang=en-US', '--user-data-dir=' + join(base, 'electron')],
+    env: launchEnvironment({ base, host: process.env, platform: process.platform }), timeout: readinessTimeout });
+  try {
+    const identity = await app.evaluate(({ app }) => ({ packaged: app.isPackaged, home: app.getPath('home'), version: app.getVersion() }));
+    assert(identity.packaged, 'Expected a packaged executable');
+    assert.equal(await realpath(identity.home), base, 'The desktop home must be isolated');
+    const page = await until({ label: 'local workspace window', timeout: readinessTimeout,
+      // The splash window is displayed before the bundled server accepts connections.
+      check: () => app.windows().find(window => window.url().startsWith('http://127.0.0.1:')) });
+    loopback({ address: page.url() });
+    page.setDefaultTimeout(readinessTimeout);
+    await page.locator('#studio-sidebar[data-connection-state="connected"]').waitFor();
+    const connected = performance.now();
+    await probe({ page });
+    return { version: identity.version, launchToReadyMs: Math.round(performance.now() - started),
+      connectedToReadyMs: Math.round(performance.now() - connected) };
+  } finally { await app.close(); }
+}
+
+async function runProbe({ executablePath, milestone }) {
   const base = await mkdtemp(join(await realpath(tmpdir()), 'desktop-startup-'));
   try {
-    const started = performance.now();
-    const app = await _electron.launch({ executablePath, args: ['--lang=en-US', '--user-data-dir=' + join(base, 'electron')],
-      env: launchEnvironment({ base, host: process.env, platform: process.platform }), timeout: readinessTimeout });
-    try {
-      const identity = await app.evaluate(({ app }) => ({ packaged: app.isPackaged, home: app.getPath('home'), version: app.getVersion() }));
-      assert(identity.packaged, 'Expected a packaged executable');
-      assert.equal(await realpath(identity.home), base, 'The desktop home must be isolated');
-      const page = await until({ label: 'local workspace window', timeout: readinessTimeout,
-        // The splash window is displayed before the bundled server accepts connections.
-        check: () => app.windows().find(window => window.url().startsWith('http://127.0.0.1:')) });
-      loopback({ address: page.url() });
-      page.setDefaultTimeout(readinessTimeout);
-      await page.locator('#studio-sidebar[data-connection-state="connected"]').waitFor();
-      const connected = performance.now();
-      await probe({ page });
-      return { version: identity.version, launchToReadyMs: Math.round(performance.now() - started),
-        connectedToReadyMs: Math.round(performance.now() - connected) };
-    } finally { await app.close(); }
+    // An early Electron exit can terminate Playwright's process. Keep the next launch independent.
+    const worker = spawnSync(process.execPath, [process.argv[1], executablePath, milestone, base], { stdio: 'inherit' });
+    if (worker.error) console.error(worker.error);
+    return worker.status === 0;
   } finally { await rm(base, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 }); }
 }
 
-const [executablePath] = process.argv.slice(2);
+const probes = { keys, browser, footer };
+const [executablePath, milestone, base] = process.argv.slice(2);
 assert(executablePath && isAbsolute(executablePath), 'Supply the absolute path to an installed desktop executable');
-let failed = false;
-for (const [milestone, probe] of Object.entries({ keys, browser, footer })) {
-  try {
-    console.log(JSON.stringify({ platform: process.platform, milestone, ...await measure({ executablePath, probe }) }));
-  } catch (error) {
-    // A failure in one fresh launch should still leave evidence for the other surfaces.
-    console.error(error);
-    console.log(JSON.stringify({ platform: process.platform, milestone, state: 'failed' }));
-    failed = true;
+
+if (base) {
+  const result = await measure({ executablePath, probe: probes[milestone], base });
+  console.log(JSON.stringify({ platform: process.platform, milestone, state: 'ready', ...result }));
+} else {
+  for (const name of Object.keys(probes)) {
+    if (await runProbe({ executablePath, milestone: name })) continue;
+    console.log(JSON.stringify({ platform: process.platform, milestone: name, state: 'failed' }));
+    process.exitCode = 1;
   }
 }
-if (failed) process.exitCode = 1;
