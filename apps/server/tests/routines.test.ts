@@ -246,3 +246,21 @@ it('lets a scheduled run add a reminder but not another assistant run', async ()
         .toMatchObject({ ok: true });
     await routines.stop({});
 });
+
+it.each([
+    { shape: 'bare JSON', verdict: '{"notify": true, "text": "Two new leads"}' },
+    { shape: 'untagged fence', verdict: '```\n{"notify": true, "text": "Two new leads"}\n```' },
+    { shape: 'tagged fence', verdict: '```json\n{"notify": true, "text": "Two new leads"}\n```' },
+])('tells the owner when a judged run ends its reply with a $shape verdict', async ({ verdict }) => {
+    vi.useFakeTimers({ now: Date.parse('2027-01-04T08:00:00Z') });
+    const runs = fakeRuns({ lasts: 1_000, events: [
+        { sequence: 1, kind: 'delta', payload: { text: 'I checked the inbox {today}.\n\n' + verdict } },
+    ] as unknown as RunEvent[] });
+    const routines = await open({ runs: runs.port });
+    await call({ routines, name: 'om_scheduler_create', input: { name: 'Lead watch',
+        schedule: { kind: 'once', at: Date.parse('2027-01-04T09:00:00Z'), timezone: 'UTC' },
+        job: { kind: 'agent-run', input: { prompt: 'Check the inbox', notifyWhen: 'judged' } } } });
+    await vi.advanceTimersByTimeAsync(3_600_000 + 60_000);
+    await routines.stop({});
+    expect(notices()).toMatchObject([{ title: 'Lead watch', body: 'Two new leads' }]);
+});

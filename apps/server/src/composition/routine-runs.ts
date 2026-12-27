@@ -63,7 +63,8 @@ export function createRoutineRuns(required: Deps) {
             const missed = notDone(transcript);
             const said = input.notifyWhen === 'judged' ? withoutVerdict({ text: transcript.text }) : transcript.text;
             if (missed) await notice({ job, conversationId, body: late + missed + (said ? '\n\n' + said : '') });
-            if (transcript.status === 'completed') return { status: 'succeeded', text: transcript.text };
+            const text = input.notifyWhen === 'judged' ? fencedVerdict({ text: transcript.text }) : transcript.text;
+            if (transcript.status === 'completed') return { status: 'succeeded', text };
             return failed({ code: 'ROUTINE_RUN_NOT_COMPLETED', message: 'The assistant run ' + transcript.status + '.' });
         } finally { active.delete(runId); }
     }
@@ -172,6 +173,12 @@ function notDone(transcript: Transcript): string | undefined {
 
 function describeCard(card: ConfirmationCard): string {
     return card.reviewTitle ?? String(card.arguments.tool ?? card.classification);
+}
+
+/** Jini reads a verdict only as the whole reply or a closing ```json block, but a model often closes with bare
+ * JSON or an untagged block after its prose. */
+function fencedVerdict({ text }: { text: string }): string {
+    return text.replace(/(?:```(?:json)?\s*)?(\{\s*"(?:notify|text)"\s*:(?:(?!\{\s*"(?:notify|text)"\s*:)[\s\S])*\})\s*(?:```)?\s*$/i, '```json\n$1\n```');
 }
 
 /** The judged verdict is for the scheduler, not for the owner to read. */
