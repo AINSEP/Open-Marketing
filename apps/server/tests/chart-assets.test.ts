@@ -257,7 +257,7 @@ it('bounds aggregate retained bytes across providers before publishing a replace
 });
 
 it.each(['charts-echarts', 'charts-chartjs'])('%s ships a standalone bundle with canonical names and complete integrity', async id => {
-    const sourceDir = fileURLToPath(new URL(`../../../content/plugins/${id}/0.1.0/`, import.meta.url));
+    const sourceDir = fileURLToPath(new URL(`../../../content/plugins/${id}/0.1.1/`, import.meta.url));
     const files = await snapshotSitePluginPackage({ sourceDir });
     const manifest = JSON.parse(Buffer.from(files.get('jini.plugin.json')!).toString()) as PluginManifest;
     expect(manifest.extensions).toEqual({ 'io.github.ainsep.openmarketing': { id: `openmarketing/${id}` } });
@@ -268,7 +268,7 @@ it.each(['charts-echarts', 'charts-chartjs'])('%s ships a standalone bundle with
 
 it.each(['charts-chartjs', 'charts-echarts'])('%s retains its manifest integrity after a Windows-style Git checkout', id => {
     const read = ({ path }: { path: string }) => execFileSync('git', [
-        '-c', 'core.autocrlf=true', 'cat-file', '--filters', `HEAD:content/plugins/${id}/0.1.0/${path}`,
+        '-c', 'core.autocrlf=true', 'cat-file', '--filters', `HEAD:content/plugins/${id}/0.1.1/${path}`,
     ], { cwd: new URL('../../../', import.meta.url), maxBuffer: 16777216 });
     const manifest = JSON.parse(read({ path: 'jini.plugin.json' }).toString('utf8')) as PluginManifest;
     const files = new Map(Object.keys(manifest.integrity).map(path => [path, read({ path })]));
@@ -301,7 +301,7 @@ it('seeds all three chart plugins enabled, replaces any older shipped build, and
         expect(initial.value.items.every(item => item.enabled)).toBe(true);
         // Recharts is Jini's published plugin; the other two are OM's own builds.
         expect(Object.fromEntries(initial.value.items.map(item => [item.id, item.version])))
-            .toEqual({ 'charts-chartjs': '0.1.0', 'charts-echarts': '0.1.0', 'charts-recharts': jiniRecharts.version });
+            .toEqual({ 'charts-chartjs': '0.1.1', 'charts-echarts': '0.1.1', 'charts-recharts': jiniRecharts.version });
         // Each chart plugin leads with its own manifest description, not the shared inventory sentence.
         expect(initial.value.items.map(item => item.description.split('\n')[0]).sort())
             .toEqual(['Draws charts with Apache ECharts.', 'Draws charts with Chart.js.', 'Draws charts with Recharts.']);
@@ -383,7 +383,7 @@ it('seeds bundled charts when the project root is reached through a link', async
         const effects = createNodeAddonEffects({ clock, ids: { next: () => 'fixture-id' }, async loadModule() { return { definition: { setup() {} } }; } });
         await fs.mkdir(join(root, 'state'));
         await fs.mkdir(join(root, 'install/content/plugins'), { recursive: true });
-        await fs.cp(new URL('../../../content/plugins/charts-echarts/0.1.0/', import.meta.url), join(root, 'install/content/plugins/charts-echarts/0.1.0'), { recursive: true });
+        await fs.cp(new URL('../../../content/plugins/charts-echarts/0.1.1/', import.meta.url), join(root, 'install/content/plugins/charts-echarts/0.1.1'), { recursive: true });
         await fs.symlink(join(root, 'install'), join(root, 'alias'), 'dir');
         binding = bindServerAddons({ context, db, unit, stateRoot: join(root, 'state'), projectRoot: join(root, 'alias'), clock, effects, observer,
             audit: { async record() { return { ok: true as const, value: undefined }; } },

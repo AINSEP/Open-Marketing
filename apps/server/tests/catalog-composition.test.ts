@@ -1135,7 +1135,7 @@ it('real boot injects direct chart inventory into the catalog as providers enabl
 
 /** Recreate the earlier built-in catalog revision and its pre-pie manifest. */
 async function seedPriorECharts({ root }: { root: string }) {
-    const path = join(root, globSync('addons/*/plugins/charts-echarts/0.1.0/jini.plugin.json', { cwd: root })[0]!);
+    const path = join(root, globSync('addons/*/plugins/charts-echarts/0.1.1/jini.plugin.json', { cwd: root })[0]!);
     const manifest = JSON.parse(readFileSync(path, 'utf8'));
     manifest.browserProviders[0].kinds = ['line', 'bar', 'funnel', 'heatmap'];
     await writeFile(path, JSON.stringify(manifest));

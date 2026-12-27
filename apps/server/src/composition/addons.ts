@@ -84,8 +84,8 @@ type PackageFiles = PackageIdentity & Pick<InstalledAgentPlugin, 'files'>;
 type DeclarationPackage = PackageFiles & { raw: string };
 
 // An upload cannot replace an installed package under this version, so different bytes are an older shipped build.
-const bundledChartVersion = '0.1.0';
-/** A bundled chart plugin is OM's own build in `<id>/0.1.0/`, or one that a registry package publishes,
+const bundledChartVersion = '0.1.1';
+/** A bundled chart plugin is OM's own build in `<id>/0.1.1/`, or one that a registry package publishes,
  * named by `<id>/package-source.json`. Its `manifest` fields fill what the published manifest lacks: the
  * card description, and the publisher id installed copies already carry, which an upgrade cannot change. */
 const chartOverlaySchema = z.object({ description: z.string(), extensions: z.record(z.string(), z.unknown()) });

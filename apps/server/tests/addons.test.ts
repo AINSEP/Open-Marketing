@@ -385,8 +385,8 @@ it('enables legacy seeded charts while honoring their recorded owner disables', 
     const argumentsDigest = value({ result: digestArguments({ arguments: { operation: 'disable.requested', pluginId } }) });
     const restarted = bindServerAddons({ ...f.dependencies, async readChoices() { return [argumentsDigest]; } });
     try {
-        const chartjs = join(f.root, 'content/plugins', pluginId, '0.1.0');
-        await fs.cp(new URL('../../../content/plugins/' + pluginId + '/0.1.0/', import.meta.url), chartjs, { recursive: true });
+        const chartjs = join(f.root, 'content/plugins', pluginId, '0.1.1');
+        await fs.cp(new URL('../../../content/plugins/' + pluginId + '/0.1.1/', import.meta.url), chartjs, { recursive: true });
         for (const [id, source] of [['charts-recharts', await writeLegacyRecharts({ root: f.root })], [pluginId, chartjs]] as const) {
             const manifest = JSON.parse(await fs.readFile(join(source, 'jini.plugin.json'), 'utf8')) as { integrity: Record<string, string> };
             const files = await Promise.all(['jini.plugin.json', ...Object.keys(manifest.integrity)]
