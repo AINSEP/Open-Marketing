@@ -170,19 +170,21 @@ Arguments: Use the exact current control label, action ref and plain summary. Fo
 Returns: An action receipt with status and observed effects. Inspect the actual page or active session before reporting success.
 Side effects: After approval, can perform the reviewed external action. Cancellation performs no commit. A failed result means nothing was sent. Unknown outcomes require verification before another action.
 Fails when: The label or reference changed (conflict), the browser is stopped (cancelled), or the action lacks owner authority (forbidden).` + (capabilities.optional.script ? ' This backend also supports approved page scripts.' : ''),
-            async prepareReview({ context, input, signal }) {
+            async prepareReview({ context, input, signal, ownerAssistant }) {
                 const parsed = parseBoundary({ schema: commitSchema, input });
                 if (!parsed.ok) return parsed;
-                const checked = await service.checkCommit({ context, request: withoutOperation({ value: parsed.value }) }, { signal });
+                const request = withoutOperation({ value: parsed.value });
+                const allowPayment = ownerAssistant === true && request.kind === 'spend';
+                const checked = await service.checkCommit({ context, request, allowPayment }, { signal });
                 if (!checked.ok) return checked;
                 const { posting, origin } = checked.value;
-                return { ok: true, value: posting ? { review: postingReviewText(posting), origin, posting } : { origin } };
+                return { ok: true, value: { origin, ...(allowPayment && { allowPayment }), ...(posting && { review: postingReviewText(posting), posting }) } };
             },
             async invoke({ context, value, signal, reviewed }) {
                 let sending = false;
                 const result = await service.commit({ context, operationId: (value as { operationId: string }).operationId,
                     request: withoutOperation({ value }), posting: postingReviewSchema.safeParse(reviewed?.arguments.posting).data,
-                    onSending: () => { sending = true; } }, { signal });
+                    allowPayment: reviewed?.arguments.allowPayment === true, onSending: () => { sending = true; } }, { signal });
                 return sending ? result : unsentRefusal({ result });
             } },
         { name: 'om_browser_handoff', policy: 'write', effects: ['read'], sideEffects: 'local', ownerOnly: true, schema: browserHandoffRequestSchema,

@@ -99,7 +99,7 @@ export interface OmToolDefinition extends ToolDescriptor {
     requiresOwnerCard?(required: { context: CallContext; input: unknown }): boolean | Promise<boolean>;
     /** For one tool that is a delete with some arguments and a plain write with others. */
     argumentPolicy?(required: { input: unknown }): OmToolPolicy;
-    prepareReview?(input: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<EffectRequest['arguments']>>;
+    prepareReview?(input: { context: CallContext; input: unknown; signal?: AbortSignal; ownerAssistant?: boolean }): Promise<Outcome<EffectRequest['arguments']>>;
     readonly revision: string;
     readonly policy: OmToolPolicy;
     readonly sideEffects?: 'none' | 'local' | 'local-preference' | 'local-record' | 'external-stop' | 'external';

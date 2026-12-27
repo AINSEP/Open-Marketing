@@ -10,7 +10,7 @@ export type TabState = { task?: string; origin: string | null; title?: string; s
 export type Target = { settings: BrowserSettings; driver: BrowserDriver; tabs: Map<string, TabState>; task?: string; tabId: string; tab: TabState };
 type UploadPlan = { paths: string[]; readBeforeReply: boolean };
 type ActInput = { context: CallContext; operationId: string; tabId: string; action: BrowserAction; expect?: BrowserCondition; protectResult?: true; allowOrdinarySubmit?: boolean };
-type CommitInput = { context: CallContext; request: BrowserCommit };
+type CommitInput = { context: CallContext; request: BrowserCommit; allowPayment?: boolean };
 /** Called once, just before the driver receives the action. A refusal without this call sent nothing. */
 type Sending = { onSending?: () => void };
 type Dependencies = {
@@ -205,7 +205,9 @@ export function createBrowserActions(required: Dependencies) {
     if (protectedResult && (input.request.action.kind !== "click" || input.request.expect)) return browserRefusal({ reason: "commit_required", detail: "credential creation needs a click without a page read" });
     const checked = await verifyCommit({ target: opened.value, request: input.request }, options);
     if (!checked.ok) return checked;
-    return checked.value === "pay" && input.request.kind !== "spend" ? browserRefusal({ reason: "needs_user", detail: "use a reviewed spend action or hand off payment credentials" }) : opened;
+    if (checked.value !== "pay") return opened;
+    return input.allowPayment && input.request.kind === "spend" ? opened
+      : browserRefusal({ reason: "needs_user", detail: "use a reviewed spend action or hand off payment credentials" });
   }
 
   async function reviewPosting(input: CommitInput & { target: Target; origin: string }, options: CallOptions): Promise<Outcome<PostingReview>> {

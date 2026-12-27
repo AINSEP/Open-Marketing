@@ -360,7 +360,7 @@ function isDraftTool({ name }: { name: string }): boolean {
 
 type McpInput = Parameters<typeof federationDefinitions>[0] & { binding: Binding; tool: RemoteTool; packageLabel: string | null; sourcePackage?: OmToolDefinition['sourcePackage']; effects: string[];
   unavailable?: string; constraint?: ArgumentConstraint; generation?: ToolGeneration; reviewHostedWrite: boolean };
-function mcpArgumentSchema({ tool, constraint }: Pick<McpInput, 'tool' | 'constraint'>) {
+function mcpArgumentSchema({ tool, constraint }: Pick<McpInput, 'tool' | 'constraint'>): RemoteTool['inputSchema'] {
   const schema = tool.inputSchema;
   if (!constraint) return schema;
   const { path: [object, field], equals } = constraint;

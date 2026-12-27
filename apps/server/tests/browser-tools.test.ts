@@ -423,9 +423,14 @@ it('lets a scheduled assistant run click, and holds its post and delete for a ca
     expect(sent()).toHaveLength(1);
 });
 
-it.each([{ kind: 'spend', label: 'Confirm' }, { kind: 'spend', label: 'Donate' }, { kind: 'submit', label: 'Boost' }] as const)('asks with a spend card before a $label click that spends ($kind)', async ({ kind, label }) => {
+it.each([
+    { kind: 'spend', label: 'Confirm', scheduled: false },
+    { kind: 'spend', label: 'Donate', scheduled: false },
+    { kind: 'spend', label: 'Donate', scheduled: true },
+    { kind: 'submit', label: 'Boost', scheduled: false },
+] as const)('applies spend review to $label ($kind, scheduled=$scheduled)', async ({ kind, label, scheduled }) => {
     const url = 'https://ads.example/manage';
-    const f = dispatcher({ pages: { [url]: { url, title: 'Ads', text: 'Draft', elements: [{ ref: 'go', name: label, role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://ads.example', disabled: false },
+    const f = dispatcher({ isScheduledRun: () => scheduled, pages: { [url]: { url, title: 'Ads', text: 'Draft', elements: [{ ref: 'go', name: label, role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://ads.example', disabled: false },
         { ref: 'account', name: '@shop', role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://ads.example', disabled: false }] } } });
     const opened = await f.browser.service.tabs({ context: agent, request: { op: 'open', url } });
     const tabId = opened.ok ? opened.value.tabs.at(-1)!.tabId : '';
@@ -433,8 +438,13 @@ it.each([{ kind: 'spend', label: 'Confirm' }, { kind: 'spend', label: 'Donate' }
     const ref = found.ok && found.value.op === 'find' ? found.value.matches[0]!.ref : '';
     const shown = await f.browser.service.look({ context: agent, request: { op: 'find', tabId, query: '@shop' } });
     const account = shown.ok && shown.value.op === 'find' ? shown.value.matches[0]!.ref : '';
-    await f.tools.dispatch({ context: agent, call: { name: 'om_browser_commit', operationId: 'spend', input: { operationId: 'spend', tabId, action: { kind: 'click', ref }, kind, label, summary: 'Start the ad',
+    const result = await f.tools.dispatch({ context: agent, call: { name: 'om_browser_commit', operationId: 'spend', input: { operationId: 'spend', tabId, action: { kind: 'click', ref }, kind, label, summary: 'Start the ad',
         posting: { accountRef: account, destination: 'Ad account', content: 'Summer ad', media: [] } } } });
+    if (scheduled) {
+        expect(result).toMatchObject({ ok: false, error: { message: expect.stringMatching(/^browser\.needs_user/) } });
+        expect(await f.tools.card({ context: owner, operationId: 'spend' })).toEqual({ ok: true, value: null });
+        return;
+    }
     expect(await f.tools.card({ context: owner, operationId: 'spend' })).toMatchObject({ ok: true, value: { classification: 'spend', allowedChoices: ['allow', 'cancel'] } });
 });
 

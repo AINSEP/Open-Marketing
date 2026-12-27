@@ -1,4 +1,4 @@
-import { JSDOM } from "jsdom";
+import { createRequire } from "node:module";
 import { expect, it } from "vitest";
 import type { Locator, Page } from "playwright-core";
 import type { TabState } from "../src/connection.js";
@@ -22,6 +22,8 @@ async function accountRef({ tab }: { tab: TabState }): Promise<string> {
   return found.value[0].ref;
 }
 
+const { JSDOM } = createRequire(import.meta.url)("jsdom");
+
 it("reads form purpose and the dialog name without copying entered field values", async () => {
   const { tab } = accountTab();
   const { window } = new JSDOM(`
@@ -32,11 +34,11 @@ it("reads form purpose and the dialog name without copying entered field values"
     "aria-ref=e3": window.document.querySelector("form input") };
   tab.page.ariaSnapshot = async () => '- button "Submit" [ref=e1]\n- button "Confirm" [ref=e2]\n- textbox "Subject" [ref=e3]';
   tab.page.locator = selector => {
-    const evaluate: Locator["evaluate"] = async (read, arg) => {
+    const evaluate = (async (...[read, arg]: Parameters<Locator["evaluate"]>) => {
       if (typeof read !== "function") throw new Error("Expected a Playwright evaluate callback");
       const element = elements[selector as keyof typeof elements] as HTMLElement;
       return read(element, arg as never);
-    };
+    }) as Locator["evaluate"];
     return { count: async () => 1, evaluate } as unknown as Locator;
   };
   try {
