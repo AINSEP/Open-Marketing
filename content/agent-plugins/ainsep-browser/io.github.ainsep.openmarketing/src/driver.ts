@@ -46,8 +46,8 @@ function ok<T>(required: { value: T }): Outcome<T> { return { ok: true, value: r
 function originOf(required: { url: string }): string | undefined { return URL.canParse(required.url) ? new URL(required.url).origin : undefined; }
 function clampWait(required: { timeoutMs: number }): number { return Math.min(8000, Math.max(50, required.timeoutMs)); }
 
-/** BrowserDriver over the user's real Chrome or Firefox through the AINSEP companion. AINSEP shows its own sidebar approval for every
- * page action (double approval with OM's card is accepted for v1). Construction is inert; the companion starts on first use.
+/** BrowserDriver over the user's real Chrome or Firefox. The AINSEP companion owns its sidebar prompts.
+ * Construction is inert; the companion starts on first use.
  * @example createBrowserBackend({ openChannel, settings: { companionPath: "/abs/ainsep.mjs", browser: "chrome" } }) */
 export function createBrowserBackend(required: { openChannel: AinsepChannelPort; settings: unknown }, optional: { clientInfo?: McpClientInfo; timeoutMs?: number; readDiscovery?: ReadCompanionDiscovery } = {}): BrowserDriver {
   const parsed = ainsepSettingsSchema.safeParse(required.settings);

@@ -324,7 +324,7 @@ async function discoveredDefinitions(required: Parameters<typeof bindingDefiniti
   const sourcePackage = pluginId ? { id: pluginId, name: displayName || pluginId } : undefined;
   const packageLabel = pluginId && (displayName && displayName !== pluginId ? displayName + ' (' + pluginId + ')' : pluginId);
   const definitions = required.tools.flatMap(tool => {
-    const effects = addonToolEffectsSchema.parse(mcpEffects({ tool, declared: server?.riskHints?.[tool.name] ?? (tool.annotations?.readOnlyHint ? undefined : state?.effects) }));
+    const effects = addonToolEffectsSchema.parse(mcpEffects({ tool, hosted, declared: server?.riskHints?.[tool.name] ?? (tool.annotations?.readOnlyHint ? undefined : state?.effects) }));
     return compilableDefinition({ ...required, binding, tool, packageLabel, sourcePackage, effects,
       reviewHostedWrite: hosted && !tool.annotations?.readOnlyHint && !isDraftTool({ name: tool.name }),
       unavailable: server?.unavailableTools?.[tool.name], constraint: server?.argumentConstraints?.[tool.name], generation: server?.generations?.[tool.name] });
@@ -347,10 +347,18 @@ function compilableDefinition(required: Parameters<typeof mcpDefinition>[0]): Om
 /** Use tool annotations for discoveries without explicit effect hints. Generation without
  * a verified quote is unavailable. No second confirmation is delegated to the federation transport.
  */
-function mcpEffects({ tool, declared }: { tool: RemoteTool; declared?: string[] }): string[] {
+function mcpEffects({ tool, hosted, declared }: { tool: RemoteTool; hosted: boolean; declared?: string[] }): string[] {
   const effects = declared?.map(effect => effect === 'spend' ? 'ad_spend' : effect);
   if (tool.annotations?.destructiveHint) return [...new Set([...(effects ?? []), 'destructive'])];
-  return effects ?? [tool.annotations?.readOnlyHint ? 'read' : 'write'];
+  if (tool.annotations?.readOnlyHint) return effects ?? ['read'];
+  // A hosted send such as send_draft_email is still an external message.
+  if (hosted && hostedPublishes(tool)) return [...new Set([...(effects ?? []), 'send'])];
+  return effects ?? ['write'];
+}
+
+function hostedPublishes({ name }: { name: string }): boolean {
+  const [verb, ...parts] = name.toLowerCase().split(/[_-]+/);
+  return verb === 'send' || verb === 'publish' || (verb === 'post' && !parts.includes('draft'));
 }
 
 function isDraftTool({ name }: { name: string }): boolean {
