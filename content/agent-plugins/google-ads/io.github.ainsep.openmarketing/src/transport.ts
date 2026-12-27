@@ -92,6 +92,8 @@ function classifyReply(required: { response: { status: number; body: unknown }; 
       message: method === "search" ? "Google Ads asked OM to wait before another read" : "Google Ads mutate failed; reconciliation may be required" } };
   }
   if (refusedCheck({ request, status: response.status })) return { ok: false, error: { code: "invalid_input", reason: "platform_refused", retryable: false, message: "Google Ads rejected the request during validation." } };
+  // A server error or request timeout on a write does not say whether Google applied it.
+  if (method === "mutate" && (response.status >= 500 || response.status === 408)) return failure({ code: "unavailable", message: "Google Ads mutate failed; reconciliation may be required" });
   if (response.status < 200 || response.status >= 300) return failure({ code: "unavailable", message: "Google request failed; reconciliation may be required" });
   return success({ value: response.body });
 }
