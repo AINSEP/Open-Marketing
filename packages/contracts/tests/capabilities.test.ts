@@ -34,7 +34,7 @@ it("owns immutable effect-set floors and returns fresh unions without lowering a
     "traffic.summary.v1": ["read"], "sales.summary.v1": ["read"],
     "campaign.deploy": ["write", "ad_spend"], "campaign.activate-exact.v1": ["ad_spend"], "campaign.cut.v1": ["write"],
     "campaign.limit-readback.v1": ["read"], "campaign.activation-evidence.v1": ["read"], "campaign.halt-stop.v1": ["halt_stop"], "brand.extract.v1": ["read", "generation"],
-    "organic.publish.v1": ["publish"], "audience.member.add.v1": ["write"],
+    "organic.publish.v1": ["publish"], "organic.publish-image.v1": ["publish"], "audience.member.add.v1": ["write"],
     "lead.forms-list.v1": ["read"], "lead.submissions-read.v1": ["read"], "ad.choices.list.v1": ["read"], "setup.check.v1": ["read"] };
   for (const capabilityId of capabilityIdSchema.options) {
     expect(capabilityCatalog[capabilityId].requiredEffects).toEqual(floors[capabilityId]);

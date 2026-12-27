@@ -1,5 +1,6 @@
 import { useT } from '@jini-ai/ui';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { z } from 'zod';
 import { campaignActivationName, postGuardName, postGuardSchema, type ApprovalResponse, type ConfirmationCard } from "@open-marketing/contracts";
 import type { StudioApiPort } from "../../../shared/api/index.js";
 import type { StudioRuntime } from "../../../shared/api/index.js";
@@ -73,7 +74,8 @@ export function useApprovalCard(required: ApprovalCardProps) {
   const draft = reviewed?.arguments.tool === postGuardName ? postGuardSchema.safeParse(reviewed.arguments.input).data : undefined;
   const expired = parsed.ok && now >= parsed.value.expiresAt;
   return {
-    valid: parsed.ok, buttons, capEdit, draft, readableArguments: readableArguments({ card: reviewed }), reviewTitle: reviewed?.reviewTitle, reviewFacts: reviewed?.reviewFacts, plain: Boolean(shareReview),
+    valid: parsed.ok, buttons, capEdit, draft, readableArguments: readableArguments({ card: reviewed }), reviewTitle: reviewed?.reviewTitle, plain: Boolean(shareReview),
+    ...pictureReview({ card: reviewed, api: required.api }),
     title: resolvedTitle({ parsed, shareReview, t }),
     classification: t(parsed.ok ? parsed.value.classification : "unavailable"), argumentsText: approvalArgumentsText({ card: parsed.ok ? parsed.value : undefined, t }),
     operationId: parsed.ok ? parsed.value.operationId : "", digest: parsed.ok ? parsed.value.argumentsDigest : "",
@@ -87,6 +89,14 @@ function isIrreversible({ choice, card }: { choice: ApprovalResponse['choice']; 
   return choice !== 'cancel' && (card.irreversible === true || card.classification === 'destructive' || card.classification === 'spend');
 }
 
+const picturePost = z.object({ assetId: z.string().min(1), caption: z.string() });
+/** A picture post's card shows the saved image and the whole caption, so the shortened text line is dropped. */
+function pictureReview({ card, api }: { card?: ConfirmationCard; api: StudioApiPort }) {
+  const parsed = picturePost.safeParse(card?.arguments.picture);
+  if (!parsed.success) return { reviewFacts: card?.reviewFacts, picture: undefined };
+  return { reviewFacts: card?.reviewFacts?.filter(fact => fact.label !== 'Post text'),
+    picture: { url: api.media?.contentUrl({ id: parsed.data.assetId }), caption: parsed.data.caption } };
+}
 /** Chat settings are already summarized in plain words by approvalArgumentsText. */
 function readableArguments({ card }: { card?: ConfirmationCard }) {
   return card && card.arguments.tool !== 'om_assistant_settings_set' ? card.arguments : undefined;

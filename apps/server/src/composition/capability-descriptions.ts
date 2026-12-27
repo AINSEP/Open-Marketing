@@ -2,6 +2,13 @@ import type { CapabilityId } from '@open-marketing/contracts';
 
 /** Assistant-facing wording for plugin capability tools. It names no vendor: every plugin that offers one shares it. */
 export const capabilityDescriptions: Partial<Record<CapabilityId, { description: string; arguments: string }>> = {
+    'organic.publish-image.v1': { arguments: 'Exact caption, saved image ID and digest. The connection and account select the destination.',
+        description: `Publish one approved still image with a caption.
+Use when: The user wants to post one saved image to this connected account.
+Don't use when: The user wants to publish at a future time. Schedule the post with this publisher instead.
+Returns: The publication status and any verified receipt.
+Side effects: Creates a public post after exact owner approval.
+Fails when: The saved image changed (conflict) or the destination cannot publish (unavailable).` },
     'lead.forms-list.v1': { arguments: 'No values: pass an empty object. The connection and account select whose forms to list.',
         description: `List the lead forms on a connected ad platform account.
 Use when: You need a form ID before reading that form's submissions.

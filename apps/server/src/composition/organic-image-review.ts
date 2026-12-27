@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { chatImageMaxBytes, digestSchema, idSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { chatImageMaxBytes, digestSchema, idSchema, type CallContext, type CallOptions, type Outcome } from '@open-marketing/contracts';
 import type { MediaLibrary } from '@open-marketing/media-library';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { serviceDefinition } from '../om-tools/service-definition.js';
 import { localFailure } from './local-auth.js';
-import { imageSnapshot, reviewTime } from './organic-schedule-types.js';
+import { imageSnapshot, postTextFact, reviewTime } from './organic-schedule-types.js';
 
 export const imageReviewName = 'om_posts_image_review';
 export const imageDestinationName = 'om_posts_image_destination_get';
@@ -37,6 +38,39 @@ async function readSnapshot(input: Scope & { deps: Deps; target: Target; assetId
     const { record, blob } = media.value.asset;
     const image = imageSnapshot.safeParse({ assetId: record.id, title: record.title || record.originalFilename, sha256: digestSchema.parse(blob.sha256) });
     return image.success ? { ok: true as const, value: { ...row, image: image.data } } : unavailable();
+}
+
+/** Resolve exactly one active image in the authenticated workspace. Recheck the bytes at dispatch. */
+export async function readPublicationImage(input: Scope & { media?: Deps['media']; assetId: string }, options?: CallOptions) {
+    const result = await input.media?.readImage({ context: input.context, assetId: input.assetId, maxBytes: chatImageMaxBytes }, options);
+    if (!result?.ok) return result ?? localFailure<never>({ message: 'Image library unavailable.' });
+    const { asset: { record, blob }, bytes } = result.value;
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    // A stale or corrupted blob cannot substitute for the image selected for publication.
+    if (sha256 !== blob.sha256) return localFailure<never>({ code: 'conflict', message: 'The saved image could not be verified.' });
+    const contentType = record.source.contentType;
+    const image = imageSnapshot.safeParse({ assetId: record.id, title: record.title || record.originalFilename, sha256 });
+    return image.success && contentType?.startsWith('image/') ? { ok: true as const, value: { image: image.data, bytes, contentType } }
+        : localFailure<never>({ code: 'invalid_input', message: 'Choose a valid saved image.' });
+}
+
+type ApprovedImage = Scope & { media?: Deps['media']; assetId: string; sha256: string };
+
+/** The saved image, only while its bytes are still the ones named. A replaced image cannot inherit an approval. */
+export async function readApprovedImage(input: ApprovedImage, options?: CallOptions) {
+    const media = await readPublicationImage(input, options);
+    if (!media.ok || media.value.image.sha256 === input.sha256) return media;
+    return localFailure<never>({ code: 'conflict', message: 'The approved image changed. Review a fresh post.' });
+}
+
+/** The card for publishing one exact picture now: the picture, its whole caption and the account. */
+export async function publicationReview(input: ApprovedImage & { caption: string; account: string }) {
+    const media = await readApprovedImage(input);
+    if (!media.ok) return media;
+    const { assetId, sha256, caption } = input;
+    return { ok: true as const, value: { reviewTitle: 'Publish this picture post?', picture: { assetId, sha256, caption }, reviewFacts: [
+        postTextFact({ text: caption }), { label: 'Account', value: input.account.slice(0, 2048) }, { label: 'Media', value: media.value.image.title },
+    ] } };
 }
 
 const requestedImage = z.strictObject({ target: target.describe('Exact destination returned by image destination discovery.'), assetId: idSchema.describe('Media library asset ID of the still image.') });
