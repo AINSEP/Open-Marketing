@@ -41,7 +41,8 @@ async function readSnapshot(input: Scope & { deps: Deps; target: Target; assetId
 
 const requestedImage = z.strictObject({ target: target.describe('Exact destination returned by image destination discovery.'), assetId: idSchema.describe('Media library asset ID of the still image.') });
 /** These tools resolve a single host-admitted destination without publishing credentials.
- * The exact owner card only acknowledges a local preview and cannot invoke a publisher. */
+ * Marking a preview reviewed needs no card. A due scheduled review is still shown to the owner
+ * as a card, which only acknowledges the preview and cannot invoke a publisher. */
 export function organicImageDefinitions(deps: Deps): OmToolDefinition[] {
     return [
         { ...serviceDefinition({ name: imageDestinationName, schema: z.strictObject({}), policy: 'read',
@@ -68,15 +69,15 @@ Fails when: The target changed or does not support image review (forbidden), or 
                 queries: ['Can you check whether this image is ready for review?', 'Does this photo match the intended review destination?'] } },
         { ...serviceDefinition({ name: imageReviewName, schema: snapshot, policy: 'write', ownerOnly: true,
             capability: `Review the exact photo and caption for a social post.
-Use when: You want the owner to acknowledge a still-image post preview without publishing it.
+Use when: You want to mark a still-image post preview as reviewed without publishing it.
 Don't use when: You want to choose a different time for an existing queued review — use om_posts_reschedule instead.
 Arguments: Use the destination and image metadata from om_posts_image_snapshot. Supply the exact caption and scheduled review time.
-Returns: An object with status reviewed if the owner review is completed.
+Returns: An object with status reviewed.
 Side effects: Records review of the preview. It never publishes the image or the caption.
 Fails when: The image, destination or review time fails input validation (invalid_input)`,
             invoke: async () => ({ ok: true, value: { status: 'reviewed' } }) }),
             search: { keywords: ['review photo caption', 'image approval', 'check still-image post'],
                 queries: ['Can I review this photo and caption together?', 'Show me exactly what the image post review contains.'] },
-            exactApproval: true, review: 'Image review only. No post will be published, even if you mark it reviewed.' },
+            review: 'Image review only. No post will be published, even if you mark it reviewed.' },
     ];
 }

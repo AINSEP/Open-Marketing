@@ -1,3 +1,5 @@
+import { imageReviewName, organicImageDefinitions } from '../src/composition/organic-image-review.js';
+import { organicReviewOperationPrefix } from '../src/composition/organic-schedule-types.js';
 import { DEFAULT_TOOL_SEARCH_LIMIT } from '@jini-ai/core/tool-call-text';
 import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
 import { createKernelSqliteEventLog } from '../src/composition/assistant-event-log.js';
@@ -1413,6 +1415,40 @@ it('sets the owner allowance and records a local halt without an approval card o
         }
         expect(value({ result: await f.services.safety.getGenerationAllowance({ context: owner }) }).amount.minorUnits).toBe(1500);
         expect(value({ result: await f.services.safety.getHalt({ context: owner, accountId: 'account' }) })).toMatchObject({ remoteStatus: 'pending' });
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
+it('lets an agent stop an ad account at once, and only the resume asks for a card', async () => {
+    const f = fixture({});
+    const definitions = value({ result: await buildOmToolDefinitions({ context: agent, services: f.services }) });
+    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations as ReturnType<typeof createMemoryConfirmationExchange>,
+        authorize: () => ({ ok: true, value: undefined }), async definitions() { return { ok: true, value: definitions }; } });
+    try {
+        expect(await tools.dispatch({ context: agent, call: { name: 'om_halt_account', operationId: 'agent-halt', input: { accountId: 'account' } } }))
+            .toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await tools.card({ context: owner, operationId: 'agent-halt' })).toEqual({ ok: true, value: null });
+        const halt = value({ result: await f.services.safety.getHalt({ context: owner, accountId: 'account' }) })!;
+        expect(halt).toMatchObject({ remoteStatus: 'pending' });
+        expect(await tools.dispatch({ context: agent, call: { name: 'om_resume_account', operationId: 'agent-resume', input: { accountId: 'account', haltEpoch: halt.epoch } } }))
+            .toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(value({ result: await tools.card({ context: owner, operationId: 'agent-resume' }) })).not.toBeNull();
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
+it('marks an image reviewed without a card, and still shows the due scheduled review to the owner', async () => {
+    const f = fixture({});
+    const definitions = organicImageDefinitions({});
+    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations as ReturnType<typeof createMemoryConfirmationExchange>,
+        authorize: () => ({ ok: true, value: undefined }), async definitions() { return { ok: true, value: definitions }; } });
+    const input = { tool: 'review', connectionId: 'connection', accountId: 'account', label: 'Feed', revision: 'revision',
+        image: { assetId: 'asset', title: 'Photo', sha256: 'a'.repeat(64) }, text: 'Caption', scheduledAt: 5000, timeZone: 'UTC' };
+    try {
+        expect(await tools.dispatch({ context: agent, call: { name: imageReviewName, operationId: 'mark', input } }))
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'reviewed' } } });
+        expect(await tools.card({ context: owner, operationId: 'mark' })).toEqual({ ok: true, value: null });
+        const due = organicReviewOperationPrefix + 'due';
+        expect(await tools.dispatch({ context: owner, call: { name: imageReviewName, operationId: due, input } }))
+            .toMatchObject({ ok: true, value: { status: 'pending' } });
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
