@@ -1712,7 +1712,8 @@ it('moves an approved picture post without another card', async () => {
         expect(move).toMatchObject({ value: { status: 'completed' } });
         expect(await f.tools.card({ context: f.owner, operationId: 'move-picture' })).toEqual({ ok: true, value: null });
         await f.due({ at: f.initial + 120_000 });
-        expect(f.publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(sent));
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(f.publish.mock.calls[0]).toMatchObject([sent]);
     } finally { await f.close(); }
 });
 

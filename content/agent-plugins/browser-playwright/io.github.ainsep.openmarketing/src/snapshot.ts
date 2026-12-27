@@ -45,8 +45,8 @@ function describeElement(element: Element) {
   function describeForm({ form, enterSubmitsForm }: { form: HTMLFormElement; enterSubmitsForm: boolean }): string {
     const submit = enterSubmitsForm ? form.querySelector("button:not([type]),button[type=submit],input[type=submit]") : null;
     const submitLabel = submit && (submit.getAttribute("aria-label") ?? submit.getAttribute("value") ?? submit.textContent);
-    const fields = Array.from(form.querySelectorAll("textarea, [contenteditable], input[name]")).slice(0, 12)
-      .map(field => field.getAttribute("aria-label") ?? field.getAttribute("name") ?? field.getAttribute("placeholder"));
+    const fields = Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, [contenteditable], input[name]")).slice(0, 12)
+      .map(field => field.getAttribute("aria-label") ?? field.labels?.[0]?.textContent ?? field.getAttribute("name") ?? field.getAttribute("placeholder"));
     const facts = [labelOf({ element: form }), form.name, form.id, form.getAttribute("action")?.split(/[?#]/)[0], submitLabel, ...fields];
     return facts.filter(Boolean).join(" ").replace(/[_/-]/g, " ").slice(0, 512);
   }

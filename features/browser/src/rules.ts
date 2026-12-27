@@ -8,8 +8,9 @@ export type CommitClass = "none" | "commit" | "pay";
 export type BrowserTool = "tabs" | "look" | "act" | "commit" | "handoff";
 
 /** English commit verbs, including the ones that start ad spending; over-matching only costs a card. Locale lists are a Jini ask (classifyTerminalAction). */
-const commitWords = /\b(post|publish|share|send|schedule|go live|launch|boost|promote|delete|remove|purge|trash|erase|tweet|reply)\b/i;
-const payWords = /\b(pay|buy|purchase|checkout|check out|place order|order now|subscribe|upgrade|donate)\b/i;
+const commitWords = /\b(post|publish|share|send|schedule|go live|launch|boost|promote|tweet|reply)\b/i;
+const deleteWords = /\b(delete|remove|purge|trash|erase)\b/i;
+const payWords = /\b(pay|buy|purchase|checkout|check out|place order|order now|send money|transfer funds|refund|subscribe|upgrade|donate)\b/i;
 
 /** http(s) origin of a URL, or null for anything else (about:blank, data:, junk). */
 export function originOf(required: { url: string }): string | null {
@@ -54,7 +55,7 @@ export function supports(required: { capabilities: BrowserCapabilities; kind: st
 
 export function commitLabelClass(required: { text: string }): CommitClass {
   if (payWords.test(required.text)) return "pay";
-  return commitWords.test(required.text) ? "commit" : "none";
+  return commitWords.test(required.text) || deleteWords.test(required.text) ? "commit" : "none";
 }
 
 type CommitTarget = { element?: BrowserElement; strictSubmit?: boolean };
@@ -75,7 +76,7 @@ const messageForm = /\b(contact us|compose|message|recipient|email body)\b/i;
 function clickClass({ element, strictSubmit }: { element: BrowserElement; strictSubmit?: boolean }): CommitClass {
   const named = commitLabelClass({ text: element.name });
   if (named !== "none") return named;
-  const dialog = confirmControl.test(element.name.trim()) ? contextClass({ text: element.dialogContext }) : "none";
+  const dialog = confirmControl.test(element.name.trim()) ? dialogClass({ text: element.dialogContext }) : "none";
   if (dialog !== "none") return dialog;
   if (!element.submitsForm) return "none";
   return formClass({ element, strictSubmit });
@@ -86,13 +87,18 @@ function formClass({ element, strictSubmit }: { element: BrowserElement; strictS
   const classified = contextClass({ text });
   if (classified !== "none") return classified;
   if (strictSubmit) return "commit";
-  if (text === undefined) return ordinarySubmit.test(element.name.trim()) ? "none" : "commit";
+  if (!text?.trim()) return ordinarySubmit.test(element.name.trim()) ? "none" : "commit";
   if (ordinarySubmit.test(element.name.trim()) || ordinarySubmit.test(text.trim())) return "none";
   return messageForm.test(text) ? "commit" : "none";
 }
 
 function contextClass({ text = "" }: { text?: string }): CommitClass {
   return paymentContext.test(text) ? "pay" : commitLabelClass({ text });
+}
+
+function dialogClass({ text = "" }: { text?: string }): CommitClass {
+  if (paymentContext.test(text) || payWords.test(text)) return "pay";
+  return deleteWords.test(text) ? "commit" : "none";
 }
 
 /** Backstop classifier; the exact card on every real commit is the guarantee.

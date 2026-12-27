@@ -13,6 +13,8 @@ describe("browser rules", () => {
     expect(classifyCommit({ action: click, element: element({ ref: "r", name: "Search", submitsForm: true, formContext: "Search products" }) })).toBe("none");
     expect(classifyCommit({ action: click, element: element({ ref: "r", name: "Submit", submitsForm: true, formContext: "Send a message" }) })).toBe("commit");
     expect(classifyCommit({ action: click, element: element({ ref: "r", name: "Submit", submitsForm: true, formContext: "Filter results" }) })).toBe("none");
+    expect(classifyCommit({ action: click, element: element({ ref: "r", name: "Submit", submitsForm: true, formContext: "Sign in" }) })).toBe("none");
+    expect(classifyCommit({ action: click, element: element({ ref: "r", name: "Submit", submitsForm: true, formContext: "" }) })).toBe("commit");
     for (const name of ["Publish now", "Delete draft", "Remove image", "Empty Trash", "Purge old files", "Trash", "Erase"])
       expect(classifyCommit({ action: click, element: element({ ref: "r", name }) })).toBe("commit");
     expect(classifyCommit({ action: click, element: element({ ref: "r", name: "Pay now", submitsForm: true }) })).toBe("pay");
@@ -21,7 +23,7 @@ describe("browser rules", () => {
   it.each(["Subscribe", "Upgrade", "Donate"])("routes %s through payment review", name => {
     expect(classifyCommit({ action: { kind: "click", ref: "r", button: "left" }, element: element({ ref: "r", name }) })).toBe("pay");
   });
-  it.each([["Delete file", "commit"], ["Payment", "pay"], ["Filter dates", "none"]])("checks Confirm in a %s dialog", (dialogContext, expected) => {
+  it.each([["Delete file", "commit"], ["Payment", "pay"], ["Filter dates", "none"], ["Schedule post", "none"]])("checks Confirm in a %s dialog", (dialogContext, expected) => {
     expect(classifyCommit({ action: { kind: "click", ref: "r", button: "left" }, element: element({ ref: "r", name: "Confirm", dialogContext }) })).toBe(expected);
   });
   it("uses the target label for Enter and refuses an unknown focus target", () => {
