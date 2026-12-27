@@ -22,7 +22,7 @@ import { createOperationLifecycle } from './operation-lifecycle.js';
 import { observeOperationFailure } from './operation-observation.js';
 import { createRefusedToolRecord, createUnknownToolRecord } from './tool-refusals.js';
 
-type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerCard?: boolean; ownerApproved?: true };
+type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerCard?: boolean; ownerApprovedRevision?: string };
 
 type CatalogRequest = { context: CallContext; name?: string; names?: readonly string[]; signal?: AbortSignal };
 type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<readonly OmToolDefinition[]>>;
@@ -293,8 +293,9 @@ function usesWatch(input: Prepared): boolean {
 }
 
 /** An approval the owner gave earlier, such as a scheduled post's, covers only an ordinary write. */
-function approvedEarlier({ operation, context, ownerApproved }: Prepared): boolean {
-    return !!ownerApproved && operation.policy === 'write' && context.principal.kind === 'owner';
+function approvedEarlier({ definition, operation, context, ownerApprovedRevision }: Prepared): boolean {
+    return ownerApprovedRevision !== undefined && ownerApprovedRevision === definition.revision && definition.effects.join() === 'publish'
+        && operation.policy === 'write' && context.principal.kind === 'owner';
 }
 
 function runsWithoutApproval(input: Prepared): boolean {
