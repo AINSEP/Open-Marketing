@@ -360,21 +360,24 @@ function isDraftTool({ name }: { name: string }): boolean {
 
 type McpInput = Parameters<typeof federationDefinitions>[0] & { binding: Binding; tool: RemoteTool; packageLabel: string | null; sourcePackage?: OmToolDefinition['sourcePackage']; effects: string[];
   unavailable?: string; constraint?: ArgumentConstraint; generation?: ToolGeneration; reviewHostedWrite: boolean };
+function mcpArgumentSchema({ tool, constraint }: Pick<McpInput, 'tool' | 'constraint'>) {
+  const schema = tool.inputSchema;
+  if (!constraint) return schema;
+  const { path: [object, field], equals } = constraint;
+  const rule = { type: 'object', required: [object], properties: {
+    [object]: { type: 'object', required: [field], properties: { [field]: { const: equals } } },
+  } };
+  // Keep the advertised root so its local JSON Schema references continue to resolve.
+  return { ...schema, allOf: [...z.array(z.json()).parse(schema.allOf ?? []), rule] };
+}
+
 function mcpDefinition(required: McpInput): OmToolDefinition {
   const { binding, tool, constraint } = required;
   const effects = addonToolEffectsSchema.parse(required.effects);
   const name = federatedToolPrefix(binding.connection) + tool.name;
   const schema = z.strictObject({ operationId: idSchema, arguments: z.record(z.string(), boundedJsonSchema) });
   const inputSchema = z.toJSONSchema(schema);
-  let argumentSchema = tool.inputSchema;
-  if (constraint) {
-    const { path: [object, field], equals } = constraint;
-    const rule = { type: 'object', required: [object], properties: {
-      [object]: { type: 'object', required: [field], properties: { [field]: { const: equals } } },
-    } };
-    // Keep the advertised root so its local JSON Schema references continue to resolve.
-    argumentSchema = { ...argumentSchema, allOf: [...z.array(z.json()).parse(argumentSchema.allOf ?? []), rule] };
-  }
+  const argumentSchema = mcpArgumentSchema({ tool, constraint });
   (inputSchema.properties as Record<string, unknown>).arguments = {
     description: 'Arguments accepted by the discovered MCP tool.', ...argumentSchema,
   };

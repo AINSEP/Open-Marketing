@@ -1632,9 +1632,10 @@ it('cards the owner’s own picture scheduling with the picture and the whole ca
     } finally { await f.close(); }
 });
 
-it('publishes an approved picture once even when the due job runs twice', async () => {
+it('publishes an approved picture once after the publisher revision changes and the job runs twice', async () => {
     const { f, sent } = await scheduledImage({ caption: longCaption });
     try {
+        Object.assign(f.definition, { revision: 'fixture-b' });
         await f.due({ at: f.initial + 60_000 });
         f.native.prepare("UPDATE server_organic_schedule SET state='scheduled'").run();
         value({ result: await f.services.organicSchedules!.offerReview({ context: f.owner, key: { scheduleId: 'picture', revision: 1 } }) });
@@ -1643,15 +1644,10 @@ it('publishes an approved picture once even when the due job runs twice', async 
     } finally { await f.close(); }
 });
 
-it.each([
-    ['is more than one hour late', (_post: ImageSchedule) => undefined, 60 * 60_000 + 1],
-    ['the publishing plugin changed', ({ f }: ImageSchedule) => { Object.assign(f.definition, { revision: 'fixture-b' }); }, 0],
-])('shows a fresh card with the picture and caption when the post %s, then sends once', async (_case, change, late) => {
-    const post = await scheduledImage({ caption: longCaption });
-    const { f, picture, sent } = post;
+it('shows a fresh card with the picture and caption when the post is over an hour late', async () => {
+    const { f, picture, sent } = await scheduledImage({ caption: longCaption });
     try {
-        change(post);
-        await f.due({ at: f.initial + 60_000 + late });
+        await f.due({ at: f.initial + 60_000 + 60 * 60_000 + 1 });
         expect(f.publish).not.toHaveBeenCalled();
         expect(await f.items()).toMatchObject([{ state: 'awaiting_approval' }]);
         expect((await f.cards()).length).toBe(1);
@@ -1708,16 +1704,15 @@ it('keeps the approval when only the image’s title changes', async () => {
     } finally { await f.close(); }
 });
 
-it('shows the picture and caption on the card that moves an approved picture post', async () => {
-    const { f, picture } = await scheduledImage({ caption: longCaption });
+it('moves an approved picture post without another card', async () => {
+    const { f, sent } = await scheduledImage({ caption: longCaption });
     try {
-        value({ result: await f.dispatch({ name: 'om_posts_reschedule', operationId: 'move-picture',
-            input: { scheduleId: 'picture', revision: 1, scheduledAt: f.initial + 120_000, timeZone: 'UTC' } }) });
-        const card = value({ result: await f.tools.card({ context: f.owner, operationId: 'move-picture' }) });
-        expect(card?.arguments.picture).toEqual(picture);
-        await f.answer({ operationId: 'move-picture', choice: 'allow' });
+        const move = await f.dispatch({ name: 'om_posts_reschedule', operationId: 'move-picture',
+            input: { scheduleId: 'picture', revision: 1, scheduledAt: f.initial + 120_000, timeZone: 'UTC' } });
+        expect(move).toMatchObject({ value: { status: 'completed' } });
+        expect(await f.tools.card({ context: f.owner, operationId: 'move-picture' })).toEqual({ ok: true, value: null });
         await f.due({ at: f.initial + 120_000 });
-        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(f.publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(sent));
     } finally { await f.close(); }
 });
 

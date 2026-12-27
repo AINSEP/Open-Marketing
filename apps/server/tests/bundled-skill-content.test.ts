@@ -77,14 +77,16 @@ function effectNames({ value }: { value: unknown }): unknown[] {
   if (value === null || typeof value !== 'object') return [];
   return Object.entries(value).flatMap(([key, item]) => {
     if (key === 'effects') return [item];
-    if (key === 'riskHints') return Object.values(item);
+    if (key === 'riskHints' || key === 'toolEffects') return Object.values(item);
     return effectNames({ value: item });
   });
 }
 
-it.each(localPlugins)('uses known effects in the bundled %s manifest', name => {
+it.each([...localPlugins, ...registryPlugins])('uses known effects in the bundled %s manifest', name => {
   const manifest = JSON.parse(readBundledManifest({ name }));
-  for (const effects of effectNames({ value: manifest })) expect(effectCategorySchema.array().safeParse(effects).success, JSON.stringify(effects)).toBe(true);
+  const overlay = new URL('../../../content/agent-plugin-overlays/' + name + '.json', import.meta.url);
+  const declarations = existsSync(overlay) ? [manifest, JSON.parse(readFileSync(overlay, 'utf8'))] : [manifest];
+  for (const effects of effectNames({ value: declarations })) expect(effectCategorySchema.array().safeParse(effects).success, JSON.stringify(effects)).toBe(true);
 });
 
 it('declares browser sign-in in a host overlay only when it is usable', () => {

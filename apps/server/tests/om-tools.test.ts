@@ -2555,6 +2555,13 @@ it('persists an explicit owner measurement grant without a card', async () => {
         expect(native.prepare('SELECT * FROM measure_grant').all()).toHaveLength(1);
         const audit = native.prepare('SELECT context_json FROM measure_egress_audit').all();
         expect(audit).toEqual([{ context_json: JSON.stringify(owner) }]);
+        const revoke = { name: 'om_measure_revoke_grant', operationId: 'grant-revoke', input: { grantId: input.grantId } };
+        expect(await tools.dispatch({ context: agent, call: revoke })).toMatchObject({ value: { status: 'completed' } });
+        expect(await tools.card({ context: owner, operationId: revoke.operationId })).toEqual({ ok: true, value: null });
+        const grant = { name: 'om_measure_grant', operationId: 'assistant-grant', input: { ...input, grantId: 'assistant-sharing' } };
+        expect(await tools.dispatch({ context: agent, call: grant })).toMatchObject({ value: { status: 'completed' } });
+        expect(await tools.card({ context: owner, operationId: grant.operationId })).toEqual({ ok: true, value: null });
+
     } finally { await tools.dispose({}); await f.tools.dispose({}); native.close(); }
 });
 

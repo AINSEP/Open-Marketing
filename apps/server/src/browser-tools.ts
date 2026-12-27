@@ -166,7 +166,7 @@ Fails when: A ref is stale (conflict), the operation requires a commit or the fi
             description: `Request exact approval to perform a final browser action.
 Use when: The user wants to post, publish, send, delete or spend with an exact reviewed target.
 Don't use when: The owner needs to enter payment or sign-in credentials — use om_browser_handoff instead.
-Arguments: Use the exact current control label, action ref and plain summary. For posting, sending, publishing or spending provide the exact destination, text, media names and account ref. Use kind credential for protected credential results.
+Arguments: Use the exact current control label, action ref and plain summary. For posting, sending, publishing or spending provide the exact destination, text, media names and account ref. Use kind spend for a payment or purchase, and kind credential for protected credential results.
 Returns: An action receipt with status and observed effects. Inspect the actual page or active session before reporting success.
 Side effects: After approval, can perform the reviewed external action. Cancellation performs no commit. A failed result means nothing was sent. Unknown outcomes require verification before another action.
 Fails when: The label or reference changed (conflict), the browser is stopped (cancelled), or the action lacks owner authority (forbidden).` + (capabilities.optional.script ? ' This backend also supports approved page scripts.' : ''),

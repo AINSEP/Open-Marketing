@@ -1,3 +1,4 @@
+import { JSDOM } from "jsdom";
 import { expect, it } from "vitest";
 import type { Locator, Page } from "playwright-core";
 import type { TabState } from "../src/connection.js";
@@ -20,6 +21,28 @@ async function accountRef({ tab }: { tab: TabState }): Promise<string> {
   if (!found.ok || !found.value[0]) throw new Error("missing account");
   return found.value[0].ref;
 }
+
+it("reads form purpose and the dialog name without copying entered field values", async () => {
+  const { tab } = accountTab();
+  const { window } = new JSDOM(`
+    <form aria-label="Contact us"><input name="subject" value="private subject"><button>Submit</button></form>
+    <dialog aria-labelledby="confirm-title"><h2 id="confirm-title">Delete file</h2><button>Confirm</button></dialog>
+  `, { url: "https://example.test" });
+  const elements = { "aria-ref=e1": window.document.querySelector("form button"), "aria-ref=e2": window.document.querySelector("dialog button"),
+    "aria-ref=e3": window.document.querySelector("form input") };
+  tab.page.ariaSnapshot = async () => '- button "Submit" [ref=e1]\n- button "Confirm" [ref=e2]\n- textbox "Subject" [ref=e3]';
+  tab.page.locator = selector => ({
+    async count() { return 1; },
+    async evaluate(read: (element: Element) => unknown) { return read(elements[selector as keyof typeof elements]!); },
+  }) as unknown as Locator;
+  try {
+    const form = await readElement({ tab, ref: "1.e1", live: true });
+    expect(form).toMatchObject({ value: { submitsForm: true, formContext: "Contact us subject" } });
+    expect(JSON.stringify(form)).not.toContain("private subject");
+    expect(await readElement({ tab, ref: "1.e2", live: true })).toMatchObject({ value: { dialogContext: "Delete file" } });
+    expect(await readElement({ tab, ref: "1.e3", live: true })).toMatchObject({ value: { enterSubmitsForm: true, formContext: "Contact us Submit subject" } });
+  } finally { window.close(); }
+});
 
 it("a live read keeps the ref of an unchanged element", async () => {
   const { tab } = accountTab();

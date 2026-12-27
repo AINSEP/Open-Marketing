@@ -48,7 +48,7 @@ describe("writes", () => {
   });
 });
 describe("bulk writes and deletes", () => {
-  it("require the exact card and run only after the gateway allows", async () => {
+  it("requires the exact card only for deleting a contact", async () => {
     const f = fixture();
     const bulk: HubspotCommand = { kind: "contacts_bulk_upsert", contacts: [{ email: "ada@example.test", properties: { hs_lead_status: "CUSTOMER" } }, { email: "zed@example.test" }] };
     const upsert = await run({ f, command: bulk });
@@ -57,7 +57,8 @@ describe("bulk writes and deletes", () => {
     const removed = await run({ f, command: { kind: "contact_delete", contactId: "101" } });
     expect(removed.result.ok).toBe(true);
     expect(f.fake.state.contacts.has("101")).toBe(false);
-    expect(f.gated.map(g => g.approval)).toEqual(["card", "card"]);
+    expect(f.gated.map(g => g.approval)).toEqual(["none", "card"]);
+    expect(f.gated[0]!.effect.effects).toEqual(["write"]);
     expect(f.gated[1]!.effect.effects).toEqual(["destructive"]);
   });
   it("reports a partial bulk upsert without retrying successful records", async () => {

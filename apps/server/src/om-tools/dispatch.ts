@@ -135,7 +135,7 @@ export function createOmTools(required: Dependencies): OmTools {
             observeOperationFailure({ observer: required.observer, operation: input, name: 'om.tools.refused', failure: policy.error });
             return policy;
         }
-        const ownerAssistantWrite = policy.value === 'write' && await allowsOwnerAssistantWrite(input);
+        const ownerAssistantWrite = await allowsOwnerAssistantWrite({ ...input, policy: policy.value });
         const ownerCard = !ownerAssistantWrite && await definition.requiresOwnerCard?.({ context: input.context, input: input.call.input });
         const operation = freezeOperation({ ...input, ownerCard, policy: policy.value, clock: required.clock });
         const admitted = await admit({ context: input.context, operation });
@@ -153,9 +153,9 @@ export function createOmTools(required: Dependencies): OmTools {
             error: { code: 'limit_exceeded', message: 'Prepared financial request exceeds operation retention limit' } }); await persist({ operation }); return resultOf({ operation }); }
         return dispatchPrepared({ ...input, operation, ownerCard, ownerAssistantWrite });
     }
-    async function allowsOwnerAssistantWrite({ definition, context, call }: { definition: OmToolDefinition; context: CallContext; call: ToolCall }) {
+    async function allowsOwnerAssistantWrite({ definition, context, call, policy }: { definition: OmToolDefinition; context: CallContext; call: ToolCall; policy: OmToolPolicy }) {
         const rule = definition.ownerAssistantWrite;
-        if (!rule || toolNeedsExactApproval(definition) || context.principal.kind !== 'agent') return false;
+        if (!rule || policy !== 'write' || toolNeedsExactApproval(definition) || context.principal.kind !== 'agent') return false;
         if (required.isScheduledRun?.({ runId: context.runId })) return false;
         return rule === true || await rule({ context, input: call.input });
     }

@@ -423,7 +423,7 @@ it('lets a scheduled assistant run click, and holds its post and delete for a ca
     expect(sent()).toHaveLength(1);
 });
 
-it.each([{ kind: 'spend', label: 'Confirm' }, { kind: 'submit', label: 'Boost' }] as const)('asks with a spend card before a $label click that spends ($kind)', async ({ kind, label }) => {
+it.each([{ kind: 'spend', label: 'Confirm' }, { kind: 'spend', label: 'Donate' }, { kind: 'submit', label: 'Boost' }] as const)('asks with a spend card before a $label click that spends ($kind)', async ({ kind, label }) => {
     const url = 'https://ads.example/manage';
     const f = dispatcher({ pages: { [url]: { url, title: 'Ads', text: 'Draft', elements: [{ ref: 'go', name: label, role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://ads.example', disabled: false },
         { ref: 'account', name: '@shop', role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://ads.example', disabled: false }] } } });
