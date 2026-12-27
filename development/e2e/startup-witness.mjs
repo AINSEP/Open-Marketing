@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { runtimeMenuOption } from './cli-menu.mjs';
 import { cliSelection } from './cli-runtimes.mjs';
 import { until } from './environment.mjs';
-import { openChat } from './chat.mjs';
+import { openChat, prompt } from './chat.mjs';
 import { keysOpener, showSettings } from './journeys.mjs';
 import { assertTimingBudget, firstPaint } from './startup-timing.mjs';
 
@@ -20,6 +20,12 @@ export async function startupWitness({ ctx }) {
     await timing.milestone({ name: 'model catalog listed', budgetMs: ciBudget, ready: () => modelsListed({ page }) });
     await timing.milestone({ name: 'add-ons listed', budgetMs: ciBudget, ready: () => addonsListed({ page }) });
     await until({ label: 'measured startup requests complete', timeout: ciBudget, check: () => timing.pending() === 0 });
+    // Saving the fixture model can start reads on the departing page, which reload can cut off.
+    await timing.withoutRequests({ work: () => ctx.configureModel() });
+    await timing.milestone({ name: 'first chat reply', budgetMs: ciBudget, ready: async () => {
+      await prompt({ ctx, step: { text: 'Say hello.', reply: 'Hello from the fixture.' } });
+    } });
+    await until({ label: 'measured first-reply requests complete', timeout: ciBudget, check: () => timing.pending() === 0 });
   } finally {
     const report = timing.report();
     await writeFile(join(ctx.destination, 'startup-timing.json'), JSON.stringify(report, null, 2) + '\n');

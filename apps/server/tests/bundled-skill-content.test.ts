@@ -33,6 +33,15 @@ it('keeps a campaign-level match from being reported as proof about one ad', () 
   expect(results).toContain('If the requested ad-to-lead link is unverified, leave the stage unchanged and say which link is missing.');
 });
 
+it('ships instructions for reusing report reads and keeping replies readable', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const reporting = skill.slice(skill.indexOf('## Chart historical marketing results'), skill.indexOf('## Analyse an attached spreadsheet'));
+  expect(reporting).toContain('Read each account and date window once for the turn');
+  expect(reporting).toContain('reuse those rows for every requested metric');
+  expect(reporting).toContain('refresh finished or the evidence you need changed');
+  expect(reporting).toContain('Keep raw IDs, tool schemas, and request payloads out of the reply');
+});
+
 it('keeps the app’s post, send, spend and delete approval cards', () => {
   const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
   expect(skill).toContain('Use Open Marketing’s own tools for sends, final submissions, spend and deletes.');

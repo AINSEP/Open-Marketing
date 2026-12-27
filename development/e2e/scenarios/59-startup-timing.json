@@ -1,11 +1,11 @@
 {
   "id": "59",
-  "why": "A cold Studio launch meets individual network and UI readiness budgets.",
-  "guards": "Fresh profile and SQLite state, synthetic CLI inventory and no outside accounts or model calls.",
+  "why": "A cold Studio launch meets individual network, UI readiness and first-reply budgets.",
+  "guards": "Fresh profile and SQLite state, synthetic CLI inventory and a scripted first reply and only local fixture traffic.",
   "surfaces": ["web"],
   "live": false,
   "seed": [],
   "steps": [{"do": "startupTiming"}],
-  "modelTurns": [],
+  "modelTurns": [{"text": ["Hello from the fixture."]}],
   "expect": {"noPost": true}
 }
