@@ -22,23 +22,28 @@ import { localFailure, type LocalFilesystem } from './local-auth.js';
 type RoutinesInput = { plugin: SchedulerPlugin; stateRoot: string; fs: LocalFilesystem; context: CallContext;
     unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; timeZone: string; runs: OwnerRunPort;
     openSqlite(input: { path: string }): Database.Database;
-    jobSpan?: Timing['job'] };
+    jobSpan?: Timing['job'];
+    /** The desktop app's system notification; absent without the desktop. */
+    notify?(input: { id: string; title: string; body: string }): void };
 const unavailable = { reason: 'ROUTINE_UNAVAILABLE', message: 'ROUTINE_UNAVAILABLE: the scheduler is not available.' };
 
 /** A due result becomes one notice in the app's alert feed, keyed by run so a redelivery adds nothing.
- * A desktop notification channel belongs here, after the notice is stored. */
-function feedDelivery(required: Pick<RoutinesInput, 'context' | 'unit' | 'clock' | 'ids'>,
+ * A due reminder also reaches the desktop, after the notice is stored. */
+function feedDelivery(required: Pick<RoutinesInput, 'context' | 'unit' | 'clock' | 'ids' | 'notify'>,
     agentRuns: Pick<ReturnType<typeof createRoutineRuns>, 'delivery'>): RoutineDeliveryPort {
     return { async deliver({ routine, run, text }) {
         const dedupKey = routineNoticeKey({ runId: run.id });
         const agentRun = agentRuns.delivery({ runId: run.id });
         const late = agentRun?.late ? 'This ran late because the app was closed or asleep.\n' : '';
         const title = routine.name.slice(0, 200) || 'Reminder';
+        const body = (late + text).slice(0, 4000) || title;
         const appended = await appendAlerts({ context: required.context, unit: required.unit, clock: required.clock, ids: required.ids,
-            candidates: [{ kind: 'reminder', dedupKey, title, body: (late + text).slice(0, 4000) || title,
+            candidates: [{ kind: 'reminder', dedupKey, title, body,
                 ...(agentRun?.conversationId ? { conversationId: agentRun.conversationId } : {}) }] });
         // Jini records the failure and retries one-time reminders.
         if (!appended.ok) throw new Error(appended.error.message);
+        // Nothing inserted means a redelivery the owner has already been told about.
+        if (appended.value > 0 && routine.job?.kind === 'reminder') required.notify?.({ id: dedupKey, title, body });
         return { ref: dedupKey };
     } };
 }

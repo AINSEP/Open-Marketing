@@ -24,3 +24,26 @@ export const MeasurePage = lazy(() => import('../../pages/measure/index.js').the
 export const ResultsOverview = lazy(() => import('../../pages/measure/index.js').then(module => ({ default: module.ResultsOverview })));
 export const SyncNotices = lazy(() => import('../../pages/measure/index.js').then(module => ({ default: module.SyncNotices })));
 export const Playground = lazy(() => import('../../pages/playground/index.js').then(module => ({ default: module.Playground })));
+export const BrowserPage = lazy(() => import('../../pages/browser/index.js').then(module => ({ default: module.BrowserPage })));
+export const AdSpendCapSettings = lazy(() => import('../../pages/workspace-settings/index.js').then(module => ({ default: module.AdSpendCapSettings })));
+export const BudgetAlertSettings = lazy(() => import('../../pages/workspace-settings/index.js').then(module => ({ default: module.BudgetAlertSettings })));
+export const FormsSettings = lazy(() => import('../../pages/workspace-settings/index.js').then(module => ({ default: module.FormsSettings })));
+export const PrivacySettings = lazy(() => import('../../pages/workspace-settings/index.js').then(module => ({ default: module.PrivacySettings })));
+export const WorkspaceCanvas = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.WorkspaceCanvas })));
+export const AlertsFeed = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.AlertsFeed })));
+export const GenerationLimit = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.GenerationLimit })));
+export const PaidSendingCard = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.PaidSendingCard })));
+export const PaidSendingLimit = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.PaidSendingLimit })));
+export const PauseAllAds = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.PauseAllAds })));
+export const Overview = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.Overview })));
+export const BrandProfile = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.BrandProfile })));
+
+/* Settings panels load with the settings page. */
+export const AgentBehaviorSettings = lazy(() => import('./AgentBehaviorSettings.js').then(module => ({ default: module.AgentBehaviorSettings })));
+export const LocalAccessSettings = lazy(() => import('./LocalAccessSettings.js').then(module => ({ default: module.LocalAccessSettings })));
+export const DiagnosticExportSettings = lazy(() => import('./DiagnosticExportSettings.js').then(module => ({ default: module.DiagnosticExportSettings })));
+export const UsageSharingSettings = lazy(() => import('./UsageSharingSettings.js').then(module => ({ default: module.UsageSharingSettings })));
+export const DiagnosticRetentionSettings = lazy(() => import('./DiagnosticRetentionSettings.js').then(module => ({ default: module.DiagnosticRetentionSettings })));
+export const DatabaseBackupSettings = lazy(() => import('./DatabaseBackupSettings.js').then(module => ({ default: module.DatabaseBackupSettings })));
+export const Events = lazy(() => import('./Events.js').then(module => ({ default: module.Events })));
+export const ChartProviderPicker = lazy(() => import('./ChartProviderPicker.js').then(module => ({ default: module.ChartProviderPicker })));

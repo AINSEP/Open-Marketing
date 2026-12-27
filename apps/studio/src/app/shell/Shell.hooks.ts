@@ -1,4 +1,5 @@
 import type { ChatPaneAgentSelection } from '@jini-ai/chat/react/chat-pane';
+import type { PendingParts } from './pending-parts.hooks.js';
 import { pickerSelection, runtimeInventory, useStudioRuntimeInventory } from '../../widgets/om-chat/index.js';
 import { useInstalledAddons } from '../../shared/api/installed-addons.hooks.js';
 import type { WorkspaceLanguageProps } from '../../pages/sections/index.js';
@@ -134,13 +135,16 @@ function useShellPageFocus({ originalTarget, navigation }: { originalTarget: Stu
 }
 
 /** Acknowledges the route once its page is mounted, and again when the same route is opened while it stays up. */
-export function useRouteMounted({ target, navigation }: { target: StudioNavigationTarget; navigation: NavigationController }): void {
+export function useRouteMounted({ target, navigation, parts }: { target: StudioNavigationTarget; navigation: NavigationController; parts: PendingParts }): void {
   useEffect(() => {
-    navigation.rendered({ target });
-    return navigation.subscribe({ listener: () => {
-      if (navigation.getSnapshot() === target) navigation.rendered({ target });
+    const report = () => { if (!parts.size()) navigation.rendered({ target }); };
+    report();
+    const stopParts = parts.subscribe({ listener: report });
+    const stopRoutes = navigation.subscribe({ listener: () => {
+      if (navigation.getSnapshot() === target) report();
     } });
-  }, [target, navigation]);
+    return () => { stopParts(); stopRoutes(); };
+  }, [target, navigation, parts]);
 }
 
 /** Every consumer reads the same session and catalog revision for this workspace. */

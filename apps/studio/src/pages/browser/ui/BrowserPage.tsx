@@ -8,6 +8,7 @@ import { selectChange } from '../../../shared/ui/select-change.js';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { useBrowserPage } from '../model/browser.hooks.js';
 import type { BrowserFieldRow, BrowserPageModel, BrowserPageProps, BrowserPostingAccountRow, BrowserSiteRow, BrowserTabRow } from '../model/browser.hooks.js';
+import { BrowserStopButton } from './BrowserStopButton.js';
 import './browser.css';
 
 /** Owner controls for the assistant's browser: Stop all, take over, site rules and the backend choice. */
@@ -55,11 +56,6 @@ function StatusCard(props: { page: BrowserPageModel }) {
       ? <button type="button" className="primary-button om-browser-big" data-agent-element="browser-resume" onClick={page.onResume} disabled={page.busy}>{t("Resume browser actions")}</button>
       : <BrowserStopButton stop={page.onStop} />}
   </section>;
-}
-
-export function BrowserStopButton({ stop, disabled }: { stop: () => void; disabled?: boolean }) {
-  const t = useT();
-  return <button type="button" className="om-browser-big om-browser-stop" data-agent-element="browser-stop-all" onClick={stop} disabled={disabled}>{t('Stop all browser actions')}</button>;
 }
 
 function TabsCard(props: { page: BrowserPageModel }) {
