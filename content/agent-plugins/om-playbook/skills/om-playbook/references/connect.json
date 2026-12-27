@@ -1,11 +1,13 @@
 {
   "id": "connect",
   "title": "Connectors",
-  "explanation": "Read the MCP connector catalog to find a supported setup path. For ad or social account setup, use Connect an ad or social account to open Agent Plugins.",
+  "explanation": "Read the MCP connector catalog to find a supported setup path. To review or withdraw a retained connector approval in chat, the owner can send a whole message in the form om followed by the tool name and its exact JSON arguments. For ad or social account setup, use Connect an ad or social account to open Agent Plugins.",
   "tools": [
     "find_connector",
     "connect_connector",
     "om_connectors_list",
+    "om_connector_grants_list",
+    "om_connector_grant_revoke",
     "om_connector_disconnect",
     "om_connector_catalog"
   ],

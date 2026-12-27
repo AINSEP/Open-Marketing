@@ -55,6 +55,7 @@ export function composeBootConnectors(required: {
         },
     }) : undefined;
     return {
+        grantInstaller: hosted?.installer,
         federation: hosted && federation ? bindHostedConnectorFederation({ hosted, federation, context }) : undefined,
         definitions: registryFetch ? connectorCatalogDefinitions({ hosted, deliverAuthUrl,
             catalog: bindConnectorCatalog({ fetch: registryFetch, cache: createConnectorListingCache({}),

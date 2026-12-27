@@ -42,6 +42,7 @@ import { webDefinitions } from './web.js';
 import { collectionsDefinitions } from './collections.js';
 import { needsYouDefinition } from './needs-you.js';
 import { resultsDefinitions } from './results.js';
+import { connectorGrantDefinitions } from './connector-grants.js';
 
 /** Current enabled instruction sources are reloaded on discovery and again at dispatch.
  * Source callbacks only disclose instructions; executable tools keep their verified effects.
@@ -73,6 +74,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...conversionSettingsDefinitions({ integrations: required.addons?.integrations }),
         ...assistantDefinitions(required),
         ...workspaceSettingsDefinitions(required),
+        ...connectorGrantDefinitions({ grants: services.tools?.connectorGrants, installer: services.connectorGrantInstaller }),
         ...databaseBackupDefinitions({ backup: required.services.databaseBackup }),
         ...diagnosticRetentionDefinitions({ retention: required.services.diagnosticRetention }),
         ...localAccessDefinitions({ settings: services.localAccess }),

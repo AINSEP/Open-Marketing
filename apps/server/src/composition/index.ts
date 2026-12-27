@@ -742,6 +742,7 @@ export async function bootServer(required: {
             loadCredentialMaster: required.io.loadCredentialMaster, registryFetch: required.io.connectorRegistryFetch,
             connectorsDirectory: join(required.io.projectRoot, 'content', 'connector-servers'),
             federation: resources.addons?.federation, deliverAuthUrl: resources.frontend.connectorSignIn });
+        services.connectorGrantInstaller = connectors.grantInstaller;
         connectorFederation = connectors.federation;
         resources.routines = await openBootRoutines({ bundled: required.io.routines, stateRoot: config.value.stateRoot,
             desktop: optional.desktop,
@@ -786,7 +787,7 @@ export async function bootServer(required: {
         services.resultsProviders = bindResultsProviders({ plugins: pluginBackends, accounts: catalogScope.accountBindings });
         services.leadForms = bindLeadForms({ host: pluginBackends, manual: services.leadEntry! });
         resources.tools = createOmTools({ store: withToolUsage({ track: usage.track, store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit, clock: required.clock }), changed: resources.frontend.projectionChanged }) }), clock: required.clock, observer: required.observer,
-            confirmations: resources.confirmations, testSelfApproval, isScheduledRun: input => !!resources.routines?.isScheduledRun(input), authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
+            confirmations: resources.confirmations, testSelfApproval, isScheduledRun: input => !!resources.routines?.isScheduledRun(input), authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch, ownerToolIntent: resources.agent.ownerToolIntent });
         phase = phases.enter({ name: 'tool recovery' });
         await restoreTools({ tools: resources.tools, context });
         phase = phases.enter({ name: 'HTTP listener' });

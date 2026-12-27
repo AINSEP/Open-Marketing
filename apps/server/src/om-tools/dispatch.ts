@@ -21,6 +21,8 @@ import { traceStep, type WorkTrace } from '../composition/work-trace.js';
 import { createOperationLifecycle } from './operation-lifecycle.js';
 import { observeOperationFailure } from './operation-observation.js';
 import { createRefusedToolRecord, createUnknownToolRecord } from './tool-refusals.js';
+import { isOwnerClick } from '../om-tool-types.js';
+import type { OwnerToolIntent } from './owner-turn.js';
 
 type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerCard?: boolean; ownerAssistantWrite?: boolean; ownerApprovedRevision?: string };
 
@@ -30,6 +32,7 @@ type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<rea
     /** Omitted only by existing ephemeral callers; boot always injects durable storage. */
     store?: ToolOperationStore;
     testSelfApproval?: boolean;
+    ownerToolIntent?: OwnerToolIntent;
     isScheduledRun?(input: { runId?: string }): boolean;
     toolFaults?: ReadonlyMap<string, AppError['code']>;
     watch?(input: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
@@ -130,7 +133,7 @@ export function createOmTools(required: Dependencies): OmTools {
      */
     async function reserveAndDispatch(input: { context: CallContext; call: ToolCall; definition: OmToolDefinition; digest: string; signal?: AbortSignal }): Promise<Outcome<ToolResult>> {
         const { definition } = input;
-        const policy = reviewedDispatchPolicy(input);
+        const policy = reviewedDispatchPolicy({ ...input, ownerToolIntent: required.ownerToolIntent });
         if (!policy.ok) {
             observeOperationFailure({ observer: required.observer, operation: input, name: 'om.tools.refused', failure: policy.error });
             return policy;
@@ -333,10 +336,13 @@ function executionDefinition(required: {
     return { ok: true, value: definition };
 }
 
-function reviewedDispatchPolicy({ definition, context, call }: { definition: OmToolDefinition; context: CallContext; call: ToolCall }): Outcome<OmToolPolicy> {
+function reviewedDispatchPolicy({ definition, context, call, ownerToolIntent }: { definition: OmToolDefinition; context: CallContext; call: ToolCall; ownerToolIntent?: OwnerToolIntent }): Outcome<OmToolPolicy> {
     if (definition.unavailableReason) return localFailure({ code: 'not_implemented', message: definition.unavailableReason });
     const valid = definition.parse({ input: call.input });
     if (!valid.ok) return valid;
+    const intent = definition.requiresOwnerIntent;
+    if ((intent === true || intent?.({ input: valid.value })) && !isOwnerClick({ context }) && !ownerToolIntent?.({ context, name: call.name, input: call.input }))
+        return localFailure({ code: 'forbidden', message: 'This action requires the exact command in the owner’s current chat message.' });
     const declared = definition.argumentPolicy?.({ input: valid.value }) ?? toolPolicy({ effects: definition.effects });
     const policy = browserControlPolicy({ definition, context, parsed: valid.value }) ?? { ok: true, value: declared };
     if (!policy.ok) return policy;

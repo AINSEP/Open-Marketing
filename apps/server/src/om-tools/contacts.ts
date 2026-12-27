@@ -2,6 +2,7 @@ import { idSchema, phoneValidationReason, type CallContext, type Locale, type Ou
 import { z } from 'zod';
 import type { ContactService, IdentifierInput, Subject } from '@open-marketing/contacts';
 import { workspacePhone } from '../owner-language.js';
+import { localFailure } from '../composition/local-auth.js';
 import { leadTagDefinitions } from './lead-tags.js';
 import { leadEvidenceDefinitions } from './lead-evidence.js';
 import { leadEditDefinitions, type LeadAddresses } from './lead-edit.js';
@@ -96,6 +97,8 @@ const savedAddress = z.strictObject({
     kind: z.enum(['email', 'phone']).describe('Which type of address to change.'),
     oldValue: z.string().min(1).max(2048).describe('The saved email address or phone number.'),
 });
+const correctedAddress = savedAddress.extend({ newValue: z.string().min(1).max(2048).describe('The corrected email address or phone number.') });
+const emailCorrection = ({ input }: { input: unknown }) => correctedAddress.safeParse(input).data?.kind === 'email';
 
 function addressDefinitions({ service, language }: { service: ContactService; language?: ToolPhone['language'] }) {
     return [
@@ -106,11 +109,20 @@ Use when: a saved address has a typo or the person's address has changed.
 Don't use when: adding a second address (use om_contacts_upsert) or removing one (use om_contacts_remove_address).
 Arguments: the contact ID, kind, saved old value and replacement.
 Returns: the updated contact; existing consent and opt-outs stay with it.
-Side effects: the old value is no longer shown or used for sending.
+Side effects: the old value is no longer shown or used for sending. Replacing a saved email needs the exact owner command and an overwrite approval.
 Fails when: the old value is no longer saved, the contact already has the replacement (remove the old one instead), or another contact owns it (suggest merging if they are one person)`,
-            schema: savedAddress.extend({ newValue: z.string().min(1).max(2048).describe('The corrected email address or phone number.') }),
-            invoke: ({ context, value, signal }) => editToolAddress({ service, context, language, value, signal }),
-        }), search: { keywords: ['correct email', 'correct phone', 'contact address typo'], queries: ['Fix the typo in this contact’s email.', 'Correct this lead’s phone number.'] } },
+            schema: correctedAddress,
+            prepareReview: async ({ value }) => ({ ok: true, value: value.kind === 'email' ? {
+                reviewTitle: 'Replace this contact email?', reviewFacts: [
+                    { label: 'Contact', value: value.subjectId }, { label: 'Current email', value: value.oldValue.slice(0, 500) },
+                    { label: 'Replacement email', value: value.newValue.slice(0, 500) },
+                ],
+            } : {} }),
+            invoke: ({ context, value, signal, reviewedArguments }) => value.kind === 'email' && !reviewedArguments
+                ? Promise.resolve(localFailure({ code: 'forbidden', message: 'Replacing a saved email requires approval.' }))
+                : editToolAddress({ service, context, language, value, signal }),
+        }), argumentPolicy: (input: { input: unknown }) => emailCorrection(input) ? 'destructive' : 'write',
+            requiresOwnerIntent: emailCorrection, search: { keywords: ['correct email', 'correct phone', 'contact address typo'], queries: ['Fix the typo in this contact’s email.', 'Correct this lead’s phone number.'] } },
         bindReviewedAddress({ ...serviceDefinition({
             name: 'om_contacts_remove_address', policy: 'destructive',
             capability: `Remove a saved email address or phone number from a contact after approval.

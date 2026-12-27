@@ -45,6 +45,7 @@ import type { bindOwnerLanguage } from '../owner-language.js';
 import type { OwnerRunPort } from '../ports.js';
 import type { OmTools } from '../om-tool-types.js';
 import type { OwnerToolIntent } from '../om-tools/owner-turn.js';
+import type { ConnectorGrantInstaller } from '../om-tools/connector-grants.js';
 import { listOwnerMedia, ownerMediaResource, uploadOwnerMedia } from './media.js';
 import type { OwnerMedia } from './media.js';
 import type { bindAlerts } from '../composition/alerts.js';
@@ -78,6 +79,7 @@ export interface OwnerServices {
     mediaLibrary?: OwnerMedia;
     conversations?: Conversations;
     ownerToolIntent?: OwnerToolIntent;
+    connectorGrantInstaller?: ConnectorGrantInstaller;
     audienceEmails?: ReturnType<typeof bindAudienceEmails>;
     ownerLanguage?: ReturnType<typeof bindOwnerLanguage>;
     /** The anonymous usage switch. */
