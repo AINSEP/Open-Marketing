@@ -64,7 +64,7 @@
 .media-library:not(:has([role="tabpanel"]:not([hidden]) .jini-media-card)) :is(.media-select-control,.media-empty-control) { display:none }
 .media-empty-control { margin-inline-start:auto }
 :is(.media-select-control,.media-empty-control) button { display:inline-flex; align-items:center; gap:var(--jini-space-2) }
-.media-library .media-empty-control button { border-color:var(--jini-danger); color:var(--jini-danger) }
+.media-library .media-empty-control button { border-color:var(--jini-danger); color:var(--jini-danger); background:transparent }
 .media-trash-hint { margin:0 0 var(--jini-space-3); color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 .media-sort-icon { display:none }
 .media-library .jini-media-lightbox-media video { max-width:100%; max-height:75vh }
