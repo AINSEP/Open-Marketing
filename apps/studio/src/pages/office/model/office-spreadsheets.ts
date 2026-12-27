@@ -4,7 +4,7 @@ import type { SheetDocument, SheetEdit, SheetPatch } from '@jini-ai/office/sprea
 import type { mountSheetGrid } from '@jini-ai/office/spreadsheets/univer';
 import {
     downloadOfficeFile, failure, importOfficePage, lastingSignal, officeAction, officeImport, officeLibraryPicker, listOfficeFiles,
-    openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool, type PieceAdapter, type PieceConnection, type PieceScope,
+    officeListNavigation, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool, type PieceAdapter, type PieceConnection, type PieceScope,
 } from './office-piece.js';
 import { sheetCharts } from './office-sheet-charts.js';
 import type { OfficeTranslation } from './office-module.js';
@@ -24,6 +24,8 @@ const openedSheet = z.object({ title: z.string() });
 const listRow = z.object({ id: z.string(), revision: z.number() });
 const gridTabs = z.object({ sheetOrder: z.array(z.string()), sheets: z.record(z.string(), z.object({ name: z.string() })) });
 
+const navigation = officeListNavigation({ piece: 'spreadsheet' });
+
 export async function connectSpreadsheets(connection: PieceConnection) {
     const createSpreadsheetPageAdapter = await importOfficePage<CreatePage>({ ...connection, piece: 'spreadsheet', name: 'createSpreadsheetPageAdapter' });
     return {
@@ -31,11 +33,9 @@ export async function connectSpreadsheets(connection: PieceConnection) {
         async mount(scope: PieceScope) {
             if (scope.route.view === 'editor') await import('@jini-ai/office/spreadsheets/styles.css');
             const port = spreadsheetBindings({ ...connection, signal: scope.signal, root: scope.root, ref: scope.route.params?.ref });
-            const open = z.function({ input: [z.string(), z.string(), z.object({ ref: z.string().optional() }).optional()] })
-                .implement((_piece, _view, params) => openOfficeRecord({ piece: 'spreadsheet', ref: params?.ref }));
             const page = createSpreadsheetPageAdapter({ ...port, ...editorAdditions({ connection, scope }) });
             const controls = await spreadsheetControls({ scope, connection });
-            const release = await page.mount({ ...scope, open });
+            const release = await page.mount({ ...scope, ...navigation });
             scope.root.prepend(controls);
             if (scope.route.view === 'editor') return release;
             const unwatch = watchChatWrites({ session: connection.session, changes: sheetWrites, refresh: () => reloadList({ root: scope.root }) });
