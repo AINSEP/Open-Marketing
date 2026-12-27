@@ -1617,6 +1617,19 @@ it('does not send an approved post after its publisher changed', async () => {
     } finally { await f.close(); }
 });
 
+it.each([
+    ['exactly one hour', 60 * 60_000, 1, 0],
+    ['more than one hour', 60 * 60_000 + 1, 0, 1],
+])('sends an approved post by itself only up to one hour late: %s past its time', async (_case, late, sends, cards) => {
+    const f = await organicFixture();
+    try {
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'late', input: f.input }) });
+        await f.due({ at: f.initial + 60_000 + late });
+        expect(f.publish).toHaveBeenCalledTimes(sends);
+        expect(await f.cards()).toHaveLength(cards);
+    } finally { await f.close(); }
+});
+
 it('binds the card to the publisher it was shown for', async () => {
     const f = await organicFixture();
     try {
