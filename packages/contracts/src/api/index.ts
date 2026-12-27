@@ -99,9 +99,13 @@ export const chatImageMaxBytes = 25 * 1024 * 1024;
 export const chatDocumentMaxBytes = 100 * 1024 * 1024;
 /** Longest one upload may take. The server's receive limit and the Studio's deadline share it. */
 export const uploadRequestMaxMs = 15 * 60_000;
-export const chatMaxImages = 4;
-export const chatMaxAttachments = 10;
-export const chatMaxAttachmentBytes = chatMaxImages * chatImageMaxBytes + (chatMaxAttachments - chatMaxImages) * chatDocumentMaxBytes;
+/** Per message. 100 images is the most a provider takes in one request; byte limits bound the rest. */
+export const chatMaxImages = 100;
+export const chatMaxAttachments = 200;
+/** All images of one message together. They travel to the agent as base64 in one JSON reply, so bytes,
+ * not the count, are the bound. */
+export const chatImagesMaxBytes = 4 * chatImageMaxBytes;
+export const chatMaxAttachmentBytes = chatMaxAttachments * chatDocumentMaxBytes;
 export const modelBrokerMaxBytes = 8 * 1024 * 1024;
 export const chatDocumentExtension = /\.(pdf|csv|tsv|xls|xlsx|docx|pptx|txt|md|markdown|json)$/i;
 export function chatUploadKind(required: { name: string; kind?: string }): 'media' | 'document' | 'zip' {
@@ -347,15 +351,18 @@ const workspaceTimeSchema = z.strictObject({
  localDate: z.iso.date(), localWeekday: z.enum(['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
 });
 
-/** Text context stays within 40 messages/128 KiB; four current-turn images add at most 100 MB. */
-export const assistantContextMaxBytes = 128 * 1024;
-export const assistantContextSchema = z.strictObject({ settings: assistantSettingsSchema, cliLaunch: cliLaunchSchema.optional(), protocol: modelProtocolSchema.optional(), messages: z.array(chatMessageSchema).max(40),
+/** Saved history sent with a turn. The server sends `assistantHistoryBytes` unless its host sets
+ * another budget, up to the context ceiling; images are bounded by their own limits. */
+export const assistantHistoryMessages = 500;
+export const assistantHistoryBytes = 512 * 1024;
+export const assistantContextMaxBytes = 4 * 1024 * 1024;
+export const assistantContextSchema = z.strictObject({ settings: assistantSettingsSchema, cliLaunch: cliLaunchSchema.optional(), protocol: modelProtocolSchema.optional(), messages: z.array(chatMessageSchema).max(assistantHistoryMessages),
  /** Older saved messages were left out of `messages` to fit the limits. */
  earlierOmitted: z.literal(true).optional(),
  locale: localeSchema.optional(), workspaceTime: workspaceTimeSchema.optional(), attachments: chatAttachmentsSchema.optional(), cliSession: cliSessionSchema.optional(),
  images: z.array(z.strictObject({ mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
   data: z.string().min(4).max(4 * Math.ceil(chatImageMaxBytes / 3)).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(value => value.length % 4 === 0) })).max(chatMaxImages).optional() })
- .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined, cliSession: undefined })).length <= assistantContextMaxBytes, "Context exceeds 128 KiB");
+ .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined, cliSession: undefined })).length <= assistantContextMaxBytes, "Context exceeds 4 MiB");
 export type AssistantContext = z.infer<typeof assistantContextSchema>;
 
 /** Discovery data only; effects are classified and authority is rechecked by the server. */

@@ -40,6 +40,8 @@ export interface Conversations {
  modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }, options?: { configuration?: RunConfiguration; attachmentCount?: number }): Promise<Outcome<AssistantContext>>;
 }
 interface Dependencies {
+ /** Host budget for saved history sent with a turn; the contract default when unset. */
+ historyBytes?: number;
  closeLiveChat?(required: { context: CallContext; conversationId: string }): Promise<Outcome<void>>;
  storedCharts?: Pick<AssistantEventReads, 'chartOperations'> & { clock: ClockPort; ids: IdPort };
  eventReads: Pick<AssistantEventReads, 'usageEvidence' | 'approvalCardRefs' | 'toolSteps'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
@@ -130,7 +132,7 @@ export async function conversationBoundary<T>(required: { context: CallContext; 
 }
 /** Inert binding. Every store fixes workspace/owner once; Jini owns pagination and message identity.
  * @example const conversations = createConversations({ stores, db, kernel, eventReads, ids, observer, integrations });
- * @complexity Bounded pages (<=100), model context <=40 messages/128 KiB; no key reads.
+ * @complexity Bounded pages (<=100), model context <=500 messages in the host's byte budget; no key reads.
  */
 export function createConversations(required: Dependencies): Conversations {
  const store = (input: { context: CallContext; disposition?: ConversationDisposition }): ConversationStore => required.stores({ scope: conversationScope(input) });
@@ -296,7 +298,7 @@ export function createConversations(required: Dependencies): Conversations {
     .map(message => ({ id: message.id, role: message.role, text: message.content }));
    const locale = await readOwnerLanguage({ db: required.db, scope: input.context.scope });
    if (!locale.ok) return locale;
-   const fitted = fitContext({ context: { ...configuration.value, locale: locale.value }, history }, { attachmentCount: options?.attachmentCount });
+   const fitted = fitContext({ context: { ...configuration.value, locale: locale.value }, history }, { attachmentCount: options?.attachmentCount, historyBytes: required.historyBytes });
    return parseBoundary({ schema: assistantContextSchema, input: fitted });
   } }),
  };

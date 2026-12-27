@@ -70,11 +70,12 @@ it("rejects key fields in settings and scopes history through server-owned ident
 
 it("bounds model context by both message count and aggregate UTF-8 bytes", () => {
  const message = { id: "m", role: "user", text: "Hello" };
- expect(assistantContextSchema.parse({ settings, messages: Array.from({ length: 40 }, () => message) }).messages).toHaveLength(40);
- expect(assistantContextSchema.safeParse({ settings, messages: Array.from({ length: 41 }, () => message) }).success).toBe(false);
+ expect(assistantContextSchema.parse({ settings, messages: Array.from({ length: 500 }, () => message) }).messages).toHaveLength(500);
+ expect(assistantContextSchema.safeParse({ settings, messages: Array.from({ length: 501 }, () => message) }).success).toBe(false);
  const large = { ...message, text: "x".repeat(65536) };
  expect(assistantContextSchema.safeParse({ settings, messages: [large] }).success).toBe(true);
- expect(assistantContextSchema.safeParse({ settings, messages: [large, large] }).success).toBe(false);
+ expect(assistantContextSchema.safeParse({ settings, messages: Array(60).fill(large) }).success).toBe(true);
+  expect(assistantContextSchema.safeParse({ settings, messages: Array(65).fill(large) }).success).toBe(false);
 });
 
 it("bounds JSON depth and bytes without throwing on a cycle", () => {

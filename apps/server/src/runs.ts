@@ -12,7 +12,7 @@ import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/doc
 import { sql } from 'kysely';
 import { z } from 'zod';
 import type { MediaLibrary } from '@open-marketing/media-library';
-import { addonZipExtension, chatDocumentMaxBytes, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
+import { addonZipExtension, chatDocumentMaxBytes, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatImagesMaxBytes, chatMaxAttachmentBytes, chatMaxImages, assistantHistoryBytes, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
 import type { AssistantRunSurface, ChatAttachmentRef, AssistantContext, CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation } from './conversations.js';
@@ -429,11 +429,11 @@ async function acceptedAttachment(required: { deps: Dependencies; context: CallC
 function checkTurnAttachments(required: { refs: ChatAttachmentRef[]; mode: 'sandbox' | 'model' | 'cli' }): Outcome<ChatAttachmentRef[]> {
  const { refs } = required;
  const images = refs.filter(ref => ref.kind === 'image');
- if (images.length > chatMaxImages) return localFailure({ code: 'limit_exceeded', message: 'Send at most four images per turn. Remove an image and try again.' });
- if (refs.reduce((sum, ref) => sum + ref.size, 0) > chatMaxAttachmentBytes) return localFailure({ code: 'limit_exceeded', message: 'Attachments exceed the turn byte limit. Remove a file and try again.' });
+ if (images.length > chatMaxImages) return localFailure({ code: 'limit_exceeded', message: 'Send at most 100 images per turn. Remove an image and try again.' });
+ if (images.reduce((sum, ref) => sum + ref.size, 0) > chatImagesMaxBytes || refs.reduce((sum, ref) => sum + ref.size, 0) > chatMaxAttachmentBytes) return localFailure({ code: 'limit_exceeded', message: 'Attachments exceed the turn byte limit. Remove a file and try again.' });
  const encodedImages = images.reduce((sum, ref) => sum + 4 * Math.ceil(ref.size / 3), 0);
  // Leave headroom for the prompt, the bounded conversation context, tools, and the provider envelope.
- if (required.mode === 'model' && encodedImages > modelBrokerMaxBytes - 256 * 1024) {
+ if (required.mode === 'model' && encodedImages > modelBrokerMaxBytes - assistantHistoryBytes - 256 * 1024) {
   return localFailure({ code: 'limit_exceeded', message: 'These images exceed the model connection limit. Remove or resize images, or choose a local CLI.' });
  }
  return { ok: true, value: refs };

@@ -22,6 +22,9 @@ describe("browser rules", () => {
     expect(classifyCommit({ action: { kind: "press", key: "Enter", ref: "r" }, element: element({ ref: "r", name: "Notes", role: "textbox" }) })).toBe("none");
     expect(classifyCommit({ action: { kind: "press", key: "Tab" } })).toBe("none");
   });
+  it("holds buttons that start ad spending for the reviewed commit", () => {
+    for (const name of ["Launch campaign", "Boost", "Promote"]) expect(classifyCommit({ action: { kind: "click", ref: "r", button: "left" }, element: element({ ref: "r", name }) }), name).toBe("commit");
+  });
   it("classifies dialog accepts by their message", () => {
     expect(classifyCommit({ action: { kind: "dialog", action: "accept" }, dialogMessage: "Delete this draft?" })).toBe("commit");
     expect(classifyCommit({ action: { kind: "dialog", action: "accept" }, dialogMessage: "Leave this page?" })).toBe("none");
@@ -35,11 +38,14 @@ describe("browser rules", () => {
     expect(siteAllows({ access: siteAccess({ settings, origin: "https://b.example" }), write: false })).toBe(false);
     expect(originOf({ url: "javascript:alert(1)" })).toBeNull();
   });
-  it("lets crons read and navigate only", () => {
+  it("lets crons read, navigate and click, but not run what cannot be checked for a post or send", () => {
     expect(unattendedAllows({ context: cronContext, tool: "look", op: "snapshot" })).toBe(true);
     expect(unattendedAllows({ context: cronContext, tool: "tabs", op: "navigate" })).toBe(true);
     expect(unattendedAllows({ context: cronContext, tool: "tabs", op: "close" })).toBe(false);
-    expect(unattendedAllows({ context: cronContext, tool: "act", op: "click" })).toBe(false);
+    expect(unattendedAllows({ context: cronContext, tool: "act", op: "click" })).toBe(true);
+    expect(unattendedAllows({ context: cronContext, tool: "act", op: "script" })).toBe(false);
+    expect(unattendedAllows({ context: cronContext, tool: "act", op: "click_at" })).toBe(false);
+    expect(unattendedAllows({ context: cronContext, tool: "commit", op: "click" })).toBe(false);
     expect(unattendedAllows({ context: agentContext, tool: "act", op: "click" })).toBe(true);
     expect(unattendedAllows({ context, tool: "handoff", op: "request" })).toBe(true);
   });

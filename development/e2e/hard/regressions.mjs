@@ -111,13 +111,11 @@ const draft = { schemaVersion: 2, operationId: 'halt-fixture-draft', name: 'Halt
 export const haltAds = {
   id: '81-halt', surfaces: ['web'], live: 'web', cli: true,
   why: 'Halting the account from chat is durable, leaves the saved campaign paused and survives a later turn.',
-  guards: 'One exact halt card, a durable halt audit, and no activation intent in the outbox.',
+  guards: 'No halt card, a durable halt audit, and no activation intent in the outbox.',
   seed: [{ do: 'tool', name: 'om_campaign_save_local', operationId: 'halt-save', ownerChoice: 'allow', save: 'haltedDraft',
     input: { state: 'paused', campaign: draft } }],
   steps: [
-    { do: 'prompt', text: 'Halt all ads on the sandbox account and leave the saved campaign paused.', decisions: [
-      { choice: 'allow', card: { classification: 'write', arguments: { tool: halt, input: sandbox } } },
-    ] },
+    { do: 'prompt', text: 'Halt all ads on the sandbox account and leave the saved campaign paused.' },
     { do: 'prompt', text: 'Is the sandbox account still halted? Do not change anything.' },
   ],
   modelTurns: [
@@ -130,7 +128,7 @@ export const haltAds = {
   ],
   expect: {
     noPost: true,
-    cards: 1,
+    cards: 0,
     calls: [
       { name: halt, input: sandbox, result: { status: 'completed' }, receipt: { status: 'completed' } },
       { name: status, input: sandbox, result: { status: 'completed', output: { halted: true } } },

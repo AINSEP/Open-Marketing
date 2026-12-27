@@ -14,7 +14,7 @@ Use when: You want a connected publisher to send a text post later, or Studio to
 Don't use when: The post is already in the review queue and only needs a different time — use om_posts_reschedule instead. For a reminder use om_scheduler_create; for a dated event with no publisher use om_calendar_create_event.
 Arguments: Needs a connected publisher (publisher.tool, connectionId, accountId, arguments). Give epoch milliseconds and an IANA time zone. For a still image, use imageAssetId and the target from om_posts_image_destination_get. When queuing a saved draft, give its draftId.
 Returns: A schedule with scheduleId, revision and state. Keep the ID and revision to change or cancel it.
-Side effects: The owner approves a text post once, on a card shown when you schedule it, and it then publishes by itself at that time. Image posts are only reviewed at that time and cannot publish.
+Side effects: The owner approves a text post once, on a card shown when you schedule it, and it then publishes by itself at that time. It shows a new card at that time instead if it is over an hour late or the publishing plugin changed. Image posts are only reviewed at that time and cannot publish.
 Fails when: The time is not in the future (invalid_input), the publishing target is unavailable (forbidden), or the schedule ID is already used (conflict)`,
             policy: 'write', schema: scheduleInput, prepareReview: ({ context, value }) => value.imageAssetId ? Promise.resolve({ ok: true, value: {} }) : posts.createReview({ context, request: value }),
             invoke: ({ context, value, operationId, reviewedArguments }) => operationId
@@ -33,8 +33,8 @@ Fails when: The pagination input is invalid (invalid_input) or the schedule stor
             policy: 'read', schema: listScheduleInput, invoke: ({ context, value }) => posts.list({ context, ...value }) }),
             search: { keywords: ['social queue', 'content calendar', 'upcoming posts'],
                 queries: ['What\'s in the social queue?', 'What social posts are coming up?'] } },
-        { ...serviceDefinition({ name: 'om_posts_reschedule', capability: `Move a queued social post review to a different time.
-Use when: The caption and destination are right, and you only need to change the review date or time.
+        { ...serviceDefinition({ name: 'om_posts_reschedule', capability: `Move a queued social post to a different time.
+Use when: The caption and destination are right, and you only need to change its date or time.
 Don't use when: There is no saved schedule yet — use om_posts_schedule instead.
 Arguments: Copy scheduleId and revision from om_posts_list. Supply the new time in epoch milliseconds and an IANA time zone.
 Returns: The saved schedule with the new revision, time and state. Use that revision for further changes.

@@ -141,7 +141,7 @@ function composerTurn(input: Parameters<ChatTransport['startRun']>[0]) {
   const attachments = chatAttachmentsSchema.safeParse(input.attachments ?? []);
   if (!attachments.success) throw new Error('Invalid attachment.');
   if (attachments.data.filter(ref => ref.kind === 'image').length > chatMaxImages) {
-    throw new Error('Send at most four images per turn. Remove an image and try again.');
+    throw new Error('Send at most 100 images per turn. Remove an image and try again.');
   }
   const message = input.history.findLast(item => item.role === 'user');
   const text = composerPrompt({ text: message?.content ?? '', context: input.context, folders: message?.folders });

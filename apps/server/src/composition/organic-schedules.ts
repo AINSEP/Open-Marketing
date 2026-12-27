@@ -40,6 +40,13 @@ function holdsApproval({ data }: { data: ScheduleData }): boolean {
     return data.approval !== undefined && data.approval === approvalOf({ data });
 }
 
+/** A post this late, for example because the server was off, asks again instead of going out. */
+const latestSendMs = 60 * 60_000;
+
+function publishesAlone({ data, now }: { data: ScheduleData; now: number }): boolean {
+    return holdsApproval({ data }) && now - data.scheduledAt <= latestSendMs;
+}
+
 /** An image post can only be reviewed, so it is never approved for publishing. A card approves only
  * the publisher it was shown with; the owner's own click needs none. */
 function approved(input: ScopeInput & { data: ScheduleData; reviewedArguments?: Reviewed }): ScheduleData {
@@ -100,8 +107,9 @@ function dueCall({ key, data }: { key: ScheduleKey; data: ScheduleData }): ToolC
         input: { ...target, label: data.destination!, revision: data.publisherRevision, text: caption.text, image: data.image, scheduledAt: data.scheduledAt, timeZone: data.timeZone } };
 }
 
+/** The publisher revision may differ: that voids the approval, so the post gets a fresh card. */
 function sameReview({ current, stored }: { current: ScheduleData; stored: ScheduleData }) {
-    return current.publisherRevision === stored.publisherRevision && current.destination === stored.destination
+    return current.destination === stored.destination
         && current.image?.sha256 === stored.image?.sha256 && current.image?.assetId === stored.image?.assetId;
 }
 
@@ -245,7 +253,8 @@ export function bindOrganicSchedules(deps: Dependencies) {
         const items = await Promise.all(page.items.map(row => withReviewStatus({ row, context: input.context, deps })));
         return { ok: true as const, value: { items, cursor: page.cursor } };
     }
-    /** Publish an approved post, or put up today's card for one without a matching approval. An
+    /** Publish an approved post on time, or put up today's card for one that is over an hour late or
+     * has no matching approval. An
      * operation that already exists is only reported: an interrupted run is never sent again. */
     async function handOver(input: ScopeInput & { key: ScheduleKey; data: ScheduleData }): Promise<'awaiting_approval' | 'review_unavailable'> {
         const { context, key, data } = input;
@@ -253,8 +262,9 @@ export function bindOrganicSchedules(deps: Dependencies) {
         if ((await deps.operation({ context, operationId })).ok) return 'awaiting_approval';
         const checked = await resolveSchedule({ deps, context, key, data });
         if (!checked.ok || !sameReview({ current: checked.value, stored: data })) return 'review_unavailable';
-        const call = dueCall({ key, data });
-        if (!holdsApproval({ data })) {
+        const current = checked.value;
+        const call = dueCall({ key, data: current });
+        if (!publishesAlone({ data: current, now: deps.clock.now({}) })) {
             const card = await deps.dispatch({ context, call });
             return card.ok && card.value.status === 'pending' && card.value.cardId ? 'awaiting_approval' : 'review_unavailable';
         }

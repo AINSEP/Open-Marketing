@@ -143,8 +143,8 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     validateAttachmentFiles({ files, t });
     const count = files.length;
     const images = files.filter(file => chatUploadKind({ name: file.name }) === 'media').length;
-    const message = quota.count + count > chatMaxAttachments ? 'Attach at most ten files.'
-      : quota.images + images > chatMaxImages ? 'Attach at most four images.' : null;
+    const message = quota.count + count > chatMaxAttachments ? 'Attach at most 200 files.'
+      : quota.images + images > chatMaxImages ? 'Attach at most 100 images.' : null;
     if (message) {
       // Jini pauses the next-turn queue on upload errors. Report quota here and return no refs.
       setOverLimit({ quota, message });
