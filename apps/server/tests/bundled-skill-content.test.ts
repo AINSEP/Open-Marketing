@@ -204,10 +204,11 @@ it('turns a web address into an unconfirmed brand kit draft', () => {
   expect(brand).toContain('Call `om_brand_confirm` only after the owner approves it.');
 });
 
-it('keeps swipe and competitor gap notes to what the owner supplied', () => {
+it('builds swipe and competitor gap notes from supplied and public ads', () => {
   const skill = read({ path: 'om-playbook/skills/creative-test-plan/SKILL.md' });
   const notes = skill.slice(skill.indexOf('## Swipe notes and competitor gaps'), skill.indexOf('## Method'));
-  expect(notes).toContain('Use only what was supplied; do not scrape');
+  expect(notes).toContain('look up competitors’ public ads');
+  expect(notes).not.toMatch(/do not scrape|go looking for competitor/);
   expect(notes).toContain('`om_memory_save`');
 });
 
@@ -255,4 +256,21 @@ it('keeps a local preview URL out of publishing inputs and preserves a draft wit
     expect(guidance).toMatch(/om_posts_draft_save[\s\S]*text[\s\S]*mediaAssetIds[\s\S]*nothing was published/);
     expect(guidance).toMatch(/approval card[\s\S]*published status/);
   }
+});
+
+it('allows another route that does the same job, never one that avoids a card', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  expect(skill).toContain('use another route that does the same job and say which one you used');
+  expect(skill).toContain('Never use a route that avoids an approval card.');
+  expect(skill).not.toMatch(/stop searching|substituting a different action|as a substitute/);
+});
+
+it('reads every matching ad account and asks which only before a change', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  expect(skill).toContain('read or refresh each one and label the results by account');
+  expect(skill).toContain('ask one question naming the matching accounts before making changes');
+});
+
+it('writes a long article draft without waiting for the outline to be agreed', () => {
+  expect(read({ path: 'om-playbook/skills/article-draft-and-refresh/SKILL.md' })).not.toContain('Agree it before a long draft');
 });
