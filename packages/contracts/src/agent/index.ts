@@ -56,6 +56,7 @@ export const studioToolFailureText = {
  query: '. Use navigation.open with a tab.',
  component: '].props. Put fields directly beside id and component.',
  chartFallback: 'The chart could not be rendered. Studio displays its data as a table fallback.',
+ chartProblemPrefix: 'Cannot draw this chart: ',
  heatmapColumnPrefix: 'Heatmap column "',
  heatmapColumnSuffix: '" must contain numeric values.',
 } as const;
@@ -66,6 +67,12 @@ const studioToolFailureReasonSchema = z.union([
  z.literal([studioToolFailureText.chartFallback, studioToolFailureText.localControlOnly,
   studioToolFailureText.localControlUnavailable, studioToolFailureText.localRunUnavailable]),
  z.templateLiteral([studioToolFailureText.heatmapColumnPrefix, z.string().regex(/^[\p{L}\p{N}_. -]{1,120}$/u), studioToolFailureText.heatmapColumnSuffix]),
+ z.templateLiteral([studioToolFailureText.chartProblemPrefix, z.union([
+  z.literal('a combo chart needs at least two series: the first is drawn as bars, the second as a line'),
+  z.string().regex(/^a (?:funnel|heatmap|combo) chart needs (?:a categoryKey|at least one series|at least one data row|at least one number to draw)$/),
+  z.string().regex(/^a funnel chart needs a value above zero in column "[\p{L}\p{N}_. -]{1,120}"$/u),
+  z.string().regex(/^data row [1-9][0-9]{0,3}, column "[\p{L}\p{N}_. -]{1,120}" must be a (?:number of zero or more|finite number or null)$/u),
+ ]), '.']),
  z.templateLiteral(['Invalid ', z.enum(['query', 'query.tab']), studioToolFailureText.query]),
  z.templateLiteral(['Invalid components[', z.string().regex(/^[0-9]{1,2}$/), studioToolFailureText.component]),
 ]);

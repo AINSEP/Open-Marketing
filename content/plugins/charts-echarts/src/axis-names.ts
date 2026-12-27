@@ -20,7 +20,7 @@ export function axisNames({ spec }: { spec: Named }): AxisNames {
   if (spec.kind === 'combo') {
     const [first, second] = spec.series;
     return { x, y: explicitY ?? clean({ text: first?.label }) ?? readableKey({ key: first?.key }),
-      y2: clean({ text: second?.label }) ?? readableKey({ key: second?.key }) };
+      y2: clean({ text: spec.axes?.y2?.label }) ?? clean({ text: second?.label }) ?? readableKey({ key: second?.key }) };
   }
   const single = spec.series.length === 1 ? spec.series[0] : undefined;
   return { x, y: explicitY ?? clean({ text: single?.label }) ?? readableKey({ key: single?.key }) };

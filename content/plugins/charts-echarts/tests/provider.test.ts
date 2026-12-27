@@ -106,9 +106,9 @@ it('plots long heatmap rows at unique day and channel coordinates', () => {
   instance.destroy({});
 });
 
-it('names a heatmap metric without numeric values before mounting', () => {
+it('reports the shared refusal when a heatmap has no value to draw', () => {
   const input = spec({ overrides: { ...revenueHeatmap, data: [{ day: '2026-12-19', channel: 'Search' }] } });
-  expect(() => mount({ element: element(), theme, spec: input })).toThrow(/revenue/);
+  expect(() => mount({ element: element(), theme, spec: input })).toThrow('a heatmap chart needs at least one number to draw');
   expect(vendor.init).not.toHaveBeenCalled();
 });
 it.each<Partial<ChartSpec>>([
@@ -118,11 +118,58 @@ it.each<Partial<ChartSpec>>([
   { data: [{ date: true, a: 1, b: 2 }] },
   { data: Array.from({ length: 5001 }, () => ({ date: 'x', a: 1 })), series: [{ key: 'a' }] },
   { data: Array.from({ length: 2501 }, () => ({ date: 'x', a: 1, b: 2 })) },
-  { kind: 'funnel' }, { kind: 'funnel', series: [{ key: 'b' }] }, { kind: 'combo', series: [{ key: 'a' }] },
+  { kind: 'funnel', series: [{ key: 'b' }, { key: 'a' }] }, { kind: 'funnel', series: [{ key: 'b' }] }, { kind: 'combo', series: [{ key: 'a' }] },
 ])('rejects unsupported or partially invalid data before vendor effects: %j', overrides => {
   expect(() => mount({ element: element(), theme, spec: spec({ overrides: overrides }) })).toThrow(ChartProviderError);
   expect(vendor.init).not.toHaveBeenCalled();
 });
+it('uses only the first funnel series and leaves declared gaps out of the stages', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'funnel', categoryKey: 'stage', series: [{ key: 'count' }, { key: 'other' }],
+    columns: { count: { missing: 'gap' } },
+    data: [{ stage: 'Visits', count: 10, other: 'unused' }, { stage: 'Trials', count: null }, { stage: 'Sales', count: 0 }],
+  } }) });
+  expect(vendor.setOption.mock.lastCall![0].series).toEqual([expect.objectContaining({
+    type: 'funnel', data: [{ name: 'Visits', value: 10 }, { name: 'Sales', value: 0 }],
+  })]);
+  instance.destroy({});
+});
+
+it('retains a heatmap category with only gaps and applies a declared zero', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'heatmap', series: [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+    columns: { b: { missing: 'zero' } }, data: [{ date: 'Mon', a: 3, c: null }, { date: 'Tue', a: null }],
+  } }) });
+  expect(vendor.setOption.mock.lastCall![0]).toMatchObject({
+    yAxis: { data: ['a', 'b', 'c'] }, series: [{ type: 'heatmap', data: [[0, 0, 3], [0, 1, 0], [1, 1, 0]] }],
+  });
+  instance.destroy({});
+});
+
+it('maps every subsequent combo series to the right axis and formats that axis independently', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'combo', series: [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+    columns: { b: { meaning: { kind: 'percent', scale: 'fraction' } }, c: { meaning: { kind: 'percent', scale: 'fraction' } } },
+    axes: { y: { label: 'Count', format: { precision: 0 } }, y2: { label: 'Rate', format: { precision: 2 } } },
+    data: [{ date: 'Mon', a: 100, b: 0.1234, c: 0.5 }, { date: 'Tue', a: 90, b: null, c: 0.4 }],
+  } }) });
+  const options = vendor.setOption.mock.lastCall![0];
+  expect(options).toMatchObject({ legend: { show: true }, yAxis: [{ name: 'Count' }, { name: 'Rate' }],
+    series: [{ type: 'bar' }, { type: 'line', yAxisIndex: 1, data: [0.1234, null] }, { type: 'line', yAxisIndex: 1, data: [0.5, 0.4] }] });
+  expect(options.yAxis[1].axisLabel.formatter(0.1234)).toBe('12.34%');
+  expect(options.yAxis[1].minInterval).toBeUndefined();
+  instance.destroy({});
+});
+
+it.each([
+  { kind: 'funnel', series: [{ key: 'a' }], data: [{ date: 'Mon', a: 0 }], reason: 'a funnel chart needs a value above zero in column "a"' },
+  { kind: 'heatmap', series: [{ key: 'a' }], data: [{ date: 'Mon', a: 'bad' }], reason: 'data row 1, column "a" must be a finite number or null' },
+  { kind: 'combo', series: [{ key: 'a' }], data: [{ date: 'Mon', a: 1 }], reason: 'a combo chart needs at least two series: the first is drawn as bars, the second as a line' },
+])('refuses $kind with the Jini reason before vendor effects', ({ reason, ...overrides }) => {
+  expect(() => mount({ element: element(), theme, spec: spec({ overrides }) })).toThrow(reason);
+  expect(vendor.init).not.toHaveBeenCalled();
+});
+
 it('accepts exactly 5,000 plotted values and 16 series', () => {
   const instance = mount({ element: element(), theme, spec: spec({ overrides: { data: Array.from({ length: 2500 }, () => ({ date: 'x', a: 0, b: 2 })) } }) });
   expect(vendor.setOption.mock.lastCall![0].series[1].data).toHaveLength(2500);

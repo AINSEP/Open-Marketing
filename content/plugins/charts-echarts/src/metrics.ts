@@ -3,6 +3,10 @@ import { chartValueAxisKey, formatChartColumn, type ChartSpec, type ChartValue }
 type MetricInput = { spec: ChartSpec; index: number; overrides?: Intl.NumberFormatOptions };
 const currencyCodes = new Set(Intl.supportedValuesOf('currency'));
 
+function seriesAxis({ spec, index }: MetricInput) {
+  return spec.kind === 'combo' && index > 0 ? spec.axes?.y2 : spec.axes?.y;
+}
+
 function currencyIn({ text }: { text?: string }): string | undefined {
   const codes = new Set(text?.match(/\b[A-Z]{3}\b/g)?.filter(code => currencyCodes.has(code)));
   if (codes.size === 1) return codes.values().next().value;
@@ -21,7 +25,7 @@ function hasMeaning({ spec, key }: { spec: ChartSpec; key: string }): boolean {
 /** Jini formats a column that declares its meaning. */
 function declaredFormat({ spec, index, overrides }: MetricInput) {
   const { key } = spec.series[index];
-  const format = { ...(spec.axes?.y?.format ?? spec.format) };
+  const format = { ...(seriesAxis({ spec, index })?.format ?? spec.format) };
   format.locale ??= 'en-US';
   format.notation = overrides?.notation === 'compact' ? 'compact' : format.notation;
   format.precision = overrides?.maximumFractionDigits ?? format.precision;
@@ -34,7 +38,7 @@ export function metricFormat({ spec, index, overrides }: MetricInput) {
   if (hasMeaning({ spec, key: spec.series[index].key })) return declaredFormat({ spec, index, overrides });
   const label = spec.series[index].label ?? spec.series[index].key;
   const currency = currencyIn({ text: label }) ?? sharedCurrency({ spec, index });
-  return formatter({ format: spec.axes?.y?.format ?? spec.format, currency, overrides });
+  return formatter({ format: seriesAxis({ spec, index })?.format ?? spec.format, currency, overrides });
 }
 
 /** Series that declare different units share plain axis numbers. */
