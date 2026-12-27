@@ -44,3 +44,11 @@ export const longChat = together({ parts: order.map(id => {
   assert(part, 'Long chat case is missing: ' + id);
   return part;
 }) });
+
+/** Read back the durable identity so a reload that silently opens a new chat fails the stress case. */
+export function assertSingleConversation({ runs, expectedPrompts }) {
+  assert.equal(runs.length, expectedPrompts, 'Expected a recorded run for each long-conversation prompt');
+  const conversationId = runs[0]?.conversationId;
+  assert(conversationId, 'Long-conversation runs did not record a conversation');
+  assert(runs.every(run => run.conversationId === conversationId), 'Long-conversation prompts used multiple chats');
+}

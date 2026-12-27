@@ -17,7 +17,6 @@
 @import "./widgets/om-chat/A2uiSurface.css" layer(host-match);
 @import "./pages/playground/playground.css" layer(host-match);
 @import "@jini-ai/connectors/react/styles.css" layer(jini-plugin.vendor);
-@import "./host-match.css" layer(host-match);
 
 /* The table injects unlayered styles. Keep the report card's border and fill as the only frame. */
 .om-report [data-chart-fallback] { background: transparent; border: 0; border-radius: 0 }
@@ -69,6 +68,16 @@
   input[type=date] { background:var(--jini-control-bg); color:var(--jini-text); border:var(--jini-border-width) solid var(--jini-control-border); border-radius:var(--jini-radius-sm); padding:var(--jini-space-2) var(--jini-space-3) }
   [role=tablist] { display:flex; flex-wrap:wrap; gap:4px; padding:4px; background:var(--jini-tab-bg); border-radius:var(--jini-tab-radius) }
   [role=tab][aria-selected=true] { background:var(--jini-tab-active-bg); color:var(--jini-tab-active-text) }
+  /* One drawn chevron for every single-choice select, with room so it never touches the text or the edge. */
+  select:not([multiple]):not([size]) {
+    appearance:none;
+    padding-inline-end:calc(var(--jini-space-4) * 2);
+    background-image:linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position:calc(100% - 18px) 50%, calc(100% - 13px) 50%;
+    background-size:5px 5px, 5px 5px;
+    background-repeat:no-repeat
+  }
+  select:not([multiple]):not([size]):dir(rtl) { background-position:13px 50%, 18px 50% }
   @media(max-width:650px) {
     button,select { min-height:44px }
     /* The full-screen dock must not scroll-chain to the page. */
@@ -232,7 +241,7 @@
 .appearance-control > .jini-field > .jini-field-label { font:inherit; color:inherit }
 .settings-card .appearance-control select { width:auto; min-width:160px }
 /* Admin-widget wrappers reset the input box; a native kit select is itself the control. */
-select.jini-select.jini-input {
+.appearance-control select.jini-select.jini-input {
   min-height:var(--jini-control-h, 37px);
   padding:8px 10px;
   background-color:var(--jini-bg-panel);
@@ -680,9 +689,9 @@ select.jini-select.jini-input {
 .settings-card label { display:grid; gap:6px; font-size:var(--jini-font-size-sm); color:var(--jini-panel-muted) }
 .settings-card input:not([type=radio]):not([type=checkbox]),.settings-card textarea { width:100%; min-width:0; min-height:var(--jini-space-8); padding:var(--jini-space-2) var(--jini-space-3); border:var(--jini-border-width) solid var(--jini-control-border); border-radius:var(--jini-radius-sm); background:var(--jini-control-bg); color:var(--jini-text) }
 .credential-field { display:grid; gap:var(--jini-space-1) }
-.jini-secret { position:relative; display:block; min-width:0 }
+.credential-field > .jini-secret { position:relative; display:block; min-width:0 }
 :is(.settings-card,.om-keys-dialog) .credential-field .jini-secret > input { width:100%; padding-inline-end:calc(var(--jini-space-8) + var(--jini-space-3)) }
-.jini-secret > .jini-secret-toggle {
+.credential-field > .jini-secret > .jini-secret-toggle {
   position:absolute; inset-block:0; inset-inline-end:var(--jini-space-1); margin-block:auto;
   display:grid; place-items:center; inline-size:var(--jini-space-8); block-size:var(--jini-space-8);
   min-height:0; padding:0; border:0; background:transparent; box-shadow:var(--jini-panel-shadow-flat);
@@ -992,7 +1001,9 @@ select.jini-select.jini-input {
 :root[data-color-scheme=dark] { color-scheme:dark }
 
 /* TooltipLayer supplies positioning and keyboard/pointer behaviour; the host supplies paint. */
-.jini-tooltip-layer { position:fixed; top:0; left:0; z-index:calc(var(--jini-z-modal) + 1); max-width:calc(var(--jini-space-8) * 8); pointer-events:none; padding:var(--jini-space-2) var(--jini-space-3); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-sm); color:var(--jini-text); background:var(--jini-surface); box-shadow:var(--jini-control-shadow-hover); font-size:var(--jini-font-size-xs); line-height:var(--jini-line-normal); white-space:pre-wrap; overflow-wrap:anywhere }
+@layer host-base {
+  .jini-tooltip-layer { position:fixed; top:0; left:0; z-index:calc(var(--jini-z-modal) + 1); max-width:calc(var(--jini-space-8) * 8); pointer-events:none; padding:var(--jini-space-2) var(--jini-space-3); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-sm); color:var(--jini-text); background:var(--jini-surface); box-shadow:var(--jini-control-shadow-hover); font-size:var(--jini-font-size-xs); line-height:var(--jini-line-normal); white-space:pre-wrap; overflow-wrap:anywhere }
+}
 .package-files-modal { z-index:var(--jini-z-modal); padding:var(--jini-space-6); background:var(--jini-overlay-bg-preview) }
 .package-files-modal [data-preview-modal] { max-width:calc(var(--jini-space-8) * 30); background:var(--jini-surface); color:var(--jini-text); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg); overflow:hidden }
 .package-files-modal [data-preview-modal-header] { padding:var(--jini-space-4); border-bottom:var(--jini-border-width) solid var(--jini-panel-border) }
@@ -1058,16 +1069,6 @@ select.jini-select.jini-input {
 .lead-stage .jini-field-label { font-size: 0; }
 .lead-stage select { font-size: 0.85rem; }
 .lead-date { font-size: 0.8rem; opacity: 0.75; white-space: nowrap; }
-/* One drawn chevron for every single-choice select, with room so it never touches the text or the edge. */
-select:not([multiple]):not([size]) {
-  appearance:none;
-  padding-inline-end:calc(var(--jini-space-4) * 2);
-  background-image:linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position:calc(100% - 18px) 50%, calc(100% - 13px) 50%;
-  background-size:5px 5px, 5px 5px;
-  background-repeat:no-repeat
-}
-select:not([multiple]):not([size]):dir(rtl) { background-position:13px 50%, 18px 50% }
 /* Account controls: one form row, labels above, every control on the same baseline and height. */
 /* Account-wide controls stay apart from whatever campaign is open above them. */
 .domain-section:has(> .account-controls) { margin-block-start:var(--jini-space-6); padding-block-start:var(--jini-space-5); border-block-start:var(--jini-border-width) solid var(--jini-panel-border) }

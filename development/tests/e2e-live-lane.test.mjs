@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { assertTurnBudget, assertWithinClocks, caps, caseDiagnostic, laneClocks, startClock, stopClock, summaryTable, turnCount } from '../e2e/budget.mjs';
+import { assertPromptBudget, assertTurnBudget, assertWithinClocks, caps, caseDiagnostic, laneClocks, startClock, stopClock, summaryTable, turnCount } from '../e2e/budget.mjs';
 import { cliSelection } from '../e2e/cli-runtimes.mjs';
 import { assertOpencodeArgs } from '../e2e/opencode-lock.mjs';
 
@@ -56,4 +56,14 @@ it('locks OpenCode to the exact Savant model and no extra arguments', () => {
     .toThrow('OpenCode did not request the exact model with no other arguments');
   expect(() => assertOpencodeArgs({ argv: ['run', '--format', 'json', '-m', model, '--agent', 'build'] }))
     .toThrow('OpenCode did not request the exact model with no other arguments');
+});
+
+it('checks focused tool use and owner-facing replies against a prompt budget', () => {
+  const budget = { calls: { search_tools: 1, read_results: 1 }, replyChars: 35 };
+  const run = { text: 'The campaign got 23 clicks.', calls: [{ name: 'search_tools' }, { name: 'read_results' }] };
+  expect(() => assertPromptBudget({ run, budget })).not.toThrow();
+  expect(() => assertPromptBudget({ run: { ...run, calls: [...run.calls, run.calls[0]] }, budget })).toThrow(/search_tools call cap/);
+  expect(() => assertPromptBudget({ run: { ...run, calls: [...run.calls, run.calls[1]] }, budget })).toThrow(/read_results call cap/);
+  expect(() => assertPromptBudget({ run: { ...run, text: 'x'.repeat(36) }, budget })).toThrow(/character cap/);
+  expect(() => assertPromptBudget({ run: { ...run, text: 'Read operationId for details.' }, budget })).toThrow(/internal tool or argument names/);
 });

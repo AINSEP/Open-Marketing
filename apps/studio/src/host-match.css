@@ -1,1 +1,22 @@
-/* Reserved for the “match OM” plan: opt-in Studio shapes for plugin buttons and inputs. */
+/* The look controller scopes these rules to roots that opt in. Use live theme tokens. */
+:scope {
+  color: var(--jini-text);
+  font-family: var(--jini-font-body);
+}
+
+:where(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--jini-font-heading);
+}
+
+:where(button, input:not([type]), input:is([type=text], [type=search], [type=email], [type=password], [type=number], [type=url], [type=tel], [type=date]), textarea, select) {
+  border: var(--jini-border-width) solid var(--jini-control-border);
+  border-radius: var(--jini-radius-sm);
+  background-color: var(--jini-control-bg);
+  color: var(--jini-text);
+  font: inherit;
+  min-block-size: var(--jini-control-height, 35px);
+  padding-inline: var(--jini-space-3);
+}
+
+:where(button) { box-shadow: var(--jini-control-shadow); font-weight: 600 }
+:where(input, textarea, select) { box-shadow: var(--jini-control-shadow-inset) }
