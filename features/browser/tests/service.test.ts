@@ -70,15 +70,21 @@ describe("browser service: reads", () => {
 });
 
 describe("browser service: cron rule", () => {
-  it("lets crons open, navigate and read, and refuses changes as attended_only", async () => {
-    const { service, openTab, ref } = setup();
+  it("lets crons open, navigate, read and click, and sends nothing without a card", async () => {
+    const { service, openTab, ref, driver } = setup();
     const tabId = await openTab({ ctx: cronContext });
     expect((await service.look({ context: cronContext, request: { op: "snapshot", tabId, includeText: true } })).ok).toBe(true);
     expect((await service.tabs({ context: cronContext, request: { op: "navigate", tabId, url: "https://social.example/done" } })).ok).toBe(true);
     expect(message(await service.tabs({ context: cronContext, request: { op: "close", tabId } }))).toMatch(/^browser\.attended_only/);
     await service.tabs({ context: agentContext, request: { op: "navigate", tabId, url: composeUrl } });
+    expect(message(await service.act({ context: cronContext, operationId: "post", tabId, action: click({ ref: await ref({ tabId, name: "Post" }) }) }))).toMatch(/^browser\.commit_required/);
+    expect(message(await service.act({ context: cronContext, operationId: "remove", tabId, action: click({ ref: await ref({ tabId, name: "Remove draft" }) }) }))).toMatch(/^browser\.commit_required/);
+    expect(message(await service.act({ context: cronContext, operationId: "pay", tabId, action: click({ ref: await ref({ tabId, name: "Pay now" }) }) }))).toMatch(/^browser\.needs_user/);
+    expect(message(await service.act({ context: cronContext, operationId: "script", tabId, action: { kind: "script", source: "1" } }))).toMatch(/^browser\.attended_only/);
+    expect(driver.calls.filter(call => call.startsWith("act:"))).toEqual([]);
+    expect((await service.act({ context: cronContext, operationId: "op", tabId, action: click({ ref: await ref({ tabId, name: "Next" }) }) })).ok).toBe(true);
+    expect(driver.calls.filter(call => call.startsWith("act:"))).toHaveLength(1);
     const next = await ref({ tabId, name: "Next" });
-    expect(message(await service.act({ context: cronContext, operationId: "op", tabId, action: click({ ref: next }) }))).toMatch(/^browser\.attended_only/);
     expect(message(await service.commit({ context: cronContext, operationId: "op", request: { tabId, action: click({ ref: next }), kind: "submit", label: "Next", summary: "s" } }))).toMatch(/^browser\.attended_only/);
     expect(message(await service.handoff({ context: cronContext, request: { op: "request", tabId, reason: "sign_in" } }))).toMatch(/^browser\.attended_only/);
   });

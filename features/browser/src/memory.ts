@@ -108,7 +108,9 @@ export function createMemoryBrowserDriver(required: { pages: Record<string, Fake
     const newTabId = effect.popup ? newTab({ url: effect.popup, openerTabId: input.tabId }) : undefined;
     const download = effect.download ? { name: effect.download, bytes: 1 } : undefined;
     const dialog = effect.dialog ? { type: "confirm" as const, message: effect.dialog } : undefined;
-    return sent({ navigated: Boolean(effect.navigate), url: effect.navigate, newTabId, dialog, download });
+    // As the real drivers do, leave out what did not happen: a receipt is JSON.
+    return sent({ navigated: Boolean(effect.navigate), ...(effect.navigate ? { url: effect.navigate } : {}), ...(newTabId ? { newTabId } : {}),
+      ...(dialog ? { dialog } : {}), ...(download ? { download } : {}) });
   }
 
   function fill(input: { tab: FakeTab; element: BrowserElement; action: BrowserAction }): void {

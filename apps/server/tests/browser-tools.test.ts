@@ -124,7 +124,7 @@ it('pages large browser state and returns an acknowledged compact settings recei
     expect(f.settings.current().sites['https://fixture.example']).toBe('read');
 });
 
-function dispatcher(required: Parameters<typeof fixture>[0] = {}) {
+function dispatcher(required: Parameters<typeof fixture>[0] & { isScheduledRun?: () => boolean } = {}) {
     const f = fixture(required);
     let now = 1000;
     const clock = { now: () => now };
@@ -132,7 +132,7 @@ function dispatcher(required: Parameters<typeof fixture>[0] = {}) {
     const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
     const capabilities = vi.fn(async () => ({ ok: true as const, value: f.driver.capabilities({}) }));
     const define = vi.fn((input: { context: CallContext; name?: string }) => browserToolDefinitions({ ...input, browser: { ...f.browser, capabilities } }));
-    const tools = createOmTools({ clock, confirmations, observer: { observe() {} },
+    const tools = createOmTools({ clock, confirmations, observer: { observe() {} }, isScheduledRun: required.isScheduledRun,
         authorize: ({ context }) => context.scope.workspaceId === scope.workspaceId ? { ok: true, value: undefined } : unavailable,
         definitions: async input => ({ ok: true, value: await define(input) }) });
     return { ...f, tools, capabilities, advance({ ms }: { ms: number }) { now += ms; } };
@@ -364,4 +364,54 @@ it('offers recent profile sites to a fresh chat through the tabs tool', async ()
 
     f.driver.tabs = async () => ({ ok: true, value: { tabs: [], recentSites: [{ ...recentSites[0], origin: 'https://site.example/path?code=fixture' }] } });
     expect(await tabs.invoke({ context: agent, input: { op: 'list' } })).toEqual({ ok: true, value: { tabs: [] } });
+});
+
+it('lets a scheduled assistant run click, and holds its post and delete for a card', async () => {
+    const url = 'https://social.example/compose';
+    const button = ({ ref, name }: { ref: string; name: string }) => ({ ref, name, role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://social.example', disabled: false });
+    const f = dispatcher({ isScheduledRun: () => true, pages: { [url]: { url, title: 'Compose', text: 'Draft', elements: [button({ ref: 'next', name: 'Next' }), button({ ref: 'post', name: 'Post' }), button({ ref: 'delete', name: 'Delete' })] } } });
+    const run = async ({ name, operationId, input }: { name: string; operationId: string; input: Record<string, unknown> }) =>
+        f.tools.dispatch({ context: agent, call: { name, operationId, input } as ToolCall });
+    const opened = await f.browser.service.tabs({ context: agent, request: { op: 'open', url } });
+    const tabId = opened.ok ? opened.value.tabs.at(-1)!.tabId : '';
+    const ref = async ({ name }: { name: string }) => {
+        const found = await f.browser.service.look({ context: agent, request: { op: 'find', tabId, query: name } });
+        return found.ok && found.value.op === 'find' ? found.value.matches[0]!.ref : '';
+    };
+    const sent = () => f.driver.calls.filter(call => call.startsWith('act:'));
+    expect(await run({ name: 'om_browser_act', operationId: 'next', input: { operationId: 'next', tabId, action: { kind: 'click', ref: await ref({ name: 'Next' }) } } }))
+        .toMatchObject({ ok: true, value: { status: 'completed' } });
+    expect(await f.tools.card({ context: owner, operationId: 'next' })).toEqual({ ok: true, value: null });
+    expect(sent()).toHaveLength(1);
+    expect(await run({ name: 'om_browser_act', operationId: 'post-act', input: { operationId: 'post-act', tabId, action: { kind: 'click', ref: await ref({ name: 'Post' }) } } }))
+        .toMatchObject({ ok: false, error: { message: expect.stringMatching(/^browser\.commit_required/) } });
+    for (const [kind, label] of [['submit', 'Post'], ['delete', 'Delete']] as const) {
+        const operationId = 'commit-' + kind;
+        expect(await run({ name: 'om_browser_commit', operationId, input: { operationId, tabId, action: { kind: 'click', ref: await ref({ name: label }) }, kind, label, summary: 'Scheduled ' + kind } }))
+            .toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(await f.tools.card({ context: owner, operationId })).toMatchObject({ ok: true, value: { operationId } });
+    }
+    expect(sent()).toHaveLength(1);
+});
+
+it.each([{ kind: 'spend', label: 'Confirm' }, { kind: 'submit', label: 'Boost' }] as const)('asks with a spend card before a $label click that spends ($kind)', async ({ kind, label }) => {
+    const url = 'https://ads.example/manage';
+    const f = dispatcher({ pages: { [url]: { url, title: 'Ads', text: 'Draft', elements: [{ ref: 'go', name: label, role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://ads.example', disabled: false },
+        { ref: 'account', name: '@shop', role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://ads.example', disabled: false }] } } });
+    const opened = await f.browser.service.tabs({ context: agent, request: { op: 'open', url } });
+    const tabId = opened.ok ? opened.value.tabs.at(-1)!.tabId : '';
+    const found = await f.browser.service.look({ context: agent, request: { op: 'find', tabId, query: label } });
+    const ref = found.ok && found.value.op === 'find' ? found.value.matches[0]!.ref : '';
+    const shown = await f.browser.service.look({ context: agent, request: { op: 'find', tabId, query: '@shop' } });
+    const account = shown.ok && shown.value.op === 'find' ? shown.value.matches[0]!.ref : '';
+    await f.tools.dispatch({ context: agent, call: { name: 'om_browser_commit', operationId: 'spend', input: { operationId: 'spend', tabId, action: { kind: 'click', ref }, kind, label, summary: 'Start the ad',
+        posting: { accountRef: account, destination: 'Ad account', content: 'Summer ad', media: [] } } } });
+    expect(await f.tools.card({ context: owner, operationId: 'spend' })).toMatchObject({ ok: true, value: { classification: 'spend', allowedChoices: ['allow', 'cancel'] } });
+});
+
+it('asks with a spend card when the reviewed click in the owner browser spends money', async () => {
+    const f = dispatcher();
+    const input = { origin: 'https://ads.example', destination: 'Ad account', observedAccount: { handle: 'shop', label: 'Shop' }, content: 'Boost for $20', media: [], spends: true };
+    await f.tools.dispatch({ context: agent, call: { name: 'om_post_guard', operationId: 'guard', input } });
+    expect(await f.tools.card({ context: owner, operationId: 'guard' })).toMatchObject({ ok: true, value: { classification: 'spend', allowedChoices: ['allow', 'cancel'] } });
 });

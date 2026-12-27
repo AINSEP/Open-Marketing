@@ -7,13 +7,12 @@ const turn = { system: 'system', screen: '', drawing: '', userTurn: 'next', atta
 
 describe('a chat whose older messages were left out', () => {
  it('adds a note only when the model does not see the whole chat', () => {
-  expect(earlierHistoryNote({ context: { messages } })).toBe('');
-  expect(earlierHistoryNote({ context: { messages, earlierOmitted: true } })).toContain('left out');
-  expect(earlierHistoryNote({ context: { messages } }, { sent: 0 })).toContain('left out');
+  expect(earlierHistoryNote({ context: {} })).toBe('');
+  expect(earlierHistoryNote({ context: { earlierOmitted: true } })).toContain('left out');
  });
 
  it('puts the note before the transcript of a fresh CLI session, never a resumed one', () => {
-  const historyNote = earlierHistoryNote({ context: { messages, earlierOmitted: true } });
+  const historyNote = earlierHistoryNote({ context: { earlierOmitted: true } });
   const fresh = nativePrompt({ ...turn, messages, historyNote });
   expect(fresh.prompt).toBe(['system', historyNote, 'user: earlier question', 'user: next'].join('\n\n'));
   const resume = { sessionRef: 'session', sessionKey: 'a'.repeat(64), systemDigest: fresh.systemDigest, screenDigest: fresh.screenDigest };

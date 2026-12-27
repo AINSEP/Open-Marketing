@@ -123,6 +123,7 @@ import { bindAgentPluginHaltJobs, createFormWorkers } from './workers.js';
 import { bindAccountLabel } from './reporting-account.js';
 import { buildHaltTargets, verifyHaltTarget, type HaltTargetPorts } from './halt-targets.js';
 import { pauseSentCampaign } from './campaign-pause.js';
+import { readByteLimit } from './host-limits.js';
 import { listProcessUsage, sampleProcessPrivateMemory } from '@jini-ai/platform/process';
 import { createMemoryMonitor } from '../diagnostics-memory.js';
 import { createLocalAgent, createNodeAgentEffects, type AgentEffects } from './agent.js';
@@ -628,7 +629,7 @@ export async function bootServer(required: {
         // The assistant migrations supply these table types on the existing kernel; this assertion opens no second kernel.
         const chatKernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
         const eventReads = bindAssistantEventReads({ kernel: chatKernel });
-        const conversations = createConversations({ eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ ...input, agent: resources.agent }),
+        const conversations = createConversations({ historyBytes: readByteLimit({ value: required.env.OM_CHAT_HISTORY_MAX_BYTES }), eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ ...input, agent: resources.agent }),
             closeLiveChat: input => resources.agent?.closeLiveChat(input) ?? Promise.resolve({ ok: true, value: undefined }),
             stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope, clock: { nowMs: () => required.clock.now({}) } }) });
         const exactSecrets = serverFailureSecrets({ env: required.env, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken] });
@@ -640,6 +641,7 @@ export async function bootServer(required: {
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         readWorkspaceDocument = persistence.readWorkspaceDocument;
         bindWorkspaceFileServices({ ...required, services, stateRoot: config.value.stateRoot, runScope: persistence.localImportScope });
+        services.localImportMaxBytes = readByteLimit({ value: required.env.OM_LOCAL_IMPORT_MAX_BYTES });
         services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
         services.observability = resources.trace.service;
         const manualLeads = bindManualLeads({ ...required, language: services.ownerLanguage, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });

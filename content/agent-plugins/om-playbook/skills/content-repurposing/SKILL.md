@@ -62,6 +62,7 @@ When the article is meant to be found in search, plan it with `seo-article` firs
   `om_browser_commit`. The owner answers the normal approval card. Say a post
   went out only after checking the result.
 - Through the user’s own browser tools, publish or schedule requested posts
-  without an Open Marketing approval card. Check the signed-in account first
+  only after the owner answers the approval card from `om_post_guard`, and
+  recheck it just before the click. Check the signed-in account first
   and verify the published or scheduled entry. If neither publishing path is
   available, keep the drafts and say so.
