@@ -1,4 +1,5 @@
 import { RemixIcon, ViewerEmptyState, useT } from '@jini-ai/ui';
+import { agentHandle } from '@jini-ai/core/agent-handles';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { Badge, Button, IconButton } from '@jini-ai/ui-kit/react';
 import { connectAction, imageAction, mediaLibraryHref, useOverview } from './Overview.hooks.js';
@@ -22,7 +23,7 @@ function OverviewContent(props: OverviewProps) {
         {view.actions.slice(0, 1).map(renderAction)}
         <a href={imageAction.href} className="overview-tile"><ActionCopy {...imageAction} /></a>
         {view.actions.slice(1).map(renderAction)}
-        <a href={connectAction.href} className="overview-tile"><ActionCopy {...connectAction} /></a>
+        <a href={connectAction.href} className="overview-tile" {...agentHandle({ handle: connectAction.handle }, { label: t(connectAction.label), role: 'link' })}><ActionCopy {...connectAction} /></a>
       </div>
     </section>
     {view.checklist.steps.length > 0 && <GettingStarted checklist={view.checklist} />}
@@ -60,9 +61,9 @@ function renderSetupStep(step: View['checklist']['steps'][number]) {
   return <SetupStep key={step.label} {...step} />;
 }
 
-function SetupStep({ href, label, hint, name }: View['checklist']['steps'][number]) {
+function SetupStep({ href, label, hint, name, handle }: View['checklist']['steps'][number]) {
   const t = useT();
-  return <li><a href={href}><RemixIcon name="checkbox-blank-line" size={18} /><span>{t(label, name ? { name } : undefined)}{hint && <small>{t(hint)}</small>}</span><RemixIcon name="arrow-right-s-line" size={16} /></a></li>;
+  return <li><a href={href} {...(handle ? agentHandle({ handle }, { label: t(label), role: 'link' }) : {})}><RemixIcon name="checkbox-blank-line" size={18} /><span>{t(label, name ? { name } : undefined)}{hint && <small>{t(hint)}</small>}</span><RemixIcon name="arrow-right-s-line" size={16} /></a></li>;
 }
 
 function renderCampaign(row: View['campaigns'][number]) {

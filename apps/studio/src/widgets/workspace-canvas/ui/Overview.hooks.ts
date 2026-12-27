@@ -12,7 +12,7 @@ import { readBrandRevision } from './BrandProfile.hooks.js';
 import { overviewMedia, readOverviewAddons, readOverviewMediaFirstPage, readOverviewMediaRemaining, readSavedConnections } from './overview-reads.js';
 import { newImageHref } from './NewGeneration.hooks.js';
 
-const accountSetup = '#/addons/agent-plugins?tab=installed';
+import { accountSetupLinks } from '../../../shared/navigation/index.js';
 export const mediaLibraryHref = '#media-library?tab=library';
 const actions = [
   { icon: 'megaphone-line', label: 'Make an ad', hint: 'Start a campaign with help from AI.',
@@ -22,7 +22,7 @@ const actions = [
 ] as const;
 /** Opens the Creative -> Generations form directly instead of prefilling chat. */
 export const imageAction = { icon: 'image-line', label: 'Create an image', hint: 'Make something for your next ad or post.', href: newImageHref } as const;
-export const connectAction = { icon: 'plug-line', label: 'Connect an account', hint: 'Link an ad or social account.', href: accountSetup + '&account=all' } as const;
+export const connectAction = { icon: 'plug-line', label: 'Connect an account', hint: 'Link an ad or social account.', ...accountSetupLinks.all } as const;
 const statusLabels = new Map([
   ['draft', 'Draft'], ['paused', 'Paused · not spending'], ['partial', 'Not finished: open to complete'],
   ['unknown', 'Needs a check'], ['active', 'Running'],
@@ -51,8 +51,8 @@ function useChecklistDismissal({ storage, workspace }: Pick<OverviewProps, 'stor
 
 function setupSteps({ ad, social, ai, companion, brand, media }: Record<'ad' | 'social' | 'ai' | 'brand' | 'media', boolean | undefined> & { companion?: string }) {
   return [
-    { complete: ad, label: 'Connect an ad account', href: accountSetup + '&account=ad' },
-    { complete: social, label: 'Connect a social account', href: accountSetup + '&account=social' },
+    { complete: ad, label: 'Connect an ad account', ...accountSetupLinks.ad },
+    { complete: social, label: 'Connect a social account', ...accountSetupLinks.social },
     { complete: ai, label: 'Set up AI', hint: 'Sign in or add an API key.', href: '#workspaces?setup=ai' },
     { complete: !companion, label: 'Install {name}', name: companion, hint: 'Let the assistant use sites you’re already signed in to in your browser.', href: '#browser' },
     { complete: brand, label: 'Add your brand details', href: '#creative?tab=brand-profile' },

@@ -6,7 +6,7 @@ import { isValidElementHandle, resolveHandleSelector } from '@jini-ai/core/agent
 import type { PageDriver, PageScrollInput } from '@jini-ai/agentic';
 import type { StudioRuntime } from '../../../shared/api/index.js';
 import type { ChatDisplay } from '../../../shared/ui/chat-display.js';
-import { WORKSPACE_CANVAS_HANDLE } from '../../../shared/navigation/index.js';
+import { accountSetupLinks, WORKSPACE_CANVAS_HANDLE } from '../../../shared/navigation/index.js';
 import { frontmostModal, renderedOnPage } from '../../../shared/ui/page-visibility.js';
 import { chatControl, chatControlField, chatControlState, fillChatControl, isChatControl, watchPreferenceElement } from './chat-page-controls.js';
 import { stageAllowanceOwnerHandoff } from '../../../shared/ui/allowance-owner-handoff.js';
@@ -30,6 +30,16 @@ function mediaClick({ element, handle }: { element: Element; handle: string }): 
     if (!element.closest('[data-jini-part="media.lightbox"]')) return false;
     return part === 'media.lightbox.previous' && handle === 'media-lightbox-prev'
         || part === 'media.lightbox.next' && handle === 'media-lightbox-next';
+}
+
+/** Bind the handle to its exact in-app destination. Connector forms and sign-in have separate controls. */
+function accountSetupClick({ element, handle }: { element: Element; handle: string }): boolean {
+    if (!element.matches('.overview a[href]:not([target], [download])')) return false;
+    // A background link must not dismiss or bypass an open modal.
+    const modal = frontmostModal({ doc: element.ownerDocument });
+    if (modal && !modal.contains(element)) return false;
+    const href = element.getAttribute('href');
+    return Object.values(accountSetupLinks).some(link => link.handle === handle && link.href === href);
 }
 
 /** The desktop shell scrolls its canvas. Mobile uses the document viewport. */
@@ -81,7 +91,7 @@ export function createStudioPageDriver(required: {
         admitted({});
         const element = visible(input, { write: true });
         if (!element) throw new Error(studioToolFailureText.localControlUnavailable);
-        if (!required.localWriteHandles.has(input.handle) && !(input.click && mediaClick({ ...input, element })))
+        if (!required.localWriteHandles.has(input.handle) && !(input.click && (mediaClick({ ...input, element }) || accountSetupClick({ ...input, element }))))
             throw new Error(input.click ? studioToolFailureText.localControlOnly : 'Use the tool catalog for this business action');
     }
     // These settings have no DOM fill targets. Jini observes their values through the existing page.fill binding.
