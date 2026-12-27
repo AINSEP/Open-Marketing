@@ -152,6 +152,39 @@ it('waits for the selected model catalog without showing a standing banner', asy
   } finally { host.dispose(); }
 });
 
+it('accepts Send for a saved model during a cold catalog scan and starts before the other CLI settles', async () => {
+  const host = testStudio();
+  const settings: AssistantSettings = { mode: 'cli', provider: 'fixture-provider', runtimeId: 'fixture', model: 'saved-model', connectionId: null };
+  const selected = { id: 'cli:fixture', runtimeId: 'fixture', provider: settings.provider, mode: 'cli' as const, name: 'Fixture CLI',
+    available: false, discoveryPending: true, authStatus: 'unknown' as const, models: [], reasoningOptions: [] };
+  const slow = { ...selected, id: 'cli:slow', runtimeId: 'slow', name: 'Slow CLI' };
+  let selectedReady = false;
+  host.props.api.settings = async () => ({ ok: true, value: { settings, ready: selectedReady, status: selectedReady ? 'ready' : 'unavailable',
+    runtimes: [selectedReady ? { ...selected, available: true, discoveryPending: false, models: [{ id: settings.model, label: 'Saved model' }] } : selected, slow],
+  } });
+  const start = vi.fn(host.props.api.start);
+  const save = vi.fn(host.props.api.setSettings!);
+  host.props.api.start = start;
+  host.props.api.setSettings = save;
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    fireEvent.change(screen.getByPlaceholderText('Ask the assistant to do something…'), { target: { value: 'Count the forms' } });
+    const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Send' });
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    await waitFor(() => expect(host.props.session.getSnapshot().secureNotice).toBe('Checking your AI tools. Your message will send when ready.'));
+    expect(start).not.toHaveBeenCalled();
+    selectedReady = true;
+    await act(async () => { host.timer.advance({ ms: 1000 }); });
+    await waitFor(() => expect(start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      message: expect.objectContaining({ text: 'Count the forms' }),
+    })));
+    expect(host.props.session.getSnapshot().settings).toMatchObject({ settings, runtimes: expect.arrayContaining([slow]) });
+    expect(save).not.toHaveBeenCalled();
+  } finally { host.dispose(); }
+});
+
 it('renders real model and effort drop-ups in sample mode and never writes preview selections', async () => {
   const host = testStudio(), writes: unknown[] = [];
   host.props.api.setSettings = async input => { writes.push(input); return { ok: true, value: status() }; };
