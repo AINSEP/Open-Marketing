@@ -1,13 +1,18 @@
 import { defineConfig } from 'vite';
 
+const formulaModules = /\/node_modules\/(?:@univerjs\/(?:core|engine-formula|protocol|rpc|themes)|@flatten-js\/interval-tree|@wendellhu\/redi|rxjs|decimal\.js|kdbush|lodash-es|ot-json1)\//;
+
 export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        // The spreadsheet editor is lazy. Keep its formula engine and dependencies in a
-        // separate lazy chunk so neither script exceeds the server's asset response limit.
-        manualChunks(id) {
-          if (id.includes('/node_modules/@univerjs/engine-formula/')) return 'sheet-formulas';
+        // Keep shared dependencies in their original chunks so Studio does not
+        // preload the formula engine before someone opens a spreadsheet.
+        onlyExplicitManualChunks: true,
+        manualChunks() {
+          // Rollup passes the resolved module ID as its first argument.
+          const id = arguments[0];
+          if (typeof id === 'string' && formulaModules.test(id)) return 'sheet-formulas';
         },
       },
     },
