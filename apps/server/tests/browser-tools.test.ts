@@ -366,6 +366,35 @@ it('offers recent profile sites to a fresh chat through the tabs tool', async ()
     expect(await tabs.invoke({ context: agent, input: { op: 'list' } })).toEqual({ ok: true, value: { tabs: [] } });
 });
 
+it.each([false, true])('keeps message submission reviewed while ordinary forms run in an attended session (scheduled=%s)', async scheduled => {
+    const url = 'https://social.example/forms';
+    const button = { role: 'button', tag: 'button', submitsForm: true, frameOrigin: 'https://social.example', disabled: false };
+    const f = dispatcher({ isScheduledRun: () => scheduled, pages: { [url]: { url, title: 'Forms', text: '',
+        elements: [
+            { ...button, ref: 'search', name: 'Search', formContext: 'Search products' },
+            { ...button, ref: 'message', name: 'Submit', formContext: 'Contact us, message' },
+        ] } } });
+    try {
+        const opened = await f.browser.service.tabs({ context: agent, request: { op: 'open', url } });
+        const tabId = opened.ok ? opened.value.tabs.at(-1)!.tabId : '';
+        const click = async ({ name }: { name: string }) => {
+            const found = await f.browser.service.look({ context: agent, request: { op: 'find', tabId, query: name } });
+            const ref = found.ok && found.value.op === 'find' ? found.value.matches[0]!.ref : '';
+            return { kind: 'click' as const, ref };
+        };
+        const search = { operationId: 'search-form', tabId, action: await click({ name: 'Search' }) };
+        const result = await f.tools.dispatch({ context: agent, call: { name: 'om_browser_act', operationId: search.operationId, input: search } });
+        expect(result).toMatchObject(scheduled ? { ok: false, error: { message: expect.stringMatching(/^browser\.commit_required/) } }
+            : { ok: true, value: { status: 'completed' } });
+        const message = { operationId: 'message-form', tabId, action: await click({ name: 'Submit' }) };
+        expect(await f.tools.dispatch({ context: agent, call: { name: 'om_browser_act', operationId: message.operationId, input: message } }))
+            .toMatchObject({ ok: false, error: { message: expect.stringMatching(/^browser\.commit_required/) } });
+        const input = { ...message, operationId: 'review-message', kind: 'submit', label: 'Submit', summary: 'Send the contact form message' };
+        expect(await f.tools.dispatch({ context: agent, call: { name: 'om_browser_commit', operationId: input.operationId, input } }))
+            .toMatchObject({ ok: true, value: { status: 'pending', cardId: expect.any(String) } });
+    } finally { await f.tools.dispose({}); }
+});
+
 it('lets a scheduled assistant run click, and holds its post and delete for a card', async () => {
     const url = 'https://social.example/compose';
     const button = ({ ref, name }: { ref: string; name: string }) => ({ ref, name, role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://social.example', disabled: false });
@@ -394,9 +423,14 @@ it('lets a scheduled assistant run click, and holds its post and delete for a ca
     expect(sent()).toHaveLength(1);
 });
 
-it.each([{ kind: 'spend', label: 'Confirm' }, { kind: 'submit', label: 'Boost' }] as const)('asks with a spend card before a $label click that spends ($kind)', async ({ kind, label }) => {
+it.each([
+    { kind: 'spend', label: 'Confirm', scheduled: false },
+    { kind: 'spend', label: 'Donate', scheduled: false },
+    { kind: 'spend', label: 'Donate', scheduled: true },
+    { kind: 'submit', label: 'Boost', scheduled: false },
+] as const)('applies spend review to $label ($kind, scheduled=$scheduled)', async ({ kind, label, scheduled }) => {
     const url = 'https://ads.example/manage';
-    const f = dispatcher({ pages: { [url]: { url, title: 'Ads', text: 'Draft', elements: [{ ref: 'go', name: label, role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://ads.example', disabled: false },
+    const f = dispatcher({ isScheduledRun: () => scheduled, pages: { [url]: { url, title: 'Ads', text: 'Draft', elements: [{ ref: 'go', name: label, role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://ads.example', disabled: false },
         { ref: 'account', name: '@shop', role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://ads.example', disabled: false }] } } });
     const opened = await f.browser.service.tabs({ context: agent, request: { op: 'open', url } });
     const tabId = opened.ok ? opened.value.tabs.at(-1)!.tabId : '';
@@ -404,8 +438,13 @@ it.each([{ kind: 'spend', label: 'Confirm' }, { kind: 'submit', label: 'Boost' }
     const ref = found.ok && found.value.op === 'find' ? found.value.matches[0]!.ref : '';
     const shown = await f.browser.service.look({ context: agent, request: { op: 'find', tabId, query: '@shop' } });
     const account = shown.ok && shown.value.op === 'find' ? shown.value.matches[0]!.ref : '';
-    await f.tools.dispatch({ context: agent, call: { name: 'om_browser_commit', operationId: 'spend', input: { operationId: 'spend', tabId, action: { kind: 'click', ref }, kind, label, summary: 'Start the ad',
+    const result = await f.tools.dispatch({ context: agent, call: { name: 'om_browser_commit', operationId: 'spend', input: { operationId: 'spend', tabId, action: { kind: 'click', ref }, kind, label, summary: 'Start the ad',
         posting: { accountRef: account, destination: 'Ad account', content: 'Summer ad', media: [] } } } });
+    if (scheduled) {
+        expect(result).toMatchObject({ ok: false, error: { message: expect.stringMatching(/^browser\.needs_user/) } });
+        expect(await f.tools.card({ context: owner, operationId: 'spend' })).toEqual({ ok: true, value: null });
+        return;
+    }
     expect(await f.tools.card({ context: owner, operationId: 'spend' })).toMatchObject({ ok: true, value: { classification: 'spend', allowedChoices: ['allow', 'cancel'] } });
 });
 

@@ -27,9 +27,15 @@ Use when: The user names a collector address or asks to change or stop diagnosti
 Don't use when: The user wants to store a credential value. Direct them to Diagnostic export in Settings.
 Arguments: Use enabled false to stop export. To enable, choose the address, record kinds, optional assistant fields, and references to credentials already stored for that address.
 Returns: The saved setting. Credentials stay sealed.
-Side effects: After approval, changes future export. Local diagnostics continue to be recorded.
+Side effects: Changes future export. Turning export on requires approval. Local diagnostics continue to be recorded.
 Fails when: The address or a stored credential reference cannot be used (invalid_input), or settings cannot be saved (unavailable).`,
-            invoke: ({ context, value }) => settings.set({ context, settings: value }) }),
+            invoke: ({ context, value, reviewedArguments }) => settings.set({ context, settings: value,
+                ...(!reviewedArguments && { requireAlreadyEnabled: true }) }) }),
+            ownerAssistantWrite({ context, input }) {
+                if (!diagnosticExportSettingsSchema.parse(input).enabled) return true;
+                const current = settings.get({ context });
+                return current.ok && current.value.settings.enabled;
+            },
             exactApproval: true,
             review: 'Change diagnostic export for this workspace.',
             async preflight({ context, input }) {

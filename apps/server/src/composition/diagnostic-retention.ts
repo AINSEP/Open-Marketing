@@ -73,9 +73,11 @@ export async function createDiagnosticRetention(required: Input) {
         } catch { return localFailure<never>({ message: 'Cleanup settings could not be read' }); }
     }
 
-    async function set({ settings: value }: { settings: DiagnosticRetentionSettings }): Promise<Outcome<DiagnosticRetentionView>> {
-        const saved = await preference.write({ value }, { async merge({ previous }) {
-            if (previous?.recordsEnabled === false && value.recordsEnabled === true) await records?.resetDeclined();
+    async function set({ settings: value, preserveRetention }: { settings: DiagnosticRetentionSettings; preserveRetention?: true }): Promise<Outcome<DiagnosticRetentionView>> {
+        const saved = await preference.write({ value }, {
+            ...(preserveRetention && { permits: ({ previous, next }) => !diagnosticRetentionDrops({ previous, next }) }),
+            async merge({ previous }) {
+            if (!preserveRetention && previous?.recordsEnabled === false && value.recordsEnabled === true) await records?.resetDeclined();
             return { ...priorSettings({ previous }), ...value };
         } });
         return saved.ok ? read() : saved;
@@ -95,6 +97,19 @@ function priorSettings({ previous }: { previous?: DiagnosticRetentionSettings })
     if (!previous) return {};
     const { failureNotices, recordsEnabled, recordsDays, recordTableLimitMb, recordTotalLimitMb } = previous;
     return { failureNotices, recordsEnabled, recordsDays, recordTableLimitMb, recordTotalLimitMb };
+}
+
+function recordRetentionDrops({ previous, next }: { previous: DiagnosticRetentionSettings; next: DiagnosticRetentionSettings }) {
+    if (next.recordsEnabled === false) return false;
+    const before = recordLimits({ settings: previous });
+    const after = recordLimits({ settings: next });
+    return previous.recordsEnabled === false || (next.recordsDays ?? 60) < (previous.recordsDays ?? 60)
+        || after.tableBytes < before.tableBytes || after.totalBytes < before.totalBytes;
+}
+
+export function diagnosticRetentionDrops({ previous, next }: { previous: DiagnosticRetentionSettings; next: DiagnosticRetentionSettings }) {
+    const merged = { ...previous, ...next };
+    return (merged.enabled && (!previous.enabled || merged.days < previous.days)) || recordRetentionDrops({ previous, next: merged });
 }
 
 export type DiagnosticRetention = Pick<Awaited<ReturnType<typeof createDiagnosticRetention>>, 'read' | 'set'>;

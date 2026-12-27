@@ -282,7 +282,8 @@ it('gives a full-access run Chrome when the owner keeps the browser setting on',
  try {
   await f.runtime.startRun(f.request); await f.entered;
   expect(f.launches[0].argv).toEqual(expect.arrayContaining(['--chrome', 'mcp__claude-in-chrome', 'mcp__claude-in-chrome__*']));
-  expect(f.prompts.join('')).toContain('Use it for everything in a browser');
+  expect(f.prompts.join('')).toContain('filling or submitting ordinary forms');
+  expect(f.prompts.join('')).toContain('Before the final click to post, send, publish or spend');
   await f.emitText({ text: 'Finished' }); await f.finish(); await f.ended;
  } finally { await f.close(); }
 });

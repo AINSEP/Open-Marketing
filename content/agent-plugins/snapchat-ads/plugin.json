@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "snapchat-ads", "version": "0.1.0", "license": "Apache-2.0",
+  "name": "snapchat-ads", "version": "0.1.1", "license": "Apache-2.0",
   "description": "Read the Snapchat Ads organization, campaign and conversion guide.\nUse when: reviewing Snapchat account access or planning a paused traffic hierarchy.\nDon't use when: You need a workspace result immediately — use om_campaigns_list instead.\nArguments: Choose the Snapchat Ads skill listed for the package.\nReturns: Instructions for vendor reads and the supported paused campaign workflow.\nSide effects: None; read-only.\nFails when: A Snapchat guide selected before a package replacement must be discovered again (conflict).",
   "extensions": { "io.github.ainsep.openmarketing": {
     "toolInputSchemas": {

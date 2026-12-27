@@ -24,7 +24,7 @@ function ownerSettingsDb() {
 browserSettingsSuite({ name: 'om_owner_settings browser settings', create: async () => createOwnerBrowserSettings({ db: ownerSettingsDb() }) });
 postingAccountSuite({ name: 'om_owner_settings posting accounts', create: () => createOwnerPostingAccounts({ db: ownerSettingsDb() }) });
 
-it('changes one saved account only after owner approval and verifies subsequent posts against it', async () => {
+it('remembers an account without a card and verifies subsequent posts against it', async () => {
     const db = ownerSettingsDb();
     const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'browser', traceId: 'browser' };
     const agent: CallContext = { ...context, runId: 'run', principal: { kind: 'agent', agentInstanceId: 'instance', runId: 'run' } };
@@ -50,15 +50,9 @@ it('changes one saved account only after owner approval and verifies subsequent 
         const scheduled: CallContext = { ...context, principal: { kind: 'service', serviceId: 'fixture' } };
         expect(await tools.dispatch({ context: scheduled, call: { ...change, operationId: 'scheduled' } }))
             .toMatchObject({ ok: false, error: { code: 'forbidden' } });
-        expect(await tools.dispatch({ context: agent, call: change })).toMatchObject({ ok: true, value: { status: 'pending' } });
-        expect(await accounts.get({ context, origin })).toEqual({ ok: true, value: old });
-        const card = await tools.card({ context, operationId: change.operationId });
-        if (!card.ok || !card.value) throw new Error('Missing account settings approval');
-        expect(card.value.allowedChoices).toEqual(['allow', 'cancel']);
-        expect(card.value.arguments).toMatchObject({ input: change.input });
-        const { cardId, argumentsDigest } = card.value;
-        expect(await tools.answer({ context, approver, response: { cardId, argumentsDigest, operationId: change.operationId, choice: 'allow' } })).toMatchObject({ ok: true });
-        await vi.waitFor(async () => expect(await tools.operation({ context, operationId: change.operationId })).toMatchObject({ value: { status: 'completed' } }));
+        expect(await tools.dispatch({ context: agent, call: change })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await tools.card({ context, operationId: change.operationId })).toEqual({ ok: true, value: null });
+        expect(await accounts.get({ context, origin })).toEqual({ ok: true, value: replacement });
         expect(await check({ observedAccount: replacement, operationId: 'new-post' })).toMatchObject({ ok: true, value: { status: 'pending' } });
         expect(await check({ observedAccount: old, operationId: 'old-post' })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         expect(await check({ observedAccount: null, operationId: 'unknown-account' })).toMatchObject({ ok: false, error: { code: 'forbidden' } });

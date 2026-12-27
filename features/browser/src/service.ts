@@ -151,7 +151,7 @@ export function createBrowserService(required: BrowserServiceDeps) {
   }
 
   function elementView(input: { element: BrowserElement }): BrowserElementView {
-    const { fieldId, fieldName, name, ...element } = input.element;
+    const { fieldId, fieldName, name, formContext: _formContext, dialogContext: _dialogContext, ...element } = input.element;
     return { ...element, name: pageLabel({ raw: name }),
       ...(fieldId === undefined ? {} : { fieldId: pageLabel({ raw: fieldId }) }),
       ...(fieldName === undefined ? {} : { fieldName: pageLabel({ raw: fieldName }) }),

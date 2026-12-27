@@ -1632,9 +1632,10 @@ it('cards the owner’s own picture scheduling with the picture and the whole ca
     } finally { await f.close(); }
 });
 
-it('publishes an approved picture once even when the due job runs twice', async () => {
+it('publishes an approved picture once after the publisher revision changes and the job runs twice', async () => {
     const { f, sent } = await scheduledImage({ caption: longCaption });
     try {
+        Object.assign(f.definition, { revision: 'fixture-b' });
         await f.due({ at: f.initial + 60_000 });
         f.native.prepare("UPDATE server_organic_schedule SET state='scheduled'").run();
         value({ result: await f.services.organicSchedules!.offerReview({ context: f.owner, key: { scheduleId: 'picture', revision: 1 } }) });
@@ -1643,15 +1644,10 @@ it('publishes an approved picture once even when the due job runs twice', async 
     } finally { await f.close(); }
 });
 
-it.each([
-    ['is more than one hour late', (_post: ImageSchedule) => undefined, 60 * 60_000 + 1],
-    ['the publishing plugin changed', ({ f }: ImageSchedule) => { Object.assign(f.definition, { revision: 'fixture-b' }); }, 0],
-])('shows a fresh card with the picture and caption when the post %s, then sends once', async (_case, change, late) => {
-    const post = await scheduledImage({ caption: longCaption });
-    const { f, picture, sent } = post;
+it('shows a fresh card with the picture and caption when the post is over an hour late', async () => {
+    const { f, picture, sent } = await scheduledImage({ caption: longCaption });
     try {
-        change(post);
-        await f.due({ at: f.initial + 60_000 + late });
+        await f.due({ at: f.initial + 60_000 + 60 * 60_000 + 1 });
         expect(f.publish).not.toHaveBeenCalled();
         expect(await f.items()).toMatchObject([{ state: 'awaiting_approval' }]);
         expect((await f.cards()).length).toBe(1);
@@ -1708,16 +1704,16 @@ it('keeps the approval when only the image’s title changes', async () => {
     } finally { await f.close(); }
 });
 
-it('shows the picture and caption on the card that moves an approved picture post', async () => {
-    const { f, picture } = await scheduledImage({ caption: longCaption });
+it('moves an approved picture post without another card', async () => {
+    const { f, sent } = await scheduledImage({ caption: longCaption });
     try {
-        value({ result: await f.dispatch({ name: 'om_posts_reschedule', operationId: 'move-picture',
-            input: { scheduleId: 'picture', revision: 1, scheduledAt: f.initial + 120_000, timeZone: 'UTC' } }) });
-        const card = value({ result: await f.tools.card({ context: f.owner, operationId: 'move-picture' }) });
-        expect(card?.arguments.picture).toEqual(picture);
-        await f.answer({ operationId: 'move-picture', choice: 'allow' });
+        const move = await f.dispatch({ name: 'om_posts_reschedule', operationId: 'move-picture',
+            input: { scheduleId: 'picture', revision: 1, scheduledAt: f.initial + 120_000, timeZone: 'UTC' } });
+        expect(move).toMatchObject({ value: { status: 'completed' } });
+        expect(await f.tools.card({ context: f.owner, operationId: 'move-picture' })).toEqual({ ok: true, value: null });
         await f.due({ at: f.initial + 120_000 });
         expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(f.publish.mock.calls[0]).toMatchObject([sent]);
     } finally { await f.close(); }
 });
 
@@ -1776,19 +1772,13 @@ it('treats the owner’s own scheduling and time change as the approval, and a c
     } finally { await f.close(); }
 });
 
-it('asks again before the assistant moves an approved post, and a declined move keeps the old time', async () => {
+it('lets the assistant move an approved post without losing its approval', async () => {
     const f = await organicFixture();
     try {
         value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'moved', input: f.input }) });
-        const at = ({ scheduledAt }: { scheduledAt: number }) => ({ scheduleId: 'moved', revision: 1, scheduledAt, timeZone: 'UTC' });
-        expect(value({ result: await f.dispatch({ name: 'om_posts_reschedule', operationId: 'refused-move', input: at({ scheduledAt: f.initial + 90_000 }) }) })).toMatchObject({ status: 'pending' });
-        const card = value({ result: await f.tools.card({ context: f.owner, operationId: 'refused-move' }) });
-        expect(card?.allowedChoices).toEqual(['allow', 'cancel']);
-        expect(card?.reviewFacts?.map(fact => fact.label)).toEqual(['Post text', 'Account', 'Publishes at', 'Media', 'Now set for']);
-        await f.answer({ operationId: 'refused-move', choice: 'cancel' });
-        expect(await f.items()).toMatchObject([{ revision: 1, scheduledAt: f.initial + 60_000 }]);
-        value({ result: await f.dispatch({ name: 'om_posts_reschedule', operationId: 'allowed-move', input: at({ scheduledAt: f.initial + 120_000 }) }) });
-        await f.answer({ operationId: 'allowed-move', choice: 'allow' });
+        const input = { scheduleId: 'moved', revision: 1, scheduledAt: f.initial + 120_000, timeZone: 'UTC' };
+        expect(value({ result: await f.dispatch({ name: 'om_posts_reschedule', operationId: 'move-post', input }) })).toMatchObject({ status: 'completed' });
+        expect(await f.cards()).toEqual([]);
         await f.due({ at: f.initial + 60_000 });
         expect(f.publish).not.toHaveBeenCalled();
         await f.due({ at: f.initial + 120_000 });
@@ -1823,18 +1813,14 @@ it.each([
     } finally { await f.close(); }
 });
 
-it('asks again, and sends only when allowed, after the publisher changed since approval', async () => {
+it('publishes an approved post after a publisher revision-only change', async () => {
     const f = await organicFixture();
     try {
         value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'republished', input: f.input }) });
         Object.assign(f.definition, { revision: 'fixture-b' });
         await f.due({ at: f.initial + 60_000 });
-        expect(f.publish).not.toHaveBeenCalled();
-        expect(await f.items()).toMatchObject([{ state: 'awaiting_approval' }]);
-        expect(await f.cards()).toHaveLength(1);
-        const [{ reviewOperationId }] = await f.items();
-        await f.answer({ operationId: reviewOperationId, choice: 'allow' });
-        await vi.waitFor(() => expect(f.publish).toHaveBeenCalledTimes(1));
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(await f.cards()).toEqual([]);
     } finally { await f.close(); }
 });
 

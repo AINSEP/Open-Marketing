@@ -147,14 +147,14 @@ Side effects: None; read-only.
 Fails when: The caller is outside the owning workspace (forbidden) or the plugin configuration cannot be read (unavailable)`, policy: 'read', schema: setConversionSettingsSchema.pick({ pluginId: true }),
             ownerRoute: 'integrationConversionSettings', outputSchema: conversionSettingsStatusSchema,
             invoke: async ({ context, value, signal }) => integrations.conversionSettings!({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'integrations_conversion_settings_set', capability: `Save the conversion settings declared by an installed plugin.
+        { ...serviceDefinition({ name: 'integrations_conversion_settings_set', capability: `Save the conversion settings declared by an installed plugin.
 Use when: You want to update an ad platform conversion ID or another non-secret tracking setting.
 Don't use when: You only want to inspect the currently saved tracking setup — use integrations_conversion_settings_get instead.
-Arguments: Read declaration first with integrations_conversion_settings_get. Use the exact declared fields and formats, and request owner approval.
+Arguments: Read declaration first with integrations_conversion_settings_get. Use the exact declared fields and formats.
 Returns: The pluginId, declaration and saved values. Read values to verify the saved configuration.
 Side effects: Changes local non-secret conversion settings. It does not create conversion events or grant consent.
 Fails when: The supplied values do not match the declaration (invalid_input), the declaration is missing (forbidden), or the payload is too large (limit_exceeded)`, policy: 'write', schema: setConversionSettingsSchema,
             delegatedOwnerApproval: true, ownerRoute: 'setIntegrationConversionSettings', outputSchema: conversionSettingsStatusSchema,
-            invoke: async ({ context, value: request, signal }) => integrations.setConversionSettings!({ context, request }, { signal }) }),
+            invoke: async ({ context, value: request, signal }) => integrations.setConversionSettings!({ context, request }, { signal }) }), ownerAssistantWrite: true },
     ];
 }

@@ -26,6 +26,10 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     const result = await required.deps.client.executeTool({ run: required.state.request, call: call.value, signal: required.state.signal });
     if (!required.isActive({})) throw new Error('Model tool unavailable');
     if (!result.ok) {
+        if (result.unknownOutcome) {
+            publishToolFailure({ emit: required.emit, operationId: target.operationId, status: 'unknown', code: result.error.code });
+            throw new Error('Tool outcome unknown');
+        }
         const reason = publicFailureDetail({ error: result.error });
         return publishToolFailure({ emit: required.emit, operationId: target.operationId, status: 'failed', code: result.error.code, failureStage: result.failureStage, reason });
     }

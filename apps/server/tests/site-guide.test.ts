@@ -418,7 +418,8 @@ it('explains local access and points to both settings commands', async () => {
     const references = await readSiteGuideReferences({ topic: 'local-access',
         read: async ({ path }) => readFileSync(new URL('../../../' + path, import.meta.url), 'utf8') });
     expect(references).toMatchObject({ topics: [{ id: 'local-access', title: 'Local access',
-        explanation: expect.stringMatching(/approval/i), tools: ['settings.local_access.get', 'settings.local_access.set'] }] });
+        explanation: expect.stringMatching(/Read settings\.local_access\.get again/), tools: ['settings.local_access.get', 'settings.local_access.set'] }] });
+    expect(JSON.stringify(references)).not.toContain('approval card');
     const f = fixture();
     f.read({ name: 'settings.local_access.get', output: { localAccess: 'locked' } });
     f.read({ name: 'settings.local_access.set', policy: 'write' });

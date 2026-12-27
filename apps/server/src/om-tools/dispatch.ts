@@ -10,7 +10,7 @@ import { currentConfirmationCard, digestArguments, type ConfirmationExchangePort
 import { addonBoundary } from '@open-marketing/plugins';
 import { createOmCommandBinding } from '../composition/om-command-surface.js';
 import { localFailure } from '../composition/local-auth.js';
-import { toolPolicy, toolSideEffects, type StoredToolOperation as Operation, type OmTools, type OmToolDefinition, type OmToolPolicy } from '../om-tool-types.js';
+import { toolNeedsExactApproval, toolPolicy, toolSideEffects, type StoredToolOperation as Operation, type OmTools, type OmToolDefinition, type OmToolPolicy } from '../om-tool-types.js';
 import type { ToolOperationStore } from '../tool-operations.js';
 import { catalogSnapshot, descriptor, listOmTools } from './discovery.js';
 import { delegatedReceipt, operationKey, sameRun, unknownState, freezeOperation, replay, resultOf } from './dispatch-operation.js';
@@ -22,7 +22,7 @@ import { createOperationLifecycle } from './operation-lifecycle.js';
 import { observeOperationFailure } from './operation-observation.js';
 import { createRefusedToolRecord, createUnknownToolRecord } from './tool-refusals.js';
 
-type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerCard?: boolean; ownerApprovedRevision?: string };
+type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerCard?: boolean; ownerAssistantWrite?: boolean; ownerApprovedRevision?: string };
 
 type CatalogRequest = { context: CallContext; name?: string; names?: readonly string[]; signal?: AbortSignal };
 type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<readonly OmToolDefinition[]>>;
@@ -135,7 +135,9 @@ export function createOmTools(required: Dependencies): OmTools {
             observeOperationFailure({ observer: required.observer, operation: input, name: 'om.tools.refused', failure: policy.error });
             return policy;
         }
-        const ownerCard = await definition.requiresOwnerCard?.({ context: input.context, input: input.call.input });
+        const ownerAssistant = isOwnerAssistant(input);
+        const ownerAssistantWrite = await allowsOwnerAssistantWrite({ ...input, policy: policy.value, ownerAssistant });
+        const ownerCard = !ownerAssistantWrite && await definition.requiresOwnerCard?.({ context: input.context, input: input.call.input });
         const operation = freezeOperation({ ...input, ownerCard, policy: policy.value, clock: required.clock });
         const admitted = await admit({ context: input.context, operation });
         if (!admitted.ok) return admitted;
@@ -143,14 +145,24 @@ export function createOmTools(required: Dependencies): OmTools {
         if (!await persist({ operation })) return resultOf({ operation });
         if (definition.prepareReview) {
             const review = await traceStep({ trace: required.trace, context: input.context, label: 'tool.run.review',
-                run: () => prepareExactReview({ ...input, operation, persist, signal: operationSignal({ ...input, operation }) }) });
+                run: () => prepareExactReview({ ...input, operation, ownerAssistant, persist, signal: operationSignal({ ...input, operation }) }) });
             if (!review.ok) return review;
         }
         const prepared = await prepareFinancial({ operation, definition, signal: input.signal });
         if (!prepared.ok) return failPreparation({ operation, definition, prepared });
         if (!(await retain({ operation })).ok) { operation.state = unknownState({ operation,
             error: { code: 'limit_exceeded', message: 'Prepared financial request exceeds operation retention limit' } }); await persist({ operation }); return resultOf({ operation }); }
-        return dispatchPrepared({ ...input, operation, ownerCard });
+        return dispatchPrepared({ ...input, operation, ownerCard, ownerAssistantWrite });
+    }
+    function isOwnerAssistant({ context }: { context: CallContext }): boolean {
+        return context.principal.kind === 'agent' && !required.isScheduledRun?.({ runId: context.runId });
+    }
+    async function allowsOwnerAssistantWrite({ definition, context, call, policy, ownerAssistant }: {
+        definition: OmToolDefinition; context: CallContext; call: ToolCall; policy: OmToolPolicy; ownerAssistant: boolean;
+    }) {
+        const rule = definition.ownerAssistantWrite;
+        if (!ownerAssistant || !rule || policy !== 'write' || toolNeedsExactApproval(definition)) return false;
+        return rule === true || await rule({ context, input: call.input });
     }
     async function failPreparation({ operation, definition, prepared }: { operation: Operation; definition: OmToolDefinition; prepared: Extract<Outcome<void>, { ok: false }> }) {
         if (operation.state.status === 'pending') operation.state = definition.activationDispatch
@@ -301,7 +313,7 @@ function approvedEarlier({ definition, operation, context, ownerApprovedRevision
 function runsWithoutApproval(input: Prepared): boolean {
     const { operation, definition, context, ownerCard } = input;
     if (ownerCard) return false;
-    if (approvedEarlier(input)) return true;
+    if (approvedEarlier(input) || input.ownerAssistantWrite) return true;
     // A due scheduled review reaches the owner as a card; nobody has seen the preview yet.
     if (operation.call.operationId.startsWith(organicReviewOperationPrefix)) return false;
     if (operation.policy === 'write' && definition.delegatedOwnerApproval && context.principal.kind !== 'owner') return false;

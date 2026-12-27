@@ -69,6 +69,8 @@ it('sends selected diagnostic records to a local receiver after using a saved cr
         const commands = diagnosticExportDefinitions({ settings });
         const write = commands.find(command => command.name === 'om_diagnostic_export_set')!;
         expect(write.exactApproval).toBe(true);
+        expect(await write.invoke({ context, input: enabled })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(await settings.set({ context, settings: enabled })).toMatchObject({ ok: true, value: { settings: enabled } });
         expect(await write.invoke({ context, input: enabled })).toMatchObject({ ok: true, value: { settings: enabled } });
         const read = await handleDiagnosticExport({ context, settings, request: { method: 'GET', path: diagnosticExportPath } });
         expect(read?.body).toMatchObject({ ok: true, value: { settings: enabled } });

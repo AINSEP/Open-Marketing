@@ -133,10 +133,11 @@ export async function bindDiagnosticExport(input: Input) {
         validate({ context, settings: next }: { context: CallContext; settings: DiagnosticExportSettings }): Promise<Outcome<void>> {
             return sameScope({ context, expected: input.context }) ? checkCredentials({ ...input, settings: next }) : Promise.resolve(wrongScope());
         },
-        async set({ context, settings: next }: { context: CallContext; settings: DiagnosticExportSettings }): Promise<Outcome<DiagnosticExportView>> {
+        async set({ context, settings: next, requireAlreadyEnabled }: { context: CallContext; settings: DiagnosticExportSettings; requireAlreadyEnabled?: true }): Promise<Outcome<DiagnosticExportView>> {
             if (!sameScope({ context, expected: input.context })) return wrongScope();
             await lock.acquire('exclusive');
             try {
+                if (requireAlreadyEnabled && next.enabled && !settings.enabled) return localFailure({ code: 'conflict', message: 'Export is off. Review the request to switch it on.' });
                 const valid = await checkCredentials({ ...input, settings: next });
                 return valid.ok ? await persist(next) : valid;
             } finally { lock.release('exclusive'); }

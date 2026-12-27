@@ -18,7 +18,8 @@ it('registers discovery and returns all catalog matches without installing one',
     const list = vi.fn(async () => ({ listings: [listing, second], dropped: 0, nextCursor: null, stale: false }));
     const definitions = connectorCatalogDefinitions({ catalog: { list, find: async () => undefined } });
     const tool = definitions.find(entry => entry.name === 'find_connector');
-    expect(tool?.description).toContain('ask the owner which connector to use');
+    expect(tool?.description).toContain('Use a single clear match.');
+    expect(tool?.description).toContain('If several plausible entries match, show their publishers and verification status and ask which to use.');
     const result = await tool?.invoke({ context, input: { query: 'docs' } });
     expect(result).toMatchObject({ ok: true, value: { connectors: [{ id: listing.id }, { id: second.id }] } });
     expect(list).toHaveBeenCalledWith({ query: 'docs', includeCommunity: true });

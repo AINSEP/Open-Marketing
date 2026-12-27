@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { effectCategorySchema } from '@open-marketing/contracts';
 import { parseAgentPluginManifest } from '@jini-ai/agent-plugins/lifecycle';
 import { expect, it } from 'vitest';
 import { hostOverlaySchema, projectHostManifest } from '../src/composition/agent-plugin-overlay.js';
@@ -44,7 +45,7 @@ it('ships instructions for reusing report reads and keeping replies readable', (
 
 it('keeps the app’s post, send, spend and delete approval cards', () => {
   const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
-  expect(skill).toContain('Use Open Marketing’s own tools for sends, final submissions, spend and deletes.');
+  expect(skill).toContain('Use Open Marketing’s own tools for sends, spend and deletes.');
   expect(skill).toContain('Open Marketing post, send, spend and delete tools keep their exact approval cards');
 });
 
@@ -69,6 +70,23 @@ it.each([...localPlugins, ...registryPlugins])('validates the bundled %s manifes
     ? JSON.stringify(projectHostManifest({ manifest, overlay: hostOverlaySchema.parse(JSON.parse(readFileSync(overlay, 'utf8'))) }))
     : raw;
   expect(parseCredentialCardManifest({ raw: projected, pluginId: name }).ok).toBe(true);
+});
+
+function effectNames({ value }: { value: unknown }): unknown[] {
+  if (Array.isArray(value)) return value.flatMap(item => effectNames({ value: item }));
+  if (value === null || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, item]) => {
+    if (key === 'effects') return [item];
+    if (key === 'riskHints' || key === 'toolEffects') return Object.values(item);
+    return effectNames({ value: item });
+  });
+}
+
+it.each([...localPlugins, ...registryPlugins])('uses known effects in the bundled %s manifest', name => {
+  const manifest = JSON.parse(readBundledManifest({ name }));
+  const overlay = new URL('../../../content/agent-plugin-overlays/' + name + '.json', import.meta.url);
+  const declarations = existsSync(overlay) ? [manifest, JSON.parse(readFileSync(overlay, 'utf8'))] : [manifest];
+  for (const effects of effectNames({ value: declarations })) expect(effectCategorySchema.array().safeParse(effects).success, JSON.stringify(effects)).toBe(true);
 });
 
 it('declares browser sign-in in a host overlay only when it is usable', () => {
@@ -210,7 +228,7 @@ it('turns a web address into an unconfirmed brand kit draft', () => {
   const brand = skill.slice(skill.indexOf('## Briefs and copy use the brand kit'), skill.indexOf('## Finish on the result'));
   expect(brand).toContain('`om_web_fetch_page`');
   expect(brand).toContain('save with `om_brand_save_draft`');
-  expect(brand).toContain('Call `om_brand_confirm` only after the owner approves it.');
+  expect(brand).toContain('If the owner asks to confirm the saved kit, use `om_brand_confirm`');
 });
 
 it('builds swipe and competitor gap notes from supplied and public ads', () => {
@@ -288,6 +306,8 @@ it('tells the assistant that an approved scheduled text post publishes by itself
     const { approval } = JSON.parse(read({ path: 'om-playbook/skills/om-playbook/references/calendar.json' })) as { approval: string };
     expect(approval).toContain('approved once and publishes by itself at its time');
     expect(approval).toContain('more than one hour past its time');
-    expect(approval).toContain('publishing plugin changed');
+    expect(approval).toContain('no approval for the current account, destination, text and media');
+    expect(approval).toContain('Moving an approved post to another time keeps its approval.');
+    expect(approval).not.toContain('publishing plugin changed');
     expect(approval).not.toContain('A due text post opens its own exact approval card');
 });

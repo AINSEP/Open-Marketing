@@ -9,8 +9,8 @@ import { comparePostingAccount, needsPostingAccount, postingAccountRefusal, post
 export type TabState = { task?: string; origin: string | null; title?: string; sensitive: ReadonlySet<string>; controller: "agent" | "user"; dialog?: { message: string; fromCommit: boolean } };
 export type Target = { settings: BrowserSettings; driver: BrowserDriver; tabs: Map<string, TabState>; task?: string; tabId: string; tab: TabState };
 type UploadPlan = { paths: string[]; readBeforeReply: boolean };
-type ActInput = { context: CallContext; operationId: string; tabId: string; action: BrowserAction; expect?: BrowserCondition; protectResult?: true };
-type CommitInput = { context: CallContext; request: BrowserCommit };
+type ActInput = { context: CallContext; operationId: string; tabId: string; action: BrowserAction; expect?: BrowserCondition; protectResult?: true; allowOrdinarySubmit?: boolean };
+type CommitInput = { context: CallContext; request: BrowserCommit; allowPayment?: boolean };
 /** Called once, just before the driver receives the action. A refusal without this call sent nothing. */
 type Sending = { onSending?: () => void };
 type Dependencies = {
@@ -46,19 +46,19 @@ export function createBrowserActions(required: Dependencies) {
   }
 
   /** Reads the target once: secret fields refuse typing, and the commit class is computed. */
-  async function preflight(input: { target: Target; action: BrowserAction }, options: CallOptions): Promise<Outcome<CommitClass>> {
+  async function preflight(input: { target: Target; action: BrowserAction; strictSubmit: boolean }, options: CallOptions): Promise<Outcome<CommitClass>> {
     const { action, target: t } = input;
     if (action.kind === "type") return refuseSecrets({ target: t, refs: [action.ref] }, options);
     if (action.kind === "fill_form") return refuseSecrets({ target: t, refs: action.fields.filter(f => f.text !== undefined).map(f => f.ref) }, options);
     if (action.kind === "dialog") return ok({ value: t.tab.dialog?.fromCommit ? "none" : classifyCommit({ action, dialogMessage: t.tab.dialog?.message }) });
     if ((action.kind !== "click" && action.kind !== "press") || !action.ref) return ok({ value: classifyCommit({ action }) });
     const element = await readElement({ target: t, ref: action.ref }, options);
-    return element.ok ? ok({ value: classifyCommit({ action, element: element.value }) }) : element;
+    return element.ok ? ok({ value: classifyCommit({ action, element: element.value, strictSubmit: input.strictSubmit }) }) : element;
   }
 
-  function actRefusal(input: { commitClass: CommitClass; action: BrowserAction }): Outcome<never> | null {
-    if (input.commitClass === "pay") return browserRefusal({ reason: "needs_user", detail: "payments are completed by the user" });
-    return input.commitClass === "commit" ? browserRefusal({ reason: "commit_required" }) : null;
+  function actRefusal(input: { commitClass: CommitClass; allowOrdinarySubmit?: boolean }): Outcome<never> | null {
+    if (input.commitClass === "pay" && !input.allowOrdinarySubmit) return browserRefusal({ reason: "needs_user", detail: "payments are completed by the user" });
+    return input.commitClass !== "none" ? browserRefusal({ reason: "commit_required" }) : null;
   }
 
   /** Keep staged IDs on the action. Dispatch releases local copies on refusal or after drivers that read bytes before replying. */
@@ -170,9 +170,9 @@ export function createBrowserActions(required: Dependencies) {
       const opened = await required.openTarget({ context: input.context, tabId: input.tabId, write: true }, call);
       if (!opened.ok) return opened;
       if (!supports({ capabilities: opened.value.driver.capabilities({}), kind: input.action.kind })) return browserRefusal({ reason: "unsupported" });
-      const checked = await preflight({ target: opened.value, action: input.action }, call);
+      const checked = await preflight({ target: opened.value, action: input.action, strictSubmit: !input.allowOrdinarySubmit }, call);
       if (!checked.ok) return checked;
-      return actRefusal({ commitClass: checked.value, action: input.action }) ?? dispatch({ ...input, target: opened.value, fromCommit: false }, call);
+      return actRefusal({ commitClass: checked.value, allowOrdinarySubmit: input.allowOrdinarySubmit }) ?? dispatch({ ...input, target: opened.value, fromCommit: false }, call);
     } }, options);
   }
 
@@ -205,7 +205,9 @@ export function createBrowserActions(required: Dependencies) {
     if (protectedResult && (input.request.action.kind !== "click" || input.request.expect)) return browserRefusal({ reason: "commit_required", detail: "credential creation needs a click without a page read" });
     const checked = await verifyCommit({ target: opened.value, request: input.request }, options);
     if (!checked.ok) return checked;
-    return checked.value === "pay" ? browserRefusal({ reason: "needs_user", detail: "payments are completed by the user" }) : opened;
+    if (checked.value !== "pay") return opened;
+    return input.allowPayment && input.request.kind === "spend" ? opened
+      : browserRefusal({ reason: "needs_user", detail: "use a reviewed spend action or hand off payment credentials" });
   }
 
   async function reviewPosting(input: CommitInput & { target: Target; origin: string }, options: CallOptions): Promise<Outcome<PostingReview>> {

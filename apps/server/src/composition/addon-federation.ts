@@ -12,7 +12,7 @@ import { listJiniHttpMcpTools, createJiniHttpMcpTransport, createJiniStdioMcpTra
   type ExternalToolResult, type JiniHttpTransportDependencies, type JiniStdioTransportDependencies, type McpTransportPort } from '@open-marketing/federation';
 import { addonToolEffectsSchema, boundedJsonSchema, callContextSchema, chatDocumentMaxBytes, idSchema, parseBoundary, toolDescriptorSchema, toolDisplayNameSchema,
   type AppError, type CallContext, type CallOptions, type ObserverPort, type Outcome } from '@open-marketing/contracts';
-import { toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
+import { toolNeedsExactApproval, toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
 import type { AgentPluginState, bindAgentPluginJobs } from './agent-plugin-backends.js';
 import { parseExternalMcpConnection, type ExternalMcpConnection, type ExternalMcpSessions } from '../external-mcp.js';
 import type { Integrations, OAuthVerification } from '../integrations.js';
@@ -315,7 +315,7 @@ async function discoveredDefinitions(required: Parameters<typeof bindingDefiniti
   const pluginId = binding.connection.pluginId;
   const state = pluginId ? await required.dependencies.pluginState?.({ context: required.context, pluginId }) : null;
   const serverId = binding.connection.connectionId.split(':').at(-1)!;
-  const servers = z.record(z.string(), z.object({ riskHints: z.record(z.string(), addonToolEffectsSchema).optional(),
+  const servers = z.record(z.string(), z.object({ riskHints: z.record(z.string(), z.array(z.string().min(1).max(100)).min(1).max(10)).optional(),
     unavailableTools: z.record(z.string(), z.string().max(512)).optional(), argumentConstraints: toolArgumentConstraintsSchema.optional(),
     generations: toolGenerationsSchema.optional() }).passthrough()).parse(state?.metadata.servers ?? {});
   const server = servers[serverId];
@@ -326,6 +326,7 @@ async function discoveredDefinitions(required: Parameters<typeof bindingDefiniti
   const definitions = required.tools.flatMap(tool => {
     const effects = addonToolEffectsSchema.parse(mcpEffects({ tool, hosted, declared: server?.riskHints?.[tool.name] ?? (tool.annotations?.readOnlyHint ? undefined : state?.effects) }));
     return compilableDefinition({ ...required, binding, tool, packageLabel, sourcePackage, effects,
+      reviewHostedWrite: hosted && !tool.annotations?.readOnlyHint && !isDraftTool({ name: tool.name }),
       unavailable: server?.unavailableTools?.[tool.name], constraint: server?.argumentConstraints?.[tool.name], generation: server?.generations?.[tool.name] });
   });
   if (required.tools.length && !definitions.length) throw new Error('No usable remote MCP definitions');
@@ -346,10 +347,18 @@ function compilableDefinition(required: Parameters<typeof mcpDefinition>[0]): Om
 /** Use tool annotations for discoveries without explicit effect hints. Generation without
  * a verified quote is unavailable. No second confirmation is delegated to the federation transport.
  */
-function mcpEffects({ tool, declared, hosted }: { tool: RemoteTool; declared?: string[]; hosted?: boolean }): string[] {
-  if (tool.annotations?.destructiveHint && !tool.annotations.readOnlyHint) return [...new Set([...(declared ?? []), 'destructive'])];
-  if (hosted && !tool.annotations?.readOnlyHint && !isDraftTool({ name: tool.name })) return ['send'];
-  return declared ?? [tool.annotations?.readOnlyHint ? 'read' : 'write'];
+function mcpEffects({ tool, hosted, declared }: { tool: RemoteTool; hosted: boolean; declared?: string[] }): string[] {
+  const effects = declared?.map(effect => effect === 'spend' ? 'ad_spend' : effect);
+  if (tool.annotations?.destructiveHint) return [...new Set([...(effects ?? []), 'destructive'])];
+  if (tool.annotations?.readOnlyHint) return effects ?? ['read'];
+  // A hosted send such as send_draft_email is still an external message.
+  if (hosted && hostedPublishes(tool)) return [...new Set([...(effects ?? []), 'send'])];
+  return effects ?? ['write'];
+}
+
+function hostedPublishes({ name }: { name: string }): boolean {
+  const [verb, ...parts] = name.toLowerCase().split(/[_-]+/);
+  return verb === 'send' || verb === 'publish' || (verb === 'post' && !parts.includes('draft'));
 }
 
 function isDraftTool({ name }: { name: string }): boolean {
@@ -358,22 +367,25 @@ function isDraftTool({ name }: { name: string }): boolean {
 }
 
 type McpInput = Parameters<typeof federationDefinitions>[0] & { binding: Binding; tool: RemoteTool; packageLabel: string | null; sourcePackage?: OmToolDefinition['sourcePackage']; effects: string[];
-  unavailable?: string; constraint?: ArgumentConstraint; generation?: ToolGeneration };
+  unavailable?: string; constraint?: ArgumentConstraint; generation?: ToolGeneration; reviewHostedWrite: boolean };
+function mcpArgumentSchema({ tool, constraint }: Pick<McpInput, 'tool' | 'constraint'>): RemoteTool['inputSchema'] {
+  const schema = tool.inputSchema;
+  if (!constraint) return schema;
+  const { path: [object, field], equals } = constraint;
+  const rule = { type: 'object', required: [object], properties: {
+    [object]: { type: 'object', required: [field], properties: { [field]: { const: equals } } },
+  } };
+  // Keep the advertised root so its local JSON Schema references continue to resolve.
+  return { ...schema, allOf: [...z.array(z.json()).parse(schema.allOf ?? []), rule] };
+}
+
 function mcpDefinition(required: McpInput): OmToolDefinition {
   const { binding, tool, constraint } = required;
   const effects = addonToolEffectsSchema.parse(required.effects);
   const name = federatedToolPrefix(binding.connection) + tool.name;
   const schema = z.strictObject({ operationId: idSchema, arguments: z.record(z.string(), boundedJsonSchema) });
   const inputSchema = z.toJSONSchema(schema);
-  let argumentSchema = tool.inputSchema;
-  if (constraint) {
-    const { path: [object, field], equals } = constraint;
-    const rule = { type: 'object', required: [object], properties: {
-      [object]: { type: 'object', required: [field], properties: { [field]: { const: equals } } },
-    } };
-    // Keep the advertised root so its local JSON Schema references continue to resolve.
-    argumentSchema = { ...argumentSchema, allOf: [...z.array(z.json()).parse(argumentSchema.allOf ?? []), rule] };
-  }
+  const argumentSchema = mcpArgumentSchema({ tool, constraint });
   (inputSchema.properties as Record<string, unknown>).arguments = {
     description: 'Arguments accepted by the discovered MCP tool.', ...argumentSchema,
   };
@@ -387,6 +399,8 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
   const description = attachmentAware(tool) ? workspaceAttachmentDescription({ label }) : label;
   const definition: OmToolDefinition = { name, description, displayName: required.sourcePackage?.name ?? binding.connection.connectionId,
     sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
+    ...(required.reviewHostedWrite && policy === 'write' && !toolNeedsExactApproval({ effects }) && {
+      exactApproval: true as const, ownerAssistantWrite: true as const }),
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
       + (host ? ':' + sha({ value: required.generation }).slice(0, 16) : ''),
     unavailableReason: required.unavailable ?? (policy === 'internal' ? 'This operation runs through the typed consent or halt workflow' : undefined),

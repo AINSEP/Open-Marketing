@@ -65,6 +65,28 @@ it('recovers a lost delegated reply by reading the same operation once without r
     expect(calls).toEqual(['POST /api/agent/v1/mcp', 'GET /api/agent/v1/runs/run/operations/attempt']);
 });
 
+it.each(['unknown', 'failed'] as const)('checks a paused deployment refusal against the durable %s outcome', async status => {
+    const calls: string[] = [];
+    const error = { code: 'unavailable', message: 'Constituent outcome uncertain', retryable: false };
+    const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe() {} },
+        deadline: () => ({ signal: new AbortController().signal, dispose() {} }),
+        async fetch(url, options) {
+            const request = `${options?.method} ${new URL(String(url)).pathname}`;
+            calls.push(request);
+            if (request === 'POST /api/agent/v1/mcp') return Response.json({ jsonrpc: '2.0', id: 'attempt', result: {
+                isError: true, structuredContent: { code: error.code, message: error.message },
+                content: [{ type: 'text', text: error.message }],
+            } });
+            return Response.json({ ok: true, value: { status, operationId: 'attempt', error } });
+        } });
+    const result = await client.executeTool({ run, signal: new AbortController().signal,
+        call: { name: 'execute_delegated_tool', operationId: 'attempt',
+            input: { toolId: 'om_campaign_deploy_paused', input: { campaignId: 'draft' } } } });
+    expect(result).toMatchObject({ ok: false, error });
+    expect(result.unknownOutcome).toBe(status === 'unknown' ? true : undefined);
+    expect(calls).toEqual(['POST /api/agent/v1/mcp', 'GET /api/agent/v1/runs/run/operations/attempt']);
+});
+
 it.each([
     { operationId: 'attempt', started: false, valid: true },
     { operationId: 'another-operation', started: false, valid: false },

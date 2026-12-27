@@ -18,11 +18,43 @@ function describeElement(element: Element) {
   const el = element as HTMLInputElement;
   const tag = el.tagName.toLowerCase();
   const attribute = (input: { name: string }) => el.getAttribute(input.name) ?? undefined;
-  const type = tag === "input" ? (el.type || "text") : tag === "button" ? (attribute({ name: "type" }) ?? "submit") : undefined;
-  const submits = (tag === "button" && type === "submit") || (tag === "input" && (type === "submit" || type === "image"));
+  const type = typeOf({ element: el, tag });
+  const form = formFacts({ element: el, tag, type });
+  const dialog = el.closest("dialog,[role=dialog],[role=alertdialog]");
+  const dialogContext = dialog ? (labelOf({ element: dialog }) ?? dialog.textContent)?.trim().slice(0, 512) : undefined;
+
+  function typeOf({ element, tag }: { element: HTMLInputElement; tag: string }) {
+    if (tag === "input") return element.type || "text";
+    if (tag === "button") return element.type;
+  }
+
+  function formFacts({ element, tag, type }: { element: HTMLInputElement; tag: string; type?: string }) {
+    const form = element.form;
+    if (!form) return { submitsForm: false };
+    const submitsForm = type === "submit" || (tag === "input" && type === "image");
+    const enterSubmitsForm = tag === "input" && /^(text|search|url|tel|email|password|number)$/.test(type ?? "");
+    return { submitsForm, enterSubmitsForm, formContext: describeForm({ form, enterSubmitsForm }) };
+  }
+
+  function labelOf({ element }: { element: Element }): string | null | undefined {
+    const labelledBy = element.getAttribute("aria-labelledby")?.split(/\s+/).slice(0, 8);
+    const label = labelledBy?.map(id => element.ownerDocument.getElementById(id)?.textContent).filter(Boolean).join(" ");
+    return element.getAttribute("aria-label") ?? (label || element.querySelector("legend,h1,h2,h3")?.textContent);
+  }
+
+  function describeForm({ form, enterSubmitsForm }: { form: HTMLFormElement; enterSubmitsForm: boolean }): string {
+    const submit = enterSubmitsForm ? form.querySelector("button:not([type]),button[type=submit],input[type=submit]") : null;
+    const submitLabel = submit && (submit.getAttribute("aria-label") ?? submit.getAttribute("value") ?? submit.textContent);
+    const fields = Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, [contenteditable], input[name]")).slice(0, 12)
+      .map(field => field.getAttribute("aria-label") ?? field.labels?.[0]?.textContent ?? field.getAttribute("name") ?? field.getAttribute("placeholder"));
+    const facts = [labelOf({ element: form }), form.name, form.id, form.getAttribute("action")?.split(/[?#]/)[0], submitLabel, ...fields];
+    return facts.filter(Boolean).join(" ").replace(/[_/-]/g, " ").slice(0, 512);
+  }
+
   return { tag: tag.slice(0, 32), inputType: tag === "input" ? type : undefined, autocomplete: attribute({ name: "autocomplete" })?.slice(0, 64),
-    fieldName: attribute({ name: "name" })?.slice(0, 128), fieldId: el.id ? el.id.slice(0, 128) : undefined, submitsForm: submits && el.form !== null,
-    disabled: el.matches(":disabled") || attribute({ name: "aria-disabled" }) === "true", frameOrigin: location.origin.slice(0, 512) };
+    fieldName: attribute({ name: "name" })?.slice(0, 128), fieldId: el.id ? el.id.slice(0, 128) : undefined, ...form,
+    ...(dialogContext && { dialogContext }),
+    disabled: el.matches(":disabled") || attribute({ name: "aria-disabled" }) === "true", frameOrigin: (el.ownerDocument.location?.origin ?? "").slice(0, 512) };
 }
 
 /** Our ref `<generation>.<playwright ref>` → a locator, or stale_ref when the generation moved on or the element left the page. */

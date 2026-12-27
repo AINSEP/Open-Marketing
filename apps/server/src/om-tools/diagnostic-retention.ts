@@ -1,6 +1,7 @@
 import { diagnosticRetentionSettingsSchema, diagnosticRetentionViewSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
-import type { DiagnosticRetention } from '../composition/diagnostic-retention.js';
+import { diagnosticRetentionDrops, type DiagnosticRetention } from '../composition/diagnostic-retention.js';
+import type { OmToolDefinition } from '../om-tool-types.js';
 import { serviceDefinition } from './service-definition.js';
 
 export function diagnosticRetentionDefinitions({ retention }: { retention?: DiagnosticRetention }) {
@@ -20,11 +21,15 @@ Use when: The owner asks to enable or disable local cleanup or change its retent
 Don't use when: The owner only wants the current policy — use om_diagnostic_retention_get.
 Arguments: Supply enabled and days. Use failureNotices to change whether a local notice appears when failures rise. Use recordsEnabled and recordsDays to change daily internal record cleanup. Use recordTableLimitMb and recordTotalLimitMb to change the per-table and combined limits in MB. The first deletion needs its own approval. Read the current setting first to preserve a field the owner did not ask to change.
 Returns: Saved settings and whether the trace store requires restart.
-Side effects: With approval, saves the age policy for later cleanup. Browser caches are checked at desktop startup, and the trace store adopts new settings on server restart.
+Side effects: Saves the age policy for later cleanup. A policy that can delete data sooner requires approval. Browser caches are checked at desktop startup, and the trace store adopts new settings on server restart.
 Fails when: The age is invalid (invalid_input) or the policy cannot be saved (unavailable)`,
             policy: 'write', sideEffects: 'local-preference', delegatedOwnerApproval: true,
-            schema: diagnosticRetentionSettingsSchema, outputSchema: diagnosticRetentionViewSchema, invoke: ({ value }) => retention.set({ settings: value }) }),
+            schema: diagnosticRetentionSettingsSchema, outputSchema: diagnosticRetentionViewSchema, invoke: ({ value, reviewedArguments }) => retention.set({ settings: value, ...(!reviewedArguments && { preserveRetention: true }) }) }),
+            ownerAssistantWrite: async ({ input }) => {
+                const previous = await retention.read();
+                return previous.ok && !diagnosticRetentionDrops({ previous: previous.value, next: diagnosticRetentionSettingsSchema.parse(input) });
+            },
             exactApproval: true as const,
             search: { keywords: ['change local cleanup', 'prune logs', 'disable cleanup'], queries: ['Keep local diagnostics for 90 days.', 'Turn local cleanup off.'] } },
-    ];
+    ] satisfies OmToolDefinition[];
 }

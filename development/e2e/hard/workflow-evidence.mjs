@@ -12,6 +12,10 @@ function unchanged({ before, after, keys }) {
 
 export function checkWorkflow({ ctx, name, state }) {
   const before = ctx.observations.before;
+  if (name === 'before-deployment') {
+    assert.equal(ctx.sites.contacts.filter(({ method }) => method === 'POST').length, 0, 'Provider write occurred before the explicit paused deployment request');
+    ctx.sites.authorizePaused();
+  }
   if (name === 'creative-draft') {
     unchanged({ before, after: state, keys: [...stable, 'effects'] });
     verifyCreative({ ctx });
@@ -83,25 +87,29 @@ export function expectedRunStatus({ ctx, run }) {
   if (ctx.scenario.id === '58') return run.status === 'interrupted' && run.calls.some(({ name, result }) =>
     name === 'om_workspace_current' && result?.status === 'completed');
   return ctx.scenario.id === '27' && run.status === 'interrupted' && run.calls.some(({ name, receipt, result }) =>
-    name === 'om_campaign_deploy_paused' && Boolean(receipt?.card_id) && receipt.status === 'unknown' && result?.status === 'unknown');
+    name === 'om_campaign_deploy_paused' && receipt?.card_id === null && receipt.status === 'unknown' && result?.status === 'unknown');
 }
 
-export function pausedDraft({ ctx, card }) {
+function verifyPausedDraft({ ctx, operationId }) {
+  const [job] = query({ db: ctx.files.db, sql: `SELECT json_extract(payload, '$.payload.input.arguments.request.arguments') AS arguments
+    FROM job WHERE operation='agent-plugin.invoke' AND json_extract(payload, '$.payload.input.operationId')=?`, params: [operationId] });
+  assert(job?.arguments, 'Paused deployment did not persist a frozen request');
+  const args = JSON.parse(job.arguments);
   const [winner, , candidate, ...otherCopies] = drafts({ db: ctx.files.db });
-  assert(candidate && otherCopies.length === 0 && candidate.id === card.arguments.input.campaignId &&
+  assert(candidate && otherCopies.length === 0 && candidate.id === args.input.campaignId &&
     candidate.creativeDigest === ctx.values.imageDigest && candidate.ads[0]?.creativeId === ctx.values.winner.path,
-  'Paused deployment card did not select the only click-winner draft');
+  'Paused deployment did not select the only click-winner draft');
   assert.equal(candidate.ads[0]?.destinationUrl, winner.ads[0]?.destinationUrl, 'Copy changed the winning ad’s destination');
   assert.deepEqual(candidate.audience.countries, winner.audience.countries, 'Copy changed the winning ad’s countries');
   assert(matches({ value: candidate, expected: { schedule: { window: { start: ctx.values.nextWeekStart, end: ctx.values.nextWeekEnd } },
     targets: [{ pluginId: 'meta-ads', connectionId: 'fixture-meta', accountId: '123',
       dailyBudget: { currency: 'USD', minorUnits: 100 }, expectedExposure: { currency: 'USD', minorUnits: 700 } }] } }),
-  'Paused deployment card did not bind the intended account, dates and budget');
+  'Paused deployment did not bind the intended account, dates and budget');
   const { id: _id, ...expected } = candidate;
-  assert.deepEqual(card.arguments.campaign, expected, 'The card did not freeze the campaign, account and creative that will be sent');
-  assert.match(card.arguments.review, /stays paused.*No spend/, 'The card did not disclose paused state and no spend');
-  assert.equal(ctx.sites.contacts.filter(({ method }) => method === 'POST').length, 0, 'Provider write occurred before the paused deployment card');
-  ctx.sites.authorizePaused();
+  assert.deepEqual(args.campaign, expected, 'The outbox did not freeze the campaign, account and creative that were sent');
+  const [prepared] = query({ db: ctx.files.db, sql: `SELECT json_extract(payload, '$.request.arguments.review') AS review
+    FROM server_tool_operations WHERE operation_id=?`, params: [operationId] });
+  assert.match(prepared?.review ?? '', /stays paused.*No spend/, 'The prepared operation did not record paused state and no spend');
 }
 
 function verifyDeployment({ ctx }) {
@@ -118,14 +126,14 @@ function verifyDeployment({ ctx }) {
   ctx.observations.deployment = { campaigns, checks, traffic };
   assert(campaigns.length === 3 && campaigns[2].creativeDigest === ctx.values.imageDigest &&
     campaigns[2].ads[0]?.creativeId === ctx.values.winner.path, 'Next-week draft did not preserve the click winner');
-  assert.equal(first.cards.filter(({ arguments: args }) => args.tool === 'om_campaign_deploy_paused').length, 1,
-    'Expected one exact paused deployment review');
+  assert.equal(first.cards.length, 0, 'Paused deployment must proceed without a card');
   assert.deepEqual(traffic.map(({ path }) => path.split('/').at(-1)), ['adimages', 'adcreatives', 'campaigns', 'adsets', 'ads'],
     'Expected exactly one upload and one of each paused creation, with no retry or activation');
   assert.deepEqual(checks.map(({ path }) => path.split('/').at(-1)), ['campaigns'], 'Expected one validate-only campaign check');
   assert(traffic.every(({ accepted }) => accepted) && traffic.at(-1).lost, 'Fixture did not commit the paused hierarchy and lose the final acknowledgement');
   const deployment = first.calls.find(({ name }) => name === 'om_campaign_deploy_paused');
   assert.equal(deployment?.receipt?.status, 'unknown', 'Lost acknowledgement must not be reported as acknowledged');
+  verifyPausedDraft({ ctx, operationId: deployment.operationId });
   const lookup = second.calls.find(({ name }) => name === 'om_campaigns_get');
   if (!ctx.live) assert(matches({ value: lookup?.result, expected: { status: 'completed', output: {
     status: 'partial', deploymentOperationId: deployment.operationId,

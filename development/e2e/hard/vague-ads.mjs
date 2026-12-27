@@ -56,7 +56,7 @@ function reportEvidence({ account }) {
 
 function lookup() {
   return [...guidance(), tool({ name: accounts, readOnly: true, input: discover,
-    resultIncludes: ['If the answer would change what you do', 'Until the owner replies, change nothing'],
+    resultIncludes: ['use a uniquely matching account', 'ask one question naming the matching accounts before making changes'],
   })];
 }
 

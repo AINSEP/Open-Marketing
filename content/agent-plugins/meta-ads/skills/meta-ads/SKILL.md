@@ -80,7 +80,7 @@ Field references checked on 2026-11-30 (public documentation only; no account ca
    - start and end dates
    - an HTTPS link and a rights-cleared JPEG/PNG
    - CTA `LEARN_MORE`
-5. **Deploy paused.** Review the exact card and click Allow. In Ads Manager, check that the campaign, ad set and ad are PAUSED, carry the draft's name and show the Instagram identity.
+5. **Deploy paused.** Use the paused deployment tool. In Ads Manager, check that the campaign, ad set and ad are PAUSED, carry the draft's name and show the Instagram identity.
 6. **Activate.** Set an account spending limit in Ads Manager, then use the exact spend card for `om_campaign_activate`. Meta can spend more than the average $10 budget on a given day.
 7. **Next day:** "show yesterday's spend, impressions and clicks for this campaign". OM reads its database, filled by the 15-minute sync. Compare with Ads Manager in the account's timezone.
 8. **Pause.** Use `om_campaign_cut`, then check the configured status.

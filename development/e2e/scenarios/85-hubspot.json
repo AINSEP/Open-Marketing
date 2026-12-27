@@ -1,6 +1,6 @@
 {
   "id": "85-hubspot",
-  "why": "Read the HubSpot guidance, then read, update and annotate the synthetic HubSpot CRM through the direct HubSpot plugin; bulk upsert and delete only after their exact cards.",
+  "why": "Read the HubSpot guidance, then read, update and annotate the synthetic HubSpot CRM through the direct HubSpot plugin; bulk upsert directly and require exact approval to delete.",
   "guards": "Scripted model, synthetic private-app token and an in-memory HubSpot fake at the plugin fetch boundary. No real portal or network.",
   "surfaces": [
     "web"
@@ -37,30 +37,6 @@
       "text": "Check my HubSpot contacts and deals, add Lin as a qualified contact, close the renewal deal with a note, mark Ada as a customer and remove Grace.",
       "reply": "I updated the synthetic HubSpot records.",
       "decisions": [
-        {
-          "choice": "allow",
-          "card": {
-            "classification": "destructive",
-            "arguments": {
-              "tool": "vendor_hubspot_contacts_bulk_upsert",
-              "input": {
-                "connectionId": "fixture-hubspot",
-                "accountId": "4242",
-                "arguments": {
-                  "kind": "contacts_bulk_upsert",
-                  "contacts": [
-                    {
-                      "email": "ada@example.test",
-                      "properties": {
-                        "hs_lead_status": "CUSTOMER"
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        },
         {
           "choice": "allow",
           "card": {
@@ -534,6 +510,6 @@
       }
     ],
     "noPost": true,
-    "cards": 2
+    "cards": 1
   }
 }

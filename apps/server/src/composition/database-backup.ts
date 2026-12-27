@@ -55,12 +55,18 @@ export function createDatabaseBackup(required: BackupInput) {
         catch { return localFailure<never>({ message: 'Backup setting could not be read' }); }
     }
 
-    async function set(settings: DatabaseBackupSettings) {
-        const result = await preference.write({ value: settings });
+    async function set(settings: DatabaseBackupSettings, options?: { preserveRetention: true }) {
+        const result = await preference.write({ value: settings }, options && {
+            permits: ({ previous, next }) => !backupRetentionDrops({ previous, next }),
+        });
         return result.ok ? read() : result;
     }
 
     return { read, set, start: runner.start, stop: runner.stop, runOnce: () => runner.runOnce({ dryRun: false }) };
+}
+
+export function backupRetentionDrops({ previous, next }: { previous: DatabaseBackupSettings; next: DatabaseBackupSettings }): boolean {
+    return next.enabled && (!previous.enabled || next.keep < previous.keep);
 }
 
 export type DatabaseBackup = Pick<ReturnType<typeof createDatabaseBackup>, 'read' | 'set'>;

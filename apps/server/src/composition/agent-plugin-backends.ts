@@ -1561,6 +1561,8 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
         effects, policy, revision: state.revision, bindOperationId: true, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), unavailableReason,
         modelInputSchema: toolDescriptorSchema.shape.inputSchema.safeParse(modelSelectionInput({ inputSchema, metadata: state.metadata, name: contribution.name })).data,
         ...(contribution.name === deploymentName ? { exactApproval: true as const } : {}),
+        ...(contribution.capabilityId === 'crm.records-bulk-write.v1'
+            ? { exactApproval: true as const, ownerAssistantWrite: true as const } : {}),
         ...reviewReplyApproval({ contribution }),
         ...pictureApproval({ contribution, media: dependencies.media, account: toolDisplayNameSchema.safeParse(state.displayName).data ?? pluginId }),
         safety: dependencies.safety, ownerOnly: contribution.ownerOnly, connectionOnly: contribution.connectionOnly, typedCapability: contribution.capability?.capabilityId,

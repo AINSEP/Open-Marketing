@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expectedRunStatus, pausedDraft } from './hard/workflow-evidence.mjs';
+import { expectedRunStatus } from './hard/workflow-evidence.mjs';
 import { assertTurnBudget } from './budget.mjs';
 import { until } from './environment.mjs';
 import { matches, query, runIds, runRecords } from './evidence.mjs';
@@ -54,7 +54,6 @@ async function reviewCard({ ctx, card, decision, approvalInCanvas }) {
   assert.equal(current.operationId, card.operationId, 'Owner card does not match the run operation');
   assert.equal(current.argumentsDigest, card.argumentsDigest, 'Owner card digest differs from the event');
   if (decision.exact !== false) assert.deepEqual([...card.allowedChoices].sort(), ['allow', 'cancel'], 'Expected exact Allow/Cancel choices');
-  if (ctx.scenario.id === '27' && card.arguments.tool === 'om_campaign_deploy_paused') pausedDraft({ ctx, card });
   if (ctx.destination && ctx.scenario.hardFixture?.startsWith('hard3-')) {
     await ctx.session.page.locator('article.approval-card').filter({ hasText: card.operationId }).first().waitFor();
     await ctx.session.page.screenshot({ path: join(ctx.destination, 'pending-' + card.cardId + '.png') });
@@ -164,7 +163,7 @@ export async function prompt({ ctx, step }) {
   const run = await observeRun({ ctx, runId, decisions, approvalInCanvas: step.approvalInCanvas });
   assert(expectedRunStatus({ ctx, run }), 'Unexpected chat run status: ' + run.status + terminalToolFailure({ run }));
   assert(run.cards.length >= decisions.filter(({ optional }) => !optional).length && run.cards.length <= decisions.length, 'Unexpected chat approval count');
-  for (const card of run.cards) checkDecision({ ctx, run, card, decision: findDecision({ card, decisions, run }) });
+  for (const card of run.cards) assertDecision({ run, card, decision: findDecision({ card, decisions, run }) });
   assertNoForbiddenReply({ text: run.text, patterns: ctx.scenario.expect.forbidText });
   await verifyReplyFacts({ page, run, facts: step.facts ?? [] });
   if (ctx.cardPresentation.length) throw ctx.cardPresentation[0];
@@ -194,15 +193,6 @@ async function loseStartResponse({ route }) {
   const response = await route.fetch({ maxRetries: 0 });
   if (!response.ok()) return route.fulfill({ response });
   await route.abort();
-}
-
-function checkDecision({ ctx, run, card, decision }) {
-  if (ctx.scenario.id === '27' && card.arguments.tool === 'om_campaign_deploy_paused') {
-    assert(run.calls.some(({ operationId, receipt }) => operationId === card.operationId && receipt?.card_id === card.cardId &&
-      ['completed', 'unknown', 'failed'].includes(receipt.status)), 'Paused deployment card lost the operation receipt');
-    return;
-  }
-  assertDecision({ run, card, decision });
 }
 
 function assertDecision({ run, card, decision }) {

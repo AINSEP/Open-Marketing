@@ -72,7 +72,8 @@ export type BrowserLookRequest = z.infer<typeof browserLookRequestSchema>;
  * Form fields carry their raw attributes (type, autocomplete, name, id) so the core can find secret fields itself. */
 export const browserElementSchema = z.strictObject({ ref, role: z.string().max(40), name: z.string().max(512), tag: z.string().max(32),
   inputType: z.string().max(32).optional(), autocomplete: z.string().max(64).optional(), fieldName: z.string().max(128).optional(), fieldId: z.string().max(128).optional(),
-  submitsForm: z.boolean(), frameOrigin: z.string().max(512), disabled: z.boolean() });
+  submitsForm: z.boolean(), enterSubmitsForm: z.boolean().optional(), formContext: z.string().max(512).optional(), dialogContext: z.string().max(512).optional(),
+  frameOrigin: z.string().max(512), disabled: z.boolean() });
 export type BrowserElement = z.infer<typeof browserElementSchema>;
 /** outline: one element per line, each element line containing `[ref=<ref>]`; a field's value, if shown, is on that line.
  * fields: EVERY form field in the snapshot (secret-looking ones first when over 200); the core masks secret values in outline. */

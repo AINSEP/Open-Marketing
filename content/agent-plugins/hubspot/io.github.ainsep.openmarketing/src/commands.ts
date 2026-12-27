@@ -17,7 +17,7 @@ const toolDescriptions: Readonly<Record<string, string>> = {
   accounts_discover: "Read the connected HubSpot portal ID so it can be bound as the account.",
   contacts_list: "List HubSpot contacts (cursor paging).", contacts_search: "Search HubSpot contacts by text.",
   contact_create: "Create one HubSpot contact.", contact_update: "Update properties on one HubSpot contact.",
-  contacts_bulk_upsert: "Create or overwrite up to 100 HubSpot contacts by email. Always needs the exact approval card.",
+  contacts_bulk_upsert: "Create or update up to 100 HubSpot contacts matched by email.",
   contact_delete: "Archive one HubSpot contact. Always needs the exact approval card.",
   deals_list: "List HubSpot deals (cursor paging).", deal_update: "Update properties on one HubSpot deal.", note_log: "Log a note on a HubSpot contact and/or deal.",
 };
@@ -43,20 +43,21 @@ export const invocationSchema = z.strictObject({ context: callContextSchema, ope
 const effectsByKind: Readonly<Record<HubspotKind, readonly EffectEnvelope["effects"][number][]>> = {
   accounts_discover: ["read"], contacts_list: ["read"], contacts_search: ["read"], deals_list: ["read"],
   contact_create: ["write"], contact_update: ["write"], deal_update: ["write"], note_log: ["write"],
-  contacts_bulk_upsert: ["write", "destructive"], contact_delete: ["destructive"],
+  contacts_bulk_upsert: ["write"], contact_delete: ["destructive"],
 };
-/** Effect categories the server policy classifies. Reads run; writes and deletes use cards or grants. @complexity O(1). */
+/** Effect categories the server policy classifies. Deletes use exact approval. @complexity O(1). */
 export function hubspotEffects(required: { kind: HubspotKind }): EffectEnvelope["effects"] { return [...effectsByKind[required.kind]]; }
-/** Only bulk writes and deletes force the exact approval card. @complexity O(1). */
+/** Deletes require an exact approval card. @complexity O(1). */
 export function hubspotApproval(required: { kind: HubspotKind }): HubspotApproval {
-  return required.kind === "contacts_bulk_upsert" || required.kind === "contact_delete" ? "card" : "none";
+  return required.kind === "contact_delete" ? "card" : "none";
 }
 /** Tool table for the skill and capabilities.json. */
 export const hubspotTools = (Object.keys(effectsByKind) as HubspotKind[]).map(name => ({ name, effects: effectsByKind[name], approval: hubspotApproval({ kind: name }) }));
-/** One capability row per effect shape; the host matches tools to rows by this ID. */
+/** The host matches tools to the declared capability IDs. */
 export function hubspotCapabilityId(required: { kind: HubspotKind }): string {
   const effects = effectsByKind[required.kind];
-  if (effects.includes("destructive")) return effects.includes("write") ? "crm.records-bulk-write.v1" : "crm.records-delete.v1";
+  if (required.kind === "contacts_bulk_upsert") return "crm.records-bulk-write.v1";
+  if (effects.includes("destructive")) return "crm.records-delete.v1";
   return effects.includes("write") ? "crm.records-write.v1" : "crm.records-read.v1";
 }
 /** Host account binding calls every plugin's accounts_discover with { accountId? }, never a command kind. */
