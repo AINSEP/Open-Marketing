@@ -1,4 +1,3 @@
-import { diagnoseHostCss, PLUGIN_UI_LAYER_ORDER } from "@jini-ai/agent-plugins/plugin-ui";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -109,7 +108,7 @@ it("loads Jini variables before scoped Modernist tokens and imports locally bund
 
 it("declares the cascade layer order before any page or plugin stylesheet loads", () => {
   const layers = readFileSync(new URL("../src/layers.css", import.meta.url), "utf8").trim();
-  expect(layers).toBe(PLUGIN_UI_LAYER_ORDER);
+  expect(layers).toBe("@layer host-base, jini-plugin, host-match, overrides, custom;");
   const entry = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   expect(entry.match(/^import .+;$/m)?.[0]).toBe('import "./layers.css";');
 });
@@ -193,10 +192,4 @@ it('keeps appearance previews on a responsive grid with a visible selected theme
   const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   expect(styles).toMatch(/\.appearance-theme-grid \{[^}]*display:grid/);
   expect(styles).toMatch(/\.appearance-theme-choice:has\(input:checked\) \{[^}]*outline/);
-});
-
-it("layers global selectors that could override a plugin", () => {
-  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
-  const findings = diagnoseHostCss({ css });
-  expect(findings.filter(({ selector }) => /^(?:[a-z]|\*|\.jini-)/i.test(selector))).toEqual([]);
 });

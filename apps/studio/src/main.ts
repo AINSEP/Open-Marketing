@@ -1,7 +1,5 @@
 import "./layers.css";
 import { observabilityBrowserSpansPath } from "@open-marketing/contracts";
-import { createPluginUiLookController, hasCssScopeSupport } from "@jini-ai/agent-plugins/plugin-ui";
-import hostMatchCss from "./host-match.css?inline";
 import { createRoot } from "react-dom/client";
 import { REMIXICON_STYLESHEET_MARKER } from "@jini-ai/ui";
 import remixiconCss from "@jini-ai/ui/remixicon.css?inline";
@@ -35,10 +33,6 @@ document.head.appendChild(icon);
 const element = document.getElementById("root");
 if (element) {
   installCleanRoutes();
-  const pluginLooks = createPluginUiLookController({ document }, {
-    selectorPrefix: !hasCssScopeSupport({ view: window }),
-  });
-  pluginLooks.addSheet({ look: 'match-host', css: hostMatchCss });
   const runtime = browserRuntime({ host: window, now: () => Date.now(), nextId: () => crypto.randomUUID() });
   const configured = document.querySelector<HTMLMetaElement>('meta[name="om-server-url"]')?.content;
   const rawFetch = window.fetch.bind(window);

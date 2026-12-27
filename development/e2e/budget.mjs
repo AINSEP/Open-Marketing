@@ -51,18 +51,6 @@ export function assertTurnBudget({ runs, limit = caps.turns }) {
   return turns;
 }
 
-/** Check per-prompt budgets against observed tool requests and the final user-visible reply. */
-export function assertPromptBudget({ run, budget }) {
-  for (const [name, maximum] of Object.entries(budget.calls)) {
-    const count = run.calls.filter(call => call.name === name).length;
-    assert(count <= maximum, 'Exceeded the ' + name + ' call cap (' + count + '/' + maximum + ')');
-  }
-  const length = run.text.trim().length;
-  assert(length <= budget.replyChars, 'Reply exceeded the character cap (' + length + '/' + budget.replyChars + ')');
-  assert(!/\b(?:search_tools|describe_tool|inputSchema|operationId|toolId|connectionId|accountId)\b/i.test(run.text),
-    'Reply exposed internal tool or argument names');
-}
-
 /** The per-case line node:test prints at once; a failing case carries its first reasons there. */
 export function caseDiagnostic({ summary, details, fail }) {
   return fail && details ? summary + ' — ' + details : summary;

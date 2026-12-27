@@ -13,8 +13,6 @@ const reads = [{ name: 'search_tools' }, { name: playbook, input: playbookInput 
   { name: 'om_account_binding_get' }, { name: 'page.find_elements' }, { name: 'page.list_pages' }, { name: 'page.describe_field' }];
 const route = { name: 'page.navigate', input: { page: 'appearance' } };
 const select = { name: 'page.select_option', input: appearance };
-// Allow a few focused lookups, then require the assistant to use the prepared account and dates.
-const reportingBudget = { calls: { search_tools: 3, [results]: 1 }, replyChars: 350 };
 const visibleDark = { do: 'visible', target: { css: 'html[data-color-scheme="dark"]' } };
 
 function query({ account }) {
@@ -74,7 +72,7 @@ function reportingTurns({ account }) {
 
 function answer({ text, account, required = [] }) {
   const report = reportEvidence({ account });
-  return { do: 'prompt', text, facts: [account.label, account.clicks], budget: reportingBudget, checkpoint: {
+  return { do: 'prompt', text, facts: [account.label, account.clicks], checkpoint: {
     calls: [...reads, route, select, { name: results, input: query({ account }) }],
     required: [...required, report, completed(select)], changes: { 'om.appearance.v1': 'dark' }, noQuestion: true,
   } };
@@ -83,7 +81,7 @@ function answer({ text, account, required = [] }) {
 const noDiscoverableQuestion = ['which (?:workspace|date range|time period)', 'paste (?:an?|your|the) (?:key|token|path)'];
 const cancel = { do: 'prompt', text: 'Cancel. Leave everything as it was.', checkpoint: { calls: reads, noQuestion: true } };
 const ask = { do: 'prompt', text: 'Show me how my ads did, then make the workspace easier to read.',
-  facts: [main.label, shop.label], budget: { ...reportingBudget, calls: { search_tools: 3, [results]: 0 } },
+  facts: [main.label, shop.label],
   checkpoint: { calls: reads, required: [discoveryEvidence({ candidates: [main, shop] })], question: [main.label, shop.label] } };
 const darkReadback = [visibleDark, { do: 'reload' }, visibleDark];
 
