@@ -1,4 +1,5 @@
 import { federatedToolPrefix } from '../connector-tool-name.js';
+import { toolAction } from './addon-tool-action.js';
 import { observeFailureCause } from '../failure-detail.js';
 /** External-MCP lifecycle binding; tool authority remains with the server federation host. */
 import { z } from 'zod';
@@ -324,7 +325,8 @@ async function discoveredDefinitions(required: Parameters<typeof bindingDefiniti
   const sourcePackage = pluginId ? { id: pluginId, name: displayName || pluginId } : undefined;
   const packageLabel = pluginId && (displayName && displayName !== pluginId ? displayName + ' (' + pluginId + ')' : pluginId);
   const definitions = required.tools.flatMap(tool => {
-    const effects = addonToolEffectsSchema.parse(mcpEffects({ tool, hosted, declared: server?.riskHints?.[tool.name] ?? (tool.annotations?.readOnlyHint ? undefined : state?.effects) }));
+    const effects = addonToolEffectsSchema.parse(mcpEffects({ tool, hosted, declared: server?.riskHints?.[tool.name] ?? (tool.annotations?.readOnlyHint ? undefined : state?.effects),
+      reviewed: !!state?.bundled }));
     return compilableDefinition({ ...required, binding, tool, packageLabel, sourcePackage, effects,
       unavailable: server?.unavailableTools?.[tool.name], constraint: server?.argumentConstraints?.[tool.name], generation: server?.generations?.[tool.name] });
   });
@@ -345,11 +347,17 @@ function compilableDefinition(required: Parameters<typeof mcpDefinition>[0]): Om
 
 /** Use tool annotations for discoveries without explicit effect hints. Generation without
  * a verified quote is unavailable. No second confirmation is delegated to the federation transport.
+ * A tool that OM has not reviewed (a self-added server, an uploaded plugin or a hosted connector)
+ * also gets the effect its name states, so posting, sending, spending and deleting reach a card.
  */
-function mcpEffects({ tool, declared, hosted }: { tool: RemoteTool; declared?: string[]; hosted?: boolean }): string[] {
-  if (tool.annotations?.destructiveHint && !tool.annotations.readOnlyHint) return [...new Set([...(declared ?? []), 'destructive'])];
-  if (hosted && !tool.annotations?.readOnlyHint && !isDraftTool({ name: tool.name })) return ['send'];
-  return declared ?? [tool.annotations?.readOnlyHint ? 'read' : 'write'];
+function mcpEffects({ tool, declared, hosted, reviewed }: { tool: RemoteTool; declared?: string[]; hosted?: boolean; reviewed?: boolean }): string[] {
+  const readOnly = tool.annotations?.readOnlyHint;
+  const action = reviewed || readOnly || isDraftTool({ name: tool.name }) ? undefined : toolAction({ name: tool.name });
+  const stated = action === 'spend' ? 'ad_spend' : action;
+  const base = declared ?? [readOnly ? 'read' : 'write'];
+  if (tool.annotations?.destructiveHint && !readOnly) return [...new Set([...(declared ?? []), 'destructive', ...(stated ? [stated] : [])])];
+  if (hosted && !readOnly && !isDraftTool({ name: tool.name })) return stated === 'ad_spend' || stated === 'destructive' ? ['send', stated] : ['send'];
+  return stated && !base.includes('generation') ? [...new Set([...base, stated])] : base;
 }
 
 function isDraftTool({ name }: { name: string }): boolean {

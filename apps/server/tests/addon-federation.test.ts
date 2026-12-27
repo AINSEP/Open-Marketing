@@ -921,3 +921,56 @@ it('discovery has no tool count cap: a plugin grant narrows the catalog and an o
     expect(listed.some(tool => tool.name.endsWith('_echo'))).toBe(true);
   } finally { await f.sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
 });
+
+const selfAddedTools = [
+  'send_email', 'slack_post_message', 'createPost', 'twilio_create_message', 'publish_page', 'delete_record', 'stripe_create_refund', 'update_campaign_budget', 'activate_campaign',
+  'list_posts', 'stripe_list_refunds', 'gmail_search_messages', 'create_note', 'update_contact', 'create_email_draft', 'create_campaign', 'pause_campaign',
+].map(name => ({ name, inputSchema: { type: 'object' } }));
+
+async function selfAddedFixture() {
+  const f = federationFixture({ unannotated: true, extraTools: [...selfAddedTools, { name: 'post_lookup', annotations: { readOnlyHint: true }, inputSchema: { type: 'object' } }] });
+  const connection = { ...f.connection, pluginId: null, credentialConnectionId: undefined };
+  const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} },
+    integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-private-token' } }; } },
+    jobs: { dispatch: input => input.execute({ jobId: 'fixture-job' }), checkpoint: unusedJob, history: noEarlierJob } });
+  await sessions.reload({ context: f.context, connection });
+  const definitions = value({ result: await sessions.definitions({ context: f.context }) });
+  const named = (name: string) => definitions.find(item => item.name.endsWith('_' + name))!;
+  return { ...f, connection, sessions, definitions, named };
+}
+
+it('classifies a self-added server tool as posting, sending, spending or deleting from its name', async () => {
+  const f = await selfAddedFixture();
+  const effects = Object.fromEntries(selfAddedTools.map(({ name }) => [name, f.named(name).effects]));
+  expect(effects).toEqual({
+    send_email: ['write', 'send'], slack_post_message: ['write', 'post'], createPost: ['write', 'post'], twilio_create_message: ['write', 'send'], publish_page: ['write', 'post'],
+    delete_record: ['write', 'destructive'], stripe_create_refund: ['write', 'ad_spend'], update_campaign_budget: ['write', 'ad_spend'], activate_campaign: ['write', 'ad_spend'],
+    list_posts: ['write'], stripe_list_refunds: ['write'], gmail_search_messages: ['write'], create_note: ['write'], update_contact: ['write'], create_email_draft: ['write'],
+    create_campaign: ['write'], pause_campaign: ['write'],
+  });
+  expect(f.named('post_lookup').policy).toBe('read');
+  await f.sessions.close({ context: f.context, connectionId: f.connection.connectionId });
+});
+
+it('cards a self-added tool that posts, sends, spends or deletes and no read or ordinary write', async () => {
+  const f = await selfAddedFixture();
+  const clock = { now: () => 1000 }; let sequence = 0;
+  const tools = createOmTools({ definitions: input => f.sessions.definitions(input), clock, observer: { observe() {} }, authorize: () => ({ ok: true, value: undefined }),
+    confirmations: createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'self-card-' + ++sequence } }) });
+  const carded = async (name: string) => {
+    const operationId = 'self-' + name;
+    value({ result: await tools.dispatch({ context: f.context, call: { name: f.named(name).name, operationId, input: { operationId, arguments: {} } } }) });
+    return value({ result: await tools.card({ context: f.context, operationId }) })?.classification ?? null;
+  };
+  try {
+    for (const name of ['send_email', 'slack_post_message']) expect(await carded(name), name).toBe('write');
+    expect(await carded('delete_record')).toBe('destructive');
+    expect(await carded('stripe_create_refund')).toBe('spend');
+    for (const name of ['list_posts', 'create_note', 'update_contact', 'pause_campaign', 'post_lookup']) expect(await carded(name), name).toBeNull();
+    const card = value({ result: await tools.card({ context: f.context, operationId: 'self-stripe_create_refund' }) })!;
+    expect(card.allowedChoices).toEqual(['allow', 'cancel']);
+    value({ result: await tools.answer({ context: f.context, approver: { kind: 'local_token', ownerId: f.context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
+      response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
+    expect(await tools.operation({ context: f.context, operationId: card.operationId })).toMatchObject({ ok: true, value: { status: 'completed' } });
+  } finally { await tools.dispose({}); await f.sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
+});
