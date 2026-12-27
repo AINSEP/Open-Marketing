@@ -185,6 +185,25 @@ jobs:
             --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary \
             --reporter=default --reporter=json --outputFile.json=test-results/ci-cases.json \
             2>&1 | tee test.log
+      - name: Watch the saved-results regression
+        if: ${{ !cancelled() && env.FULL == 'true' && matrix.project.name == 'server' }}
+        run: |
+          report=apps/server/test-results/ci-cases.json
+          if [[ ! -f "$report" ]]; then
+            echo "Saved-results deadline: case report missing" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          jq -r '
+            [
+              .testResults[]
+              | select(.name | endswith("/tests/om-tools.test.ts"))
+              | .assertionResults[]
+              | select(.title == "saved results Load completes while external discovery is stalled")
+            ]
+            | if length == 1 then "Saved-results deadline: " + .[0].status
+              else "Saved-results deadline: expected exactly one case in the report"
+              end
+          ' "$report" | tee -a "$GITHUB_STEP_SUMMARY" | grep -Fx 'Saved-results deadline: passed'
       - name: Coverage summary
         if: ${{ !cancelled() && env.SELECTED == 'true' }}
         run: node development/scripts/ci-coverage-summary.mjs "${{ matrix.project.name }}" >> "$GITHUB_STEP_SUMMARY"
@@ -198,6 +217,38 @@ jobs:
             **/coverage/coverage-final.json
             **/test-results/ci-cases.json
             !**/node_modules/**
+          retention-days: 7
+
+  policy-mutation:
+    needs: changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && (github.event_name == 'push' || needs.changes.outputs.full == 'true' || contains(fromJSON(needs.changes.outputs.unit_dirs || '[]'), 'features/policy')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter '@open-marketing/policy^...' build
+      - name: Retain the baseline cases and mutation results
+        run: |
+          tools="$RUNNER_TEMP/mutation-tools"
+          npm install --prefix "$tools" --no-audit --no-fund --ignore-scripts \
+            @stryker-mutator/core@10.2.0 @stryker-mutator/vitest-runner@10.2.0 vitest@4.1.12
+          pnpm exec vitest run --config development/evidence/policy-vitest.config.mjs \
+            --reporter=default --reporter=json --outputFile.json=test-results/policy-cases.json
+          node "$tools/node_modules/@stryker-mutator/core/bin/stryker.js" run \
+            development/evidence/policy-stryker.config.json 2>&1 | tee policy-mutation.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: policy-mutation
+          path: |
+            policy-mutation.log
+            test-results/policy-cases.json
+            test-results/policy-mutation.json
           retention-days: 7
 
   plugins:
