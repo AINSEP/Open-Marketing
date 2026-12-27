@@ -232,14 +232,21 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter '@open-marketing/policy^...' build
-      - name: Retain the baseline cases and mutation results
+      - name: Install locked mutation tools
         run: |
           tools="$RUNNER_TEMP/mutation-tools"
-          npm install --prefix "$tools" --no-audit --no-fund --ignore-scripts \
-            @stryker-mutator/core@10.2.0 @stryker-mutator/vitest-runner@10.2.0 vitest@4.1.12
+          mkdir -p "$tools"
+          cp development/evidence/policy-mutation-tools/{package.json,pnpm-lock.yaml} "$tools/"
+          pnpm --dir "$tools" install --frozen-lockfile --ignore-scripts
+      - name: Record baseline policy cases
+        if: ${{ !cancelled() }}
+        run: |
           pnpm exec vitest run --config development/evidence/policy-vitest.config.mjs \
             --reporter=default --reporter=json --outputFile.json=test-results/policy-cases.json
-          node "$tools/node_modules/@stryker-mutator/core/bin/stryker.js" run \
+      - name: Record policy mutation results
+        if: ${{ !cancelled() }}
+        run: |
+          node "$RUNNER_TEMP/mutation-tools/node_modules/@stryker-mutator/core/bin/stryker.js" run \
             development/evidence/policy-stryker.config.json 2>&1 | tee policy-mutation.log
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
