@@ -28,7 +28,9 @@ export interface OmTools {
     };
     describe(required: { context: CallContext; name: string }): Promise<Outcome<ToolDescriptor>>;
     dispatch(required: { context: CallContext; call: ToolCall; signal?: AbortSignal; requireReadOnly?: true;
-        onReceipt?(receipt: DelegatedOperationReceipt): void }): Promise<Outcome<ToolResult>>;
+        onReceipt?(receipt: DelegatedOperationReceipt): void;
+        /** Server-only, never parsed from a request: the owner already approved this exact write. */
+        ownerApproved?: true }): Promise<Outcome<ToolResult>>;
     resumeWatch?(required: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>>;
     operation(required: { context: CallContext; operationId: string }): Promise<Outcome<ToolOperation>>;
     card(required: { context: CallContext; operationId: string }): Promise<Outcome<ConfirmationCard | null>>;

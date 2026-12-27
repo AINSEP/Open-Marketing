@@ -21,7 +21,7 @@ import { createOperationLifecycle } from './operation-lifecycle.js';
 import { observeOperationFailure } from './operation-observation.js';
 import { createRefusedToolRecord, createUnknownToolRecord } from './tool-refusals.js';
 
-type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerCard?: boolean };
+type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerCard?: boolean; ownerApproved?: true };
 
 type CatalogRequest = { context: CallContext; name?: string; names?: readonly string[]; signal?: AbortSignal };
 type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<readonly OmToolDefinition[]>>;
@@ -291,8 +291,15 @@ function usesWatch(input: Prepared): boolean {
         && !definition.humanInteraction && (!definition.prepareReview || definition.name === 'om_media_trash'));
 }
 
-function runsWithoutApproval({ operation, definition, context, ownerCard }: Prepared): boolean {
+/** An approval the owner gave earlier, such as a scheduled post's, covers only an ordinary write. */
+function approvedEarlier({ operation, context, ownerApproved }: Prepared): boolean {
+    return !!ownerApproved && operation.policy === 'write' && context.principal.kind === 'owner';
+}
+
+function runsWithoutApproval(input: Prepared): boolean {
+    const { operation, definition, context, ownerCard } = input;
     if (ownerCard) return false;
+    if (approvedEarlier(input)) return true;
     if (operation.policy === 'write' && definition.delegatedOwnerApproval && context.principal.kind !== 'owner') return false;
     return operation.policy === 'read' || (operation.policy === 'write' && !definition.exactApproval
         && !definition.requiresExactApproval?.({ input: operation.call.input }) && toolSideEffects({ definition }) !== 'external');
