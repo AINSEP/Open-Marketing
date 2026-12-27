@@ -20,3 +20,10 @@
 .jini-connectors-dialog button.jini-dialog-close::after {
   transform: translate(-50%, -50%) rotate(-45deg);
 }
+
+/* The sign-in link shares a row with buttons, so keep their control dimensions. */
+.jini-connectors-dialog .jini-connectors-card__actions a.jini-connectors-card__action {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--jini-control-height, 35px);
+}
