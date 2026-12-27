@@ -1538,6 +1538,31 @@ it('shows an organic review cancelled through the jobs tool and frees its draft 
     } finally { await f.close(); }
 });
 
+it('keeps a due post review answerable while nobody is at the desk', async () => {
+    const publish = vi.fn(async () => ({ ok: true as const, value: { status: 'published', postId: 'fake-post' } }));
+    const tool = 'vendor_fixture_organic_publish_v1';
+    const f = await fixture({ publisher: {
+        name: tool, description: 'Fixture organic publisher', capability: 'Organic publish', typedCapability: 'organic.publish.v1',
+        effects: ['publish'], policy: 'write', revision: 'fixture-a', ownerOnly: true, inputSchema: { type: 'object' },
+        parse: ({ input }) => ({ ok: true, value: input }), invoke: publish,
+    } });
+    try {
+        const initial = f.clock.now({});
+        const publisher = { tool, connectionId: 'fake-connection', accountId: 'fake-account', arguments: { text: 'Fixtures only' } };
+        const scheduled = await f.call({ name: 'om_posts_schedule', operationId: 'organic-away',
+            input: { publisher, scheduledAt: initial + 60_000, timeZone: 'America/Los_Angeles' } });
+        const { reviewOperationId: operationId } = z.object({ reviewOperationId: z.string() }).parse(scheduled.status === 'completed' ? scheduled.output : null);
+        f.clock.now = () => initial + 60_000;
+        await f.workers.processOne();
+        // The owner comes back half an hour after the post came due.
+        f.clock.now = () => initial + 31 * 60_000;
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId }) });
+        value({ result: await f.tools.answer({ context: f.owner, approver: { kind: 'local_token', ownerId: f.owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
+            response: { cardId: card!.cardId, operationId, argumentsDigest: card!.argumentsDigest, choice: 'allow' } }) });
+        await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    } finally { await f.close(); }
+});
+
 it('stores a TSV attachment with its original filename and bytes', async () => {
     const f = await fixture();
     try {
