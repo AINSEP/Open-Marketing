@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { chatDocumentMaxBytes, studioNavigationTargetSchema } from '@open-marketing/contracts';
 import { prompt, writePromptValues } from './chat.mjs';
-import { assertWithinClocks } from './budget.mjs';
+import { assertPromptBudget, assertWithinClocks } from './budget.mjs';
 import { desktopLifecycle } from './desktop.mjs';
 import { until } from './environment.mjs';
 import { assertCalls, dig, matches, query, runRecords } from './evidence.mjs';
@@ -45,6 +45,7 @@ const decision = z.object({ choice: z.enum(['allow', 'cancel']), fixtureSubmit: 
 const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('prompt'), text, reply: text.optional(), useDraft: z.literal(true).optional(), facts: z.array(text).optional(),
     decisions: z.array(decision).optional(),
+    budget: z.object({ calls: z.record(z.string(), z.number().int().nonnegative()), replyChars: z.number().int().positive() }).optional(),
     checkpoint: z.object({ calls: z.array(z.json()), required: z.array(z.json()).optional(),
       changes: z.record(z.string(), z.json()).optional(), question: z.array(text).optional(), noQuestion: z.literal(true).optional() }).optional(),
     approvalInCanvas: z.literal(true).optional(), withoutScreen: z.literal(true).optional(),
@@ -287,6 +288,8 @@ async function promptStep({ ctx, step }) {
   const before = step.checkpoint && await checkpoint({ ctx });
   const run = await prompt({ ctx, step: ctx.live ? { ...step, reply: undefined } : step });
   if (before) await checkTurn({ ctx, before, run, expected: step.checkpoint });
+  // Check response quality after recording durable effects, so a verbose reply cannot mask a state failure.
+  if (step.budget) assertPromptBudget({ run, budget: step.budget });
 }
 
 /** @param {{ target: import('playwright-core').Locator }} required */
