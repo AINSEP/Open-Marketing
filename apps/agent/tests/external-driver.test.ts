@@ -11,16 +11,16 @@ it('serves scoped discovery through the model tool gateway', async () => {
  const run = createExternalDriverTurn({ driver: {
   async run({ bridge, runId }) {
    const token = await bridge?.credential?.({ runId });
-   const request = async (path: string) => fetch(bridge!.daemonUrl + path, {
+   const request = async ({ path }: { path: string }) => fetch(bridge!.daemonUrl + path, {
     headers: { authorization: 'Bearer ' + token },
    });
-   const startup = await request('/api/tools/' + META_TOOLS.search);
+   const startup = await request({ path: '/api/tools/' + META_TOOLS.search });
    expect(startup.status).toBe(200);
    expect(await startup.json()).toMatchObject({ id: META_TOOLS.search });
-   const found = await request('/api/tools/search?q=spreadsheet+read&limit=3');
+   const found = await request({ path: '/api/tools/search?q=spreadsheet+read&limit=3' });
    expect(found.status).toBe(200);
    expect(await found.json()).toEqual(search);
-   const described = await request('/api/tools/' + descriptor.id);
+   const described = await request({ path: '/api/tools/' + descriptor.id });
    expect(described.status).toBe(200);
    expect(await described.json()).toEqual(descriptor);
    return 'completed';
