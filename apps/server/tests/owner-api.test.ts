@@ -1077,17 +1077,17 @@ it('stages a large ZIP, confines it to the accepting turn, and installs once aft
         if (!card.ok || !card.value) throw new Error('Install card missing');
         expect(card.value).toMatchObject({ allowedChoices: ['allow', 'cancel'], arguments: { tool: 'addons_install', input: call.input, review: expect.stringContaining('run code') } });
         const approver = { kind: 'local_token' as const, ownerId: f.context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token' };
-        const respond = (choice: 'allow' | 'cancel', shown: typeof card.value) => tools.answer({ context: f.context, approver,
+        const respond = ({ choice, shown }: { choice: 'allow' | 'cancel'; shown: typeof card.value }) => tools.answer({ context: f.context, approver,
             response: { cardId: shown.cardId, operationId: shown.operationId, argumentsDigest: shown.argumentsDigest, choice } });
         // A second install still asks, and a declined one never installs.
         expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'declined' } })).toMatchObject({ value: { status: 'pending' } });
         const declined = await tools.card({ context: f.context, operationId: 'declined' });
         if (!declined.ok || !declined.value) throw new Error('Install card missing');
-        expect(await respond('cancel', declined.value)).toMatchObject({ ok: true });
+        expect(await respond({ choice: 'cancel', shown: declined.value })).toMatchObject({ ok: true });
         // A button the model drew on a surface carries the owner's identity and the run: it asks too.
         expect(await tools.dispatch({ context: { ...f.context, runId: run.runId }, call: { ...call, operationId: 'button' } })).toMatchObject({ value: { status: 'pending' } });
         expect(install).not.toHaveBeenCalled();
-        expect(await respond('allow', card.value)).toMatchObject({ ok: true });
+        expect(await respond({ choice: 'allow', shown: card.value })).toMatchObject({ ok: true });
         expect(await tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'completed', output: { enabled: false } } });
         expect(install).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ request: { kind: undefined, upload: { kind: 'zip', base64: Buffer.from(zip).toString('base64') } } }), expect.anything());
         // The owner's own click needs no card.
