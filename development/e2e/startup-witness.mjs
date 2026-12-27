@@ -19,12 +19,13 @@ export async function startupWitness({ ctx }) {
     await timing.milestone({ name: 'settings loaded', budgetMs: ciBudget, ready: () => settingsLoaded({ page }) });
     await timing.milestone({ name: 'model catalog listed', budgetMs: ciBudget, ready: () => modelsListed({ page }) });
     await timing.milestone({ name: 'add-ons listed', budgetMs: ciBudget, ready: () => addonsListed({ page }) });
-    // Fixture setup reloads the page. Time the first turn separately from cold navigation.
-    await ctx.configureModel();
+    await until({ label: 'measured startup requests complete', timeout: ciBudget, check: () => timing.pending() === 0 });
+    // Saving the fixture model can start reads on the departing page, which reload can cut off.
+    await timing.withoutRequests({ work: () => ctx.configureModel() });
     await timing.milestone({ name: 'first chat reply', budgetMs: ciBudget, ready: async () => {
       await prompt({ ctx, step: { text: 'Say hello.', reply: 'Hello from the fixture.' } });
     } });
-    await until({ label: 'measured startup requests complete', timeout: ciBudget, check: () => timing.pending() === 0 });
+    await until({ label: 'measured first-reply requests complete', timeout: ciBudget, check: () => timing.pending() === 0 });
   } finally {
     const report = timing.report();
     await writeFile(join(ctx.destination, 'startup-timing.json'), JSON.stringify(report, null, 2) + '\n');
