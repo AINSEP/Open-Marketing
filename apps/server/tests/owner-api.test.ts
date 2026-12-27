@@ -13,7 +13,7 @@ import { createMemoryJiniDependencies, createMemoryJiniMedia, createMemoryMediaR
 import { createAssistantRuns, type AssistantDatabase } from '../src/runs.js';
 import { createConversations } from '../src/conversations.js';
 import { createAuditService, createMemoryAuditRepo, createMemoryAuditRedactor } from '@open-marketing/audit';
-import { chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachmentBytes } from '@open-marketing/contracts';
+import { chatDocumentMaxBytes, chatImageMaxBytes, chatImagesMaxBytes, chatMaxAttachmentBytes, chatMaxAttachments, chatMaxImages } from '@open-marketing/contracts';
 import type { AssistantContext, ChatAttachmentRef, RunGrantMetadata } from '@open-marketing/contracts';
 import type { OwnerServices } from '../src/inbound/owner.js';
 import Database from 'better-sqlite3';
@@ -882,16 +882,18 @@ it('rolls back only the failed selection and serializes cleanup versus canonical
 
 it('checks canonical attachment totals and rejects image batches that exceed the model broker before launch', async () => {
     const f = await attachmentRunFixture();
-    const refs = Array.from({ length: 11 }, (_, index) => ({ ...f.ref, path: 'fixture-' + index }));
+    const refs = Array.from({ length: chatMaxAttachments + 1 }, (_, index) => ({ ...f.ref, path: 'fixture-' + index }));
     const imageBytes = new Uint8Array(7 * 1024 * 1024); imageBytes.set(attachmentBytes);
     const asset = value({ result: await f.media.readImage({ context: f.context, assetId: f.asset.id, maxBytes: chatImageMaxBytes }) }).asset;
     try {
         const image = vi.spyOn(f.media, 'readImage').mockImplementation(async input => ({ ok: true, value: { asset: { ...asset, record: { ...asset.record, id: input.assetId } }, bytes: imageBytes } }));
         const send = ({ attachments }: { attachments: typeof refs }) => f.runs.start({ context: f.context, prompt: 'Look', attachments, launch: f.launch });
-        expect(chatMaxAttachmentBytes).toBe(4 * chatImageMaxBytes + 6 * chatDocumentMaxBytes);
+        expect([chatMaxImages, chatMaxAttachments]).toEqual([100, 200]);
+        expect(chatImagesMaxBytes).toBe(4 * chatImageMaxBytes);
+        expect(chatMaxAttachmentBytes).toBe(200 * chatDocumentMaxBytes);
         expect(await send({ attachments: refs })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
         expect(image).not.toHaveBeenCalled();
-        expect(await send({ attachments: refs.slice(0, 5) })).toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: expect.stringContaining('four images') } });
+        expect(await send({ attachments: refs.slice(0, chatMaxImages + 1) })).toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: expect.stringContaining('100 images') } });
         expect(await send({ attachments: refs.slice(0, 1) })).toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: expect.stringContaining('Remove or resize images') } });
         expect(f.launch).not.toHaveBeenCalled();
     } finally { await f.close(); }

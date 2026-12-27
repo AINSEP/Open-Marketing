@@ -80,7 +80,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...attachments,
         ...workspaceMemoryDefinitions({ memory: services.workspaceMemory }),
         ...swipeLibraryDefinitions({ library: services.swipeLibrary }),
-        ...mediaDefinitions({ media: services.media, readLocalImport: services.readLocalImport }),
+        ...mediaDefinitions({ media: services.media, readLocalImport: services.readLocalImport, localImportMaxBytes: services.localImportMaxBytes }),
         ...mediaBatchDefinitions({ media: services.media }),
         ...mediaShareDefinitions({ sharing: services.mediaSharing }),
         ...currentWorkspaceDefinitions(required),

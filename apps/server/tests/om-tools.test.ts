@@ -2854,7 +2854,7 @@ it('preserves bounded Media previews, exact digests and cursors without private 
         const response = await f.call({ name: 'om_media_list', input: {} });
         expect(response).toMatchObject({ value: { output: { items: Array.from({ length: 25 }, (_, index) => expect.objectContaining({ blob: { sha256: asset.blob.sha256 },
             ...(index === 0 ? { record: expect.objectContaining({ folderId: 'Finance' }) } : {}) })), cursor: 'image-24' } } });
-        expect(list).toHaveBeenCalledWith(expect.objectContaining({ query: { limit: 25, status: 'active' } }), expect.any(Object));
+        expect(list).toHaveBeenCalledWith(expect.objectContaining({ query: { limit: 100, status: 'active' } }), expect.any(Object));
         expect(Buffer.byteLength(JSON.stringify(response))).toBeLessThan(65536);
         expect(JSON.stringify(response)).not.toMatch(/storageKey|provenance|byteLength/);
         await f.call({ name: 'om_media_list', operationId: 'old-list', input: { limit: 5, cursor: 'before' } });

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { commandValueAt, readCommandInputRecovery } from '@jini-ai/core';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
 import { readDelegatedOperationReceipt } from '@jini-ai/protocol';
-import { addonZipExtension, toolFailureDetailSchema, agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDisplayNameSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
+import { addonZipExtension, toolFailureDetailSchema, agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, assistantContextMaxBytes, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatImagesMaxBytes, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDisplayNameSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
 import type { AppError, Outcome, ObserverPort, StartRunRequest, ToolCall, ToolResult } from "@open-marketing/contracts";
 import type { ModelToolReply, RunDocument } from '../ports.js';
 /** All tool traffic uses fixed OM routes and the same bounded callback adapter. */
@@ -18,7 +18,7 @@ function modelPath(required: { run: StartRunRequest; operation: string; operatio
 // Translation and validation can each take 30s for a single target before the card is ready.
 const toolsCallDeadlineMs = 120000;
 const callbackDeadlineMs = 15000;
-const contextMaxBytes = chatMaxImages * 4 * Math.ceil(chatImageMaxBytes / 3) + 256 * 1024;
+const contextMaxBytes = 4 * Math.ceil(chatImagesMaxBytes / 3) + assistantContextMaxBytes + 128 * 1024;
 type ModelTransport = Parameters<typeof createOmModelClient>[0] & { run: StartRunRequest; signal: AbortSignal };
 const rpcToolsSchema = z.object({ jsonrpc: z.literal('2.0'), id: idSchema,
  result: z.object({ tools: z.array(z.object({ name: idSchema, description: z.string().max(4096),

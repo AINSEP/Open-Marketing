@@ -5,6 +5,8 @@ import { createElement } from 'react';
 import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { openChatSettings, renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from '@testing-library/user-event';
+// The real limits are large. These tests shrink them to exercise the same refusal at a size jsdom can render.
+vi.mock('@open-marketing/contracts', async original => ({ ...await original<typeof import('@open-marketing/contracts')>(), chatMaxImages: 4, chatMaxAttachments: 10 }));
 import { addonZipExtension, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
 import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage, ChatAttachmentRef, ConfirmationCard, RunEvent } from '@open-marketing/contracts';
 import { useOMChatPane, savedMessages } from '../src/widgets/om-chat/OMChatPane.hooks.js';
@@ -891,7 +893,7 @@ for (const intake of ['picker', 'paste', 'drop']) it(intake + ' stages four imag
   await add({ files: files.slice(0, 4) });
   expect(await screen.findAllByTestId('attachment-chip')).toHaveLength(4);
   await add({ files: files.slice(4) });
-  expect(await screen.findByText(/Attach at most four images\./)).toBeDefined();
+  expect(await screen.findByText(/Attach at most 100 images\./)).toBeDefined();
   expect(upload).toHaveBeenCalledTimes(4);
   await user.click(screen.getByRole('button', { name: 'Remove shot0.png' }));
   await add({ files: files.slice(4) });
@@ -920,7 +922,7 @@ it('stages a ZIP as a file alongside four images and still rejects a fifth image
     expect(upload).toHaveBeenCalledTimes(5);
     expect(screen.getAllByTestId('attachment-chip')).toHaveLength(5);
     fireEvent.drop(target, { dataTransfer: fileTransfer({ files: imageFiles({ count: 1, prefix: 'extra' }) }) });
-    expect(await screen.findByText(/Attach at most four images\./)).toBeDefined();
+    expect(await screen.findByText(/Attach at most 100 images\./)).toBeDefined();
     expect(upload).toHaveBeenCalledTimes(5);
   } finally { host.dispose(); }
 });
@@ -954,7 +956,7 @@ it('shares ten document slots across picker, paste and drop and waits for a mess
     await add({ files: files.slice(7, 10) });
     await screen.findByRole('button', { name: 'Remove document-9.json' });
     await add({ files: files.slice(10) });
-    await screen.findByText('Attach at most ten files.');
+    await screen.findByText('Attach at most 200 files.');
     expect(upload).toHaveBeenCalledTimes(10);
     fireEvent.click(screen.getByRole('button', { name: 'Remove document-0.pdf' }));
     await add({ files: files.slice(10) });
@@ -1165,7 +1167,7 @@ it('counts queued images and documents until cancellation or run acceptance and 
     const queued = await screen.findByTestId('chat-pane-queued');
     for (const file of batch) expect(within(queued).getByRole('button', { name: 'Open ' + file.name })).toBeDefined();
     drop({ files: files.slice(4) });
-    expect(await screen.findByText(/Attach at most four images\./)).toBeDefined();
+    expect(await screen.findByText(/Attach at most 100 images\./)).toBeDefined();
     expect(upload).toHaveBeenCalledTimes(5);
     fireEvent.click(within(queued).getByRole('button', { name: 'Remove queued message' }));
     expect(screen.queryByTestId('chat-pane-queued')).toBeNull();
@@ -1173,7 +1175,7 @@ it('counts queued images and documents until cancellation or run acceptance and 
     send({ text: 'Queue replacement files' });
     await screen.findByTestId('chat-pane-queued');
     drop({ files: files.slice(4) });
-    expect((await screen.findByText(/Attach at most four images\./)).getAttribute('role')).toBe('alert');
+    expect((await screen.findByText(/Attach at most 100 images\./)).getAttribute('role')).toBe('alert');
     expect(upload).toHaveBeenCalledTimes(10);
     await act(async () => { host.completion.resolve(); });
     await waitFor(() => expect(received.map(refs => refs.length)).toEqual([0, 5]));

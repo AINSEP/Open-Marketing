@@ -1,7 +1,7 @@
 /** Written-only MCP envelope regressions; the injected transport makes no network calls. */
 import { expect, it, vi } from 'vitest';
 import type { StartRunRequest } from '@open-marketing/contracts';
-import { chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, fileToolOutputMaxBytes } from '@open-marketing/contracts';
+import { assistantContextMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatImagesMaxBytes, fileToolOutputMaxBytes } from '@open-marketing/contracts';
 import { createOmModelClient } from '../src/om-client/index.js';
 
 const run: StartRunRequest = { protocolVersion: 1, agentInstanceId: 'agent', conversationId: 'conversation', runId: 'run',
@@ -82,7 +82,7 @@ it.each([
     expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-const contextCap = chatMaxImages * 4 * Math.ceil(chatImageMaxBytes / 3) + 256 * 1024;
+const contextCap = 4 * Math.ceil(chatImagesMaxBytes / 3) + assistantContextMaxBytes + 128 * 1024;
 it.each([
     { name: 'large image context', byteLength: 200000, accepted: true },
     { name: 'exact image context cap', byteLength: contextCap, accepted: true },

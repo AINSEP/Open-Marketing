@@ -19,7 +19,7 @@ const leadImportRow = z.strictObject({
 export const leadImportSchema = z.strictObject({ attachmentId: idSchema.optional().describe('Attachment or Library asset ID for the lead file.'),
     attachmentName: z.string().min(1).max(255).optional().describe('Exact filename to search for when the ID is unavailable.'),
     path: localImportPath.optional(),
-    rows: leadImportRow.array().min(1).max(100).optional().describe('Lead rows in their original order.'),
+    rows: leadImportRow.array().min(1).max(1000).optional().describe('Lead rows in their original order.'),
     sheet: z.number().int().nonnegative().optional().describe('Zero-based Excel sheet index.'),
     cursor: z.string().regex(/^(0|[1-9][0-9]{0,8})$/).optional().describe('Cursor returned with the previous page.') })
     .refine(value => value.rows ? !(value.path || value.attachmentId || value.attachmentName || value.sheet !== undefined || value.cursor)
