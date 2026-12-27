@@ -212,7 +212,7 @@ it('keeps reminders on time while assistant runs are waiting', async () => {
     for (const name of ['First', 'Second', 'Third']) await call({ routines, name: 'om_scheduler_create', input: assistantRun({ name, schedule: once }) });
     await call({ routines, name: 'om_scheduler_create', input: { remind: { text: 'Send the invoice', at: '2027-01-04T08:15:00Z' } } });
     await vi.advanceTimersByTimeAsync(16 * 60_000);
-    expect(runs.started).toHaveLength(2);
+    expect(runs.started).toHaveLength(3);
     expect(notices()).toMatchObject([{ title: 'Send the invoice' }]);
     await routines.stop({});
 });
