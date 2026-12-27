@@ -2703,6 +2703,21 @@ it.each([
     } finally { await f.close(); }
 });
 
+it('reviews more than 25 media items in one Trash batch', async () => {
+    const f = await at1Fixture();
+    try {
+        const media = f.services.media;
+        if (!media) throw new Error('Missing media fixture');
+        const { record } = value({ result: await media.importAsset({ context: owner, request: f.request }) });
+        const assetIds = Array.from({ length: 30 }, (_, index) => `${record.id}-copy-${index}`);
+        await Promise.all(assetIds.map(id => f.dependencies.mediaRepo.save({ ...record, id, slug: id })));
+        const call = { name: 'om_media_trash_batch', operationId: 'trash-thirty', input: { assetIds }, context: owner };
+        expect(await f.call(call)).toMatchObject({ value: { status: 'pending' } });
+        const card = value({ result: await f.tools.card({ context: owner, operationId: call.operationId }) });
+        expect(card?.arguments).toMatchObject({ trashBatch: { ids: assetIds } });
+    } finally { await f.close(); }
+});
+
 it('requires its own exact approval to empty media Trash', async () => {
     const f = await at1Fixture();
     try {
