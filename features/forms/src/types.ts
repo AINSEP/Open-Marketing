@@ -50,7 +50,7 @@ export type PublishedForm = Pick<FormPublication, "slug" | "publicationId" | "ti
 export interface FormsService {
   publish(required: { context: CallContext; publication: FormPublication }, optional?: CallOptions): Promise<Outcome<FormPublication>>;
   submitPublic(required: { context: CallContext; slug: string; publicationId: string; attemptId: string; body: unknown; visitToken?: string }, optional?: CallOptions): Promise<Outcome<PublicSubmissionResult>>;
-  renderHostedForm(required: { context: CallContext; slug: string }, optional?: CallOptions): Promise<Outcome<{ readonly html: string; readonly publicationId: string }>>;
+  renderHostedForm(required: { context: CallContext; slug: string }, optional?: CallOptions): Promise<Outcome<{ readonly html: string; readonly publicationId: string; readonly title?: string }>>;
   listPublished(required: { context: CallContext; preferredSlug?: string }, optional?: CallOptions): Promise<Outcome<readonly PublishedForm[]>>;
   /** Unerased answers to the form behind this publication, over all its versions. */
   countSubmissions(required: { context: CallContext; publicationId: string }, optional?: CallOptions): Promise<Outcome<number>>;

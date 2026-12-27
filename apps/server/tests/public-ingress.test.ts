@@ -225,6 +225,8 @@ describe('hosted forms', () => {
     it('renders the nonce banner page and surfaces render failures', async () => {
         const s = services();
         const page = await call({ s, request: { method: 'GET', path: '/f/lead' } });
+        expect(page.body).toContain('<title>Form</title>');
+        expect(page.body).toContain('<h1>Form</h1>');
         expect(page.body).toContain('<html lang="en">');
         expect(page.body).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
         expect(page.status).toBe(200); expect(page.headers?.['content-security-policy']).toContain("style-src 'nonce-nonce-1'");
@@ -290,7 +292,9 @@ describe('hosted forms', () => {
             expect(page.body).toContain('<form method="post" action="/f/lead">');
             const body = new URLSearchParams({ email: 'native@example.test' });
             for (const match of page.body.matchAll(/name="(om_publication|_attempt)" value="([^"]+)"/g)) body.set(match[1], match[2]);
-            expect(await send({ origin: publicOrigin, body })).toMatchObject({ status: 202, body: expect.stringContaining('<h1>Received</h1>') });
+            const received = await send({ origin: publicOrigin, body });
+            expect(received).toMatchObject({ status: 202, body: expect.stringContaining('<h1>Received</h1>') });
+            expect(received.body).not.toContain('local sandbox');
             expect(await send({ origin: 'null', body })).toMatchObject({ status: 403 });
             expect(await send({ origin: 'https://foreign.example', body })).toMatchObject({ status: 403 });
             expect(s.forms.forms.submitPublic).toHaveBeenCalledTimes(1);

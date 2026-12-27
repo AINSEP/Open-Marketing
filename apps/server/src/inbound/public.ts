@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { renderBanner } from '@jini-ai/cookie-consent/render';
 import { handleReceipt, readConsent, type ConsentRecordPort } from '@jini-ai/cookie-consent/server';
+import { escapeHtml } from '@jini-ai/core/text/escape';
 import { normalizePhoneE164 } from '@open-marketing/contacts';
 import { epochSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, ObserverPort, Outcome } from '@open-marketing/contracts';
@@ -126,7 +127,7 @@ function hostedFormResult({ request, reply, slug }: { request: HttpRequest; repl
     const received = reply.status === 202;
     const canReopen = request.method === 'POST' && reply.status !== 404 && !received;
     const title = received ? 'Received' : canReopen ? 'Submission failed' : 'Form unavailable';
-    const message = received ? 'Your local sandbox submission will be processed in the background.'
+    const message = received ? 'Your submission will be processed in the background.'
         : canReopen ? 'Go back to review your answers and try again.' : 'Check the form link or try again later.';
     // The route only supplies a slug made of letters, digits, underscores and hyphens.
     const reopen = canReopen ? `<p><a href="/f/${slug}">Open the form again</a></p>` : '';
@@ -139,9 +140,11 @@ function hostedFormResult({ request, reply, slug }: { request: HttpRequest; repl
 async function formGet(required: PublicInput & { slug: string }): Promise<HttpResponse> {
     const rendered = await required.forms.forms.renderHostedForm({ context: required.context, slug: required.slug });
     if (!rendered.ok) return response({ result: rendered });
+    const title = escapeHtml({ text: rendered.value.title ?? 'Form' });
     const nonce = required.consent.ids();
     const banner = omConsentBanner({ mode: 'jini' }, { nonce });
-    return { status: 200, contentType: 'text/html; charset=utf-8', body: hostedFormPageHead + '<title>Local sandbox lead</title>' + banner.head + '</head><body><main><h1>Local sandbox lead</h1><p>Stored only in this local sandbox.</p>' + rendered.value.html + '</main><script src="/web-events.js" defer></script>' + banner.body + '</body></html>',
+    return { status: 200, contentType: 'text/html; charset=utf-8',
+        body: `${hostedFormPageHead}<title>${title}</title>${banner.head}</head><body><main><h1>${title}</h1>${rendered.value.html}</main><script src="/web-events.js" defer></script>${banner.body}</body></html>`,
         headers: { 'referrer-policy': 'same-origin', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'nonce-" + nonce + "'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" } };
 }
 /** Unique URL-encoded fields from transport; immutable descriptors define the answer allowlist.
