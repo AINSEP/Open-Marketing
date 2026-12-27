@@ -1,3 +1,4 @@
+import { toolNeedsExactApproval } from '../src/om-tool-types.js';
 import { createEgressLane } from '../src/composition/egress-lane.js';
 import { createSqlContactRepo } from '@open-marketing/contacts';
 import { createSubjectLane } from '../src/composition/subject-lane.js';
@@ -1626,6 +1627,52 @@ it('labels the admitted publishing capability and dispatches through the outbox'
         expect(f.calls).toHaveLength(1); expect(f.native.prepare('SELECT id FROM job').all()).toHaveLength(1);
         expect(await tool.invoke({ context, input })).toMatchObject({ ok: false, error: { code: 'conflict' } });
         expect(f.factories()).toBe(1); expect(f.calls).toHaveLength(1);
+    } finally { f.close(); }
+});
+
+it('passes only the verified image to the installed publishing capability', async () => {
+    const capabilityId = 'organic.publish-image.v1';
+    const bytes = new Uint8Array([1, 2, 3]);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const contentType = 'image/png';
+    const operationId = 'image-post';
+    const assetId = 'fixture-image';
+    const published = { status: 'published' as const, postId: 'fixture-post' };
+    const handler = vi.fn(async (_image: PluginCapabilityDependencies['publicationImage']) => ({ ok: true as const, value: published }));
+    const createCapabilities: PluginCapabilitiesFactory = ports => ({ [capabilityId]: () => handler(ports.publicationImage) });
+    const f = await capabilityFixture({ module: { createCapabilities }, capabilities: [capabilityRow({ capabilityId, effects: ['publish'] })] });
+    try {
+        const { workspaceId } = context.scope;
+        const createdAt = new Date(clock.now()).toISOString();
+        const record = { id: assetId, workspaceId, title: 'Fixture image', slug: 'fixture-image', alt: '', caption: '', credit: '',
+            status: 'active' as const, source: { sha256, contentType }, createdAt, updatedAt: createdAt, version: 1,
+            width: null, height: null, cssClass: null, htmlAttributes: null };
+        const blob = { id: 'fixture-blob', workspaceId, sha256, storageKey: 'fixture-storage', createdByPrincipal: 'fixture', createdAt, status: 'active' as const };
+        const readImage = vi.fn(async () => ({ ok: true as const, value: { asset: { record, blob, provenance: null }, bytes } }));
+        const binding = bindAgentPluginBackends({ ...f.ports, media: { readImage } });
+        const tool = value({ result: await binding.definitions({ context }) }).find(row => row.typedCapability === capabilityId)!;
+        const input = { operationId, connectionId: 'connection', accountId: '123', arguments: { text: 'Exact caption', image: { assetId, sha256 } } };
+        const stale = { ...input, operationId: 'stale-image', arguments: { ...input.arguments, image: { assetId, sha256: 'a'.repeat(64) } } };
+        const card = await tool.prepareReview!({ context, input });
+        expect(card).toMatchObject({ ok: true, value: { picture: { assetId, sha256, caption: 'Exact caption' },
+            reviewTitle: 'Publish this picture post?' } });
+        expect(await tool.prepareReview!({ context, input: stale })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(toolNeedsExactApproval(tool)).toBe(true);
+        expect(await tool.invoke({ context, input: stale })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(handler).not.toHaveBeenCalled();
+        expect(await tool.invoke({ context, input })).toEqual({ ok: true, value: published });
+        expect(readImage).toHaveBeenLastCalledWith(expect.objectContaining({ context, assetId }), expect.anything());
+        expect(handler).toHaveBeenCalledExactlyOnceWith({ bytes, contentType });
+        // A due scheduled post is sent through the dispatcher on the approval already given.
+        const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
+        const tools = createOmTools({ definitions: request => binding.definitions(request), confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
+        const call = { name: tool.name, operationId: 'due-image', input: { ...input, operationId: 'due-image' } };
+        expect(await tools.dispatch({ context, call, ownerApprovedRevision: tool.revision })).toMatchObject({ ok: true, value: { status: 'completed', output: published } });
+        expect(handler).toHaveBeenCalledTimes(2);
+        const unapproved = { ...call, operationId: 'unapproved-image', input: { ...input, operationId: 'unapproved-image' } };
+        expect(await tools.dispatch({ context, call: unapproved })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(handler).toHaveBeenCalledTimes(2);
+        tools.dispose({});
     } finally { f.close(); }
 });
 

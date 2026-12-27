@@ -78,6 +78,7 @@ import { bindOwnerLanguage } from '../owner-language.js';
 import { openDurableSqlite } from '../storage/durable-sqlite.js';
 import { bindBrowser } from './browser.js';
 import type { DesktopChannel } from './desktop-bridge.js';
+import { desktopReminderNotices } from './desktop-notices.js';
 import { modelProviderSchema } from '@open-marketing/contracts';
 import { readModelProviders, selectedModel } from '../model-providers.js';
 import { handleModelRequest, type ModelCredentials, type ModelUpstream } from '../inbound/model.js';
@@ -123,6 +124,7 @@ import { bindAgentPluginHaltJobs, createFormWorkers } from './workers.js';
 import { bindAccountLabel } from './reporting-account.js';
 import { buildHaltTargets, verifyHaltTarget, type HaltTargetPorts } from './halt-targets.js';
 import { pauseSentCampaign } from './campaign-pause.js';
+import { readByteLimit } from './host-limits.js';
 import { listProcessUsage, sampleProcessPrivateMemory } from '@jini-ai/platform/process';
 import { createMemoryMonitor } from '../diagnostics-memory.js';
 import { createLocalAgent, createNodeAgentEffects, type AgentEffects } from './agent.js';
@@ -621,14 +623,14 @@ export async function bootServer(required: {
             creative: bindSandboxCreative({ unit: database.unit, media, safetyRepo: services.safety, confirmations: resources.confirmations,
                 clock: required.clock, ids: required.ids, observer: required.observer, audit, render: required.io.renderSandboxImage }),
             campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: services.campaigns, safety: services.safety, clock: required.clock, ids: required.ids, observer: required.observer, audit, media }),
-            formSettings: { forms: forms.forms, publications: forms.publications, clock: required.clock, ids: required.ids },
+            formSettings: { forms: forms.forms, publications: forms.publications, clock: required.clock, ids: required.ids, publicOrigin: config.value.publicOrigin },
             audit, dataSchema: createSqliteDataSchemaReader({ reads: database.reads, collections }), contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadAddresses: identity.contactsRepo, webEvents: identity.webEvents, privacy: resources.privacy.privacy, textErasure: resources.privacy.textErasure,
             measure: bindCatalogMeasure({ repo: measure, links: publicServices.links, reports: sandboxPlatformReports(required), clock: required.clock, observer: required.observer }),
         });
         // The assistant migrations supply these table types on the existing kernel; this assertion opens no second kernel.
         const chatKernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
         const eventReads = bindAssistantEventReads({ kernel: chatKernel });
-        const conversations = createConversations({ eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ ...input, agent: resources.agent }),
+        const conversations = createConversations({ historyBytes: readByteLimit({ value: required.env.OM_CHAT_HISTORY_MAX_BYTES }), eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ ...input, agent: resources.agent }),
             closeLiveChat: input => resources.agent?.closeLiveChat(input) ?? Promise.resolve({ ok: true, value: undefined }),
             stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope, clock: { nowMs: () => required.clock.now({}) } }) });
         const exactSecrets = serverFailureSecrets({ env: required.env, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken] });
@@ -640,6 +642,7 @@ export async function bootServer(required: {
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         readWorkspaceDocument = persistence.readWorkspaceDocument;
         bindWorkspaceFileServices({ ...required, services, stateRoot: config.value.stateRoot, runScope: persistence.localImportScope });
+        services.localImportMaxBytes = readByteLimit({ value: required.env.OM_LOCAL_IMPORT_MAX_BYTES });
         services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
         services.observability = resources.trace.service;
         const manualLeads = bindManualLeads({ ...required, language: services.ownerLanguage, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
@@ -717,7 +720,7 @@ export async function bootServer(required: {
         const budgetPause = bindBudgetPause({ ...alertDependencies, integrations, campaigns: services.campaigns, deployedCampaign: halt.stopTargets,
             pause: pluginBackends?.pauseCampaign, notificationFetch: required.io.budgetNotificationFetch });
         services.budgetAlerts = budgetPause;
-        const organicSchedules = bindOrganicSchedules({ ...required, unit: database.unit, owner: context,
+        const organicSchedules = bindOrganicSchedules({ ...required, unit: database.unit, owner: context, media,
             definitions: input => pluginBackends?.definitions(input) ?? Promise.resolve({ ok: true as const, value: [] }),
             dispatch: input => resources.tools!.dispatch(input), operation: input => resources.tools!.operation(input) });
         services.organicSchedules = organicSchedules;
@@ -740,6 +743,7 @@ export async function bootServer(required: {
             federation: resources.addons?.federation, deliverAuthUrl: resources.frontend.connectorSignIn });
         connectorFederation = connectors.federation;
         resources.routines = await openBootRoutines({ bundled: required.io.routines, stateRoot: config.value.stateRoot,
+            desktop: optional.desktop,
             fs: required.io.fs, openSqlite: required.io.openSqlite, context, unit: database.unit, runs: resources.agent.owner, clock: required.clock, ids: required.ids, observer: required.observer, timeZone: config.value.timezone, jobSpan: timing.job });
         const routines = bootRoutines({ routines: resources.routines, addons: resources.addons, reader: required.io.routines?.page, observer: required.observer });
         services.handleSchedulerRequest = routines?.handleRequest;
@@ -1274,8 +1278,8 @@ function bootOffice(required: { office?: BundledOffice; addons: BootResources['a
 }
 
 /** No scheduler unless serve.ts supplies the bundled plugin. */
-async function openBootRoutines({ bundled, ...input }: Omit<Parameters<typeof openRoutines>[0], 'plugin'> & { bundled: ServerBootIo['routines'] }) {
-    return bundled && openRoutines({ ...input, plugin: bundled.plugin });
+async function openBootRoutines({ bundled, desktop, ...input }: Omit<Parameters<typeof openRoutines>[0], 'plugin' | 'notify'> & { bundled: ServerBootIo['routines']; desktop?: DesktopChannel }) {
+    return bundled && openRoutines({ ...input, plugin: bundled.plugin, notify: desktop && desktopReminderNotices({ channel: desktop }) });
 }
 
 /** The scheduler's tools and page show only while the add-on catalog trusts the bundled package; saved schedules still fire.

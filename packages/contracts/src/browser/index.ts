@@ -114,7 +114,7 @@ const postingContentSchema = z.strictObject({ destination: z.string().min(1).max
   media: z.array(z.string().min(1).max(255)).max(20).describe("Exact names of media included in this action.") });
 export const postGuardName = "om_post_guard";
 export const postGuardSchema = postingContentSchema.extend({ origin: webUrl.refine(value => URL.canParse(value) && new URL(value).origin === value, "Use the site origin without a path").describe("Exact site origin of the browser account."),
-  observedAccount: postingAccountSchema.nullable().describe("Currently observed account, or null if it cannot be confirmed."), recheck: z.boolean().optional().describe("Verify account and draft again using the recorded approval.") });
+  observedAccount: postingAccountSchema.nullable().describe("Currently observed account, or null if it cannot be confirmed."), recheck: z.boolean().optional().describe("Verify account and draft again using the recorded approval."), spends: z.boolean().optional().describe("True when the click spends money, such as starting or boosting an ad.") });
 export type PostGuardRequest = z.infer<typeof postGuardSchema>;
 
 /** The exact review path for post, send and delete, including commit-like dialog confirms.

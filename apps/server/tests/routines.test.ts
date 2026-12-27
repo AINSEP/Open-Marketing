@@ -50,10 +50,10 @@ function fakeRuns(required: { lasts: number; events?: RunEvent[]; unreadable?: b
     return { port, started, cancelled };
 }
 
-async function open(required: { runs: OwnerRunPort } = { runs: fakeRuns({ lasts: 0 }).port }) {
+async function open(required: { runs: OwnerRunPort; notify?: Parameters<typeof openRoutines>[0]['notify'] } = { runs: fakeRuns({ lasts: 0 }).port }) {
     const bundled = await bundledScheduler({ projectRoot: fileURLToPath(new URL('../../..', import.meta.url)) });
     const observer = { observe() {} };
-    const routines = await openRoutines({ runs: required.runs, plugin: bundled!.plugin, stateRoot, fs: filesystem, context, observer,
+    const routines = await openRoutines({ runs: required.runs, notify: required.notify, plugin: bundled!.plugin, stateRoot, fs: filesystem, context, observer,
         openSqlite: ({ path }) => new Database(path),
         unit: bindServerDatabase({ native, context, observer }).unit, timeZone: 'Europe/Berlin',
         clock: { now: () => Date.now() }, ids: { next: () => 'routine-test-' + String(++sequence).padStart(4, '0') } });
@@ -85,6 +85,22 @@ it('puts one notice in the feed when a reminder is due, and none again after a r
     await vi.advanceTimersByTimeAsync(600_000);
     await routines.stop({});
     expect(notices()).toMatchObject([{ title: 'Send the invoice', body: expect.stringContaining('Send the invoice') }]);
+});
+
+it('raises one desktop notice when a reminder comes due, and none for an assistant run', async () => {
+    vi.useFakeTimers({ now: Date.parse('2027-01-04T08:00:00Z') });
+    const shown: { id: string; title: string; body: string }[] = [];
+    const options = { runs: fakeRuns({ lasts: 0 }).port, notify: (notice: (typeof shown)[number]) => { shown.push(notice); } };
+    let routines = await open(options);
+    await call({ routines, name: 'om_scheduler_create', input: { remind: { text: 'Send the invoice', at: '2027-01-04T09:00:00Z' } } });
+    await call({ routines, name: 'om_scheduler_create', input: assistantRun({ name: 'Inbox check',
+        schedule: { kind: 'once', at: Date.parse('2027-01-04T09:00:00Z'), timezone: 'UTC' } }) });
+    await vi.advanceTimersByTimeAsync(3_600_000 + 60_000);
+    await routines.stop({});
+    routines = await open(options);
+    await vi.advanceTimersByTimeAsync(600_000);
+    await routines.stop({});
+    expect(shown).toEqual([{ id: expect.stringMatching(/^[a-f0-9]{64}$/), title: 'Send the invoice', body: expect.stringContaining('Send the invoice') }]);
 });
 
 it('catches up once, saying when it was due, after the app was closed', async () => {

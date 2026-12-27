@@ -68,6 +68,7 @@ describe('native resume', () => {
    await vi.waitFor(() => expect(next.prompts.join('')).toContain('user: ' + next.request.prompt));
    expect(next.prompts.join('')).not.toMatch(/History already held|Use OM tools|Studio screen context/);
    expect(next.prompts.join('')).toContain('Charts and tables you draw appear inline in chat.');
+   expect(next.prompts.join('')).toContain('Say a chart or table is visible only after the tool confirms it rendered.');
    const inventory = await next.cli.inventory({});
    expect(inventory).toMatchObject({ ok: true, value: { launches: [{ argv: expect.arrayContaining(['[native session]']) }] } });
    expect(JSON.stringify(inventory)).not.toContain(first.store);

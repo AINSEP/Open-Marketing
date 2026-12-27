@@ -31,6 +31,17 @@ export function DraftsAndReviews(props: Props) {
   </>;
 }
 
+const reviewStatuses: Record<string, string> = { scheduled: 'Scheduled for review', awaiting_approval: 'Ready for review', declined: 'Post review declined.',
+  reviewed: 'Reviewed. Nothing was published.', cancelled: 'Review cancelled.', review_unavailable: 'Review unavailable. Nothing was published.' };
+const publishStatuses: Record<string, string> = { ...reviewStatuses, scheduled: 'Scheduled to publish', cancelled: 'Cancelled', publishing: 'Waiting for publication…',
+  processing: 'Waiting for publication…', published: 'Published', rejected: 'Rejected by the platform', unknown: 'Needs a check' };
+
+/** A picture that publishes is never worded as a preview review. */
+function postStatus(post: PostReview): string {
+  const statuses = post.imageMode === 'publish' ? publishStatuses : reviewStatuses;
+  return statuses[post.state] ?? 'Review status unavailable.';
+}
+
 function renderDraftButton(state: State, draft: EmailDraft) {
   return <li key={draft.draftId}><button type="button" value={draft.draftId} onClick={state.select} aria-pressed={state.draft?.draftId === draft.draftId}>{draft.subject}</button></li>;
 }
@@ -71,18 +82,17 @@ function PostReviewRow(props: Props & { post: PostReview; card?: State['cards'][
   const { t, locale } = useI18n();
   const { post } = props;
   const imageUrl = post.image && props.api.media?.contentUrl({ id: post.image.assetId });
-  const statuses: Record<string, string> = { scheduled: 'Scheduled for review', awaiting_approval: 'Ready for review', declined: 'Post review declined.',
-    reviewed: 'Reviewed. Nothing was published.', cancelled: 'Review cancelled.', review_unavailable: 'Review unavailable. Nothing was published.' };
+  const publishes = post.imageMode === 'publish';
   return <li>
     <h3>{post.image?.title}</h3>
     {imageUrl && <img src={imageUrl} alt={post.image?.title} width={240} />}
     <p>{post.publisher.arguments.text}</p>
     <dl>
       <dt>{t('Destination')}</dt><dd>{post.destination}</dd>
-      <dt>{t('Review time')}</dt><dd><time dateTime={new Date(post.scheduledAt).toISOString()}>{formatReviewTime({ ...post, locale })}</time></dd>
+      <dt>{t(publishes ? 'Publishes at' : 'Review time')}</dt><dd><time dateTime={new Date(post.scheduledAt).toISOString()}>{formatReviewTime({ ...post, locale })}</time></dd>
       <dt>{t('Time zone')}</dt><dd>{post.timeZone}</dd>
     </dl>
-    <p>{t(statuses[post.state] ?? 'Review status unavailable.')}</p>
-    {props.card && <ApprovalCard card={props.card} api={props.api} runtime={props.runtime} sample={false} humanOnly allowLabel={t('Mark reviewed')} onDecision={props.refresh} />}
+    <p>{t(postStatus(post))}</p>
+    {props.card && <ApprovalCard card={props.card} api={props.api} runtime={props.runtime} sample={false} humanOnly allowLabel={publishes ? undefined : t('Mark reviewed')} onDecision={props.refresh} />}
   </li>;
 }

@@ -23,7 +23,7 @@ function together({ parts }) {
     id: '87-long', surfaces: ['web'], live: 'web', cli: true, hardFixture: 'dual',
     long: { turns: caps.turns * parts.length, minutes: caps.scenarioMinutes * 2 },
     why: 'One long conversation keeps following the owner after many turns and tool results.',
-    guards: 'Local fixtures only. No post or spend; the only approval allowed is the account halt.',
+    guards: 'Local fixtures only. No post or spend; no approval card is expected.',
     seed: [],
     steps: parts.flatMap(part => [...part.seed, ...part.steps]),
     modelTurns: [],

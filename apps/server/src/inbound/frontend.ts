@@ -26,6 +26,9 @@ const responseSchema = z.discriminatedUnion('ok', [
 function pageRefusal({ message }: { message: string }): Outcome<never> {
     const page = /^"([A-Za-z0-9/_-]{1,120})" is not a published page\./u.exec(message)?.[1];
     if (page !== undefined) return localFailure({ code: 'invalid_input', message: '"' + page + studioToolFailureText.page });
+    // Forward only authored control refusals. Other frontend text may include page data.
+    if (message === studioToolFailureText.localControlOnly || message === studioToolFailureText.localControlUnavailable
+        || message === studioToolFailureText.localRunUnavailable) return localFailure({ code: 'invalid_input', message });
     const refusal = 'Browser refused the page action: ' + message;
     return /^Entity ".*" was not found on /su.test(message)
         ? { ok: false, error: { code: 'invalid_input', reason: 'not_found', message: refusal.slice(0, 1024), retryable: false } }

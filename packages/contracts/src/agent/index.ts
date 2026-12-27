@@ -48,6 +48,9 @@ export const toolFailureReasons = {
 } as const satisfies Record<z.infer<typeof appErrorSchema>['code'], string>;
 
 export const studioToolFailureText = {
+ localControlOnly: 'This control cannot be clicked by the assistant. Use the tool catalog for business actions.',
+ localControlUnavailable: 'Control is unavailable to the page driver',
+ localRunUnavailable: 'No live run is bound to this page',
  localPreview: 'Save this file to Media with media_import_file, then use the returned display URL for the preview.',
  page: '" is not a Studio page. Read navigation.list for the page IDs.',
  query: '. Use navigation.open with a tab.',
@@ -60,7 +63,8 @@ export const studioToolFailureText = {
 export const phoneValidationReason = 'needs a valid number with an area code or country code';
 
 const studioToolFailureReasonSchema = z.union([
- z.literal(studioToolFailureText.chartFallback),
+ z.literal([studioToolFailureText.chartFallback, studioToolFailureText.localControlOnly,
+  studioToolFailureText.localControlUnavailable, studioToolFailureText.localRunUnavailable]),
  z.templateLiteral([studioToolFailureText.heatmapColumnPrefix, z.string().regex(/^[\p{L}\p{N}_. -]{1,120}$/u), studioToolFailureText.heatmapColumnSuffix]),
  z.templateLiteral(['Invalid ', z.enum(['query', 'query.tab']), studioToolFailureText.query]),
  z.templateLiteral(['Invalid components[', z.string().regex(/^[0-9]{1,2}$/), studioToolFailureText.component]),
@@ -73,6 +77,8 @@ const missingCampaignFields = z.union([
 ]);
 export const toolFailureDetails = {
  not_found: 'The requested record was not found.',
+ tool_not_found: 'This tool is not available in this chat. Use search_tools to find available tools.',
+ file_not_found: 'The file was not found among the documents available to this chat.',
  already_deleted: 'The requested record was already deleted.',
  no_connection: 'This tool needs a connected account.',
  platform_refused: 'The ad platform refused the campaign, so nothing was created.',

@@ -38,6 +38,7 @@ const searches: Readonly<Record<string, OmToolDefinition['search']>> = {
     'navigation.open': { keywords: ['open on screen', 'start presentation', 'slideshow', 'show my deck'], queries: ['Start the slideshow for my launch deck.', 'Put that document up on my screen.'] },
 };
 const descriptions: Readonly<Record<string, string>> = {
+    'page.click': 'Use a handle from page.find_elements. Only supported local controls can be clicked. A published handle may be readable without being clickable. The dashboard account setup links can open the setup page. Signing in, connecting an account and answering approvals are user actions. Use the tool catalog for business actions.',
     'page.scroll_to': `
 Use when: A published Studio control is offscreen and you want it brought into view.
 Don't use when: You only want to move the viewport without targeting a control — use page.scroll instead.
@@ -248,6 +249,8 @@ Fails when: The input is invalid (invalid_input) or no authenticated Studio fron
         },
     }), search: { keywords: ['theme pack', 'install a theme'], queries: ['Install this theme pack file.', 'Remove a theme pack I added to Studio.'] },
         requiresExactApproval: ({ input }) => themePackActionSchema.safeParse(input).data?.action === 'remove',
+        // Removing a pack is a delete, so its card is a delete card.
+        argumentPolicy: ({ input }) => themePackActionSchema.safeParse(input).data?.action === 'remove' ? 'destructive' : 'write',
         unavailableReason: frontend ? undefined : 'No authenticated Studio frontend is available' };
 }
 const previewSource = z.object({ component: z.literal('Image'), url: z.string() });

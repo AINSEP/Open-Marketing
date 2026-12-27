@@ -1,3 +1,4 @@
+import { organicReviewOperationPrefix } from '../composition/organic-schedule-types.js';
 import { bindConnectorGrants } from './connector-grants.js';
 import { failureCauseClass } from '../failure-detail.js';
 import { campaignActivationName, approvalResponseSchema, approverRefSchema, callContextSchema, parseBoundary, toolCallSchema,
@@ -21,7 +22,7 @@ import { createOperationLifecycle } from './operation-lifecycle.js';
 import { observeOperationFailure } from './operation-observation.js';
 import { createRefusedToolRecord, createUnknownToolRecord } from './tool-refusals.js';
 
-type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerCard?: boolean; ownerApproved?: true };
+type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerCard?: boolean; ownerApprovedRevision?: string };
 
 type CatalogRequest = { context: CallContext; name?: string; names?: readonly string[]; signal?: AbortSignal };
 type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<readonly OmToolDefinition[]>>;
@@ -292,14 +293,17 @@ function usesWatch(input: Prepared): boolean {
 }
 
 /** An approval the owner gave earlier, such as a scheduled post's, covers only an ordinary write. */
-function approvedEarlier({ operation, context, ownerApproved }: Prepared): boolean {
-    return !!ownerApproved && operation.policy === 'write' && context.principal.kind === 'owner';
+function approvedEarlier({ definition, operation, context, ownerApprovedRevision }: Prepared): boolean {
+    return ownerApprovedRevision !== undefined && ownerApprovedRevision === definition.revision && definition.effects.join() === 'publish'
+        && operation.policy === 'write' && context.principal.kind === 'owner';
 }
 
 function runsWithoutApproval(input: Prepared): boolean {
     const { operation, definition, context, ownerCard } = input;
     if (ownerCard) return false;
     if (approvedEarlier(input)) return true;
+    // A due scheduled review reaches the owner as a card; nobody has seen the preview yet.
+    if (operation.call.operationId.startsWith(organicReviewOperationPrefix)) return false;
     if (operation.policy === 'write' && definition.delegatedOwnerApproval && context.principal.kind !== 'owner') return false;
     return operation.policy === 'read' || (operation.policy === 'write' && !definition.exactApproval
         && !definition.requiresExactApproval?.({ input: operation.call.input }) && toolSideEffects({ definition }) !== 'external');

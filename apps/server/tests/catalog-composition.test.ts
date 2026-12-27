@@ -36,6 +36,7 @@ import { bindIdentity, createVisitTokens } from '../src/composition/identity.js'
 import { bindOwnerLanguage } from '../src/owner-language.js';
 import { bindManualLeads } from '../src/composition/manual-leads.js';
 import { bindOrganicSchedules } from '../src/composition/organic-schedules.js';
+import { publicationReview } from '../src/composition/organic-image-review.js';
 import { bindLocalImport } from '../src/composition/local-import.js';
 import { createNodeGuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { bindLeadImport } from '../src/composition/lead-import.js';
@@ -154,7 +155,7 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
     const manual = bindManualLeads({ language: ownerLanguage, unit: database.unit, reads: database.reads, clock, ids, observer, digestKey: new Uint8Array([1, 2, 3]), tokens: visits.tokens, subjectLane });
     const readLocalImport = bindLocalImport({ stateRoot, filesystem: createNodeGuardedReaderFilesystem({}), async runScope() { return { conversationId: 'fixture-conversation', prompt: required.localImportPrompt?.({ stateRoot }) ?? '' }; } });
     const leadEntry = { ...manual, ...bindLeadImport({ manual, readLocalImport, read: media.readAttachment, canRead: async ({ context }) => context.principal.kind === 'owner' }) };
-    const organicSchedules = bindOrganicSchedules({ unit: database.unit, clock, ids, observer, owner,
+    const organicSchedules = bindOrganicSchedules({ unit: database.unit, clock, ids, observer, owner, media,
         definitions: async () => ({ ok: true, value: required.publisher ? [required.publisher] : [] }),
         dispatch: input => tools.dispatch(input), operation: input => tools.operation(input) });
     const workspaceMemory = { stateRoot, notes: createNoteStore({ validTypes: ['fact'], defaultType: 'fact' },
@@ -783,20 +784,13 @@ describe('real feature catalog composition', () => {
             expect(await f.safety.snapshot({ context: f.owner, accountId })).toMatchObject({ ok: true, value: { halted: false } });
         } finally { await f.close(); }
     });
-    it.each([
-        { found: 'the account name', label: { ok: true as const, value: 'Sandbox Ads' }, name: 'Sandbox Ads' },
-        { found: 'no name because the ad platform is down', name: 'sandbox-account',
-            label: { ok: false as const, error: { code: 'unavailable' as const, message: 'Ad platform unavailable', retryable: true } } },
-    ])('says in plain words what a halt stops when it has $found', async ({ label, name }) => {
+    it('halts an account from chat without a card', async () => {
         const f = await fixture();
         try {
-            f.services.accountLabel = async () => label;
             const call = { name: 'om_halt_account', operationId: 'halt-fixture', input: { accountId: 'sandbox-account' } };
-            expect(await f.tools.dispatch({ context: f.agent, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
-            expect(value({ result: await f.tools.card({ context: f.agent, operationId: call.operationId }) })).toMatchObject({
-                reviewTitle: `Pause all ads on ${name}. Nothing new starts on this account until you resume it.`,
-                reviewFacts: [{ label: 'Account ID', value: 'sandbox-account' }] });
-            expect(await f.safety.snapshot({ context: f.owner, accountId: 'sandbox-account' })).toMatchObject({ ok: true, value: { halted: false } });
+            expect(await f.tools.dispatch({ context: f.agent, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+            expect(value({ result: await f.tools.card({ context: f.agent, operationId: call.operationId }) })).toBeNull();
+            expect(await f.safety.snapshot({ context: f.owner, accountId: 'sandbox-account' })).toMatchObject({ ok: true, value: { halted: true } });
         } finally { await f.close(); }
     });
     it('calls real contacts, form publication/preview, visitor verification and privacy services', async () => {
@@ -1486,16 +1480,23 @@ it('imports a CSV beyond the first page with stable row positions', async () => 
 const organicTool = 'vendor_fixture_organic_publish_v1';
 const organicPublisher = { tool: organicTool, connectionId: 'fake-connection', accountId: 'fake-account', arguments: { text: 'Fixtures only' } };
 
-async function organicFixture(required: { publish?: () => Promise<Outcome<unknown>> } = {}) {
+async function organicFixture(required: { publish?: () => Promise<Outcome<unknown>>; image?: true } = {}) {
     const publish = vi.fn(required.publish ?? (async () => ({ ok: true as const, value: { status: 'published', postId: 'fake-post' } })));
+    const tool = required.image ? 'vendor_fixture_organic_publish_image_v1' : organicTool;
     const definition: OmToolDefinition = {
-        name: organicTool, description: 'Fixture organic publisher', capability: 'Organic publish', typedCapability: 'organic.publish.v1',
+        name: tool, description: 'Fixture organic publisher', capability: 'Organic publish',
+        typedCapability: required.image ? 'organic.publish-image.v1' : 'organic.publish.v1',
         effects: ['publish'], policy: 'write', revision: 'fixture-a', ownerOnly: true, inputSchema: { type: 'object' },
         parse: ({ input }) => ({ ok: true, value: input }), invoke: publish,
     };
     const f = await fixture({ publisher: definition });
+    if (required.image) definition.prepareReview = async ({ context, input }) => {
+        const call = input as { accountId: string; arguments: { text: string; image: { assetId: string; sha256: string } } };
+        const card = await publicationReview({ context, media: f.services.media, ...call.arguments.image, caption: call.arguments.text, account: call.accountId });
+        return card.ok ? { ok: true, value: card.value } : card;
+    };
     const initial = f.clock.now({});
-    const input = { publisher: organicPublisher, scheduledAt: initial + 60_000, timeZone: 'America/Los_Angeles' };
+    const input = { publisher: { ...organicPublisher, tool }, scheduledAt: initial + 60_000, timeZone: 'America/Los_Angeles' };
     const approver = { kind: 'local_token' as const, ownerId: f.owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
     /** Dispatch without answering any card. */
     const dispatch = (request: { name: string; input: unknown; operationId: string; context?: CallContext }) =>
@@ -1536,6 +1537,215 @@ it('asks once when the assistant schedules a post, then publishes it at the due 
         expect(f.publish.mock.calls[0]).toMatchObject([{ input: { connectionId: 'fake-connection', accountId: 'fake-account', arguments: { text: 'Fixtures only' } } }]);
         expect(await f.cards()).toEqual([]);
         expect(await f.items()).toMatchObject([{ scheduleId: 'organic-auto', state: 'published' }]);
+    } finally { await f.close(); }
+});
+
+async function scheduleImage({ f, blobName }: { f: Awaited<ReturnType<typeof organicFixture>>; blobName: string }) {
+    const { record, blob } = value({ result: await f.services.media!.uploadImage({ context: f.owner, bytes: imageBytes,
+        filename: blobName, contentTypes: ['image/png'] }) });
+    value({ result: await f.dispatch({ name: 'om_posts_schedule', operationId: 'scheduled-image',
+        input: { ...f.input, imageAssetId: record.id, imageMode: 'publish' } }) });
+    return { record, blob };
+}
+
+it('approves the scheduled image once and sends its exact asset reference at the due time', async () => {
+    const f = await organicFixture({ image: true });
+    try {
+        const { record, blob } = await scheduleImage({ f, blobName: 'picture.png' });
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId: 'scheduled-image' }) });
+        expect(card?.allowedChoices).toEqual(['allow', 'cancel']);
+        expect(card?.arguments).toMatchObject({ input: { imageAssetId: record.id },
+            picture: { assetId: record.id, sha256: blob.sha256, caption: 'Fixtures only' } });
+        expect(card?.reviewFacts).toEqual(expect.arrayContaining([
+            { label: 'Account', value: expect.stringContaining('fake-account') },
+            { label: 'Publishes at', value: expect.stringContaining('America/Los_Angeles') },
+        ]));
+        expect(card?.reviewFacts).toContainEqual({ label: 'Media', value: record.title });
+        expect(await f.items()).toEqual([]);
+        await f.answer({ operationId: 'scheduled-image', choice: 'allow' });
+        await f.due({ at: f.initial + 59_999 });
+        expect(f.publish).not.toHaveBeenCalled();
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ input: expect.objectContaining({
+            arguments: { text: 'Fixtures only', image: { assetId: record.id, sha256: blob.sha256 } },
+        }) }));
+        expect(await f.cards()).toEqual([]);
+        expect(await f.items()).toMatchObject([{ scheduleId: 'scheduled-image', state: 'published' }]);
+    } finally { await f.close(); }
+});
+
+it('keeps an approved image from publishing after the saved asset is trashed', async () => {
+    const f = await organicFixture({ image: true });
+    try {
+        const { record } = await scheduleImage({ f, blobName: 'picture.png' });
+        await f.answer({ operationId: 'scheduled-image', choice: 'allow' });
+        value({ result: await f.services.media!.trash({ context: f.owner, assetId: record.id }) });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toMatchObject([{ scheduleId: 'scheduled-image', state: 'review_unavailable' }]);
+    } finally { await f.close(); }
+});
+
+it('does not schedule an image publication with a text-only publisher', async () => {
+    const f = await organicFixture();
+    try {
+        const { record } = value({ result: await f.services.media!.uploadImage({ context: f.owner, bytes: imageBytes,
+            filename: 'picture.png', contentTypes: ['image/png'] }) });
+        const result = await f.dispatch({ name: 'om_posts_schedule', operationId: 'unsupported-image',
+            input: { ...f.input, imageAssetId: record.id, imageMode: 'publish' } });
+        expect(result).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toEqual([]);
+    } finally { await f.close(); }
+});
+
+const longCaption = 'Picture caption. '.repeat(200).trim();
+
+async function approvedImage(required: { caption?: string } = {}) {
+    const f = await organicFixture({ image: true });
+    const { record, blob } = value({ result: await f.services.media!.uploadImage({ context: f.owner, bytes: imageBytes,
+        filename: 'picture.png', contentTypes: ['image/png'] }) });
+    const caption = required.caption ?? 'Fixtures only';
+    const input = { ...f.input, publisher: { ...f.input.publisher, arguments: { text: caption } }, imageAssetId: record.id, imageMode: 'publish' as const };
+    value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'picture', input }) });
+    const picture = { assetId: record.id, sha256: blob.sha256, caption };
+    const sent = { input: { arguments: { text: caption, image: { assetId: record.id, sha256: blob.sha256 } } } };
+    return { f, record, blob, picture, sent };
+}
+type ImageSchedule = Awaited<ReturnType<typeof approvedImage>>;
+
+async function scheduledImage(required: { caption?: string } = {}) {
+    const post = await approvedImage(required);
+    await post.f.answer({ operationId: 'picture', choice: 'allow' });
+    return post;
+}
+
+/** The owner's own scheduling of a picture still shows the picture and the whole caption first. */
+it('cards the owner’s own picture scheduling with the picture and the whole caption', async () => {
+    const { f, picture } = await approvedImage({ caption: longCaption });
+    try {
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId: 'picture' }) });
+        expect(card?.arguments.picture).toEqual(picture);
+        expect(await f.items()).toEqual([]);
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
+
+it('publishes an approved picture once even when the due job runs twice', async () => {
+    const { f, sent } = await scheduledImage({ caption: longCaption });
+    try {
+        await f.due({ at: f.initial + 60_000 });
+        f.native.prepare("UPDATE server_organic_schedule SET state='scheduled'").run();
+        value({ result: await f.services.organicSchedules!.offerReview({ context: f.owner, key: { scheduleId: 'picture', revision: 1 } }) });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(f.publish.mock.calls[0]).toMatchObject([sent]);
+    } finally { await f.close(); }
+});
+
+it.each([
+    ['is more than one hour late', (_post: ImageSchedule) => undefined, 60 * 60_000 + 1],
+    ['the publishing plugin changed', ({ f }: ImageSchedule) => { Object.assign(f.definition, { revision: 'fixture-b' }); }, 0],
+])('shows a fresh card with the picture and caption when the post %s, then sends once', async (_case, change, late) => {
+    const post = await scheduledImage({ caption: longCaption });
+    const { f, picture, sent } = post;
+    try {
+        change(post);
+        await f.due({ at: f.initial + 60_000 + late });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toMatchObject([{ state: 'awaiting_approval' }]);
+        expect((await f.cards()).length).toBe(1);
+        const [{ reviewOperationId }] = await f.items();
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId: reviewOperationId }) });
+        expect(card?.arguments.picture).toEqual(picture);
+        await f.answer({ operationId: reviewOperationId, choice: 'allow' });
+        await vi.waitFor(() => expect(f.publish).toHaveBeenCalledTimes(1));
+        expect(f.publish.mock.calls[0]).toMatchObject([sent]);
+    } finally { await f.close(); }
+});
+
+it.each([
+    ['the image was deleted for good', async ({ f, record }: ImageSchedule) => {
+        value({ result: await f.services.media!.trash({ context: f.owner, assetId: record.id }) });
+        value({ result: await f.services.media!.purge({ context: f.owner, assetId: record.id }) });
+    }],
+    ['the image bytes were replaced', async ({ f }: ImageSchedule) => {
+        const media = f.services.media!;
+        const read = media.readImage.bind(media);
+        const bytes = new Uint8Array([9, 9, 9]);
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        media.readImage = async (required, optional) => {
+            const result = await read(required, optional);
+            return result.ok ? { ok: true, value: { bytes, asset: { ...result.value.asset, blob: { ...result.value.asset.blob, sha256 } } } } : result;
+        };
+    }],
+    ['the destination changed', async ({ f }: ImageSchedule) => {
+        Object.assign(f.definition, { sourcePackage: { id: 'other', name: 'Another destination' } });
+    }],
+])('sends nothing and shows the review as unavailable after %s', async (_case, change) => {
+    const post = await scheduledImage();
+    const { f } = post;
+    try {
+        await change(post);
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.cards()).toEqual([]);
+        expect(await f.items()).toMatchObject([{ scheduleId: 'picture', state: 'review_unavailable' }]);
+    } finally { await f.close(); }
+});
+
+it('keeps the approval when only the image’s title changes', async () => {
+    const { f } = await scheduledImage();
+    try {
+        const media = f.services.media!;
+        const read = media.readImage.bind(media);
+        media.readImage = async (required, optional) => {
+            const result = await read(required, optional);
+            return result.ok ? { ok: true, value: { ...result.value, asset: { ...result.value.asset, record: { ...result.value.asset.record, title: 'Renamed' } } } } : result;
+        };
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+    } finally { await f.close(); }
+});
+
+it('shows the picture and caption on the card that moves an approved picture post', async () => {
+    const { f, picture } = await scheduledImage({ caption: longCaption });
+    try {
+        value({ result: await f.dispatch({ name: 'om_posts_reschedule', operationId: 'move-picture',
+            input: { scheduleId: 'picture', revision: 1, scheduledAt: f.initial + 120_000, timeZone: 'UTC' } }) });
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId: 'move-picture' }) });
+        expect(card?.arguments.picture).toEqual(picture);
+        await f.answer({ operationId: 'move-picture', choice: 'allow' });
+        await f.due({ at: f.initial + 120_000 });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+    } finally { await f.close(); }
+});
+
+it('cards a picture the assistant tries to publish directly, and publishes nothing until it is allowed', async () => {
+    const { f, record, blob, picture } = await approvedImage();
+    try {
+        const call = { name: f.definition.name, operationId: 'direct', input: { operationId: 'direct', connectionId: 'fake-connection', accountId: 'fake-account',
+            arguments: { text: 'Fixtures only', image: { assetId: record.id, sha256: blob.sha256 } } } };
+        for (const context of [f.agent, { ...f.agent, runId: 'unattended-run' }]) {
+            const operationId = call.operationId + (context.runId ?? '');
+            expect(value({ result: await f.dispatch({ ...call, context, operationId }) })).toMatchObject({ status: 'pending' });
+            expect(value({ result: await f.tools.card({ context: f.owner, operationId }) })?.arguments.picture).toEqual(picture);
+        }
+        expect(f.publish).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
+
+it('never gives a picture schedule to a text-only publisher when the owner schedules it', async () => {
+    const f = await organicFixture();
+    try {
+        const { record } = value({ result: await f.services.media!.uploadImage({ context: f.owner, bytes: imageBytes,
+            filename: 'picture.png', contentTypes: ['image/png'] }) });
+        const result = await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'text-only',
+            input: { ...f.input, imageAssetId: record.id, imageMode: 'publish' } });
+        expect(result).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toEqual([]);
     } finally { await f.close(); }
 });
 
@@ -1613,14 +1823,31 @@ it.each([
     } finally { await f.close(); }
 });
 
-it('does not send an approved post after its publisher changed', async () => {
+it('asks again, and sends only when allowed, after the publisher changed since approval', async () => {
     const f = await organicFixture();
     try {
         value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'republished', input: f.input }) });
         Object.assign(f.definition, { revision: 'fixture-b' });
         await f.due({ at: f.initial + 60_000 });
         expect(f.publish).not.toHaveBeenCalled();
-        expect(await f.items()).toMatchObject([{ state: 'review_unavailable' }]);
+        expect(await f.items()).toMatchObject([{ state: 'awaiting_approval' }]);
+        expect(await f.cards()).toHaveLength(1);
+        const [{ reviewOperationId }] = await f.items();
+        await f.answer({ operationId: reviewOperationId, choice: 'allow' });
+        await vi.waitFor(() => expect(f.publish).toHaveBeenCalledTimes(1));
+    } finally { await f.close(); }
+});
+
+it.each([
+    ['exactly one hour', 60 * 60_000, 1, 0],
+    ['more than one hour', 60 * 60_000 + 1, 0, 1],
+])('sends an approved post by itself only up to one hour late: %s past its time', async (_case, late, sends, cards) => {
+    const f = await organicFixture();
+    try {
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'late', input: f.input }) });
+        await f.due({ at: f.initial + 60_000 + late });
+        expect(f.publish).toHaveBeenCalledTimes(sends);
+        expect(await f.cards()).toHaveLength(cards);
     } finally { await f.close(); }
 });
 

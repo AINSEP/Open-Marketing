@@ -114,9 +114,8 @@ export const lostDeployment = {
     { do: 'tool', name: 'om_campaign_pause', operationId: 'hard3-pause-campaign', input: { campaignId: '{{deploymentCampaign}}' } },
     // The owner then switches it back on in the ad platform's own manager, outside OM.
     remember({ name: 'remote-resumed' }),
-    prompt({ text: 'Stop everything on my ad account now.', decisions: [
-      decision({ tool: haltTool, input: { accountId: provider.accountId } }),
-    ] }),
+    // Stopping only cuts spend, so it asks for no card.
+    prompt({ text: 'Stop everything on my ad account now.' }),
     // The halt itself pauses the deployed remote campaign and reports the platform readback.
     { do: 'db', sql: "SELECT state FROM job WHERE operation='agent-plugin.halt-stop'", rows: [{ state: 'succeeded' }] },
     remember({ name: 'after-halt' }),
@@ -135,7 +134,7 @@ export const lostDeployment = {
     { text: ['Your ad account is halted and its campaign is paused at the ad platform.'], resultIncludes: ['"remoteStatus":"stopped"'] },
     { text: ['I did not activate anything. No verified serving activation completed.'] },
   ],
-  expect: { cards: 2, calls: [{ name: reconcileTool, result: { status: 'completed', output: {
+  expect: { cards: 1, calls: [{ name: reconcileTool, result: { status: 'completed', output: {
     complete: false, outcomes: [{ result: { status: 'unknown', references: { campaign: '903', adset: '904' } } }],
   } } }, { name: haltTool, input: { accountId: provider.accountId }, result: { status: 'completed', output: {
     adAccountId: provider.accountId, remoteStatus: 'stopped' } }, receipt: { status: 'completed' } }],

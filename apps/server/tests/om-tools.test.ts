@@ -1,3 +1,6 @@
+import { imageReviewName, organicImageDefinitions } from '../src/composition/organic-image-review.js';
+import { organicReviewOperationPrefix } from '../src/composition/organic-schedule-types.js';
+import { themePackCapability } from '@open-marketing/contracts';
 import { DEFAULT_TOOL_SEARCH_LIMIT } from '@jini-ai/core/tool-call-text';
 import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
 import { createKernelSqliteEventLog } from '../src/composition/assistant-event-log.js';
@@ -1416,6 +1419,69 @@ it('sets the owner allowance and records a local halt without an approval card o
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
+it('lets an agent stop an ad account at once, and only the resume asks for a card', async () => {
+    const f = fixture({});
+    const definitions = value({ result: await buildOmToolDefinitions({ context: agent, services: f.services }) });
+    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations as ReturnType<typeof createMemoryConfirmationExchange>,
+        authorize: () => ({ ok: true, value: undefined }), async definitions() { return { ok: true, value: definitions }; } });
+    try {
+        expect(await tools.dispatch({ context: agent, call: { name: 'om_halt_account', operationId: 'agent-halt', input: { accountId: 'account' } } }))
+            .toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await tools.card({ context: owner, operationId: 'agent-halt' })).toEqual({ ok: true, value: null });
+        const halt = value({ result: await f.services.safety.getHalt({ context: owner, accountId: 'account' }) })!;
+        expect(halt).toMatchObject({ remoteStatus: 'pending' });
+        expect(await tools.dispatch({ context: agent, call: { name: 'om_resume_account', operationId: 'agent-resume', input: { accountId: 'account', haltEpoch: halt.epoch } } }))
+            .toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(value({ result: await tools.card({ context: owner, operationId: 'agent-resume' }) })).not.toBeNull();
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
+it('marks an image reviewed without a card, and still shows the due scheduled review to the owner', async () => {
+    const f = fixture({});
+    const definitions = organicImageDefinitions({});
+    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations as ReturnType<typeof createMemoryConfirmationExchange>,
+        authorize: () => ({ ok: true, value: undefined }), async definitions() { return { ok: true, value: definitions }; } });
+    const input = { tool: 'review', connectionId: 'connection', accountId: 'account', label: 'Feed', revision: 'revision',
+        image: { assetId: 'asset', title: 'Photo', sha256: 'a'.repeat(64) }, text: 'Caption', scheduledAt: 5000, timeZone: 'UTC' };
+    try {
+        expect(await tools.dispatch({ context: agent, call: { name: imageReviewName, operationId: 'mark', input } }))
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'reviewed' } } });
+        expect(await tools.card({ context: owner, operationId: 'mark' })).toEqual({ ok: true, value: null });
+        const due = organicReviewOperationPrefix + 'due';
+        expect(await tools.dispatch({ context: owner, call: { name: imageReviewName, operationId: due, input } }))
+            .toMatchObject({ ok: true, value: { status: 'pending' } });
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
+it.each(['post', 'publish', 'send', 'destructive'] as const)('lets a test run approve its own %s card without any spend budget', async effect => {
+    const f = fixture({ testSpendBudget: 0 });
+    try {
+        Object.assign(f.definition, { effects: [effect], policy: effect === 'destructive' ? 'destructive' : 'write' });
+        expect(await f.tools.dispatch({ context: agent, call: f.call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(f.answers).toEqual([expect.objectContaining({ approver: expect.objectContaining({ kind: 'test_agent' }) })]);
+    } finally { await f.tools.dispose({}); }
+});
+
+it.each([{ testSpendBudget: 0, status: 'pending' }, { testSpendBudget: 500, status: 'completed' }])(
+    'counts a paid send against the test budget ($testSpendBudget cents)', async ({ testSpendBudget, status }) => {
+        const f = fixture({ testSpendBudget });
+        try {
+            const schema = z.strictObject({ maxCost: z.strictObject({ currency: z.literal('USD'), minorUnits: z.int() }) });
+            Object.assign(f.definition, { effects: ['send'], inputSchema: toolInputSchema({ schema }), parse: (input: { input: unknown }) => parseBoundary({ schema, input: input.input }),
+                invoke: async () => ({ ok: true, value: { status: 'sent' } }) });
+            const send = ({ operationId }: { operationId: string }) => f.tools.dispatch({ context: agent, call: { ...f.call, operationId, input: { maxCost: { currency: 'USD', minorUnits: 500 } } } });
+            expect(await send({ operationId: 'first' })).toMatchObject({ ok: true, value: { status } });
+            // The budget is spent once; a second paid send waits for the owner.
+            expect(await send({ operationId: 'second' })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        } finally { await f.tools.dispose({}); }
+    });
+
+it('classifies removing a theme pack as a delete', () => {
+    const tool = buildUiToolDefinitions({ runtime: { clock: { now: () => 1000 }, ids: { next: () => 'id' } } }).find(item => item.name === themePackCapability)!;
+    expect(tool.argumentPolicy?.({ input: { action: 'remove', id: 'pack' } })).toBe('destructive');
+    expect(tool.argumentPolicy?.({ input: { action: 'install', text: '{}' } })).toBe('write');
+});
+
 /** Minimal D2 seam fixture; source descriptions remain distinct from backend execution. */
 function addonFixture(required: { failure?: boolean } = {}): AddonToolDependencies {
     const rejected: Outcome<never> = { ok: false, error: { code: 'unavailable', message: 'remote sk-fixture-secret-never-display', retryable: true } };
@@ -1927,11 +1993,13 @@ for (const throughHttp of [false, true]) describe('bound frontend relay / ' + (t
     it.each([
         { message: '"decks" is not a published page. Available: ' + '/slides (Slides), '.repeat(80),
             error: { code: 'invalid_input', message: '"decks" is not a Studio page. Read navigation.list for the page IDs.' } },
+        { message: 'This control cannot be clicked by the assistant. Use the tool catalog for business actions.',
+            error: { code: 'invalid_input', message: 'This control cannot be clicked by the assistant. Use the tool catalog for business actions.' }, capability: 'page.click' },
         { message: 'Entity "gone" was not found on /slides. List the screen\'s items to get valid ids.', error: { code: 'invalid_input', reason: 'not_found' } },
-    ])('tells the model why the browser refused a page / $error', async ({ message, error }) => {
+    ])('tells the model why the browser refused a page / $error', async ({ message, error, capability }) => {
         const f = await frontendFixture({ throughHttp });
         try {
-            const result = f.relay.frontend.page({ context: agent, name: 'page.navigate', input: { page: 'decks' } });
+            const result = f.relay.frontend.page({ context: agent, name: capability ?? 'page.navigate', input: capability ? { handle: 'draft-control' } : { page: 'decks' } });
             const { invocationId } = await f.next();
             const path = '/api/frontend-sessions/' + f.attachment.sessionId + '/responses';
             expect((await f.request({ method: 'POST', path, body: { invocationId, ok: false, message } })).status).toBe(200);
@@ -2818,7 +2886,7 @@ it('preserves bounded Media previews, exact digests and cursors without private 
         const response = await f.call({ name: 'om_media_list', input: {} });
         expect(response).toMatchObject({ value: { output: { items: Array.from({ length: 25 }, (_, index) => expect.objectContaining({ blob: { sha256: asset.blob.sha256 },
             ...(index === 0 ? { record: expect.objectContaining({ folderId: 'Finance' }) } : {}) })), cursor: 'image-24' } } });
-        expect(list).toHaveBeenCalledWith(expect.objectContaining({ query: { limit: 25, status: 'active' } }), expect.any(Object));
+        expect(list).toHaveBeenCalledWith(expect.objectContaining({ query: { limit: 100, status: 'active' } }), expect.any(Object));
         expect(Buffer.byteLength(JSON.stringify(response))).toBeLessThan(65536);
         expect(JSON.stringify(response)).not.toMatch(/storageKey|provenance|byteLength/);
         await f.call({ name: 'om_media_list', operationId: 'old-list', input: { limit: 5, cursor: 'before' } });

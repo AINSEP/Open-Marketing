@@ -1,4 +1,4 @@
-import { idSchema, localImportFailureText, pageQuerySchema, digestSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { chatDocumentMaxBytes, idSchema, localImportFailureText, pageQuerySchema, digestSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { DOCUMENT_CONTENT_TYPES, sniffContentType } from '@jini-ai/cms/media';
 import type { ChatMedia } from '../composition/catalog.js';
@@ -40,7 +40,7 @@ function storeLocalFile({ media, context, file }: { media: LocalMediaLibrary; co
     return Promise.resolve({ ok: false, error: { code: 'invalid_input', message: media.uploadLibraryFile ? localImportFailureText.video : localImportFailureText.document, retryable: false } });
 }
 
-function localMediaDefinitions({ media, read }: { media: LocalMediaLibrary; read?: ReadLocalImport }): OmToolDefinition[] {
+function localMediaDefinitions({ media, read, maxBytes = chatDocumentMaxBytes }: { media: LocalMediaLibrary; read?: ReadLocalImport; maxBytes?: number }): OmToolDefinition[] {
     if (!read) return [];
     return [serviceDefinition({ name: 'media_import_file', capability: `Save a local ${localFileTypes(media)} to Media for use in chat.
 Use when: You generated a file in this conversation’s working directory or the person named a local file to save. Save it to Media before making a link or preview.
@@ -48,9 +48,9 @@ Don't use when: The source is a web URL — use media_import_from_url.
 Arguments: Give the file path in this conversation’s working directory, or the exact path the person gave you. Export pages as PDF or Markdown before importing.
 Returns: The saved assetId and displayUrl. Use displayUrl for the chat link or image preview.
 Side effects: Saves a private copy to Media.
-Fails when: The file exceeds 10,000,000 bytes, cannot be read, is outside your authority, or has an unsupported type.`,
+Fails when: The file exceeds ${maxBytes} bytes (images also stop at 25 MiB), cannot be read, is outside your authority, or has an unsupported type.`,
         policy: 'write', schema: z.strictObject({ path: localImportPath }), async invoke({ context, value, signal }) {
-            const loaded = await read({ context, ...value, maxBytes: 10_000_000 }, { signal });
+            const loaded = await read({ context, ...value, maxBytes }, { signal });
             if (!loaded.ok) return loaded;
             const stored = await storeLocalFile({ media, context, file: loaded.value }, { signal });
             if (!stored.ok) return stored;
@@ -59,12 +59,12 @@ Fails when: The file exceeds 10,000,000 bytes, cannot be read, is outside your a
         } })];
 }
 
-export function mediaDefinitions(required: { media?: LocalMediaLibrary; readLocalImport?: ReadLocalImport }) {
+export function mediaDefinitions(required: { media?: LocalMediaLibrary; readLocalImport?: ReadLocalImport; localImportMaxBytes?: number }) {
     const media = required.media;
     if (!media) return [];
     return [
         ...mediaCatalogDefinitions({ media }),
-        ...localMediaDefinitions({ media, read: required.readLocalImport }),
+        ...localMediaDefinitions({ media, read: required.readLocalImport, maxBytes: required.localImportMaxBytes }),
         serviceDefinition({ name: 'media_import_from_url', bindOperationId: true, capability: `Save an image from a direct URL to the workspace Media library.
 Use when: You have a direct image URL and documented rights and want to save a library copy with optional title and credit.
 Don't use when: You already imported the file and just need to change its metadata — use om_media_update_details instead.
@@ -130,11 +130,11 @@ const mediaCatalogItemSchema = z.strictObject({
         originalFilename: mediaPreview.nullable(), folderId: mediaFolderNameSchema.nullable().optional(), createdAt: z.string().max(64), alt: mediaPreview, caption: mediaPreview, kind: z.enum(['image', 'video', 'audio', 'document', 'other']) }),
     blob: z.strictObject({ sha256: digestSchema }),
 });
-const mediaCatalogPageSchema = z.strictObject({ items: mediaCatalogItemSchema.array().max(25), cursor: idSchema.nullable() });
+const mediaCatalogPageSchema = z.strictObject({ items: mediaCatalogItemSchema.array().max(100), cursor: idSchema.nullable() });
 
 function mediaCatalogDefinitions({ media }: { media: MediaLibrary }): OmToolDefinition[] {
     const assetId = z.strictObject({ assetId: idSchema.describe('Media asset ID from the workspace library or Trash.') });
-    const page = pageQuerySchema.extend({ limit: z.number().int().min(1).max(25).optional().describe('Maximum items per page. Defaults to 25.'),
+    const page = pageQuerySchema.extend({ limit: z.number().int().min(1).max(100).optional().describe('Maximum items per page. Defaults to 100.'),
         status: z.enum(['active', 'trash']).optional().describe('Which library view to search. Defaults to active.'), folder: mediaFolderNameSchema.optional().describe('Filter results by folder name.'), query: z.string().trim().max(200).optional().describe('Text to match against saved media names.') });
     return [
         { ...serviceDefinition({ name: 'om_media_list', capability: `Find images, videos and filed documents in Media or Trash.
@@ -144,7 +144,7 @@ Arguments: Active library is the default. Use status trash for deleted items. Co
 Returns: An items page with record and blob for every result. Use record.id for operations on the asset.
 Side effects: None; read-only.
 Fails when: The library page filters are invalid (invalid_input) or the read is cancelled (cancelled)`, policy: 'read',
-            schema: page, outputSchema: mediaCatalogPageSchema, invoke: async ({ context, value: { limit = 25, status, ...query }, signal }) =>
+            schema: page, outputSchema: mediaCatalogPageSchema, invoke: async ({ context, value: { limit = 100, status, ...query }, signal }) =>
                 compactMediaPage({ result: await media.list({ context, query: { ...query, limit, status: status === 'trash' ? 'trashed' : 'active' } }, { signal }) }) }),
             search: { keywords: ['find PDF', 'filed library', 'photos', 'videos', 'media search'],
                 queries: ['Find the PDF I filed in the library.', 'Where\'s the photo I uploaded to the Library?'] } },

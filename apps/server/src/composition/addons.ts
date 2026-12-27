@@ -85,6 +85,14 @@ type DeclarationPackage = PackageFiles & { raw: string };
 
 // An upload cannot replace an installed package under this version, so different bytes are an older shipped build.
 const bundledChartVersion = '0.1.0';
+/** A bundled chart plugin is OM's own build in `<id>/0.1.0/`, or one that a registry package publishes,
+ * named by `<id>/package-source.json`. Its `manifest` fields fill what the published manifest lacks: the
+ * card description, and the publisher id installed copies already carry, which an upgrade cannot change. */
+const chartOverlaySchema = z.object({ description: z.string(), extensions: z.record(z.string(), z.unknown()) });
+const chartDeclarationSchema = z.object({ registryPackage: z.string(), manifest: chartOverlaySchema });
+const chartCatalogSchema = z.array(z.object({ id: z.string(), version: z.string(), path: z.string() }));
+const chartManifestSchema = z.looseObject({ version: z.string(), description: z.string().optional(),
+    extensions: z.record(z.string(), z.unknown()).optional(), integrity: z.record(z.string(), z.string()) });
 
 /** One binding per authenticated owner/workspace. The hash binds both identity fields into paths.
  * No filesystem/network work at construction. start seeds bundled packages with declared activation
@@ -393,23 +401,18 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             builtInCharts.add(id);
             const previous = installed.get(id);
             const preserveDisabled = previous?.enabled === false && (!ownerDisabled || ownerDisabled.has(id));
-            if (previous && previous.version !== bundledChartVersion) continue;
             await seedChartPlugin({ id, previous, enabled: !preserveDisabled });
         }
     }
 
-    /** Publish the enabled default for Jini boot restore. A changed bundle or missing files replace the installed copy. */
+    /** Publish the enabled default for Jini boot restore. A changed bundle or missing files replace the installed
+     * copy; an installed version newer than the bundled one stays. */
     async function seedChartPlugin(input: { id: string; previous?: AddonSummary; enabled: boolean }): Promise<void> {
         const { context, effects } = required;
-        const sourceDir = join(required.projectRoot, 'content', 'plugins', input.id, bundledChartVersion);
-        const entries = await bundledSourceEntries({ effects, path: sourceDir });
-        if (!entries.length) return;
-        // readBundledUpload refuses any declared path whose realpath differs from its joined path, so join onto the
-        // canonical root: an install under a link or a Windows 8.3 name (C:\Users\RUNNER~1) is not a link inside the package.
-        const canonicalDir = await effects.filesystem.realpath(sourceDir);
-        const upload = await readBundledUpload({ effects, lifecycle, sourceDir: canonicalDir,
-            paths: ['jini.plugin.json', 'client/provider.js', 'client/styles.css', 'server/index.mjs', 'NOTICE'] });
+        const bundle = await readChartBundle({ effects, lifecycle, pluginDir: join(required.projectRoot, 'content', 'plugins', input.id), id: input.id });
         const previous = input.previous;
+        if (!bundle || (previous && previous.version.localeCompare(bundle.version, 'en', { numeric: true }) > 0)) return;
+        const { upload } = bundle;
         if (!previous) {
             const addon = checked({ result: await addons.install({ context, request: { kind: 'plugin', upload } }) });
             await repo.save({ context, addon: { ...addon, enabled: input.enabled } });
@@ -1267,6 +1270,34 @@ export function addonStartFailure(required: { step: string; cause: unknown }): s
 
 function isBundledArtifact(required: { name: string }): boolean {
     return bundledArtifacts.has(required.name) || required.name.endsWith('.tsbuildinfo');
+}
+
+/** The files to install for one bundled chart plugin, or undefined when this build ships none for the folder. */
+async function readChartBundle(required: { effects: AddonEffects; lifecycle: AgentPluginLifecycle; pluginDir: string; id: string }) {
+    const source = await chartSource(required);
+    if (!(await bundledSourceEntries({ effects: required.effects, path: source.dir })).length) return undefined;
+    // readBundledUpload refuses any declared path whose realpath differs from its joined path, so join onto the
+    // canonical root: an install under a link or a Windows 8.3 name (C:\Users\RUNNER~1) is not a link inside the package.
+    const sourceDir = await required.effects.filesystem.realpath(source.dir);
+    const manifest = chartManifestSchema.parse(JSON.parse(await required.effects.filesystem.readFile(join(sourceDir, 'jini.plugin.json'), 'utf8')));
+    const upload = await readBundledUpload({ ...required, sourceDir, paths: ['jini.plugin.json', ...Object.keys(manifest.integrity)] });
+    const overlay = source.overlay;
+    if (!overlay) return { version: manifest.version, upload };
+    const merged = { ...manifest, description: manifest.description ?? overlay.description, extensions: { ...manifest.extensions, ...overlay.extensions } };
+    const base64 = Buffer.from(JSON.stringify(merged)).toString('base64');
+    return { version: manifest.version, upload: { ...upload,
+        files: upload.files.map(file => file.path === 'jini.plugin.json' ? { ...file, base64 } : file) } };
+}
+
+async function chartSource(required: { effects: AddonEffects; pluginDir: string; id: string }): Promise<{ dir: string; overlay?: z.infer<typeof chartOverlaySchema> }> {
+    const entries = await bundledSourceEntries({ effects: required.effects, path: required.pluginDir });
+    if (!entries.some(entry => entry.name === 'package-source.json')) return { dir: join(required.pluginDir, bundledChartVersion) };
+    const declaration = chartDeclarationSchema.parse(JSON.parse(await required.effects.filesystem.readFile(join(required.pluginDir, 'package-source.json'), 'utf8')));
+    const catalogPath = createRequire(import.meta.url).resolve(declaration.registryPackage + '/catalog');
+    const catalog = chartCatalogSchema.parse(JSON.parse(await required.effects.filesystem.readFile(catalogPath, 'utf8')));
+    const published = catalog.find(entry => entry.id === required.id);
+    if (!published) throw new Error('Bundled chart plugin is not in its package catalog');
+    return { dir: join(dirname(catalogPath), published.path), overlay: declaration.manifest };
 }
 
 /** No bundled directory is a legitimate build; other read failures remain explicit boot failures. */

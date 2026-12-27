@@ -34,7 +34,7 @@ const help = [
   "om approvals list [--limit 1..100] [--cursor C]",
   "om approvals answer <card-id> --choice <allow|allow_chat|always_allow|cancel> [--confirm-digest <digest>]",
   "om ads halt --account <id>", "om settings generation show",
-  "om ask <prompt> [--conversation <id>] [--attach <file> ...] | om ask --prompt-file <path|-> [--conversation <id>] [--attach <file> ...] (up to 10 files, including at most 4 PNG/JPEG/WebP images at 25 MiB each; documents at 100 MiB each)", "All commands: --json, --help",
+  "om ask <prompt> [--conversation <id>] [--attach <file> ...] | om ask --prompt-file <path|-> [--conversation <id>] [--attach <file> ...] (up to 200 files, including at most 100 PNG/JPEG/WebP images at 25 MiB each and 100 MiB together; documents at 100 MiB each)", "All commands: --json, --help",
   "om tools list [--limit 1..100] [--cursor C]", "om tools show <name>", "om tools call <name> --input-file <path|->",
   "om tools call om_campaign_update --input-file edit.json",
   "Tool calls use the server policy. Text mode displays/answers its exact card; --json returns a pending receipt.",
@@ -59,7 +59,7 @@ function parseCliArgs(required: { argv: readonly string[] }) {
 
 /** Reject duplicate/irrelevant options and extra operands before command-specific schema parsing.
  * Help skips required inputs but still rejects extra operands and irrelevant flags.
- * @complexity O(option count) time/space, bounded to 64 argv entries.
+ * @complexity O(option count) time/space, bounded to 512 argv entries.
  */
 function commandInput<N extends Command["name"], T extends object>(required: {
   name: N; values: Values; allowed: readonly string[]; operands: readonly string[]; count: number;
@@ -137,11 +137,11 @@ function buildCommand(required: { name: Command["name"]; operands: readonly stri
 }
 
 /** Parse strict native flags, rejecting ambiguous duplicates and bounded input before any I/O.
- * @complexity O(argv bytes) time/space, <=64 entries and <=64 KiB.
+ * @complexity O(argv bytes) time/space, <=512 entries and <=64 KiB.
  */
 function parseCommand(required: { argv: readonly string[] }): Outcome<{ command: Command; json: boolean }> {
-  if (required.argv.length > 64 || new TextEncoder().encode(required.argv.join("\0")).byteLength > 65536) {
-    return failure({ code: "limit_exceeded", message: "CLI arguments exceed 64 entries or 64 KiB" });
+  if (required.argv.length > 512 || new TextEncoder().encode(required.argv.join("\0")).byteLength > 65536) {
+    return failure({ code: "limit_exceeded", message: "CLI arguments exceed 512 entries or 64 KiB" });
   }
   try {
     const args = parseCliArgs(required);

@@ -7,8 +7,8 @@ export type SiteAccess = "allow" | "read" | "block";
 export type CommitClass = "none" | "commit" | "pay";
 export type BrowserTool = "tabs" | "look" | "act" | "commit" | "handoff";
 
-/** English commit verbs; over-matching only costs a card. Locale lists are a Jini ask (classifyTerminalAction). */
-const commitWords = /\b(post|publish|share|send|schedule|go live|delete|remove|purge|empty trash|tweet|reply)\b/i;
+/** English commit verbs, including the ones that start ad spending; over-matching only costs a card. Locale lists are a Jini ask (classifyTerminalAction). */
+const commitWords = /\b(post|publish|share|send|schedule|go live|launch|boost|promote|delete|remove|purge|empty trash|tweet|reply)\b/i;
 const payWords = /\b(pay|buy|purchase|checkout|check out|place order|order now)\b/i;
 
 /** http(s) origin of a URL, or null for anything else (about:blank, data:, junk). */
@@ -29,9 +29,13 @@ export function siteAllows(required: { access: SiteAccess; write: boolean }): bo
 }
 
 const unattendedTabOps = new Set(["list", "open", "navigate", "history"]);
-/** Crons (service principals) may only read: tabs list/open/navigate/history and every look op. */
+/** A script or a screen position names no control, so it cannot be checked for a post or send. */
+const uncheckedActs = new Set(["script", "click_at"]);
+/** Unattended service principals may read, navigate and act on the page. Final posts, sends, spend and deletes
+ * stay commit-class: `act` refuses them and `commit` needs someone who can answer its card. */
 export function unattendedAllows(required: { context: CallContext; tool: BrowserTool; op: string }): boolean {
   if (required.context.principal.kind !== "service") return true;
+  if (required.tool === "act") return !uncheckedActs.has(required.op);
   return required.tool === "look" || (required.tool === "tabs" && unattendedTabOps.has(required.op));
 }
 

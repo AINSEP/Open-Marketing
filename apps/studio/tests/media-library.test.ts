@@ -166,7 +166,7 @@ it('discovers and clicks only the published preview controls and captures the di
     const preview = await screen.findByRole('button', { name: 'View "a" larger' });
     const found = await executePageCapability({ driver: page.driver, capabilityId: 'page.find_elements', input: { query: 'media-item-a-expand' } });
     expect(found).toMatchObject({ elements: [expect.objectContaining({ handle: 'media-item-a-expand' })] });
-    await expect(click({ handle: 'media-item-a-edit' })).rejects.toThrow('Use the OM catalog');
+    await expect(click({ handle: 'media-item-a-edit' })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.');
     const duplicate = preview.cloneNode(true); preview.after(duplicate);
     await expect(click({ handle: 'media-item-a-expand' })).rejects.toThrow(); duplicate.parentNode?.removeChild(duplicate);
     preview.hidden = true; await expect(click({ handle: 'media-item-a-expand' })).rejects.toThrow(); preview.hidden = false;

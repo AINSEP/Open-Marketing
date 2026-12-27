@@ -47,10 +47,10 @@ export function officePdfTools({ library }: { library: Library }) {
                 return extractPage({ api: await getApi(), file, page: value.page, offset: value.offset });
             } }),
         define({ name: 'find_text', policy: 'read', capability: 'Find a word or phrase in a Library PDF and list the pages that contain it',
-            schema: target.extend({ text: z.string().trim().min(1).max(200) }),
-            work: async ({ context, value }) => {
-                const file = await readPdf({ library, context, id: value.id });
-                return findText({ api: await getApi(), file, text: value.text });
+            schema: target.extend({ query: z.string().trim().min(1).max(240), pages: z.array(page).min(1).max(1000).optional() }),
+            work: async ({ context, value: { id, ...query } }) => {
+                const file = await readPdf({ library, context, id });
+                return assistantMatches({ api: await getApi(), file, query });
             } }),
         define({ name: 'merge', policy: 'write', capability: 'Combine PDFs from the Library, in the given order, into one new PDF',
             schema: z.strictObject({ ids: z.array(target.shape.id).min(2).max(20), name: z.string().trim().min(1).max(200).describe('Name for the new file.') }),
@@ -150,6 +150,7 @@ async function extractPage({ api, file, page, offset }: { api: PdfApi; file: Off
 }
 
 const maxMatches = 50;
+const matchList = z.array(z.object({ page: z.number(), text: z.string() }));
 
 function baseName({ name }: { name: string }) {
     return name.replace(/\.pdf$/iu, '');
@@ -173,15 +174,12 @@ export async function pageMatches({ api, file, query }: { api: PdfApi; file: Off
     return output;
 }
 
-async function findText({ api, file, text }: { api: PdfApi; file: OfficeFile; text: string }) {
-    const pages = pdfValue({ result: await api.extractText({ bytes: file.bytes }) });
-    // PDF text breaks lines inside phrases, so any run of spaces matches any other.
-    const words = text.split(/\s+/u).map(word => word.replace(/[\\^$.*+?()[\]{}|/-]/gu, '\\$&'));
-    const pattern = new RegExp(words.join('\\s+'), 'giu');
-    const matches = pages.flatMap(({ page, text: content }) => Array.from(content.matchAll(pattern), ({ 0: { length }, index }) =>
-        ({ page, context: content.slice(Math.max(0, index - 80), index + length + 80).replace(/\s+/gu, ' ').trim() })));
-    return { count: matches.length, pages: [...new Set(matches.map(({ page }) => page))].slice(0, 500), matches: matches.slice(0, maxMatches),
-        ...(pages.some(({ text: content }) => content.trim()) ? {} : { message: 'This PDF has no selectable text, so it may be a scan.' }) };
+/** Jini's matches without their page positions, counted and capped to fit a tool result. */
+async function assistantMatches({ api, file, query }: Parameters<typeof pageMatches>[0]) {
+    const found = matchList.parse(await pageMatches({ api, file, query }));
+    const scanned = !found.length && !pdfValue({ result: await api.inspect(file) }).hasTextLayer;
+    return { count: found.length, pages: [...new Set(found.map(({ page }) => page))].slice(0, 500), matches: found.slice(0, maxMatches),
+        ...(scanned ? { message: 'This PDF has no selectable text, so it may be a scan.' } : {}) };
 }
 
 export function bindOfficePdfReads({ library }: { library: Library }) {

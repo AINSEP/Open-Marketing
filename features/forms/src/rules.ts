@@ -27,7 +27,7 @@ const wordingSchema = z.strictObject({ fieldId: idSchema.describe("ID of the opt
   wording: z.string().min(1).max(5000).describe("Exact disclosure shown for the opt-in."), wordingVersion: idSchema.describe("Version of the consent wording."), wordingDigest: digestSchema.describe("SHA-256 digest of the wording’s exact UTF-8 bytes.") });
 /** Full bounded publication wire schema; publish additionally checks scope, CMS fields and independent consent wording. */
 export const publicationSchema = z.strictObject({ scope: scopeSchema, publicationId: idSchema.describe("ID of this exact published version."), formDefinitionId: idSchema.describe("Stable ID for the form definition."),
-  slug: idSchema.describe("Slug used in the hosted form URL."), version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).describe("Version of the published form definition."),
+  slug: idSchema.describe("Slug used in the hosted form URL."), title: z.string().trim().min(1).max(200).optional().describe("Name of the form as people read it."), version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).describe("Version of the published form definition."),
   fields: z.array(fieldSchema).min(1).max(20).describe("Ordered fields visitors can fill in."), consent: z.array(wordingSchema).max(20).describe("Independent opt-in declarations for the form."), publishedAt: epochSchema.max(8_640_000_000_000_000).describe("Publication time in Unix epoch milliseconds.") });
 /** Receipt data has only reload IDs and a digest; validates SQL and injected port results. */
 export const receiptSchema = z.strictObject({ publicationId: idSchema, attemptId: idSchema, bodyDigest: digestSchema, submissionId: idSchema, jobId: idSchema });

@@ -1,8 +1,7 @@
 /** Fit saved chat history into the run context's byte budget. The saved chat is never changed. */
-import { assistantContextMaxBytes, type AssistantContext } from '@open-marketing/contracts';
+import { assistantContextMaxBytes, assistantHistoryBytes, assistantHistoryMessages, type AssistantContext } from '@open-marketing/contracts';
 
 type Message = AssistantContext['messages'][number];
-const maxMessages = 40;
 const maxMessageChars = 65_536;
 /** Room for what acceptance adds after history is chosen. */
 const workspaceTimeBytes = 512;
@@ -12,11 +11,12 @@ const shortenedMarker = '\n\n[... part of this message was left out to fit the s
 /** Newest messages first until the budget is spent, returned in chat order. The newest one is
  * shortened rather than dropped when it cannot fit alone. @complexity O(history bytes * log n).
  */
-export function fitContext(required: { context: Omit<AssistantContext, 'messages'>; history: Message[] }, options: { attachmentCount?: number } = {}) {
+export function fitContext(required: { context: Omit<AssistantContext, 'messages'>; history: Message[] }, options: { attachmentCount?: number; historyBytes?: number } = {}) {
  const { context, history } = required;
  const envelope = encodedBytes({ value: { ...context, messages: [], earlierOmitted: true } });
  const reserved = workspaceTimeBytes + (options.attachmentCount ?? 0) * attachmentBytes;
- const messages = newestThatFit({ messages: history.slice(-maxMessages), maxBytes: assistantContextMaxBytes - envelope - reserved });
+ const budget = Math.min(options.historyBytes ?? assistantHistoryBytes, assistantContextMaxBytes);
+ const messages = newestThatFit({ messages: history.slice(-assistantHistoryMessages), maxBytes: budget - envelope - reserved });
  return { ...context, messages, ...(messages.length < history.length ? { earlierOmitted: true as const } : {}) };
 }
 

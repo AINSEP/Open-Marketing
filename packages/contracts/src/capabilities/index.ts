@@ -144,9 +144,15 @@ export const resultsProviderSchema = z.discriminatedUnion("kind", [
 export type ResultsProvider = z.infer<typeof resultsProviderSchema>;
 
 export const capabilityIdSchema = z.enum(["traffic.summary.v1", "sales.summary.v1", "report.metrics.v1", "campaign.status.v1", "tracking.tag.v1", "campaign.validate.v1", "campaign.deploy",
-  "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1", "campaign.limit-readback.v1", "campaign.activation-evidence.v1", "brand.extract.v1", "organic.publish.v1", "audience.member.add.v1", "lead.forms-list.v1", "lead.submissions-read.v1", "ad.choices.list.v1", "setup.check.v1"]);
+  "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1", "campaign.limit-readback.v1", "campaign.activation-evidence.v1", "brand.extract.v1", "organic.publish.v1", "organic.publish-image.v1", "audience.member.add.v1", "lead.forms-list.v1", "lead.submissions-read.v1", "ad.choices.list.v1", "setup.check.v1"]);
 export type CapabilityId = z.infer<typeof capabilityIdSchema>;
 const readFloor = Object.freeze(["read"] as const);
+const organicPostInput = z.strictObject({
+  text: z.string().max(10000).refine(value => value.trim().length > 0).describe('Exact text of the organic post.'),
+  languageCode: z.string().regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/).optional().describe('Optional language tag for the post.'),
+});
+const organicPostOutput = z.strictObject({ status: z.enum(["published", "processing", "rejected", "unknown"]),
+  postId: idSchema.optional(), url: z.url({ protocol: /^https$/ }).max(2048).optional() });
 const configuredStatus = z.enum(["active", "paused", "other"]);
 const positiveMinor = moneySchema.shape.minorUnits.positive();
 const activationInput = z.strictObject({ campaignId: idSchema,
@@ -195,8 +201,12 @@ export const capabilityCatalog = Object.freeze({
     output: z.strictObject({ evidenceId: digestSchema, amount: moneySchema, semantics: z.literal("hard_limit"), observedAt: epochSchema, window: timeWindowSchema }) }),
   "brand.extract.v1": Object.freeze({ requiredEffects: Object.freeze(["read", "generation"] as const), input: null, output: null }),
   "organic.publish.v1": Object.freeze({ requiredEffects: Object.freeze(["publish"] as const),
-    input: z.strictObject({ text: z.string().max(10000).refine(v => v.trim().length > 0).describe('Exact text of the organic post.'), languageCode: z.string().regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/).optional().describe('Optional language tag for the post.') }),
-    output: z.strictObject({ status: z.enum(["published", "processing", "rejected", "unknown"]), postId: idSchema.optional(), url: z.url({ protocol: /^https$/ }).max(2048).optional() }) }),
+    input: organicPostInput, output: organicPostOutput }),
+  "organic.publish-image.v1": Object.freeze({ requiredEffects: Object.freeze(["publish"] as const),
+    input: organicPostInput.extend({ image: z.strictObject({
+      assetId: idSchema.describe('The saved still-image asset ID.'),
+      sha256: digestSchema.describe('The image digest from the exact approval.'),
+    }).describe('The media asset and digest from the exact approval.') }), output: organicPostOutput }),
   "lead.forms-list.v1": Object.freeze({ requiredEffects: readFloor, input: z.strictObject({}), output: leadFormsListOutputSchema }),
   "lead.submissions-read.v1": Object.freeze({ requiredEffects: readFloor, input: leadSubmissionsInputSchema, output: leadSubmissionsOutputSchema }),
   "setup.check.v1": Object.freeze({ requiredEffects: readFloor, input: setupCheckInputSchema, output: setupCheckOutputSchema }),
@@ -234,6 +244,8 @@ export type PluginConnectionConfiguration = z.infer<typeof pluginConnectionConfi
  */
 export interface PluginCapabilityDependencies<C extends PluginConfiguration | PluginConnectionConfiguration = PluginConfiguration> {
   readonly fetch: typeof fetch;
+  /** Exact, verified bytes for a still-image publication only. */
+  readonly publicationImage?: { readonly bytes: Uint8Array; readonly contentType: string };
   readonly credentials: { access(required: { connectionId: string; accountId: C["accountId"] }, optional?: CallOptions): Promise<Outcome<{
     accessToken: string; expiresAt?: number; secrets?: Readonly<Record<string, string>>;
     /** Record verified expiry of this pasted credential version. */

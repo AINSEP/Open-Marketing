@@ -28,7 +28,7 @@ it('labels form submissions without exposing references, plus attribution and al
   expect(rows.getAllByRole('option')).toHaveLength(10);
   const page = screenDriver({ root: container, runtime: f.host.runtime });
   await page.driver.scrollTo({ handle: 'lead-row-lead-2' }); expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: screen.getAllByRole('listitem')[1] }));
-  await expect(page.driver.selectOption({ handle: 'lead-stage-lead-2', option: 'Won' })).rejects.toThrow('OM catalog'); expect(f.setLeadStage).not.toHaveBeenCalled();
+  await expect(page.driver.selectOption({ handle: 'lead-stage-lead-2', option: 'Won' })).rejects.toThrow('Use the tool catalog for this business action'); expect(f.setLeadStage).not.toHaveBeenCalled();
   expect(f.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_leads_list', input: { query: { page: { limit: 50 } } } }) }));
 });
 

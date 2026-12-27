@@ -1,12 +1,10 @@
-import { Suspense } from 'react';
-import { DiagnosticRetentionSettings } from './DiagnosticRetentionSettings.js';
-import { DatabaseBackupSettings } from './DatabaseBackupSettings.js';
+import { Suspense, useState, type ReactNode } from 'react';
+import { createPendingParts, PendingPartsContext, usePendingPart } from './pending-parts.hooks.js';
 import { useStudioTooltips } from './Tooltips.hooks.js';
 import { agentHandle } from '@jini-ai/core/agent-handles';
 import { KitErrorBoundary, TooltipLayer, useT } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
 import type { StudioApiPort } from "../../shared/api/index.js";
-import { WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, PauseAllAds, Overview, BrandProfile } from "../../widgets/workspace-canvas/index.js";
 
 import { useOfficeSaveNotice } from '../../pages/office/index.js';
 
@@ -19,18 +17,10 @@ import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { TopBar } from "./TopBar.js";
 import { StaleBuildNotice } from "@jini-ai/ui/build-identity";
 import { useToggleSlot } from "./TopBar.hooks.js";
-import { AgentBehaviorSettings } from './AgentBehaviorSettings.js';
-import { LocalAccessSettings } from './LocalAccessSettings.js';
-import { DiagnosticExportSettings } from './DiagnosticExportSettings.js';
-import { UsageSharingSettings } from './UsageSharingSettings.js';
-import { Events } from "./Events.js";
-import { AdSpendCapSettings, BudgetAlertSettings, FormsSettings, PrivacySettings } from '../../pages/workspace-settings/index.js';
 
-import { AppearancePicker } from "./AppearancePicker.js";
-import { ChartProviderPicker } from './ChartProviderPicker.js';
 import { useChartProviderPreference } from '../../features/chart-providers/index.js';
 
-import { BrowserPage, BrowserStopButton } from '../../pages/browser/index.js';
+import { BrowserStopButton } from '../../pages/browser/index.js';
 import { OwnerApprovalCard } from '../../features/approve/index.js';
 
 import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage } from '../../pages/sections/index.js';
@@ -38,8 +28,13 @@ import {
   PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons, MessagingSettings, WorkspaceConnectorsPage,
   MarketplacePage, MarketplaceLink, AgentRuntimes, PlannedPage, CalendarPage, AutomationsPage,
   OfficePage, InboxPage, AudiencePage, ReportsPage, ObservabilityPage, TrackingPage,
-  LeadsPage, MeasurePage, ResultsOverview, SyncNotices, Playground,
+  LeadsPage, MeasurePage, ResultsOverview, SyncNotices, Playground, BrowserPage,
+  AdSpendCapSettings, BudgetAlertSettings, FormsSettings, PrivacySettings,
+  WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, PauseAllAds, Overview, BrandProfile,
+  AgentBehaviorSettings, LocalAccessSettings, DiagnosticExportSettings, UsageSharingSettings, DiagnosticRetentionSettings,
+  DatabaseBackupSettings, Events, ChartProviderPicker,
 } from './Shell.pages.js';
+import { AppearancePicker } from './AppearancePicker.js';
 
 function reloadPage() { window.location.reload(); }
 
@@ -54,6 +49,7 @@ export function Shell(props: ShellProps) {
   const review = useOperationReview(props);
   useStudioTooltips();
   const toggleSlot = useToggleSlot();
+  const [parts] = useState(createPendingParts);
   const officeSaves = useOfficeSaveNotice();
   const { fullPageChat } = shell.chatRoute;
   return <div className="shell" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
@@ -68,13 +64,13 @@ export function Shell(props: ShellProps) {
       <div className="canvas-content">
         {shell.error && shell.snapshot && <p role="alert" className="error-notice">{shell.error}</p>}
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
-        <Suspense fallback={<p role="status">{t('Opening your workspace…')}</p>}>
+        <PendingPartsContext.Provider value={parts}><Suspense fallback={<p role="status">{t('Opening your workspace…')}</p>}>
           {shell.error && !shell.snapshot && !worksWithoutWorkspace.has(shell.target) ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={shell.error} retrying={shell.retrying} onRetry={shell.retry} />
             : <KitErrorBoundary resetKey={shell.target} title={t('Studio could not display this screen. Reload to reopen the workspace.')} retryLabel={t('Try again')} onRetry={reloadPage}>
               <CanvasPage shell={shell} host={props} chartPreference={chartPreference} onSaveFailed={officeSaves.onSaveFailed} />
             </KitErrorBoundary>}
-          <RouteMounted target={shell.requestedTarget} navigation={props.navigation} />
-        </Suspense>
+          <RouteMounted target={shell.requestedTarget} navigation={props.navigation} parts={parts} />
+        </Suspense></PendingPartsContext.Provider>
       </div>
       {props.connectorSignIn && <aside className="connector-sign-in-notice" role="status">
         <a href={props.connectorSignIn} target="_blank" rel="noreferrer">{t('Sign in to your connector')}</a>
@@ -107,9 +103,9 @@ function CanvasPage({ shell, host, chartPreference, onSaveFailed }: {
     {shell.target === "playground" && <Playground settings={shell.session.settings} onOpenAssistant={shell.focusAssistant} onPrompt={shell.openPrompt} />}
     {shell.target === "settings" && (shell.settingsReady ? <ShellSettings shell={shell} host={host} chartPreference={chartPreference} />
       : <p role="status">{t('Opening your workspace…')}</p>)}
-    {shell.target === "measure" && <MeasureSections overview={<ResultsOverview api={host.api} runtime={host.runtime} />} notice={<SyncNotices api={host.api} runtime={host.runtime} />} tracking={<TrackingPage api={host.api} runtime={host.runtime} />} results={<><MeasurePage api={host.api} runtime={host.runtime} storage={host.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />}</>} />}
-    {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={host.api} runtime={host.runtime} />} alerts={shell.snapshot && <AlertsFeed api={host.api} runtime={host.runtime}
-      openChat={alertChatOpener({ session: host.session, focus: shell.focusAssistant })} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />} />}
+    {shell.target === "measure" && <MeasureSections overview={<Deferred><ResultsOverview api={host.api} runtime={host.runtime} /></Deferred>} notice={<Deferred><SyncNotices api={host.api} runtime={host.runtime} /></Deferred>} tracking={<Deferred><TrackingPage api={host.api} runtime={host.runtime} /></Deferred>} results={<Deferred><MeasurePage api={host.api} runtime={host.runtime} storage={host.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />}</Deferred>} />}
+    {shell.target === "activity" && <ActivitySections leads={<Deferred><LeadsPage api={host.api} runtime={host.runtime} /></Deferred>} alerts={shell.snapshot && <Deferred><AlertsFeed api={host.api} runtime={host.runtime}
+      openChat={alertChatOpener({ session: host.session, focus: shell.focusAssistant })} /></Deferred>} activity={shell.snapshot && <Deferred><WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} /></Deferred>} />}
     {shell.marketplaceTarget && <MarketplacePage target={shell.marketplaceTarget} />}
     {shell.target === "/inbox" && <InboxPage openPrompt={shell.openPrompt} />}
     {shell.plannedTarget && <PlannedPage target={shell.plannedTarget} />}
@@ -153,6 +149,21 @@ function storageSettings({ host, connected, t }: { host: ShellProps; connected: 
   return contributions;
 }
 
+function deferSection({ content, ...section }: PageSection): PageSection {
+  return { ...section, content: <Deferred>{content}</Deferred> };
+}
+
+/** A part of a page whose code is still on its way. Every tab panel stays mounted, so each waits on its own. */
+function Deferred({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<PartLoading />}>{children}</Suspense>;
+}
+
+function PartLoading() {
+  const t = useT();
+  usePendingPart();
+  return <p role="status">{t('Loading…')}</p>;
+}
+
 function ShellSettings({ shell, host, chartPreference }: {
   shell: ReturnType<typeof useShell>; host: ShellProps; chartPreference: ReturnType<typeof useChartProviderPreference>;
 }) {
@@ -183,8 +194,8 @@ function ShellSettings({ shell, host, chartPreference }: {
     id: 'budget-alerts', label: t('Budget alerts'), content: <BudgetAlertSettings api={host.api} runtime={host.runtime} />,
   });
   if (shell.allowanceTab) contributions.push({ id: 'allowance', label: t('Allowance'), content: allowance });
-  return <SettingsSections language={<WorkspaceLanguage {...host.language} />} contributions={contributions}
-    developer={<Events api={host.api} runtime={host.runtime} server={shell.server} />} />;
+  return <SettingsSections language={<WorkspaceLanguage {...host.language} />} contributions={contributions.map(deferSection)}
+    developer={<Deferred><Events api={host.api} runtime={host.runtime} server={shell.server} /></Deferred>} />;
 }
 
 function WorkspaceRoute({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {

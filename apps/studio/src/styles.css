@@ -17,7 +17,6 @@
 @import "./widgets/om-chat/A2uiSurface.css" layer(host-match);
 @import "./pages/playground/playground.css" layer(host-match);
 @import "@jini-ai/connectors/react/styles.css" layer(jini-plugin.vendor);
-@import "./pages/addons/connectors.css" layer(host-match);
 @import "./host-match.css" layer(host-match);
 
 /* The table injects unlayered styles. Keep the report card's border and fill as the only frame. */
@@ -81,6 +80,18 @@
   @media(prefers-reduced-motion:reduce) {
     * { scroll-behavior:auto!important }
   }
+}
+
+.connector-sign-in-notice {
+  position: fixed;
+  inset-inline-end: var(--jini-space-4);
+  inset-block-end: var(--jini-space-8);
+  z-index: var(--jini-z-modal);
+  padding: var(--jini-space-3);
+  background: var(--jini-panel-bg);
+  border: var(--jini-border-width) solid var(--jini-panel-border);
+  border-radius: var(--jini-radius-md);
+  color: var(--jini-panel-text);
 }
 
 .shell {
@@ -382,6 +393,9 @@ select.jini-select.jini-input {
 .approval-review-facts { display:grid; gap:var(--jini-space-2); margin-block:var(--jini-space-3) }
 .approval-review-facts dt { font-weight:600 }
 .approval-review-facts dd { margin:0 }
+.approval-picture { margin:var(--jini-space-3) 0 0 }
+.approval-picture img { display:block; max-width:100%; max-height:320px; object-fit:contain }
+.approval-picture figcaption { max-height:12rem; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
 .approval-arguments { display:grid; gap:var(--jini-space-2); margin-block:var(--jini-space-3); min-width:0 }
 .approval-arguments dt { font-weight:600 }
 .approval-arguments dd { margin:0; overflow-wrap:anywhere; white-space:pre-wrap }

@@ -3,6 +3,9 @@
     --jini-chart-1: var(--jini-accent);
     --jini-chart-2: #5fa8ff;
     --jini-chart-3: #a78bfa;
+    --jini-chart-4: var(--om-text-muted);
+    --jini-chart-5: var(--om-border-control);
+    --jini-chart-6: var(--om-text);
     --jini-chart-axis: var(--jini-muted);
     --jini-chart-text: var(--jini-text);
     --jini-chart-grid: var(--jini-border);

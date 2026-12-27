@@ -151,7 +151,7 @@ export function officeSheetTools({ sheets, library, ids }: {
         define({ name: 'inspect', capability: 'List the worksheets, column names, column types, row count and first rows of a saved spreadsheet', policy: 'read',
             schema: target.extend({ sheet: sheetName.optional() }),
             work: async ({ sheets, value }) => inspectReply({ table: await sheets.table({ ref: value.id as WorkbookRef }), sheet: value.sheet }) }),
-        define({ name: 'query', capability: 'Count, total, filter or group the rows of a saved spreadsheet with SQL', policy: 'read', schema: question,
+        define({ name: 'query', capability: 'Count, total, filter or group the rows of a saved workspace spreadsheet with SQL. Pass its saved spreadsheet ID as id. For a CSV or Excel attachment, use spreadsheet_query instead', policy: 'read', schema: question,
             work: async ({ sheets, value: { id, ...query }, signal = neverAborted() }) => {
                 const { snapshot, ...table } = await sheets.table({ ref: id as WorkbookRef });
                 const result = await table.query({ ...query, signal });
