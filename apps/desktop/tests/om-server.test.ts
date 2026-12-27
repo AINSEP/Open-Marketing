@@ -332,7 +332,7 @@ it("redacts server log lines whole, even when a secret is split across chunks", 
  lines.flush();
  expect(written.join("\n")).not.toMatch(/sk-fix|abc123|abc456|leftover/);
  expect(written[0]).toBe("request failed api_key=[redacted]");
- expect(written[3]).toMatch(/\[line truncated\]$/);
+ expect(written[3]).toMatch(/\[cut\]$/);
  expect(written[3]!.length).toBeLessThanOrEqual(100);
  expect(written[4]).toBe("last line");
 });

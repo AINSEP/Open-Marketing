@@ -140,6 +140,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@jini-ai/core':
+        specifier: 0.7.57
+        version: 0.7.57
       '@jini-ai/desktop-host':
         specifier: 0.7.57
         version: 0.7.57(kysely@0.29.9)
