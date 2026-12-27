@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import type { NativeAgentRuntime } from '@jini-ai/agent-runtime';
 import { META_TOOLS } from '@jini-ai/mcp';
-import { boundedJsonSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, toolFailureDetails } from '@open-marketing/contracts';
 import { z } from 'zod';
 import type { ExternalDriverTurn as Turn } from '../runtime/model.js';
 type Driver = NonNullable<NativeAgentRuntime['externalDriver']>;
@@ -38,7 +38,14 @@ async function discover({ turn, name, input }: {
  turn.signal.throwIfAborted();
  const result = await turn.executeTool({ call: { id: randomUUID(), name, input } });
  const value = typeof result.content === 'string' ? JSON.parse(result.content) as unknown : result.content;
- return { status: result.isError ? 400 : 200, value };
+ return { status: discoveryStatus({ isError: result.isError, value }), value };
+}
+
+function discoveryStatus({ isError, value }: { isError?: boolean; value: unknown }) {
+ if (!isError) return 200;
+ // Only the scoped catalog miss is a 404. Invalid discovery arguments still get a 400.
+ const error = z.object({ message: z.literal(toolFailureDetails.tool_not_found) });
+ return error.safeParse(value).success ? 404 : 400;
 }
 
 async function catalogRoute({ url, turn }: { url: URL; turn: Turn }) {

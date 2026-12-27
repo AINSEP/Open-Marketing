@@ -328,6 +328,8 @@ it.each([
     { code: 'forbidden' as const, message: 'The ad account is halted.' },
     { code: 'unavailable' as const, message: 'The requested record was not found.' },
     { code: 'unavailable' as const, message: 'This tool needs a connected account.' },
+    { code: 'unavailable' as const, message: 'This tool is not available in this chat. Use search_tools to find available tools.' },
+    { code: 'unavailable' as const, message: 'The file was not found among the documents available to this chat.' },
     { code: 'conflict' as const, message: 'browser.stale_ref' },
     { code: 'conflict' as const, message: 'browser.stale_ref: the tab moved to another site; take a new snapshot' },
     { code: 'forbidden' as const, message: 'browser.needs_user: payments are completed by the user' },

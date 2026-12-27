@@ -971,7 +971,13 @@ it('queries a CSV from the previous turn with the installed Spreadsheets server'
         expect(JSON.stringify(selected)).not.toContain('pat@example.com');
         expect(await rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: name, input: { root: 'project', path: 'private.csv' } }, id: 'root' }))
             .toMatch(/invalid_command_arguments/);
-        expect(await call({ assetId: hidden.path, operationId: 'hidden' })).toMatch(/not available|unavailable|not selected|not attached|not accessible/i);
+        const missingFile = 'The file was not found among the documents available to this chat.';
+        expect(await call({ assetId: hidden.path, operationId: 'hidden' })).toBe(missingFile);
+        expect(await call({ assetId: 'missing-file', operationId: 'missing-file' })).toBe(missingFile);
+        expect(await rpc({ name: 'describe_tool', input: { id: 'missing-tool' }, id: 'unknown-descriptor' }))
+            .toBe('This tool is not available in this chat. Use search_tools to find available tools.');
+        expect(await rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: 'missing-tool', input: {} }, id: 'unknown-command' }))
+            .toBe('This tool is not available in this chat. Use search_tools to find available tools.');
         f.native.prepare("UPDATE om_assistant_runs SET status='cancelled' WHERE run_id=?").run(next.runId);
         expect(await call({ assetId: attached.path, operationId: 'cancelled' })).toMatch(/not available|unavailable|not selected|not attached|not accessible/i);
     } finally { await tools.dispose({}); await sessions.close({ context: f.context, connectionId }); await f.close(); }
