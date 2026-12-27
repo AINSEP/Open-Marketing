@@ -274,3 +274,11 @@ it('reads every matching ad account and asks which only before a change', () => 
 it('writes a long article draft without waiting for the outline to be agreed', () => {
   expect(read({ path: 'om-playbook/skills/article-draft-and-refresh/SKILL.md' })).not.toContain('Agree it before a long draft');
 });
+
+it('tells the assistant that an approved scheduled text post publishes by itself unless it must ask again', () => {
+    const { approval } = JSON.parse(read({ path: 'om-playbook/skills/om-playbook/references/calendar.json' })) as { approval: string };
+    expect(approval).toContain('approved once and publishes by itself at its time');
+    expect(approval).toContain('more than one hour past its time');
+    expect(approval).toContain('publishing plugin changed');
+    expect(approval).not.toContain('A due text post opens its own exact approval card');
+});
