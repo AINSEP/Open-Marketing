@@ -1993,11 +1993,13 @@ for (const throughHttp of [false, true]) describe('bound frontend relay / ' + (t
     it.each([
         { message: '"decks" is not a published page. Available: ' + '/slides (Slides), '.repeat(80),
             error: { code: 'invalid_input', message: '"decks" is not a Studio page. Read navigation.list for the page IDs.' } },
+        { message: 'This control cannot be clicked by the assistant. Use the tool catalog for business actions.',
+            error: { code: 'invalid_input', message: 'This control cannot be clicked by the assistant. Use the tool catalog for business actions.' }, capability: 'page.click' },
         { message: 'Entity "gone" was not found on /slides. List the screen\'s items to get valid ids.', error: { code: 'invalid_input', reason: 'not_found' } },
-    ])('tells the model why the browser refused a page / $error', async ({ message, error }) => {
+    ])('tells the model why the browser refused a page / $error', async ({ message, error, capability }) => {
         const f = await frontendFixture({ throughHttp });
         try {
-            const result = f.relay.frontend.page({ context: agent, name: 'page.navigate', input: { page: 'decks' } });
+            const result = f.relay.frontend.page({ context: agent, name: capability ?? 'page.navigate', input: capability ? { handle: 'draft-control' } : { page: 'decks' } });
             const { invocationId } = await f.next();
             const path = '/api/frontend-sessions/' + f.attachment.sessionId + '/responses';
             expect((await f.request({ method: 'POST', path, body: { invocationId, ok: false, message } })).status).toBe(200);

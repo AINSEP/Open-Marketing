@@ -600,8 +600,8 @@ it('discovers actual results controls while retaining the business catalog requi
   await waitFor(() => expect(root.querySelector('[data-agent-element="measure-on-account"]')).toBeTruthy());
   const elements = await binding.driver.findElements({});
   expect(JSON.stringify(elements)).toContain('measure-on-account');
-  await expect(binding.driver.click({ handle: 'measure-on-connection' })).rejects.toThrow('OM catalog');
-  await expect(binding.driver.fill({ handle: 'measure-on-account', text: 'fixture-account' })).rejects.toThrow('OM catalog');
+  await expect(binding.driver.click({ handle: 'measure-on-connection' })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.');
+  await expect(binding.driver.fill({ handle: 'measure-on-account', text: 'fixture-account' })).rejects.toThrow('Use the tool catalog for this business action');
  } finally { binding.dispose(); view.unmount(); root.remove(); }
 });
 
@@ -619,7 +619,7 @@ it('chooses Browser rules and backends through listboxes and saves through the o
   const rule = await screen.findByRole<HTMLButtonElement>('combobox', { name: 'Rule' });
   await waitFor(() => expect(rule.disabled).toBe(false));
   const { driver } = screenDriver({ root: container, runtime });
-  await expect(driver.click({ handle: 'browser-site-mode' })).rejects.toThrow('OM catalog');
+  await expect(driver.click({ handle: 'browser-site-mode' })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.');
   expect(browserCommand).not.toHaveBeenCalled();
   fireEvent.click(rule);
   fireEvent.click(await screen.findByRole('option', { name: 'Blocked' }));

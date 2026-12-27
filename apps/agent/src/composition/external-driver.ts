@@ -1,9 +1,10 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { NativeAgentRuntime } from '@jini-ai/agent-runtime';
-import { boundedJsonSchema } from '@open-marketing/contracts';
+import { META_TOOLS } from '@jini-ai/mcp';
+import { boundedJsonSchema, toolFailureDetails } from '@open-marketing/contracts';
 import { z } from 'zod';
 import type { ExternalDriverTurn as Turn } from '../runtime/model.js';
 type Driver = NonNullable<NativeAgentRuntime['externalDriver']>;
@@ -30,8 +31,42 @@ function describe({ tool }: { tool: Tool }) {
  return { id: tool.name, description: tool.description, inputSchema: tool.inputSchema };
 }
 
+/** Use the same authenticated catalog and result paging as a regular model turn. */
+async function discover({ turn, name, input }: {
+ turn: Turn; name: string; input: Record<string, unknown>;
+}) {
+ turn.signal.throwIfAborted();
+ const result = await turn.executeTool({ call: { id: randomUUID(), name, input } });
+ const value = typeof result.content === 'string' ? JSON.parse(result.content) as unknown : result.content;
+ return { status: discoveryStatus({ isError: result.isError, value }), value };
+}
+
+function discoveryStatus({ isError, value }: { isError?: boolean; value: unknown }) {
+ if (!isError) return 200;
+ // Only the scoped catalog miss is a 404. Invalid discovery arguments still get a 400.
+ const error = z.object({ message: z.literal(toolFailureDetails.tool_not_found) });
+ return error.safeParse(value).success ? 404 : 400;
+}
+
+async function catalogRoute({ url, turn }: { url: URL; turn: Turn }) {
+ if (url.pathname === '/api/tools/search') {
+  const query = url.searchParams.get('q') ?? '';
+  const limit = url.searchParams.get('limit');
+  return discover({ turn, name: META_TOOLS.search, input: limit === null ? { query } : { query, limit: Number(limit) } });
+ }
+ const match = /^\/api\/tools\/([^/]+)$/.exec(url.pathname);
+ // Startup needs the gateway schemas from tools/list. The catalog describes their targets.
+ if (match) {
+  const id = decodeURIComponent(match[1]);
+  const tool = turn.tools.find(item => item.name === id);
+  return tool ? { status: 200, value: describe({ tool }) } : discover({ turn, name: META_TOOLS.describe, input: { id } });
+ }
+ return { status: 404, value: { error: 'Unknown tool route' } };
+}
+
 async function route({ request, turn }: { request: IncomingMessage; turn: Turn }) {
  const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+ if (request.method === 'GET') return catalogRoute({ url, turn });
  if (request.method === 'POST' && url.pathname === '/api/delegated-tool-calls') {
   const call = await readCall({ request });
   if (call.runId !== turn.runId) return { status: 403, value: { error: 'Wrong run' } };
@@ -39,15 +74,7 @@ async function route({ request, turn }: { request: IncomingMessage; turn: Turn }
   const value = await turn.executeTool({ call: { id: call.toolUseId, name: call.toolId, input: call.input } });
   return { status: 200, value };
  }
- if (request.method === 'GET' && url.pathname === '/api/tools/search') {
-  const query = (url.searchParams.get('q') ?? '').toLowerCase();
-  const value = turn.tools.filter(tool => (tool.name + ' ' + tool.description).toLowerCase().includes(query))
-   .map(tool => describe({ tool }));
-  return { status: 200, value };
- }
- const id = /^\/api\/tools\/([^/]+)$/.exec(url.pathname)?.[1];
- const tool = request.method === 'GET' && id && turn.tools.find(item => item.name === decodeURIComponent(id));
- return tool ? { status: 200, value: describe({ tool }) } : { status: 404, value: { error: 'Unknown tool route' } };
+ return { status: 404, value: { error: 'Unknown tool route' } };
 }
 
 async function respond({ request, response, turn, credential }: {

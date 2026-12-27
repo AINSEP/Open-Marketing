@@ -61,6 +61,9 @@ async function inspectScreen({ page, scope, dark, evidence }) {
 
 async function dialogReachability({ page }) {
   const keys = await keysDialog({ page });
+  // Rows are sorted and each lands when its own status read answers. One that lands above OpenAI after Save
+  // was scrolled into view pushes it off screen, so measure only once no row is still loading.
+  await keys.locator('li[aria-busy="true"]').first().waitFor({ state: 'detached' });
   const save = keys.getByRole('region', { name: 'OpenAI API key', exact: true }).getByRole('button', { name: 'Save', exact: true });
   await keys.getByRole('region', { name: 'OpenAI API key', exact: true }).getByLabel('API key', { exact: true }).fill('sk-fixture-visual-only');
   await save.click({ trial: true });

@@ -41,6 +41,7 @@
     "capabilities.ts": ["report.metrics.v1", "campaign.status.v1"]
   },
   "meta-ads": {
+    "page-image-post.ts": ["organic.publish-image.v1"],
     "campaign-deployment.ts": ["campaign.create-paused.v1"],
     "campaign-controls.ts": ["campaign.activate-exact.v1", "campaign.cut.v1", "campaign.stop-only.v1"],
     "campaign-activation-evidence.ts": ["campaign.activation-evidence.v1"],

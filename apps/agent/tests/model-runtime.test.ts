@@ -317,6 +317,7 @@ it('a refused OM tool retains one terminal result and the model turn continues',
 });
 
 it.each([
+    { code: 'invalid_input' as const, message: 'This control cannot be clicked by the assistant. Use the tool catalog for business actions.' },
     { code: 'invalid_input' as const, message: 'Invalid query.tab. Use navigation.open with a tab.' },
     { code: 'invalid_input' as const, message: 'Invalid components[0].props. Put fields directly beside id and component.' },
     { code: 'unavailable' as const, message: 'The chart could not be rendered. Studio displays its data as a table fallback.' },
@@ -327,6 +328,8 @@ it.each([
     { code: 'forbidden' as const, message: 'The ad account is halted.' },
     { code: 'unavailable' as const, message: 'The requested record was not found.' },
     { code: 'unavailable' as const, message: 'This tool needs a connected account.' },
+    { code: 'unavailable' as const, message: 'This tool is not available in this chat. Use search_tools to find available tools.' },
+    { code: 'unavailable' as const, message: 'The file was not found among the documents available to this chat.' },
     { code: 'conflict' as const, message: 'browser.stale_ref' },
     { code: 'conflict' as const, message: 'browser.stale_ref: the tab moved to another site; take a new snapshot' },
     { code: 'forbidden' as const, message: 'browser.needs_user: payments are completed by the user' },
