@@ -185,6 +185,25 @@ jobs:
             --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary \
             --reporter=default --reporter=json --outputFile.json=test-results/ci-cases.json \
             2>&1 | tee test.log
+      - name: Watch the saved-results regression
+        if: ${{ !cancelled() && env.FULL == 'true' && matrix.project.name == 'server' }}
+        run: |
+          report=apps/server/test-results/ci-cases.json
+          if [[ ! -f "$report" ]]; then
+            echo "Saved-results deadline: case report missing" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          jq -r '
+            [
+              .testResults[]
+              | select(.name | endswith("/tests/om-tools.test.ts"))
+              | .assertionResults[]
+              | select(.title == "saved results Load completes while external discovery is stalled")
+            ]
+            | if length == 1 then "Saved-results deadline: " + .[0].status
+              else "Saved-results deadline: expected exactly one case in the report"
+              end
+          ' "$report" | tee -a "$GITHUB_STEP_SUMMARY" | grep -Fx 'Saved-results deadline: passed'
       - name: Coverage summary
         if: ${{ !cancelled() && env.SELECTED == 'true' }}
         run: node development/scripts/ci-coverage-summary.mjs "${{ matrix.project.name }}" >> "$GITHUB_STEP_SUMMARY"
