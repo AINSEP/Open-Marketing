@@ -352,12 +352,18 @@ function compilableDefinition(required: Parameters<typeof mcpDefinition>[0]): Om
  */
 function mcpEffects({ tool, declared, hosted, reviewed }: { tool: RemoteTool; declared?: string[]; hosted?: boolean; reviewed?: boolean }): string[] {
   const readOnly = tool.annotations?.readOnlyHint;
-  const action = reviewed || readOnly || isDraftTool({ name: tool.name }) ? undefined : toolAction({ name: tool.name });
-  const stated = action === 'spend' ? 'ad_spend' : action;
+  const stated = statedEffect({ tool, reviewed });
+  if (tool.annotations?.destructiveHint && !readOnly) return [...new Set([...(declared ?? []), 'destructive', ...stated])];
+  if (hosted && !readOnly && !isDraftTool({ name: tool.name })) return ['send', ...stated.filter(effect => effect === 'ad_spend' || effect === 'destructive')];
   const base = declared ?? [readOnly ? 'read' : 'write'];
-  if (tool.annotations?.destructiveHint && !readOnly) return [...new Set([...(declared ?? []), 'destructive', ...(stated ? [stated] : [])])];
-  if (hosted && !readOnly && !isDraftTool({ name: tool.name })) return stated === 'ad_spend' || stated === 'destructive' ? ['send', stated] : ['send'];
-  return stated && !base.includes('generation') ? [...new Set([...base, stated])] : base;
+  return base.includes('generation') ? base : [...new Set([...base, ...stated])];
+}
+/** The effect an unreviewed writing tool states in its name, if any. */
+function statedEffect({ tool, reviewed }: { tool: RemoteTool; reviewed?: boolean }): string[] {
+  if (reviewed || tool.annotations?.readOnlyHint || isDraftTool({ name: tool.name })) return [];
+  const action = toolAction({ name: tool.name });
+  if (!action) return [];
+  return [action === 'spend' ? 'ad_spend' : action];
 }
 
 function isDraftTool({ name }: { name: string }): boolean {

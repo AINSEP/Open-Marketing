@@ -1469,10 +1469,10 @@ it.each([{ testSpendBudget: 0, status: 'pending' }, { testSpendBudget: 500, stat
             const schema = z.strictObject({ maxCost: z.strictObject({ currency: z.literal('USD'), minorUnits: z.int() }) });
             Object.assign(f.definition, { effects: ['send'], inputSchema: toolInputSchema({ schema }), parse: (input: { input: unknown }) => parseBoundary({ schema, input: input.input }),
                 invoke: async () => ({ ok: true, value: { status: 'sent' } }) });
-            const send = (operationId: string) => f.tools.dispatch({ context: agent, call: { ...f.call, operationId, input: { maxCost: { currency: 'USD', minorUnits: 500 } } } });
-            expect(await send('first')).toMatchObject({ ok: true, value: { status } });
+            const send = ({ operationId }: { operationId: string }) => f.tools.dispatch({ context: agent, call: { ...f.call, operationId, input: { maxCost: { currency: 'USD', minorUnits: 500 } } } });
+            expect(await send({ operationId: 'first' })).toMatchObject({ ok: true, value: { status } });
             // The budget is spent once; a second paid send waits for the owner.
-            expect(await send('second')).toMatchObject({ ok: true, value: { status: 'pending' } });
+            expect(await send({ operationId: 'second' })).toMatchObject({ ok: true, value: { status: 'pending' } });
         } finally { await f.tools.dispose({}); }
     });
 

@@ -935,20 +935,20 @@ async function selfAddedFixture() {
     jobs: { dispatch: input => input.execute({ jobId: 'fixture-job' }), checkpoint: unusedJob, history: noEarlierJob } });
   await sessions.reload({ context: f.context, connection });
   const definitions = value({ result: await sessions.definitions({ context: f.context }) });
-  const named = (name: string) => definitions.find(item => item.name.endsWith('_' + name))!;
+  const named = ({ name }: { name: string }) => definitions.find(item => item.name.endsWith('_' + name))!;
   return { ...f, connection, sessions, definitions, named };
 }
 
 it('classifies a self-added server tool as posting, sending, spending or deleting from its name', async () => {
   const f = await selfAddedFixture();
-  const effects = Object.fromEntries(selfAddedTools.map(({ name }) => [name, f.named(name).effects]));
+  const effects = Object.fromEntries(selfAddedTools.map(({ name }) => [name, f.named({ name }).effects]));
   expect(effects).toEqual({
     send_email: ['write', 'send'], slack_post_message: ['write', 'post'], createPost: ['write', 'post'], twilio_create_message: ['write', 'send'], publish_page: ['write', 'post'],
     delete_record: ['write', 'destructive'], stripe_create_refund: ['write', 'ad_spend'], update_campaign_budget: ['write', 'ad_spend'], activate_campaign: ['write', 'ad_spend'],
     list_posts: ['write'], stripe_list_refunds: ['write'], gmail_search_messages: ['write'], create_note: ['write'], update_contact: ['write'], create_email_draft: ['write'],
     create_campaign: ['write'], pause_campaign: ['write'],
   });
-  expect(f.named('post_lookup').policy).toBe('read');
+  expect(f.named({ name: 'post_lookup' }).policy).toBe('read');
   await f.sessions.close({ context: f.context, connectionId: f.connection.connectionId });
 });
 
@@ -957,16 +957,16 @@ it('cards a self-added tool that posts, sends, spends or deletes and no read or 
   const clock = { now: () => 1000 }; let sequence = 0;
   const tools = createOmTools({ definitions: input => f.sessions.definitions(input), clock, observer: { observe() {} }, authorize: () => ({ ok: true, value: undefined }),
     confirmations: createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'self-card-' + ++sequence } }) });
-  const carded = async (name: string) => {
+  const carded = async ({ name }: { name: string }) => {
     const operationId = 'self-' + name;
-    value({ result: await tools.dispatch({ context: f.context, call: { name: f.named(name).name, operationId, input: { operationId, arguments: {} } } }) });
+    value({ result: await tools.dispatch({ context: f.context, call: { name: f.named({ name }).name, operationId, input: { operationId, arguments: {} } } }) });
     return value({ result: await tools.card({ context: f.context, operationId }) })?.classification ?? null;
   };
   try {
-    for (const name of ['send_email', 'slack_post_message']) expect(await carded(name), name).toBe('write');
-    expect(await carded('delete_record')).toBe('destructive');
-    expect(await carded('stripe_create_refund')).toBe('spend');
-    for (const name of ['list_posts', 'create_note', 'update_contact', 'pause_campaign', 'post_lookup']) expect(await carded(name), name).toBeNull();
+    for (const name of ['send_email', 'slack_post_message']) expect(await carded({ name }), name).toBe('write');
+    expect(await carded({ name: 'delete_record' })).toBe('destructive');
+    expect(await carded({ name: 'stripe_create_refund' })).toBe('spend');
+    for (const name of ['list_posts', 'create_note', 'update_contact', 'pause_campaign', 'post_lookup']) expect(await carded({ name }), name).toBeNull();
     const card = value({ result: await tools.card({ context: f.context, operationId: 'self-stripe_create_refund' }) })!;
     expect(card.allowedChoices).toEqual(['allow', 'cancel']);
     value({ result: await tools.answer({ context: f.context, approver: { kind: 'local_token', ownerId: f.context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },

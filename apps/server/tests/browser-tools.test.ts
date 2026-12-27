@@ -368,26 +368,26 @@ it('offers recent profile sites to a fresh chat through the tabs tool', async ()
 
 it('lets a scheduled assistant run click, and holds its post and delete for a card', async () => {
     const url = 'https://social.example/compose';
-    const button = (ref: string, name: string) => ({ ref, name, role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://social.example', disabled: false });
-    const f = dispatcher({ isScheduledRun: () => true, pages: { [url]: { url, title: 'Compose', text: 'Draft', elements: [button('next', 'Next'), button('post', 'Post'), button('delete', 'Delete')] } } });
-    const run = async (name: string, operationId: string, input: Record<string, unknown>) =>
+    const button = ({ ref, name }: { ref: string; name: string }) => ({ ref, name, role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://social.example', disabled: false });
+    const f = dispatcher({ isScheduledRun: () => true, pages: { [url]: { url, title: 'Compose', text: 'Draft', elements: [button({ ref: 'next', name: 'Next' }), button({ ref: 'post', name: 'Post' }), button({ ref: 'delete', name: 'Delete' })] } } });
+    const run = async ({ name, operationId, input }: { name: string; operationId: string; input: Record<string, unknown> }) =>
         f.tools.dispatch({ context: agent, call: { name, operationId, input } as ToolCall });
     const opened = await f.browser.service.tabs({ context: agent, request: { op: 'open', url } });
     const tabId = opened.ok ? opened.value.tabs.at(-1)!.tabId : '';
-    const ref = async (name: string) => {
+    const ref = async ({ name }: { name: string }) => {
         const found = await f.browser.service.look({ context: agent, request: { op: 'find', tabId, query: name } });
         return found.ok && found.value.op === 'find' ? found.value.matches[0]!.ref : '';
     };
     const sent = () => f.driver.calls.filter(call => call.startsWith('act:'));
-    expect(await run('om_browser_act', 'next', { operationId: 'next', tabId, action: { kind: 'click', ref: await ref('Next') } }))
+    expect(await run({ name: 'om_browser_act', operationId: 'next', input: { operationId: 'next', tabId, action: { kind: 'click', ref: await ref({ name: 'Next' }) } } }))
         .toMatchObject({ ok: true, value: { status: 'completed' } });
     expect(await f.tools.card({ context: owner, operationId: 'next' })).toEqual({ ok: true, value: null });
     expect(sent()).toHaveLength(1);
-    expect(await run('om_browser_act', 'post-act', { operationId: 'post-act', tabId, action: { kind: 'click', ref: await ref('Post') } }))
+    expect(await run({ name: 'om_browser_act', operationId: 'post-act', input: { operationId: 'post-act', tabId, action: { kind: 'click', ref: await ref({ name: 'Post' }) } } }))
         .toMatchObject({ ok: false, error: { message: expect.stringMatching(/^browser\.commit_required/) } });
     for (const [kind, label] of [['submit', 'Post'], ['delete', 'Delete']] as const) {
         const operationId = 'commit-' + kind;
-        expect(await run('om_browser_commit', operationId, { operationId, tabId, action: { kind: 'click', ref: await ref(label) }, kind, label, summary: 'Scheduled ' + kind }))
+        expect(await run({ name: 'om_browser_commit', operationId, input: { operationId, tabId, action: { kind: 'click', ref: await ref({ name: label }) }, kind, label, summary: 'Scheduled ' + kind } }))
             .toMatchObject({ ok: true, value: { status: 'pending' } });
         expect(await f.tools.card({ context: owner, operationId })).toMatchObject({ ok: true, value: { operationId } });
     }
