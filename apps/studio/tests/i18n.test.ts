@@ -67,7 +67,7 @@ it.each([
     expect(handles).toEqual(OM_LOCALES.map(option => 'settings-language-option-' + option.code.toLowerCase()));
     expect(new Set(handles).size).toBe(handles.length); expect(handles.every(handle => isValidElementHandle({ handle }))).toBe(true);
     const { driver } = screenDriver(studio);
-    await expect(driver.click({ handle: 'settings-language-option-zh-cn' })).rejects.toThrow('OM catalog');
+    await expect(driver.click({ handle: 'settings-language-option-zh-cn' })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.');
     expect(group.getByRole('radio', { name: new RegExp(locale + '$') }).getAttribute('aria-checked')).toBe('true');
     expect(document.documentElement.lang).toBe(locale);
     expect(document.documentElement.dir).toBe('ltr');

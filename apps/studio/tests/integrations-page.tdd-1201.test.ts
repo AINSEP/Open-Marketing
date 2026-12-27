@@ -67,7 +67,7 @@ it('I2 preserves the saved connection on refusal and disables disconnect after t
   const page = screenDriver({ root: container, runtime: host.runtime });
   expect(await page.driver.describeState?.({ handle: 'connection-row-' + connectionId })).toMatchObject({ text: expect.stringContaining('Saved') });
   await page.driver.scrollTo({ handle: 'connection-row-' + connectionId }); expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: action.closest('li') }));
-  await expect(page.driver.click({ handle: 'connection-row-' + connectionId })).rejects.toThrow('OM catalog'); expect(row.getByText('Saved')).toBeDefined();
+  await expect(page.driver.click({ handle: 'connection-row-' + connectionId })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.'); expect(row.getByText('Saved')).toBeDefined();
   await user.click(action);
   expect((await screen.findByRole('alert')).textContent).toBe('Disconnect response unavailable. Refresh before another submission.');
   expect(row.getByText('Saved').textContent).toBe('Saved');
