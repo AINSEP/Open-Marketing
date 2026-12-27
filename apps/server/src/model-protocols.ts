@@ -4,7 +4,7 @@ import type { AssistantSettings, ModelProtocol, ModelProvider, Outcome } from '@
 
 const jsonRecord = z.record(z.string(), z.json());
 const messages = z.array(z.strictObject({ role: z.enum(['user', 'assistant']), content: z.union([z.string(), z.array(jsonRecord).max(100)]) })).min(1).max(1000);
-const limit = z.number().int().min(1).max(4096);
+const limit = z.number().int().min(1).max(16384);
 const anthropic = z.strictObject({ model: z.string().min(1).max(256), stream: z.literal(true), max_tokens: limit, messages,
  system: z.string().max(131072).optional(), tools: z.array(z.strictObject({ name: z.string().min(1).max(256), description: z.string().max(4096).optional(), input_schema: jsonRecord, strict: z.boolean().optional() })).max(100).optional() });
 const functionSchema = z.strictObject({ name: z.string().min(1).max(256), description: z.string().max(4096).optional(), parameters: jsonRecord, strict: z.boolean().optional() });
