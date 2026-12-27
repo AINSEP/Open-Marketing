@@ -23,6 +23,8 @@ type RoutinesInput = { plugin: SchedulerPlugin; stateRoot: string; fs: LocalFile
     unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; timeZone: string; runs: OwnerRunPort;
     openSqlite(input: { path: string }): Database.Database;
     jobSpan?: Timing['job'];
+    /** A host advancing a simulated clock can use a longer renewal interval. */
+    leaseTtlMs?: number;
     /** The desktop app's system notification; absent without the desktop. */
     notify?(input: { id: string; title: string; body: string }): void };
 const unavailable = { reason: 'ROUTINE_UNAVAILABLE', message: 'ROUTINE_UNAVAILABLE: the scheduler is not available.' };
@@ -67,7 +69,7 @@ export async function openRoutines(required: RoutinesInput) {
     const agentRuns = createRoutineRuns(required);
     const handlers = [required.plugin.createReminderHandler(), agentRunHandler({ create: required.plugin.createAgentRunHandler, startRun: agentRuns.start })]
         .map(handler => timedRoutine({ handler }, { job: required.jobSpan }));
-    const service = new RoutineService({ persistence, store, handlers, delivery: feedDelivery(required, agentRuns) }, { now, newId, holderId: newId(),
+    const service = new RoutineService({ persistence, store, handlers, delivery: feedDelivery(required, agentRuns) }, { now, newId, holderId: newId(), leaseTtlMs: required.leaseTtlMs,
         log: () => required.observer.observe({ operation: 'server.routines', outcome: 'unavailable',
             correlationId: context.correlationId, traceId: context.traceId }) });
     const actor = { principalId: context.scope.ownerId, workspaceId: context.scope.workspaceId };
