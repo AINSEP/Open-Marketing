@@ -7,7 +7,7 @@ const settings = { mode: 'model', model: 'fixture-model', connectionId: 'connect
 
 it('keeps text-only requests compatible and bounds attachment counts and sizes', () => {
  expect(assistantRunRequestSchema.parse({ prompt: 'Hello' })).toEqual({ prompt: 'Hello' });
- const attachments = [...Array(4).fill({ ...ref, size: chatImageMaxBytes }), ...Array(6).fill(document)];
+ const attachments = [...Array(100).fill({ ...ref, size: 1 }), ...Array(100).fill(document)];
  expect(assistantRunRequestSchema.safeParse({ prompt: 'Look', attachments }).success).toBe(true);
  expect(assistantRunRequestSchema.safeParse({ prompt: 'Look', attachments: [...attachments, document] }).success).toBe(false);
  for (const size of [0, -1, 1.5, chatImageMaxBytes + 1]) expect(chatAttachmentSchema.safeParse({ ...ref, size }).success).toBe(false);
@@ -23,9 +23,9 @@ it('accepts document references and rejects unsafe names and unsupported kinds',
 });
 it('allows bounded current-turn image data while preserving the text context limit', () => {
  const image = { mimeType: 'image/png', data: 'AAAA'.repeat(349526) };
- expect(assistantContextSchema.safeParse({ settings, messages: [], attachments: [ref], images: Array(4).fill(image) }).success).toBe(true);
- for (const images of [[{ ...image, data: 'AAAA'.repeat(Math.ceil(chatImageMaxBytes / 3) + 1) }], Array(5).fill(image), [{ ...image, data: '!!!!' }], [{ ...image, mimeType: 'image/gif' }]]) {
+ expect(assistantContextSchema.safeParse({ settings, messages: [], attachments: [ref], images: Array(5).fill(image) }).success).toBe(true);
+ for (const images of [[{ ...image, data: 'AAAA'.repeat(Math.ceil(chatImageMaxBytes / 3) + 1) }], Array(101).fill({ ...image, data: 'AAAA' }), [{ ...image, data: '!!!!' }], [{ ...image, mimeType: 'image/gif' }]]) {
   expect(assistantContextSchema.safeParse({ settings, messages: [], images }).success).toBe(false);
  }
- expect(assistantContextSchema.safeParse({ settings, messages: Array(3).fill({ id: 'm', role: 'user', text: 'x'.repeat(65536) }) }).success).toBe(false);
+ expect(assistantContextSchema.safeParse({ settings, messages: Array(65).fill({ id: 'm', role: 'user', text: 'x'.repeat(65536) }) }).success).toBe(false);
 });

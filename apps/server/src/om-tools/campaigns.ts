@@ -175,14 +175,12 @@ Fails when: The campaign was already sent or its revision changed (conflict), or
 const pauseOutputSchema = z.strictObject({ campaignId: idSchema, status: z.enum(['paused', 'unknown']), remoteCampaigns: z.int().min(1).max(100) });
 
 /** Pause a sent campaign at its ad platform. It only reduces spend, so it can never start ads;
- * a chat request still needs the owner's exact one-time answer, like `om_halt_account`.
+ * like `om_halt_account` it runs without an approval card.
  * Resuming is the existing reviewed launch (`om_campaign_activate`), which keeps its spend card.
  */
-export function campaignPauseDefinitions({ services, context }: { services: Pick<OmFeatureServices, 'campaignPause' | 'campaignWorkflow'>; context: CallContext }): OmToolDefinition[] {
+export function campaignPauseDefinitions({ services }: { services: Pick<OmFeatureServices, 'campaignPause'> }): OmToolDefinition[] {
     const pause = services.campaignPause;
-    const workflow = services.campaignWorkflow;
     if (!pause) return [];
-    const exactApproval = context.principal.kind === 'agent' ? true as const : undefined;
     return [{ ...serviceDefinition({ name: 'om_campaign_pause', bindOperationId: true, policy: 'write', sideEffects: 'external-stop', outputSchema: pauseOutputSchema,
         capability: `Pause a campaign that has already been sent to an ad platform.
 Use when: You want a specific deployed campaign to stop serving and stop adding spend.
@@ -192,13 +190,7 @@ Returns: A status of paused or unknown, the campaignId and the number of remote 
 Side effects: Requests a remote pause for the campaign. The operation does not activate campaigns or raise budget.
 Fails when: The campaign has no remote deployment (conflict) or its platform connection is no longer available in the workspace (forbidden)`,
         schema: z.strictObject({ campaignId: idSchema.describe('Workspace campaign ID from the campaign list or save result.') }),
-        async prepareReview({ context: reviewContext, value, signal }) {
-            const found = await workflow?.getLocal({ context: reviewContext, campaignId: value.campaignId }, { signal });
-            if (found && !found.ok) return found;
-            return workspaceItemReview({ title: 'Pause this campaign at the ad platform?', name: found?.value?.campaign.name ?? value.campaignId, kind: 'Campaign' });
-        },
-        invoke: ({ context: callContext, value, operationId, signal }) => pause({ context: callContext, campaignId: value.campaignId, operationId: operationId ?? '' }, { signal }) }),
+        invoke: ({ context: callContext, value, operationId, signal }) => pause({ context: scopedReadContext({ context: callContext }), campaignId: value.campaignId, operationId: operationId ?? '' }, { signal }) }),
         search: { keywords: ['pause ads', 'stop spending', 'turn off live campaign'],
-            queries: ['Can you pause my live campaign?', 'Stop spending on this ad campaign for now.'] },
-        exactApproval }];
+            queries: ['Can you pause my live campaign?', 'Stop spending on this ad campaign for now.'] } }];
 }

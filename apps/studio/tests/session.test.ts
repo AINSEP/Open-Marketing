@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { chatImageMaxBytes } from "@open-marketing/contracts";
+import { chatImageMaxBytes, chatMaxImages } from "@open-marketing/contracts";
 import type { AssistantSettingsStatus, RunEvent, NavigationResult } from "@open-marketing/contracts";
 import { createChatSession, redactChatText } from "../src/features/chat-run/index.js";
 import { createHttpStudioApi, createSampleStudioApi } from "../src/shared/api/index.js";
@@ -201,8 +201,8 @@ it('invalid image refs and partial-invalid batches fail before a send or local t
     for (const attachments of [[{ ...ref, name: 'bad/filename' }], [{ ...ref, size: chatImageMaxBytes + 1 }], [ref, { ...ref, path: '' }]]) {
       await expect(session.transport.startRun({ history: [{ id: 'question', role: 'user', content: 'Look' }], attachments, signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone() {} })).rejects.toThrow('Invalid attachment.');
     }
-    await expect(session.transport.startRun({ history: [{ id: 'question', role: 'user', content: 'Look' }], attachments: Array(5).fill(ref), signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone() {} }))
-      .rejects.toThrow('Send at most four images per turn.');
+    await expect(session.transport.startRun({ history: [{ id: 'question', role: 'user', content: 'Look' }], attachments: Array(chatMaxImages + 1).fill(ref), signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone() {} }))
+      .rejects.toThrow('Send at most 100 images per turn.');
     expect(start).not.toHaveBeenCalled(); expect(session.getSnapshot().messages).toEqual([]);
   } finally { session.dispose(); }
 });

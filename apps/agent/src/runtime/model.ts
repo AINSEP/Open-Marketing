@@ -325,10 +325,9 @@ async function performModelTurn(required: Turn): Promise<void> {
  if (!required.context.protocol || !required.context.settings.provider) throw new Error('Model adapters unavailable');
     const run = state.request;
     const current = { role: 'user' as const, content: run.prompt + workspaceTimePrompt(required.context) + studioScreenPrompt({ run }) + studioDrawingPrompt({ run }) + attachmentPrompt({ context: required.context }), ...(required.context.images?.length ? { images: required.context.images } : {}) };
-    const messages = [...required.context.messages.slice(-39).map(message => ({ role: message.role, content: message.text })), current];
+    const messages = [...required.context.messages.map(message => ({ role: message.role, content: message.text })), current];
     const tools = state.tools.map(tool => ({ id: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
-    // Only the newest 39 saved messages travel with the current one.
-    const system = [deps.client.system, ...replyGuidance({ locale: required.context.locale, replyLength: run.replyLength }), earlierHistoryNote({ context: required.context }, { sent: 39 })].filter(Boolean).join('\n\n');
+    const system = [deps.client.system, ...replyGuidance({ locale: required.context.locale, replyLength: run.replyLength }), earlierHistoryNote({ context: required.context })].filter(Boolean).join('\n\n');
     if (required.documents?.length) {
         const budget = modelBrokerMaxBytes - 256 * 1024 - Buffer.byteLength(JSON.stringify({ messages, tools, system }));
         current.content += inlineDocuments({ documents: required.documents, budget });
@@ -360,8 +359,8 @@ async function performModelTurn(required: Turn): Promise<void> {
 }
 
 /** Tell the model when it sees only the newer part of a chat. */
-export function earlierHistoryNote({ context }: { context: Pick<AssistantContext, 'earlierOmitted' | 'messages'> }, { sent = context.messages.length }: { sent?: number } = {}): string {
- if (!context.earlierOmitted && context.messages.length <= sent) return '';
+export function earlierHistoryNote({ context }: { context: Pick<AssistantContext, 'earlierOmitted'> }): string {
+ if (!context.earlierOmitted) return '';
  return 'Note: earlier messages in this chat were left out to fit the size limit. The chat did not start with the first message you see.';
 }
 

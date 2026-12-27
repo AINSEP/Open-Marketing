@@ -57,11 +57,13 @@ When the article is meant to be found in search, plan it with `seo-article` firs
 - Save each post with `om_posts_draft_save`, naming the network in `channel`.
   Keep a thread together in one draft. Saving never posts.
 - To queue a saved draft for a time, use `om_posts_schedule` with its `draftId`.
-  This Open Marketing workflow needs a connected publisher.
+  This Open Marketing workflow needs a connected publisher. A text post is
+  approved once and then publishes by itself at that time.
 - To publish now, use the connected Open Marketing post tool, or
   `om_browser_commit`. The owner answers the normal approval card. Say a post
   went out only after checking the result.
 - Through the user’s own browser tools, publish or schedule requested posts
-  without an Open Marketing approval card. Check the signed-in account first
+  only after the owner answers the approval card from `om_post_guard`, and
+  recheck it just before the click. Check the signed-in account first
   and verify the published or scheduled entry. If neither publishing path is
   available, keep the drafts and say so.

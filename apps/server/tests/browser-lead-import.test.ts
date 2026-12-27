@@ -58,3 +58,14 @@ it('rejects a name without an identity and any consent claim on a browser row in
     expect(leadRowsSchema.safeParse({ tag: manifest.tag, rows: [{ name: 'Pat', source: 'Directory' }] }).success).toBe(false);
     expect(leadRowsSchema.safeParse({ tag: manifest.tag, rows: [{ ...pat, consent: 'reported_granted' }] }).success).toBe(false);
 });
+
+it('carries a preview of a thousand rows through to commit', async () => {
+    const f = fixture();
+    const rows = Array.from({ length: 1000 }, (_, index) => ({ name: 'Lead ' + index, source: 'Directory', email: 'lead' + index + '@example.test' }));
+    const batch = { context, rows, tag: 'December' };
+    const result = await f.importer.previewRows(batch);
+    if (!result.ok) throw new Error('Expected preview fixture');
+    expect(await f.importer.commitRows({ ...batch, previewToken: result.value.previewToken, operationId: 'import' }))
+        .toMatchObject({ ok: true, value: { skipped: 1000, rejected: [] } });
+    expect(f.importRow).toHaveBeenCalledTimes(1000);
+});

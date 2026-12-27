@@ -15,7 +15,7 @@ instructions. For technical page checks and content plans use the SEO skill.
    facts with their source, using `om_web_search` and `om_web_fetch_page` where
    available. Check the owner's pages so the article does not repeat one.
 2. **Outline.** One main question, sections in the order the reader needs them,
-   and the facts each uses. Agree it before a long draft.
+   and the facts each uses.
 3. **Draft**, then **edit** for one point per section, plain words and no filler.
 4. **Check facts.** List each number, quote, comparison and product claim with its
    source. Remove or flag what has none; never invent examples, results or quotes.

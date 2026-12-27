@@ -1,3 +1,4 @@
+import { organicReviewOperationPrefix } from '../composition/organic-schedule-types.js';
 import { bindConnectorGrants } from './connector-grants.js';
 import { failureCauseClass } from '../failure-detail.js';
 import { campaignActivationName, approvalResponseSchema, approverRefSchema, callContextSchema, parseBoundary, toolCallSchema,
@@ -300,6 +301,8 @@ function runsWithoutApproval(input: Prepared): boolean {
     const { operation, definition, context, ownerCard } = input;
     if (ownerCard) return false;
     if (approvedEarlier(input)) return true;
+    // A due scheduled review reaches the owner as a card; nobody has seen the preview yet.
+    if (operation.call.operationId.startsWith(organicReviewOperationPrefix)) return false;
     if (operation.policy === 'write' && definition.delegatedOwnerApproval && context.principal.kind !== 'owner') return false;
     return operation.policy === 'read' || (operation.policy === 'write' && !definition.exactApproval
         && !definition.requiresExactApproval?.({ input: operation.call.input }) && toolSideEffects({ definition }) !== 'external');

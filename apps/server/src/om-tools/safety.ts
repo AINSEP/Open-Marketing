@@ -9,7 +9,6 @@ import { localFailure } from '../composition/local-auth.js';
 import type { OmFeatureServices } from './feature-services.js';
 import { scopedReadContext, serviceDefinition } from './service-definition.js';
 
-const accountNameWaitMs = 5000;
 // Every limit is spelled out, so the approval card always shows what is kept and what goes.
 const adSpendCapInput = z.strictObject({ daily: moneySchema.nullable().describe('Daily limit, or null together with weekly and monthly to remove the cap.'),
     weekly: moneySchema.nullable().describe('Weekly limit, or null for no weekly limit.'),
@@ -141,20 +140,13 @@ Fails when: The revision is stale (conflict), the currency or timezone is invali
         { ...serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: `Halt local dispatch for one ad account and attempt to pause deployed campaigns.
 Use when: You need an emergency stop for a specific bound ad account.
 Don't use when: You want to pause one campaign while leaving the account enabled — use om_campaign_pause instead.
-Arguments: Use the exact external ad account ID. An assistant needs the owner's exact approval.
+Arguments: Use the exact external ad account ID. No approval card is needed to stop ads.
 Returns: A halt receipt with haltId and remoteStatus. Verify remoteStatus before relying on the platform stop.
 Side effects: Commits the local halt first and attempts supported remote stops. A pending or uncertain remote status does not establish that the platform stopped.
 Fails when: The requested halt or remote stop target lacks account authority (forbidden), or the stop target list is invalid (invalid_input)`, schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
-            prepareReview: exactApproval && (async ({ context, value, signal }) => {
-                // An emergency stop never waits on the ad platform for a name; the account ID identifies it too.
-                const lookup = AbortSignal.timeout(accountNameWaitMs);
-                const label = await services.accountLabel?.({ context: scopedReadContext({ context }), accountId: value.accountId },
-                    { signal: signal ? AbortSignal.any([signal, lookup]) : lookup });
-                const name = label?.ok ? label.value : value.accountId;
-                return accountReview({ accountId: value.accountId, title: `Pause all ads on ${name.slice(0, 250)}. Nothing new starts on this account until you resume it.` });
-            }),
-            invoke: ({ context, value, signal }) => services.safety.halt({ context, adAccountId: value.accountId }, { signal }) }), search: { keywords: ['halt all ads', 'stop all ads', 'pause all ads', 'emergency stop', 'kill switch', 'stop spending'],
-            queries: ['Stop every ad on this account now.', 'Halt all ads.'] }, exactApproval },
+            // An emergency stop only cuts spend, so it runs at once; the halt store takes the workspace owner.
+            invoke: ({ context, value, signal }) => services.safety.halt({ context: scopedReadContext({ context }), adAccountId: value.accountId }, { signal }) }), search: { keywords: ['halt all ads', 'stop all ads', 'pause all ads', 'emergency stop', 'kill switch', 'stop spending'],
+            queries: ['Stop every ad on this account now.', 'Halt all ads.'] } },
         resumeDefinition({ services, exactApproval }),
     ];
 }

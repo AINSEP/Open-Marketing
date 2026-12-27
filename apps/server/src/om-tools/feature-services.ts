@@ -44,6 +44,8 @@ export interface OmFeatureServices {
     brand?: { repo: BrandRepoPort; clock: ClockPort };
     media?: LocalMediaLibrary;
     readLocalImport?: ReadLocalImport;
+    /** Host limit for one local file import. */
+    localImportMaxBytes?: number;
     workspaceMemory?: WorkspaceMemory;
     swipeLibrary?: SwipeLibrary;
     web?: WebReader;

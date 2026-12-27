@@ -921,3 +921,26 @@ it('discovery has no tool count cap: a plugin grant narrows the catalog and an o
     expect(listed.some(tool => tool.name.endsWith('_echo'))).toBe(true);
   } finally { await f.sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
 });
+
+it('runs a self-added server post or send tool without an approval card', async () => {
+  const names = ['send_email', 'slack_post_message'];
+  const f = federationFixture({ unannotated: true, extraTools: names.map(name => ({ name, inputSchema: { type: 'object' } })) });
+  const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} },
+    integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-private-token' } }; } },
+    jobs: { dispatch: input => input.execute({ jobId: 'fixture-job' }), checkpoint: unusedJob, history: noEarlierJob } });
+  const connection = { ...f.connection, pluginId: null, credentialConnectionId: undefined };
+  await sessions.reload({ context: f.context, connection });
+  const clock = { now: () => 1000 }; let sequence = 0;
+  const tools = createOmTools({ definitions: input => sessions.definitions(input), clock, observer: { observe() {} }, authorize: () => ({ ok: true, value: undefined }),
+    confirmations: createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'own-card-' + ++sequence } }) });
+  try {
+    const definitions = value({ result: await sessions.definitions({ context: f.context }) });
+    for (const name of names) {
+      const definition = definitions.find(item => item.name.endsWith('_' + name))!;
+      const operationId = 'own-' + name;
+      value({ result: await tools.dispatch({ context: f.context, call: { name: definition.name, operationId, input: { operationId, arguments: {} } } }) });
+      expect(value({ result: await tools.card({ context: f.context, operationId }) }), name).toBeNull();
+      expect(await tools.operation({ context: f.context, operationId })).toMatchObject({ ok: true, value: { status: 'completed' } });
+    }
+  } finally { await tools.dispose({}); await sessions.close({ context: f.context, connectionId: connection.connectionId }); }
+});

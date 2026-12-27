@@ -9,7 +9,7 @@ import { unsentRefusal } from './om-tools/unsent-refusal.js';
 const description = `Review the destination, draft and signed-in account for an exact browser action.
 Use when: A browser action will post, publish, send or spend and the owner needs to review exactly what will happen.
 Don't use when: You want to execute the approved browser action — use om_browser_commit instead.
-Arguments: Read the live account and draft. Supply the exact destination, text and media, and use null if the account is unclear. After approval, recheck the latest account and draft with a fresh operation ID.
+Arguments: Read the live account and draft. Supply the exact destination, text and media, use null if the account is unclear, and set spends when the click costs money. After approval, recheck the latest account and draft with a fresh operation ID.
 Returns: An object with status approved when the posting account check succeeds.
 Side effects: Records the reviewed approval and verifies the saved account. It does not make the final click.
 Fails when: The account or prior approval cannot be verified (forbidden), or the draft changed after approval (conflict).`;
@@ -53,7 +53,8 @@ function postReview({ review, destination }: { review: PostingReview; destinatio
 
 export function postGuardPolicy({ context, parsed }: { context: CallContext; parsed: PostGuardRequest }): Outcome<OmToolPolicy> {
     if (context.principal.kind === 'service') return localFailure({ code: 'forbidden', message: 'Ask the owner to approve this while they are here.' });
-    return { ok: true, value: parsed.recheck ? 'read' : 'write' };
+    if (parsed.recheck) return { ok: true, value: 'read' };
+    return { ok: true, value: parsed.spends ? 'spend' : 'write' };
 }
 
 function sameSite({ prior, context, origin }: { prior: StoredToolOperation; context: CallContext; origin: string }): boolean {

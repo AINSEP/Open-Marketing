@@ -5,7 +5,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { RunHandlers } from '@jini-ai/chat';
 import { writeAgentPluginChatState } from '@jini-ai/chat/react';
-import { excludedAgentPluginLimit } from '@open-marketing/contracts';
+import { chatMaxImages, excludedAgentPluginLimit } from '@open-marketing/contracts';
 import type { ChatAttachmentRef, ConversationSummary, RunEvent } from '@open-marketing/contracts';
 import { createHttpStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
 import { sampleCards } from '../src/shared/api/sample-data.js';
@@ -413,8 +413,8 @@ it.each(['failed', 'draft', 'queued', 'cancelled', 'foreign', 'stale', 'unrelate
   } finally { f.end.resolve(); f.load.resolve(); f.host.dispose(); }
 });
 
-function fiveImages(): ChatAttachmentRef[] {
-  return Array.from({ length: 5 }, (_, index) => ({
+function tooManyImages(): ChatAttachmentRef[] {
+  return Array.from({ length: chatMaxImages + 1 }, (_, index) => ({
     path: 'image-' + index, name: 'shot-' + index + '.png', kind: 'image', size: 10,
   }));
 }
@@ -425,7 +425,7 @@ it('rejects a malformed attachment before reporting the image count or add-on se
   const display = displayRecorder();
   const start = vi.fn(api.start);
   api.start = start;
-  const images = fiveImages();
+  const images = tooManyImages();
   images[4] = { ...images[4], size: 0 };
   try {
     await expect(session.transport.startRun({
@@ -445,11 +445,11 @@ it('reports the image limit before add-on validation or secure token ingress', a
   api.start = start;
   api.tokenPaste = tokenPaste;
   try {
-    const payload = { ...turn({ text: 'fixture' + 'A'.repeat(60) }), attachments: fiveImages() };
+    const payload = { ...turn({ text: 'fixture' + 'A'.repeat(60) }), attachments: tooManyImages() };
     await expect(session.transport.startRun({
       ...payload, context: { pluginInstructions: ['x'.repeat(401)] },
-    }, display.handlers)).rejects.toThrow('Send at most four images per turn.');
-    await expect(session.transport.startRun(payload, display.handlers)).rejects.toThrow('Send at most four images per turn.');
+    }, display.handlers)).rejects.toThrow('Send at most 100 images per turn.');
+    await expect(session.transport.startRun(payload, display.handlers)).rejects.toThrow('Send at most 100 images per turn.');
     expect(tokenPaste).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
     expect(session.getSnapshot()).toMatchObject({ status: 'idle', messages: [] });

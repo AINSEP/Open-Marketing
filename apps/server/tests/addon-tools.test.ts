@@ -278,8 +278,8 @@ it('offers the bundled playbook to a fresh agent run without enabling anything b
         expect(source.description).toContain('How Open Marketing works');
         const instructions = value({ result: await invokeAddonTool({ context: agent, dependencies, sourceId: source.id, revision: source.revision,
             input: { skill: 'om-playbook' } }) });
-        expect(instructions).toMatchObject({ instructions: expect.stringContaining('Through the user’s own browser tools you may also publish or schedule a requested post after checking the signed-in account.'), source: { id: 'om-playbook' } });
-        expect(instructions).toMatchObject({ instructions: expect.stringMatching(/`matched: false`[^\n]*`nearest`[^\n]*alternatives[^\n]*stop searching and tell the user/i) });
+        expect(instructions).toMatchObject({ instructions: expect.stringContaining('Through the user’s own browser tools you may also post, schedule or send what was asked once the owner has answered the Open Marketing approval card from `om_post_guard`.'), source: { id: 'om-playbook' } });
+        expect(instructions).toMatchObject({ instructions: expect.stringMatching(/`matched: false`[^\n]*`nearest`[^\n]*alternatives[^\n]*another route that does the same job[^\n]*Never use a route that avoids an approval card/i) });
         expect(instructions).toMatchObject({ instructions: expect.stringMatching(/Read Campaign Results for lead attribution/) });
         expect(instructions).toMatchObject({ instructions: expect.stringMatching(/Reuse last week’s ad settings/) });
         for (const [file, tool] of [
