@@ -43,7 +43,7 @@ function PackageErrors({ message, onRetry }: { message?: string; onRetry: () => 
 const packageRoutes = { plugin: '/addons/plugins', 'agent-plugin': '/addons/agent-plugins', skill: '/addons/skills' };
 type PackagePanelProps = { page: ReturnType<typeof usePackages>; kind: PackagePageProps['kind']; integrations?: PackagePageProps['integrations']; onOpenChat?: () => void; hasOtherSkills?: boolean };
 
-/** Search and refresh stay beside the installed list when there are packages to browse. */
+/** Search stays beside the installed list when there are packages to browse. */
 function InstalledPackages({ page, kind, integrations, onOpenChat, hasOtherSkills }: PackagePanelProps) {
   const t = useT();
   return <section className="package-panel" aria-label={t('Installed add-ons list')}>
@@ -63,7 +63,6 @@ function PackageToolbar({ page, kind, onOpenChat }: Pick<PackagePanelProps, 'pag
   return <div className="package-toolbar">
     <label>{t('Search add-ons')}<input type="search" value={page.search} onChange={page.changeSearch} placeholder={t('Search by name, description, or package ID')} data-agent-element="addons-search" /></label>
     {page.typeFilterable && <Select className="jini-input" label={t('Kind')} agentHandle="addons-type" value={page.accountType} onValueChange={page.changeAccountType} options={[{ value: '', label: t('All types') }, { value: 'ad', label: t('Ad accounts') }, { value: 'social', label: t('Social accounts') }, { value: 'other', label: t('Other') }]} />}
-    <button type="button" onClick={page.refresh} disabled={page.busy} data-action="addons_list">{t('Refresh')}</button>
     {kind === 'agent-plugin' && <button type="button" onClick={onOpenChat} disabled={!onOpenChat} data-agent-element="integrations-ask-connect">{t('Ask the assistant to connect')}</button>}
   </div>;
 }

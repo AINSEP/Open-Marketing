@@ -96,8 +96,8 @@ const tabChecks = {
     await scope.getByRole('list', { name: 'Recent events', exact: true }).waitFor();
   },
   async installed({ scope }) {
-    await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
     await scope.getByRole('list').first().waitFor();
+    assert.equal(await scope.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
   },
   // Skills that come with agent plugins are listed outside the tabs, and they replace the empty message.
   async builtInSkills({ scope, canvas }) {

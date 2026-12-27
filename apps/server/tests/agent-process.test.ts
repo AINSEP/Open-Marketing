@@ -603,6 +603,26 @@ it('records every interrupted run before waiting on cleanup after the runtime ex
     } finally { cleanup.resolve(); await f.close(); }
 });
 
+it('sends one agent cancellation when two owner Stop requests arrive together', async () => {
+    const f = await processFixture({ adapter: 'memory' });
+    try {
+        const { runId } = value({ result: await f.agent.owner.start({ context: f.context, prompt: 'Fixture turn' }) });
+        await f.entered;
+        const eventsPath = '/internal/v1/runs/' + runId + '/events';
+        await vi.waitFor(async () => {
+            await f.agent.owner.events({ context: f.context, runId, after: 0 });
+            expect(f.controlPaths).toContain(eventsPath);
+        });
+        const input = { context: f.context, runId };
+        const stopped = { ok: true, value: { runId, status: 'cancelled' } };
+        expect(await Promise.all([f.agent.owner.cancel(input), f.agent.owner.cancel(input)])).toEqual([stopped, stopped]);
+        expect(f.controlPaths.filter(path => path === '/internal/v1/runs/' + runId + '/cancel')).toHaveLength(1);
+        expect(await f.agent.owner.events({ ...input, after: 0 })).toMatchObject({ ok: true, value: {
+            status: 'cancelled', events: [{ kind: 'started' }, { kind: 'cancelled' }],
+        } });
+    } finally { await f.close(); }
+});
+
 it('passes the CLI-stop fault to the agent only in development and test', () => {
  const OM_FAULT = 'http.approval:unavailable,agent.runStop:unavailable';
  expect(agentFault({ env: { NODE_ENV: 'development', OM_FAULT } })).toBe('run-stop');

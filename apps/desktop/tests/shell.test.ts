@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { Outcome } from "@open-marketing/contracts";
 import type { ChildSupervisorPort, ElectronHostPort, ServerReady } from "../src/ports.js";
 import { createDesktopApp } from "../src/index.js";
@@ -76,6 +76,23 @@ it("stop during boot cancels the child wait and prevents a late window", async (
  const starting = app.start();
  expect(await app.stop()).toEqual(success);
  expect(await starting).toMatchObject({ ok: false, error: { code: "cancelled" } });
+ expect(fixture.calls).not.toContain("open");
+});
+
+it("does not attach the in-app browser when quit overtakes server readiness", async () => {
+ const fixture = doubles();
+ const boot = deferred<Outcome<ServerReady>>();
+ fixture.children.start = () => boot.promise;
+ fixture.ready.channel = { send() {}, onMessage: () => () => {} };
+ const attachBrowser = vi.fn(() => ({ close() {} }));
+ const app = createDesktopApp({ ...fixture, attachBrowser });
+ const starting = app.start();
+ boot.resolve({ ok: true, value: fixture.ready });
+ const stopping = app.stop();
+
+ expect(await starting).toMatchObject({ ok: false, error: { code: "cancelled" } });
+ expect(await stopping).toEqual(success);
+ expect(attachBrowser).not.toHaveBeenCalled();
  expect(fixture.calls).not.toContain("open");
 });
 

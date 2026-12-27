@@ -353,6 +353,44 @@ describe('kernel ownership and cleanup', () => {
             expect(await pool.transaction({ work: async () => 'available' })).toBe('available');
         } finally { spy.mockRestore(); database.close(); }
     });
+    it.each([false, true])('prevents writes after an automatic rollback (write already queued: %s)', async queued => {
+        const database = new Database(':memory:');
+        database.exec("CREATE TABLE items (value TEXT UNIQUE ON CONFLICT ROLLBACK); INSERT INTO items VALUES ('existing')");
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
+        try {
+            const result = await pool.transaction({ work: async ({ session }) => {
+                await session.query({ text: "INSERT INTO items VALUES ('before')" });
+                const conflict = expect(session.query({ text: "INSERT INTO items VALUES ('existing')" })).rejects.toMatchObject({
+                    code: 'query_failed', cause: { code: 'SQLITE_CONSTRAINT_UNIQUE' },
+                });
+                if (!queued) await conflict;
+                const write = session.query({ text: "INSERT INTO items VALUES ('after')" }).catch((error: unknown) => error);
+                await conflict;
+                const work = vi.fn(async () => 'joined');
+                const join = await session.transaction({ work }).catch((error: unknown) => error);
+                expect(work).not.toHaveBeenCalled();
+                return { ok: false, write: await write, join };
+            } });
+            expect(database.prepare('SELECT value FROM items ORDER BY value').all()).toEqual([{ value: 'existing' }]);
+            expect(result.write).toMatchObject({ code: 'connection_released' });
+            expect(result.join).toMatchObject({ code: 'connection_released' });
+            expect(await pool.transaction({ work: async () => 'available' })).toBe('available');
+        } finally { database.close(); }
+    });
+    it('rejects success after SQLite automatically rolls back and keeps the pool usable', async () => {
+        const database = new Database(':memory:');
+        database.exec("CREATE TABLE items (value TEXT UNIQUE ON CONFLICT ROLLBACK); INSERT INTO items VALUES ('existing')");
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
+        try {
+            await expect(pool.transaction({ work: async ({ session }) => {
+                await expect(session.query({ text: "INSERT INTO items VALUES ('existing')" })).rejects.toMatchObject({
+                    code: 'query_failed', cause: { code: 'SQLITE_CONSTRAINT_UNIQUE' },
+                });
+                return { ok: true };
+            } })).rejects.toMatchObject({ code: 'transaction_failed', cause: { code: 'connection_released' } });
+            expect(await pool.transaction({ work: async () => 'available' })).toBe('available');
+        } finally { database.close(); }
+    });
     it('retains COMMIT failure when the kernel rollback also fails', async () => {
         const database = new Database(':memory:');
         const nativeExec = database.exec.bind(database);

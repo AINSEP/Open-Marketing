@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { appErrorSchema, callContextSchema, epochSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
-import { createSqlJobRepo, type JobRequest } from '@open-marketing/jobs';
+import { createSqlJobRepo, jobTenant, type JobRequest } from '@open-marketing/jobs';
 import { campaignResultsSchema, type CampaignResults, type CampaignResultsQuery } from '@open-marketing/measure';
 import { alertFailure, alertCandidates, alertEvidenceSchema, weeklyReportCandidate, weeklyReportSchema, type AlertEvidence, type WeeklyReport } from './rules.js';
 import { appendAlerts } from './store.js';
@@ -106,7 +106,7 @@ export function alertEvaluationJob(required: { context: CallContext; slot: numbe
  * Returns a typed enqueue/validation failure; first enqueue retains its due time.
  * intervalMs lets a harness keep a whole run inside one slot; the product cadence stays the default.
  * @example enqueueAlertEvaluation({ context, slot: Math.floor(now / 900000), unit, clock, ids })
- * @complexity One indexed outbox enqueue/transaction with bounded payload.
+ * @complexity At most two indexed enqueues and one read, with bounded payloads.
  */
 export async function enqueueAlertEvaluation(required: { context: CallContext; slot: number; unit: UnitOfWork; clock: ClockPort; ids: IdPort; intervalMs?: number }): Promise<Outcome<void>> {
     const interval = alertIntervalSchema.safeParse(required.intervalMs);
@@ -119,7 +119,17 @@ export async function enqueueAlertEvaluation(required: { context: CallContext; s
     try {
         const repo = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
         const result = await repo.enqueue({ context, job: alertEvaluationJob({ context, slot }), availableAt });
-        return result.ok ? { ok: true, value: undefined } : result;
+        if (!result.ok) return result;
+        if (result.value.status === 'enqueued') return { ok: true, value: undefined };
+        const existing = await repo.outbox.get({ tenantId: jobTenant({ context }), id: result.value.jobId });
+        if (existing?.state !== 'leased' && existing?.state !== 'dispatching' && existing?.state !== 'reconcile') return { ok: true, value: undefined };
+        // An abandoned lease is never replayed and may have expired before it could queue a successor.
+        const nextSlot = slot + 1;
+        const nextAt = availableAt + interval.data;
+        if (!alertEvaluationPayloadSchema.shape.slot.safeParse(nextSlot).success || !Number.isSafeInteger(nextAt))
+            return alertFailure({ code: 'invalid_input', message: 'Alert interval and slot exceed the safe due time' });
+        const successor = await repo.enqueue({ context, job: alertEvaluationJob({ context, slot: nextSlot }), availableAt: nextAt });
+        return successor.ok ? { ok: true, value: undefined } : successor;
     } catch { return alertFailure({ code: 'unavailable', message: 'Alert scheduling unavailable' }); }
 }
 /** Payload-free diagnostics reuse the existing observer; they cannot alter persisted outcomes. O(1). */

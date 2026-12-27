@@ -637,11 +637,12 @@ async function interruptRun(required: { deps: Dependencies; context: CallContext
   await required.deps.kernel.lockKey('om-run:' + runId);
   const row = await ownedRun({ ...required, runId });
   if (row?.status !== 'running') return;
+  const { correlationId, traceId } = callContextSchema.parse(JSON.parse(row.context_json));
   const lastSequence = await required.deps.eventReads.lastSequence({ runId });
   const incidentId = required.expired ? required.deps.reportDeadline?.({}) : undefined;
   const result = await appendEvent({ ...required, row, event: { protocolVersion: 1, eventId: required.deps.ids.next({}), runId,
    ...(incidentId ? { incidentId } : {}),
-   sequence: lastSequence + 1, correlationId: required.context.correlationId, traceId: required.context.traceId, kind: 'error', payload: { code: required.expired ? 'expired' : 'unavailable', ...(required.detail ? { detail: required.detail } : {}) } } }, { lastSequence });
+   sequence: lastSequence + 1, correlationId, traceId, kind: 'error', payload: { code: required.expired ? 'expired' : 'unavailable', ...(required.detail ? { detail: required.detail } : {}) } } }, { lastSequence });
   if (!result.ok) throw new Error('Interrupted run persistence failed');
  });
 }

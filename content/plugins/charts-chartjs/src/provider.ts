@@ -146,7 +146,6 @@ function configuration({ spec, element, input }: { spec: ChartSpec & { kind: Kin
  * @example mount({ element, spec, theme })
  */
 export function mount({ element, ...input }: RenderInput & { element: HTMLElement }, _options: { onError?: ChartMountOptions['onError'] } = {}): ChartInstance {
-  const spec = validate({ spec: input.spec });
   const frame = element.ownerDocument.createElement('div');
   frame.className = 'jini-chart'; frame.dataset.chartProvider = 'plugin.chartjs';
   const canvas = element.ownerDocument.createElement('canvas');
@@ -177,11 +176,11 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
       chart.update('none');
     } catch (cause) { throw new ChartProviderError({ code: 'render_failed', cause }); }
   }
-  try { update({ ...input, spec }); }
+  try { update(input); }
   catch (cause) {
     chart ??= Chart.getChart(canvas) as Chart<Kind, (number | null)[], string> | undefined;
     destroy();
-    throw new ChartProviderError({ code: 'render_failed', cause });
+    throw cause;
   }
   return { update, destroy };
 }

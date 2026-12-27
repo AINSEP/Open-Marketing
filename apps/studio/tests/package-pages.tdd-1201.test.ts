@@ -40,7 +40,7 @@ async function inspect(user: ReturnType<typeof userEvent.setup>) {
   return within(screen.getByRole('dialog', { name: /Watermark proofs package files/ }));
 }
 
-it('P1 announces loading, shows the registry error and returns to empty guidance after refresh', async () => {
+it('P1 announces loading, shows the registry error and returns to empty guidance after a retry, with no Refresh button', async () => {
   const first = Promise.withResolvers<Awaited<ReturnType<List>>>();
   let recovered = false;
   const list: List = ({ query }) => {
@@ -49,13 +49,13 @@ it('P1 announces loading, shows the registry error and returns to empty guidance
   };
   render(createElement(PluginsPage, { ...fixture({ list }) }));
   const installed = within(screen.getByRole('region', { name: 'Installed add-ons' }));
-  const refresh = installed.getByRole('button', { name: 'Refresh' });
+  // The list reads again by itself when add-ons change, so it offers no manual reload.
+  expect(installed.queryByRole('button', { name: 'Refresh' })).toBeNull();
   expect(installed.getByRole('status').textContent).toBe('Updating add-ons…');
-  expect(refresh.matches(':disabled')).toBe(true);
   await act(async () => first.resolve({ ok: false, error }));
   expect(installed.getByRole('alert').textContent).toBe(error.message);
   recovered = true;
-  await userEvent.setup().click(refresh);
+  await userEvent.setup().click(installed.getByRole('button', { name: 'Try again' }));
   const guidance = 'Installed add-ons will appear here. Upload a ZIP or folder to add one.';
   expect((await installed.findByText(guidance)).textContent).toBe(guidance);
   expect(installed.queryByRole('alert')).toBeNull();

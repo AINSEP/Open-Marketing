@@ -33,6 +33,7 @@ type RunTrace = Pick<CallContext, 'correlationId' | 'traceId'>;
 interface LocalRun {
     context: CallContext; grant: RunGrantMetadata; status: RunStatus; events: RunEvent[]; mode: 'sandbox' | 'model' | 'cli';
     bytes: number; controlReady: boolean; cancelOnStart?: RunTrace;
+    cancellation?: ReturnType<OwnerRunPort['cancel']>;
     trace?: ReturnType<AssistantTraceHost['start']>;
     failure: ReturnType<typeof createRunFailure>;
 }
@@ -456,7 +457,7 @@ export function createLocalAgent(required: {
         observe({ ...required, context: run.context, operation: 'server.agent.start', outcome: run.mode });
         const trace = run.cancelOnStart;
         run.cancelOnStart = undefined;
-        if (trace) await cancelAgent({ control, runId: request.runId, trace });
+        if (trace) await (run.cancellation ??= cancelAgent({ control, runId: request.runId, trace }));
     }
 
     /** Control acceptance happens only after Jini has committed the question and assistant stub. */
@@ -531,7 +532,7 @@ export function createLocalAgent(required: {
                 run.cancelOnStart = trace;
                 return { ok: true, value: { runId: input.runId, status: 'cancelled' } };
             }
-            return cancelAgent({ control: client, runId: input.runId, trace });
+            return run.cancellation ??= cancelAgent({ control: client, runId: input.runId, trace });
         },
     };
     function authorizedToolRun(input: { context: CallContext }): Outcome<LocalRun> {

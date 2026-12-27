@@ -148,13 +148,13 @@ export function createTraceReader(required: { open: () => Database.Database; now
         return table ? connection : undefined;
     }
 
-    async function readGroups({ db, from }: { db: Database.Database; from: number }): Promise<{ groups: Groups; truncated: boolean }> {
-        const page = db.prepare<[number, number, number, number], Row>(`SELECT rowid AS row, kind, name, trace_id, started_at, ended_at, outcome, failed, attributes FROM spans
-            WHERE started_at >= ? AND ended_at IS NOT NULL AND (started_at, rowid) < (?, ?) ORDER BY started_at DESC, rowid DESC LIMIT ?`);
+    async function readGroups({ db, from, to }: { db: Database.Database; from: number; to: number }): Promise<{ groups: Groups; truncated: boolean }> {
+        const page = db.prepare<[number, number, number, number, number], Row>(`SELECT rowid AS row, kind, name, trace_id, started_at, ended_at, outcome, failed, attributes FROM spans
+            WHERE started_at BETWEEN ? AND ? AND ended_at IS NOT NULL AND (started_at, rowid) < (?, ?) ORDER BY started_at DESC, rowid DESC LIMIT ?`);
         const groups: Groups = new Map();
         let before: [number, number] = [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER];
         for (let read = 0; read < maxRows; read += pageSize) {
-            const rows = page.all(from, ...before, pageSize);
+            const rows = page.all(from, to, ...before, pageSize);
             collect({ rows, groups });
             if (rows.length < pageSize) return { groups, truncated: false };
             const last = rows.at(-1)!;
@@ -172,7 +172,7 @@ export function createTraceReader(required: { open: () => Database.Database; now
 
     async function readSummary({ window }: { window: ObservabilityWindow }, range: { from: number; to: number }): Promise<ObservabilitySummary> {
         const db = database();
-        const read = db ? await readGroups({ db, from: range.from }) : { groups: new Map() as Groups, truncated: false };
+        const read = db ? await readGroups({ db, ...range }) : { groups: new Map() as Groups, truncated: false };
         const groups = [...read.groups.values()].map(group).sort((left, right) => right.p95Ms - left.p95Ms);
         const stored = storedRecords({ db });
         const status = { ...stored, fileBytes: optional.fileBytes?.() ?? null, saveFailed: unsaved(stored), exporting: exporting() };
