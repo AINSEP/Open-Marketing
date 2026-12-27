@@ -189,6 +189,7 @@ it.each(['catalog_verified', 'saved_unverified', 'unauthenticated', 'unavailable
     if (status === 'unavailable') expect(result).toMatchObject({ ok: false, error: { code: 'unavailable' } });
     else if (status === 'unauthenticated') expect(result).toEqual({ ok: true, value: { status: 'waiting-for-sign-in', ...challenge } });
     else expect(result).toMatchObject({ ok: true, value: { status, nextStep: expect.stringContaining('scoped read-only') } });
+    expect(JSON.stringify(result)).not.toContain('Ask the owner');
 });
 
 it('returns plugin-secret status through the real operation without exposing secret values', async () => {
