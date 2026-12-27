@@ -531,6 +531,9 @@ it('bounds event prefixes without skipping oversized events', async () => {
 
 it('binds owner authority to a live signed-in chat and revokes it on self-cancellation', async () => {
     const f = await at1Fixture(); let accepted: import('@open-marketing/contracts').StartRunRequest | undefined;
+    vi.spyOn(f.conversations, 'runConfiguration').mockResolvedValue({ ok: true, value: {
+        settings: { mode: 'model', provider: 'anthropic', model: 'fixture-model', connectionId: 'fixture-key' }, protocol: 'anthropic',
+    } });
     const local = createLocalAgent({ ...f, persistence: f.persistence, randomToken: () => 'fixture-token'.padEnd(64, 'x'),
         onRevoked: input => f.tools.cancel(input), effects: {
             async launch() { return { ok: true, value: { origin: 'http://127.0.0.1:31000', pid: 1, async stop() { return { ok: true, value: undefined }; } } }; },
