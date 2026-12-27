@@ -280,7 +280,10 @@ function routeLandmark({ scope, route }) {
 }
 
 // Diagnostics is the shared Jini page. Open Marketing's own timing views sit under the Details tab it adds.
-const diagnosticsTabs = ['Overview', 'Pages', 'Server', 'Database', 'AI', 'Outside services', 'Jobs', 'Errors', 'Resources', 'Start-up', 'Details'];
+const diagnosticsTabs = [
+  'Overview', 'Compare releases', 'Pages', 'Server', 'Database', 'AI', 'Outside services', 'Jobs',
+  'Errors', 'Resources', 'Start-up', 'Product usage', 'Details',
+];
 const tabAreas = {
   observability: async ({ scope, audit }) => {
     const details = scope.getByRole('tab', { name: 'Details', exact: true });
@@ -288,6 +291,14 @@ const tabAreas = {
     const shown = await scope.getByRole('tab').allTextContents();
     assert.deepEqual(shown, diagnosticsTabs, 'Diagnostics tab inventory differs');
     if (audit) await audit({ scope, label: 'observability / overview' });
+    await scope.getByRole('tab', { name: 'Compare releases', exact: true }).click();
+    const comparison = scope.getByRole('tabpanel', { name: 'Compare releases', exact: true });
+    await comparison.getByRole('button', { name: 'Compare', exact: true }).waitFor();
+    if (audit) await audit({ scope: comparison, label: 'observability / compare releases' });
+    await scope.getByRole('tab', { name: 'Product usage', exact: true }).click();
+    const usage = scope.getByRole('tabpanel', { name: 'Product usage', exact: true });
+    await usage.locator('[aria-busy="false"]').waitFor();
+    if (audit) await audit({ scope: usage, label: 'observability / product usage' });
     await details.click();
     return scope.locator('.observability-page');
   },
