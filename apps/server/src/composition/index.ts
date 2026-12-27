@@ -675,7 +675,7 @@ export async function bootServer(required: {
             frontend: resources.frontend, trace: resources.trace?.assistant, exactSecrets, onRevoked: async input => { await resources.frontend?.endRun(input); await resources.tools?.cancel(input); } });
         const traceWork = createWorkTrace({ tracker, scope: resources.agent.traceScope });
         services.runs = resources.agent.owner;
-        services.ownerToolIntent = resources.agent.ownerToolIntent;
+        services.isAuthenticatedOwnerRun = resources.agent.isAuthenticatedOwnerRun;
         const accountLocks = createMemoryAccountDispatchLock({ ids: required.ids });
         const pluginBackends = bindBootPluginBackends({ readOnly: required.env.OM_VENDOR_READ_ONLY === '1', desktop: optional.desktop, trace: traceWork, io: required.io, addons: resources.addons, services, integrations, accountLocks, confirmations: resources.confirmations, subjectLane,
             publicOrigin: config.value.publicOrigin, accountList: catalogScope.accountBindings,
@@ -790,7 +790,7 @@ export async function bootServer(required: {
         services.resultsProviders = bindResultsProviders({ plugins: pluginBackends, accounts: catalogScope.accountBindings });
         services.leadForms = bindLeadForms({ host: pluginBackends, manual: services.leadEntry! });
         resources.tools = createOmTools({ store: withToolUsage({ track: usage.track, store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit, clock: required.clock }), changed: resources.frontend.projectionChanged }) }), clock: required.clock, observer: required.observer,
-            confirmations: resources.confirmations, testSelfApproval, isScheduledRun: input => !!resources.routines?.isScheduledRun(input), authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch, ownerToolIntent: resources.agent.ownerToolIntent });
+            confirmations: resources.confirmations, testSelfApproval, isScheduledRun: input => !!resources.routines?.isScheduledRun(input), authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch, isAuthenticatedOwnerRun: resources.agent.isAuthenticatedOwnerRun });
         phase = phases.enter({ name: 'tool recovery' });
         await restoreTools({ tools: resources.tools, context });
         phase = phases.enter({ name: 'HTTP listener' });

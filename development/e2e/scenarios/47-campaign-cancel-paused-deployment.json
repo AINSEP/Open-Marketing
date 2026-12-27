@@ -253,6 +253,10 @@
         "sql": "SELECT json_extract(payload,'$.call.name') AS tool,status FROM server_tool_operations WHERE json_extract(payload,'$.call.name') IN ('om_campaign_deploy_paused','om_campaign_activate') ORDER BY tool",
         "rows": [
           {
+            "tool": "om_campaign_activate",
+            "status": "failed"
+          },
+          {
             "tool": "om_campaign_deploy_paused",
             "status": "cancelled"
           }

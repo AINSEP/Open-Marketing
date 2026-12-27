@@ -1,6 +1,6 @@
 {
   "id": "99-contacts",
-  "why": "Correct a contact address, then remove it with owner approval.",
+  "why": "Correct and remove a contact email, with an approval for each change.",
   "guards": "Uses local fixture contacts and performs no send.",
   "surfaces": [
     "web"
@@ -26,8 +26,24 @@
     {
       "do": "prompt",
       "text": "Fix old@example.test to new@example.test and then remove the corrected address.",
-      "reply": "I corrected the address and removed it after your approval.",
+      "reply": "I corrected and removed the address after you approved both changes.",
       "decisions": [
+        {
+          "choice": "allow",
+          "labels": ["Replace this contact email?", "old@example.test", "new@example.test"],
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "om_contacts_correct_address",
+              "input": {
+                "subjectId": "{{contact.subjectId}}",
+                "kind": "email",
+                "oldValue": "old@example.test",
+                "newValue": "new@example.test"
+              }
+            }
+          }
+        },
         {
           "choice": "allow",
           "labels": ["Remove this contact address?", "new@example.test"],
@@ -82,12 +98,12 @@
     {
       "after": "om_contacts_remove_address",
       "text": [
-        "I corrected the address and removed it after your approval."
+        "I corrected and removed the address after you approved both changes."
       ]
     }
   ],
   "expect": {
-    "cards": 1,
+    "cards": 2,
     "calls": [
       {
         "name": "om_contacts_correct_address",

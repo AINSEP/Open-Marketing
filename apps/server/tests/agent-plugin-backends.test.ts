@@ -931,7 +931,7 @@ it.each([false, true])('composes exact launch approval and checks halt again at 
             activationHost: servingCampaignActivationHost({ mode: 'desktop', drafts: f.repo, repo: f.safetyRepo, ids: f.ids, audit: createMemorySafetyAudit({}),
                 accounts: { find: (input, options) => proof ? f.ports.accounts.find(input, options) : Promise.resolve({ ok: true, value: null }) } }) });
         const tools = createOmTools({ ...f.ports, definitions: host.definitions, confirmations: f.confirmations, authorize: () => ({ ok: true, value: undefined }),
-            ownerToolIntent: ({ context }) => context.runId === assistant.runId });
+            isAuthenticatedOwnerRun: ({ context }) => context.runId === assistant.runId });
         const input = { campaignId: f.draftId, deploymentOperationId: 'social-launch' };
         const invoke = ({ operationId }: { operationId: string }) => tools.dispatch({ context: assistant, call: { name: campaignActivationName, operationId, input } });
         try {
@@ -941,10 +941,12 @@ it.each([false, true])('composes exact launch approval and checks halt again at 
             proof = true;
             expect(await invoke({ operationId: 'no-cap' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
             Object.assign(campaign, { spend_cap: '7500', can_use_spend_cap: true, is_adset_budget_sharing_enabled: false });
-            const delegated: CallContext = { ...assistant, runId: 'delegate', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'delegate' } };
             const beforeRefusal = f.calls.length;
-            expect(await tools.dispatch({ context: delegated, call: { name: campaignActivationName, operationId: 'refused', input } }))
-                .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+            for (const runId of ['delegated', 'scheduled', 'inbound', 'open-mode']) {
+                const caller: CallContext = { ...assistant, runId, principal: { kind: 'agent', agentInstanceId: 'fixture', runId } };
+                expect(await tools.dispatch({ context: caller, call: { name: campaignActivationName, operationId: 'refused-' + runId, input } }))
+                    .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+            }
             expect(await tools.dispatch({ context: { ...context, runId: undefined }, authenticatedOwner: false,
                 call: { name: campaignActivationName, operationId: 'open-mode-refused', input } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
             expect(f.calls).toHaveLength(beforeRefusal);
@@ -978,7 +980,7 @@ it.each([
         const dailyBudget = { currency: 'USD', minorUnits: 5000 };
         const spendCap = { currency: 'USD', minorUnits: 7500 };
         const input = { campaignId: f.draftId, deploymentOperationId: 'social-launch', budgetIncrease: { dailyBudget, spendCap } };
-        expect(await tools.dispatch({ context: { ...context, runId: undefined }, call: { name: campaignActivationName, operationId, input } }))
+        expect(await tools.dispatch({ context: { ...context, runId: undefined }, authenticatedOwner: true, call: { name: campaignActivationName, operationId, input } }))
             .toMatchObject({ ok: true, value: { status: 'pending' } });
         const card = value({ result: await tools.card({ context, operationId }) })!;
         expect(card).toMatchObject({ classification: 'spend', allowedChoices: ['allow', 'cancel'], arguments: { input,
@@ -1392,7 +1394,7 @@ it('disabled preparation/dispatch and unresolved or incompatible metadata perfor
         expect(await f.binding.prepareCampaign({ context, campaign: { ...socialCampaign, targets: [socialCampaign.targets[0]] }, operationId: 'missing' })).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
         f.states.get('meta-ads')!.metadata.campaignFixture = socialMetadata({ pluginId: 'meta-ads' });
         const loadModule = f.ports.loadModule;
-        usePreparedSocialPlans({ ports: f.ports });
+        bindPreparedSocialPlans({ ports: f.ports });
         const call = value({ result: await f.binding.prepareCampaign({ context, campaign: { ...socialCampaign, targets: [socialCampaign.targets[0]] }, operationId: 'ready' }) }).calls[0];
         f.ports.loadModule = loadModule;
         f.states.get('meta-ads')!.enabled = false;

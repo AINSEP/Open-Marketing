@@ -140,12 +140,12 @@ Fails when: The revision is stale (conflict), the currency or timezone is invali
         { ...serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: `Halt local dispatch for one ad account and attempt to pause deployed campaigns.
 Use when: You need an emergency stop for a specific bound ad account.
 Don't use when: You want to pause one campaign while leaving the account enabled — use om_campaign_pause instead.
-Arguments: Use the exact external ad account ID. In chat, the owner sends om om_halt_account followed by the exact JSON arguments as the whole message. No approval card is needed to stop ads.
+Arguments: Use the exact external ad account ID. No approval card is needed to stop ads.
 Returns: A halt receipt with haltId and remoteStatus. Verify remoteStatus before relying on the platform stop.
 Side effects: Commits the local halt first and attempts supported remote stops. A pending or uncertain remote status does not establish that the platform stopped.
 Fails when: The requested halt or remote stop target lacks account authority (forbidden), or the stop target list is invalid (invalid_input)`, schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
             // An emergency stop only cuts spend, so it runs at once; the halt store takes the workspace owner.
-            invoke: ({ context, value, signal }) => services.safety.halt({ context: scopedReadContext({ context }), adAccountId: value.accountId }, { signal }) }), requiresOwnerIntent: true as const, search: { keywords: ['halt all ads', 'stop all ads', 'pause all ads', 'emergency stop', 'kill switch', 'stop spending'],
+            invoke: ({ context, value, signal }) => services.safety.halt({ context: scopedReadContext({ context }), adAccountId: value.accountId }, { signal }) }), search: { keywords: ['halt all ads', 'stop all ads', 'pause all ads', 'emergency stop', 'kill switch', 'stop spending'],
             queries: ['Stop every ad on this account now.', 'Halt all ads.'] } },
         resumeDefinition({ services, exactApproval }),
     ];

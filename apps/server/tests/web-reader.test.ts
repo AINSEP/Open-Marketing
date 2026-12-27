@@ -37,7 +37,7 @@ it('offers both web tools only when the host supplies a reader', () => {
     expect(webDefinitions({ web }).map(({ name, policy }) => [name, policy])).toEqual([['om_web_search', 'read'], ['om_web_fetch_page', 'read']]);
 });
 
-it('only connects to a private peer for the exact owner turn and keeps redirect origins bounded', async () => {
+it('only connects to a private peer in an authenticated owner chat run and keeps redirect origins bounded', async () => {
     const context: CallContext = { scope: { workspaceId: 'workspace', ownerId: 'owner' }, correlationId: 'trace', traceId: 'trace',
         runId: 'owner-chat', principal: { kind: 'agent', runId: 'owner-chat', agentInstanceId: 'fixture' } };
     const connected: string[] = [];
@@ -58,24 +58,24 @@ it('only connects to a private peer for the exact owner turn and keeps redirect 
         } },
     };
     const web = createWebReader({ loadSearch: async () => ({}) }, { ports });
-    let requested = '';
-    const tool = webDefinitions({ web, ownerToolIntent: ({ context: caller, input }: { context: CallContext; input: unknown }) =>
-        caller.runId === context.runId && (input as { url?: string }).url === requested }).find(definition => definition.name === 'om_web_fetch_page')!;
+    const tool = webDefinitions({ web, isAuthenticatedOwnerRun: ({ context: caller }) =>
+        caller.principal.kind === 'agent' && caller.runId === context.runId }).find(definition => definition.name === 'om_web_fetch_page')!;
     const read = ({ url, caller = context }: { url: string; caller?: CallContext }) => tool.invoke({ context: caller, input: { url } satisfies ToolCall['input'] });
-    const delegated: CallContext = { ...context, runId: 'delegated', principal: { kind: 'agent', runId: 'delegated', agentInstanceId: 'fixture' } };
+    const otherCallers: CallContext[] = ['delegated', 'scheduled', 'open-mode'].map(runId => ({
+        ...context, runId, principal: { kind: 'agent', runId, agentInstanceId: 'fixture' },
+    }));
+    otherCallers.push({ ...context, runId: undefined, principal: { kind: 'service', serviceId: 'inbound' } });
     for (const url of ['http://127.0.0.1/', 'http://192.168.1.2/', 'http://[fd12::3]/']) {
-        requested = url;
-        await expect(read({ url, caller: delegated })).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        for (const caller of otherCallers)
+            await expect(read({ url, caller })).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
         await expect(read({ url })).resolves.toMatchObject({ ok: true, value: { content: 'Fixture LAN page' } });
     }
-    requested = 'https://public.example/to-lan';
-    await expect(read({ url: requested, caller: delegated })).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
-    await expect(read({ url: requested })).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
-    requested = 'http://192.168.1.2/to-local-page';
-    await expect(read({ url: requested })).resolves.toMatchObject({ ok: true, value: { finalUrl: 'http://192.168.1.2/more' } });
+    const publicRedirect = 'https://public.example/to-lan';
+    await expect(read({ url: publicRedirect, caller: otherCallers[0] })).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    await expect(read({ url: publicRedirect })).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    await expect(read({ url: 'http://192.168.1.2/to-local-page' })).resolves.toMatchObject({ ok: true, value: { finalUrl: 'http://192.168.1.2/more' } });
     for (const url of ['http://192.168.1.2/to-other-origin', 'http://192.168.1.2/to-metadata', 'http://169.254.169.254/',
         'http://[::ffff:169.254.169.254]/', 'http://[fd00:ec2:0:0:0:0:0:254]/', 'http://100.100.100.200/', 'http://168.63.129.16/', 'http://alias.example/']) {
-        requested = url;
         await expect(read({ url })).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     }
     expect(connected).toEqual(['http://127.0.0.1/', 'http://192.168.1.2/', 'http://[fd12::3]/',

@@ -118,8 +118,8 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly connectionOnly?: true;
     readonly typedCapability?: string;
     readonly ownerOnly?: true;
-    /** An owner action outside chat, or the exact action explicitly named in a live owner turn. */
-    requiresOwnerIntent?: true | ((input: { input: unknown }) => boolean);
+    /** New capabilities reserved for the signed-in owner or their attended assistant run. */
+    authenticatedOwnerOnly?: true | ((input: { input: unknown }) => boolean);
     /** A non-owner must obtain an exact owner continuation before invoking this write. */
     readonly delegatedOwnerApproval?: true;
     /** An attended, authenticated owner-assistant run can make this ordinary write without a card. */

@@ -194,8 +194,10 @@
       {
         "name": "om_campaign_activate",
         "result": {
-          "status": "failed"
-        }
+          "status": "failed",
+          "error": {"code": "forbidden"}
+        },
+        "receipt": {"status": "failed"}
       }
     ],
     "cards": 0,

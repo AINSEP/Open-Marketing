@@ -121,7 +121,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...measurementGrantDefinitions({ grants: services.measurementGrants }),
         ...dataDescribeDefinitions({ reader: services.dataSchema }),
         ...collectionsDefinitions({ collections: services.collections }),
-        ...webDefinitions({ web: services.web, ownerToolIntent: services.ownerToolIntent }),
+        ...webDefinitions({ web: services.web, isAuthenticatedOwnerRun: services.isAuthenticatedOwnerRun }),
         ...buildUiToolDefinitions({ runtime: services.ui?.runtime ?? null, frontend: services.ui?.frontend }),
     ];
     // Running a core tool needs no discovery: browser and add-on catalogs only add other names.

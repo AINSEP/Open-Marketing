@@ -88,7 +88,7 @@ export function ownerSettingsDefinition(required: { services: OwnerServices }): 
     return { ...serviceDefinition({ name, capability: `Save assistant selection and chat behavior for the workspace.
 Use when: The owner asks to change the assistant selection or a chat behavior preference.
 Don't use when: You are still checking which options exist — use om_assistant_settings_get instead.
-Arguments: Read om_assistant_settings_get first. Supply the selection and only the preferences to change. For CLI access, capabilities or provider-key selections, the owner can type a whole chat message in the form om om_assistant_settings_set followed by the exact JSON arguments. Use declared provider identifiers only. Pass ifUnset for first-time setup only.
+Arguments: Read om_assistant_settings_get first. Supply the selection and only the preferences to change. Use declared provider identifiers for provider-key selection. CLI permissions can be changed by the signed-in owner or their assistant in chat. Pass ifUnset for first-time setup only.
 Returns: Saved settings, ready and status. Reload settings if the runtime or model inventory was omitted.
 Side effects: Updates saved preferences. History compaction runs at the next server start. Subagent preferences are subject to the existing owner CLI permissions.
 Fails when: The selection is invalid (invalid_input) or a non-owner attempts to change restricted CLI permissions (forbidden)`,
@@ -98,7 +98,7 @@ Fails when: The selection is invalid (invalid_input) or a non-owner attempts to 
         outputSchema: routes.setAssistantSettings.schema.transform(value => fitsToolOutput({ value }) ? value
             : { settings: value.settings, ready: value.ready, status: value.status }),
         invoke: async ({ context, value: { ifUnset, behaviorOnly, ...settings } }) => required.services.conversations?.setSettings({ context, settings, ifUnset, behaviorOnly }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
-        requiresOwnerIntent: changesPermissions, ownerAssistantWrite: changesPermissions,
+        authenticatedOwnerOnly: changesPermissions, ownerAssistantWrite: changesPermissions,
         search: { keywords: ['switch assistant', 'choose model', 'assistant preferences', 'model selection'],
             queries: ['Can you change my assistant selection?', 'Use this assistant for my next chat.', 'Show contact email addresses in the audience table.'] } };
 }

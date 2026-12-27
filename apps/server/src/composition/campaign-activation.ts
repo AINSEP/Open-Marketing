@@ -95,12 +95,12 @@ export function bindCampaignActivation(required: Dependencies) {
     const definition: OmToolDefinition = { name, description: `Review taking a paused campaign live or increasing an ad set's daily budget.
 Use when: The owner explicitly asks to launch an eligible paused deployment or increase its daily budget.
 Don't use when: The campaign is only saved locally, or the owner wants to pause it.
-Arguments: Supply campaignId and deploymentOperationId. For a daily budget increase, supply its exact dailyBudget and spendCap. In chat, the owner sends om om_campaign_activate followed by the exact JSON arguments as the whole message.
+Arguments: Supply campaignId and deploymentOperationId. For a daily budget increase, supply its exact dailyBudget and spendCap.
 Returns: An exact spend approval card, then an activation or budget receipt after owner approval.
 Side effects: Launch or budget changes can spend money. A lifetime budget can be spent in one day and counts in full against the daily cap.
 Fails when: Provider billing evidence is missing (unavailable), the owner request is missing or the account is halted (forbidden), or reviewed details changed (conflict)`,
         capability: 'Exact campaign launch or budget increase', inputSchema: toolInputSchema({ schema: selection }), effects: ['ad_spend'],
-        revision: '2', policy: 'spend', ownerOnly: true, requiresOwnerIntent: true, sideEffects: 'external', safety, activationDispatch: dispatch,
+        revision: '2', policy: 'spend', ownerOnly: true, authenticatedOwnerOnly: true, sideEffects: 'external', safety, activationDispatch: dispatch,
         parse: ({ input }) => selection.safeParse(input).success ? { ok: true, value: selection.parse(input) }
             : localFailure({ code: 'invalid_input', message: 'Choose a campaign and its paused deployment' }),
         prepareEffect: (input, options) => prepare({ ...input, dependencies: required }, options),

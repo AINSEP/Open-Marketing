@@ -22,7 +22,6 @@ import { createOperationLifecycle } from './operation-lifecycle.js';
 import { observeOperationFailure } from './operation-observation.js';
 import { createRefusedToolRecord, createUnknownToolRecord } from './tool-refusals.js';
 import { isOwnerClick } from '../om-tool-types.js';
-import type { OwnerToolIntent } from './owner-turn.js';
 
 type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerCard?: boolean; ownerAssistantWrite?: boolean; ownerApprovedRevision?: string };
 
@@ -32,7 +31,7 @@ type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<rea
     /** Omitted only by existing ephemeral callers; boot always injects durable storage. */
     store?: ToolOperationStore;
     testSelfApproval?: boolean;
-    ownerToolIntent?: OwnerToolIntent;
+    isAuthenticatedOwnerRun?(input: { context: CallContext }): boolean;
     isScheduledRun?(input: { runId?: string }): boolean;
     toolFaults?: ReadonlyMap<string, AppError['code']>;
     watch?(input: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
@@ -118,8 +117,9 @@ export function createOmTools(required: Dependencies): OmTools {
             return selected;
         }
         const definition = selected.value;
-        if (!ownerIntentAdmitted({ ...input, call: parsed.value, definition, ownerToolIntent: required.ownerToolIntent }))
-            return localFailure({ code: 'forbidden', message: 'This action requires the exact command in the authenticated owner’s current chat message.' });
+        const ownerOnly = definition.authenticatedOwnerOnly;
+        if ((ownerOnly === true || ownerOnly?.({ input: parsed.value.input })) && !hasAuthenticatedOwnerAuthority(input))
+            return localFailure({ code: 'forbidden', message: 'This action requires a signed-in owner or their active chat run.' });
         await releaseRevokedRuns();
         const digest = reviewedCallDigest({ ...input, call: parsed.value, operations: operations.values(), now: required.clock.now({}) });
         if (!digest.ok) return digest;
@@ -156,6 +156,10 @@ export function createOmTools(required: Dependencies): OmTools {
         if (!(await retain({ operation })).ok) { operation.state = unknownState({ operation,
             error: { code: 'limit_exceeded', message: 'Prepared financial request exceeds operation retention limit' } }); await persist({ operation }); return resultOf({ operation }); }
         return dispatchPrepared({ ...input, operation, ownerCard, ownerAssistantWrite });
+    }
+    function hasAuthenticatedOwnerAuthority(input: { context: CallContext; authenticatedOwner?: boolean }): boolean {
+        return (input.authenticatedOwner === true && isOwnerClick(input))
+            || (isOwnerAssistant(input) && required.isAuthenticatedOwnerRun?.(input) === true);
     }
     function isOwnerAssistant({ context }: { context: CallContext }): boolean {
         return context.principal.kind === 'agent' && !required.isScheduledRun?.({ runId: context.runId });
@@ -339,15 +343,6 @@ function executionDefinition(required: {
 function reviewedCallDigest(input: Parameters<typeof checkPostGuardReceipt>[0]): Outcome<string> {
     const receipt = checkPostGuardReceipt(input);
     return receipt.ok ? digestArguments({ arguments: input.call }) : receipt;
-}
-
-function ownerIntentAdmitted({ definition, context, call, authenticatedOwner, ownerToolIntent }: {
-    definition: OmToolDefinition; context: CallContext; call: ToolCall; authenticatedOwner?: boolean; ownerToolIntent?: OwnerToolIntent;
-}): boolean {
-    const intent = definition.requiresOwnerIntent;
-    if (intent !== true && !intent?.({ input: call.input })) return true;
-    if (context.principal.kind === 'agent') return ownerToolIntent?.({ context, name: call.name, input: call.input }) === true;
-    return authenticatedOwner !== false && isOwnerClick({ context });
 }
 
 function reviewedDispatchPolicy({ definition, context, call }: { definition: OmToolDefinition; context: CallContext; call: ToolCall }): Outcome<OmToolPolicy> {

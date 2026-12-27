@@ -25,7 +25,6 @@ import type { StudioScreen } from '@open-marketing/contracts';
 import { readCliDiagnostics, type CliDiagnostic } from './agent-cli-diagnostics.js';
 import { redactFailureText } from '../failure-detail.js';
 import { createRunFailure, type AssistantTraceHost } from './assistant-trace.js';
-import { ownerToolDigest, readOwnerToolIntent, type OwnerToolIntent } from '../om-tools/owner-turn.js';
 
 type RunPage = z.infer<typeof routes.runEvents.schema>;
 type RunStatus = RunPage['status'];
@@ -37,7 +36,7 @@ interface LocalRun {
     cancellation?: ReturnType<OwnerRunPort['cancel']>;
     trace?: ReturnType<AssistantTraceHost['start']>;
     failure: ReturnType<typeof createRunFailure>;
-    ownerToolDigest?: string;
+    authenticatedOwner?: boolean;
 }
 interface AgentChild { origin: string; pid: number; stop(required: Record<string, never>): Promise<Outcome<void>> }
 /** Concrete process/fetch effects are replaceable by the shared in-memory integration harness. */
@@ -463,7 +462,7 @@ export function createLocalAgent(required: {
     }
 
     /** Control acceptance happens only after Jini has committed the question and assistant stub. */
-    async function begin(input: { context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; ai?: RunAi; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen; replyLength?: StartRunRequest['replyLength']; ownerToolDigest?: string }): ReturnType<OwnerRunPort['start']> {
+    async function begin(input: { context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; ai?: RunAi; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen; replyLength?: StartRunRequest['replyLength']; authenticatedOwner?: boolean }): ReturnType<OwnerRunPort['start']> {
         const control = client;
         if (!control || !available) return failure({ code: 'unavailable', message: 'OM agent unavailable' });
         const grant: RunGrantMetadata = { protocolVersion: 1, grantId: required.ids.next({}), agentInstanceId: instanceId,
@@ -477,7 +476,7 @@ export function createLocalAgent(required: {
         const bearer = createHmac('sha256', grantKey).update(grant.grantId).digest('hex');
         const trace = required.trace?.start({ context, runId: input.runId, conversationId: input.conversationId, prompt: input.prompt, bearer, ai: input.ai });
         const diagnostics = createRunFailure({ exactSecrets: [...exactSecrets, bearer], trace: trace?.modelTrace });
-        const run: LocalRun = { context, grant, status: 'running', events: [], mode: input.mode, bytes: 0, controlReady: false, trace, failure: diagnostics, ownerToolDigest: input.ownerToolDigest };
+        const run: LocalRun = { context, grant, status: 'running', events: [], mode: input.mode, bytes: 0, controlReady: false, trace, failure: diagnostics, authenticatedOwner: input.authenticatedOwner };
         runs.set(input.runId, run); tokens.set('Bearer ' + bearer, run);
         const request: StartRunRequest = { protocolVersion: 1, context, agentInstanceId: instanceId,
             conversationId: input.conversationId, runId: input.runId, grant, prompt: input.prompt,
@@ -500,9 +499,9 @@ export function createLocalAgent(required: {
             if (required.persistence) {
                 const { frontendSessionId, frontendBindToken, watch, screen, replyLength } = options;
                 const excludedAgentPluginIds = options.excludedAgentPluginIds?.slice();
-                const ownerToolDigest = options.authenticatedOwner ? readOwnerToolIntent({ context, text: options.typed ?? prompt, automation: options.automation }) : undefined;
+                const authenticatedOwner = options.authenticatedOwner === true && !options.automation && context.principal.kind === 'owner' && !context.runId;
                 return required.persistence.start({ beforeAccept, context, prompt, typed: options.typed, conversationId: options.conversationId, attachments: options.attachments, surface: runSurface(options),
-                    launch: input => begin({ ...input, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds, watch, screen, replyLength, ownerToolDigest }) });
+                    launch: input => begin({ ...input, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds, watch, screen, replyLength, authenticatedOwner }) });
             }
             const admission = beforeAccept();
             if (!admission.ok) return admission;
@@ -547,11 +546,11 @@ export function createLocalAgent(required: {
             || run.status !== 'running' || !run.grant.capabilities.includes('tools')) return failure({ code: 'forbidden', message: 'Tool run authority unavailable' });
         return currentGrant({ grant: run.grant });
     }
-    const ownerToolIntent: OwnerToolIntent = input => {
+    function isAuthenticatedOwnerRun(input: { context: CallContext }): boolean {
         const current = authorizedToolRun(input);
-        return current.ok && !!current.value.ownerToolDigest && current.value.ownerToolDigest === ownerToolDigest(input);
-    };
-    return { owner, grants, callbacks, ownerToolIntent,
+        return current.ok && current.value.authenticatedOwner === true;
+    }
+    return { owner, grants, callbacks, isAuthenticatedOwnerRun,
         traceScope({ context }: { context: CallContext }) {
             const owned = ownerRun({ context, runId: context.runId ?? '' });
             if (!owned.ok || !owned.value.trace) return;

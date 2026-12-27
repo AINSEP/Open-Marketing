@@ -109,7 +109,7 @@ Use when: a saved address has a typo or the person's address has changed.
 Don't use when: adding a second address (use om_contacts_upsert) or removing one (use om_contacts_remove_address).
 Arguments: the contact ID, kind, saved old value and replacement.
 Returns: the updated contact; existing consent and opt-outs stay with it.
-Side effects: the old value is no longer shown or used for sending. Replacing a saved email needs the exact owner command and an overwrite approval.
+Side effects: the old value is no longer shown or used for sending. Replacing a saved email requires owner approval.
 Fails when: the old value is no longer saved, the contact already has the replacement (remove the old one instead), or another contact owns it (suggest merging if they are one person)`,
             schema: correctedAddress,
             prepareReview: async ({ value }) => ({ ok: true, value: value.kind === 'email' ? {
@@ -122,7 +122,7 @@ Fails when: the old value is no longer saved, the contact already has the replac
                 ? Promise.resolve(localFailure({ code: 'forbidden', message: 'Replacing a saved email requires approval.' }))
                 : editToolAddress({ service, context, language, value, signal }),
         }), argumentPolicy: (input: { input: unknown }) => emailCorrection(input) ? 'destructive' : 'write',
-            requiresOwnerIntent: emailCorrection, search: { keywords: ['correct email', 'correct phone', 'contact address typo'], queries: ['Fix the typo in this contact’s email.', 'Correct this lead’s phone number.'] } },
+            search: { keywords: ['correct email', 'correct phone', 'contact address typo'], queries: ['Fix the typo in this contact’s email.', 'Correct this lead’s phone number.'] } },
         bindReviewedAddress({ ...serviceDefinition({
             name: 'om_contacts_remove_address', policy: 'destructive',
             capability: `Remove a saved email address or phone number from a contact after approval.
