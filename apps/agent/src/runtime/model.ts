@@ -383,7 +383,8 @@ export function studioScreenPrompt({ run }: { run: StartRunRequest }): string {
 export function studioDrawingPrompt({ run }: { run: StartRunRequest }): string {
     if (!run.screen) return '';
     const location = run.screen.page === 'playground' ? 'on the Playground canvas' : 'inline in chat';
-    return '\n\nCharts and tables you draw appear ' + location + '.';
+    return '\n\nCharts and tables you draw appear ' + location + '. Use the render tool when asked to draw. '
+        + 'Say a chart or table is visible only after the tool confirms it rendered. If no render was confirmed, tell the user.';
 }
 
 /** Only current-turn server-issued metadata reaches either runtime. */
