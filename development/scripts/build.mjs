@@ -12,7 +12,11 @@ const owner = workspacePackages({ root }).find(pkg => pkg.absolute === process.c
 if (!owner) throw new Error('Build cwd is not an active workspace package');
 const command = owner.name === '@open-marketing/studio' ? 'vite' : 'tsc';
 const args = command === 'vite' ? ['build','--sourcemap','--emptyOutDir'] : ['-p','tsconfig.json','--listEmittedFiles'];
-const built = spawnSync(command, args, { encoding: 'utf8', ...toolSpawnOptions() });
+const env = command === 'vite' ? {
+  ...process.env,
+  NODE_OPTIONS: [process.env.NODE_OPTIONS, '--max-old-space-size=4096'].filter(Boolean).join(' '),
+} : process.env;
+const built = spawnSync(command, args, { encoding: 'utf8', env, ...toolSpawnOptions() });
 if (built.status !== 0) { console.error(spawnFailure({ result: built })); process.exit(built.status ?? 1); }
 if (command === 'vite') {
   console.log(built.stdout);

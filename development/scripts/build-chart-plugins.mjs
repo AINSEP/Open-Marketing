@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { globSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { toolSpawnOptions } from './tool-spawn.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 
@@ -9,7 +10,7 @@ const root = resolve(import.meta.dirname, '../..');
 if (!process.env.CI) throw new Error('Chart provider bundles are rebuilt in CI only (om:build-charts).');
 
 function run({ args }) {
- const result = spawnSync('pnpm', args, { cwd: root, stdio: 'inherit' });
+ const result = spawnSync('pnpm', args, { cwd: root, stdio: 'inherit', ...toolSpawnOptions() });
  if (result.error) throw result.error;
  if (result.status !== 0) process.exit(result.status ?? 1);
 }
