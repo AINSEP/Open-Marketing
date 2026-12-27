@@ -533,6 +533,13 @@ async function dispatchDiscovered(required: DiscoveredCall): Promise<Outcome<Ext
   return invokeBound({ ...required, input, attachmentMetadata: attachment.value }, { signal: required.signal });
 }
 
+/** Keep the shared attachment syntax alongside the tool's own arguments. */
+function workspaceAttachmentDescription({ label }: { label: string }): string {
+  const guidance = 'For an attached workspace file, pass "attachment:<file ID>" as arguments.jiniAttachmentId.';
+  // Preserve the tool's own result and failure instructions at the end.
+  return label.includes('\nArguments:') ? label.replace('\nArguments:', '\nArguments: ' + guidance) : guidance + '\n' + label;
+}
+
 function attachmentAware(tool: RemoteTool): boolean {
   const { properties } = tool.inputSchema;
   return typeof properties === 'object' && properties !== null && Object.hasOwn(properties, 'jiniAttachmentId');
