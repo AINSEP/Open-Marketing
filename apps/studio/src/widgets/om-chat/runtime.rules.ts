@@ -133,6 +133,10 @@ export function pickerSelection(required: { settings: AssistantSettingsStatus | 
   if (settings?.mode === 'sandbox') return { agentId: unselectedRuntime };
   const provider = settings?.mode === 'cli' ? 'cli:' + settings.runtimeId : settings?.provider;
   const runtime = required.runtimes.find(item => item.id === provider) ?? localRuntimeTarget({ ...required, settings }) ?? required.runtimes.find(item => item.mode !== 'cli');
+  // Jini can accept a draft with an explicit model before the CLI catalog settles.
+  if (settings?.mode === 'cli' && runtime?.discoveryPending && runtime.id === provider && runtime.provider === settings.provider) {
+    return { agentId: pickerId({ runtime }), model: settings.model, reasoning: settings.effort };
+  }
   const model = runtime?.models.find(item => item.id === required.settings?.settings.model) ?? runtime?.models[0];
   const efforts = model?.reasoning ?? runtime?.reasoningOptions ?? [];
   const reasoning = efforts.find(item => item.id === required.settings?.settings.effort)?.id ?? efforts[0]?.id;

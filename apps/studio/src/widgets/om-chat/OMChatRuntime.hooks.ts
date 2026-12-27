@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useStudioRuntimeInventory } from './runtime-inventory.hooks.js';
 import type { ChatPaneAgentSelection, ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import type { ChatState, ChatSession } from '../../features/chat-run/index.js';
-import { chatRecovery, defaultRuntimeTarget, localRuntimeTarget, pickerAgents, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, serverModelChoices } from './runtime.rules.js';
+import { chatRecovery, defaultRuntimeTarget, localRuntimeTarget, pickerAgents, pickerId, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, serverModelChoices } from './runtime.rules.js';
 
 /** Controlled Jini selections; preview changes stay local, real changes use the session's server write.
  * @complexity O(r*m), bounded by the validated catalogue. No vendor/network effect in preview.
@@ -38,7 +38,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     void required.session.selectRuntime(choice);
   };
   const choice = runtimeChoice({ selection, runtimes });
-  const selected = runtimes.find(runtime => runtime.id === choice?.provider);
+  const selected = runtimes.find(runtime => pickerId({ runtime }) === selection.agentId);
   const nativeBrowser = browserSwitch({ selected, ...required });
   const providerKeys = providerKeySwitches({ selected, t, ...required });
   const executionMode = !required.sample && required.state.settings?.settings.mode === 'model' ? 'api' as const : 'local' as const;

@@ -339,7 +339,7 @@ function consentReceiptStore(required: { stateRoot: string }) {
  */
 async function handleBootRequest(required: BootRequestInput): Promise<HttpResponse> {
     const origin = required.listener.origin({});
-    if (!origin) return { status: 503, body: localFailure({ message: 'Server is stopping' }) };
+    if (!origin) return { status: 503, body: localFailure({ message: 'Server is stopping' }), unavailableReason: 'stopping' };
     if (required.request.headers?.upgrade !== undefined) return handleUpgrade({ ...required, origin });
     if (isSandboxProxyRequest({ request: required.request })) return sandboxProxyResponse({ origin });
     const connectorCallback = required.connectorRoutes.callback({ request: required.request, context: () => ownerContext(required) });

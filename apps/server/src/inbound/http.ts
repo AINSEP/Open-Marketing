@@ -10,13 +10,14 @@ import { REQUEST_ID_HEADER, resolveTraceIds, type ResolvedTraceIds } from '@jini
 import { z } from 'zod';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { appErrorSchema, addonFolderJsonMaxBytes, uploadRequestMaxMs, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, fileToolOutputMaxBytes, modelBrokerMaxBytes } from '@open-marketing/contracts';
-import type { AppError, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
+import type { AppError, IdPort, ObserverEvent, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpListenerPort, HttpRequest, HttpResponse, LocalRequestGuard } from '../ports.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from '../composition/local-auth.js';
 import { libraryUploadBodyLimit } from './media.js';
 import { oauthNavigationRefusal } from './oauth-navigation-refusal.js';
 import { createLocalRequestGuard, isPublicForm, mediaType } from './local-request-guard.js';
 import { sendResponse } from './http-response.js';
+import { routeLabel } from '../observability/route-label.js';
 
 /** Node effects are created only at composition; schedule is a cancellable shutdown deadline. */
 export interface HttpEffects {
@@ -122,9 +123,15 @@ function parseFormBody(required: { text: string }): Outcome<unknown> {
     return { ok: true, value: Object.fromEntries([...fields].map(([key, values]) => [key, values.length === 1 ? values[0] : values])) };
 }
 
-/** Best-effort telemetry uses only the request's checked tracing IDs. */
-function observeRequest({ observer, trace, outcome, cause }: { observer: ObserverPort; trace: ResolvedTraceIds; outcome: string; cause?: { error: unknown } }): void {
+type HttpDiagnostic = NonNullable<ObserverEvent['http']>;
+type ActiveSlot = { traceId: string; phase: NonNullable<HttpDiagnostic['slots']>[number]['phase']; request?: Pick<HttpRequest, 'method' | 'path'> };
+
+/** Best-effort telemetry uses checked tracing IDs and fixed route templates. */
+function observeRequest({ observer, trace, outcome, cause, slot, http }: { observer: ObserverPort; trace: ResolvedTraceIds; outcome: string;
+    cause?: { error: unknown }; slot?: ActiveSlot; http?: HttpDiagnostic }): void {
+    const diagnostic = http ?? (slot && outcome.startsWith('unavailable.') ? { route: slotRoute(slot) } : undefined);
     try { observer.observe({ operation: 'server.http.request', outcome, correlationId: trace.correlationId, traceId: trace.traceId,
+        ...(diagnostic ? { http: diagnostic } : {}),
         ...(cause ? { vendorMessage: failureCauseClass(cause) } : {}) }); }
     catch { /* Diagnostics cannot turn a sent response into a failed operation. */ }
 }
@@ -139,17 +146,25 @@ function stampIncident({ response, traceId }: { response: HttpResponse; traceId:
         body: failure.success ? { ok: false, error: { ...failure.data.error, incidentId: traceId } } : response.body };
 }
 
+async function replyUnavailable({ outgoing, traceId }: { outgoing: ServerResponse; traceId: string }): Promise<void> {
+    if (outgoing.headersSent) { outgoing.destroy(); return; }
+    const response = { status: 503, body: localFailure({ message: 'HTTP request unavailable' }) };
+    await sendResponse({ outgoing, response: stampIncident({ response, traceId }) });
+}
+
 /** Dispatch through an authenticated app handler and map opaque transport faults to typed replies. */
 async function dispatchRequest(required: {
     incoming: IncomingMessage; outgoing: ServerResponse; listener: NodeHttpListener;
-    handle: (required: HttpRequest) => Promise<HttpResponse>; observer: ObserverPort; trace: ResolvedTraceIds; signal: AbortSignal; guard: LocalRequestGuard;
+    handle: (required: HttpRequest) => Promise<HttpResponse>; observer: ObserverPort; trace: ResolvedTraceIds; signal: AbortSignal;
+    guard: LocalRequestGuard; slot: ActiveSlot;
 }): Promise<void> {
-    const { outgoing, trace } = required;
-    let outcome = 'unavailable';
+    const { outgoing, trace, slot } = required;
+    let outcome = 'unavailable.dispatch';
     let cause: { error: unknown } | undefined;
     try {
         const request = requestMetadata({ incoming: required.incoming, signal: required.signal });
         if (!request.ok) { outcome = '400'; await sendResponse({ outgoing, response: { status: 400, body: request } }); return; }
+        slot.request = { method: request.value.method, path: request.value.path };
         const origin = required.listener.origin({});
         const rejection = origin ? required.guard.reject({ request: request.value, origin }) : 403;
         if (rejection !== null) {
@@ -158,17 +173,15 @@ async function dispatchRequest(required: {
             await sendResponse({ outgoing, response: continuation ?? rejectedRequest({ status: rejection }) });
             return;
         }
+        slot.phase = 'handler';
         const response = await required.handle(request.value);
-        outcome = String(response.status);
+        slot.phase = 'response';
+        outcome = response.unavailableReason === 'stopping' ? 'unavailable.stopping' : String(response.status);
         await sendResponse({ outgoing, response: stampIncident({ response, traceId: trace.traceId }) });
     } catch (error) {
         cause = { error };
-        outcome = 'unavailable';
-        if (outgoing.headersSent) outgoing.destroy();
-        else {
-            const response = { status: 503, body: localFailure({ message: 'HTTP request unavailable' }) };
-            await sendResponse({ outgoing, response: stampIncident({ response, traceId: trace.traceId }) });
-        }
+        outcome = 'unavailable.dispatch';
+        await replyUnavailable({ outgoing, traceId: trace.traceId });
     } finally {
         observeRequest({ ...required, outcome, cause });
     }
@@ -188,28 +201,37 @@ const overloadResponse: HttpResponse = {
 type ListenerBinding = { ids: IdPort; observer: ObserverPort; guard: LocalRequestGuard; listener: NodeHttpListener;
     handle(required: HttpRequest): Promise<HttpResponse> };
 
+function slotRoute({ request }: Pick<ActiveSlot, 'request'>): string {
+    return request ? routeLabel(request) : 'unparsed';
+}
+
+function overloadDiagnostic({ incoming, signal, active }: { incoming: IncomingMessage; signal: AbortSignal; active: ReadonlySet<ActiveSlot> }): HttpDiagnostic {
+    const request = requestMetadata({ incoming, signal });
+    return { route: request.ok ? routeLabel(request.value) : 'unparsed',
+        slots: [...active].map(({ traceId, request, phase }) => ({ traceId, route: slotRoute({ request }), phase })) };
+}
+
 /** Preserve OM's overload envelope within Jini's outer socket and request limits. */
 function bindRequestHandler(required: ListenerBinding): Parameters<typeof createNodeListener>[0]['dispatcher'] {
-    let active = 0;
+    const active = new Set<ActiveSlot>();
     return { async handle({ incoming, out }, { signal }) {
         const trace = resolveTraceIds(incoming.headers, { mint: () => required.ids.next({}) });
         out.setHeader(REQUEST_ID_HEADER, trace.requestId);
-        if (active >= maxActiveRequests) {
+        if (active.size >= maxActiveRequests) {
+            const http = overloadDiagnostic({ incoming, signal, active });
             await sendResponse({ outgoing: out, response: stampIncident({ response: overloadResponse, traceId: trace.traceId }) });
-            observeRequest({ ...required, trace, outcome: '503' });
+            observeRequest({ ...required, trace, outcome: 'unavailable.overloaded', http });
             return;
         }
-        active++;
-        let counted = true;
+        const slot: ActiveSlot = { traceId: trace.traceId, phase: 'admission' };
+        active.add(slot);
         const release = (): void => {
-            if (!counted) return;
-            counted = false;
-            active--;
+            active.delete(slot);
         };
         // Jini signals a disconnected response and keeps its own slot until dispatch settles.
         // Release OM's response slot even if the route is still unwinding or cancelling a stream.
         const disconnect = addAbortListener(signal, release);
-        try { await dispatchRequest({ ...required, incoming, outgoing: out, trace, signal }); }
+        try { await dispatchRequest({ ...required, incoming, outgoing: out, trace, signal, slot }); }
         finally { disconnect[Symbol.dispose](); release(); }
     } };
 }

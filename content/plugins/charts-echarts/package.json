@@ -1,6 +1,6 @@
 {
   "name": "@open-marketing-plugin/charts-echarts",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
@@ -13,8 +13,8 @@
     "echarts": "6.1.0"
   },
   "devDependencies": {
-    "@jini-ai/core": "0.7.59",
-    "@jini-ai/ui": "0.7.59",
+    "@jini-ai/core": "0.7.60",
+    "@jini-ai/ui": "0.7.60",
     "@types/node": "24.19.5",
     "zod": "4.6.7",
     "esbuild": "0.28.2",

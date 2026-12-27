@@ -8,13 +8,13 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const artifact = join(root, '0.1.0');
+const artifact = join(root, '0.1.1');
 const metadata = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 if (!metadata.private) throw new Error('Chart build packages must remain private.');
 await mkdir(join(artifact, 'client'), { recursive: true });
 await copyFile(join(root, 'src/styles.css'), join(artifact, 'client/styles.css'));
 const result = await build({
-  absWorkingDir: root, entryPoints: ['src/provider.ts'], outfile: '0.1.0/client/provider.js',
+  absWorkingDir: root, entryPoints: ['src/provider.ts'], outfile: '0.1.1/client/provider.js',
   bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true,
   legalComments: 'inline', metafile: true, define: { 'process.env.NODE_ENV': '"production"' },
 });
