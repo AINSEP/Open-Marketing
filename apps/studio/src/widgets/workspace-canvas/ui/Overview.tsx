@@ -61,9 +61,11 @@ function renderSetupStep(step: View['checklist']['steps'][number]) {
   return <SetupStep key={step.label} {...step} />;
 }
 
-function SetupStep({ href, label, hint, name, handle }: View['checklist']['steps'][number]) {
+function SetupStep(step: View['checklist']['steps'][number]) {
   const t = useT();
-  return <li><a href={href} {...(handle ? agentHandle({ handle }, { label: t(label), role: 'link' }) : {})}><RemixIcon name="checkbox-blank-line" size={18} /><span>{t(label, name ? { name } : undefined)}{hint && <small>{t(hint)}</small>}</span><RemixIcon name="arrow-right-s-line" size={16} /></a></li>;
+  const { href, label, hint, name } = step;
+  // Only the account setup steps publish link handles.
+  return <li><a href={href} {...('handle' in step ? agentHandle({ handle: step.handle }, { label: t(label), role: 'link' }) : {})}><RemixIcon name="checkbox-blank-line" size={18} /><span>{t(label, name ? { name } : undefined)}{hint && <small>{t(hint)}</small>}</span><RemixIcon name="arrow-right-s-line" size={16} /></a></li>;
 }
 
 function renderCampaign(row: View['campaigns'][number]) {
