@@ -1606,14 +1606,18 @@ it.each([
     } finally { await f.close(); }
 });
 
-it('does not send an approved post after its publisher changed', async () => {
+it('asks again, and sends only when allowed, after the publisher changed since approval', async () => {
     const f = await organicFixture();
     try {
         value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'republished', input: f.input }) });
         Object.assign(f.definition, { revision: 'fixture-b' });
         await f.due({ at: f.initial + 60_000 });
         expect(f.publish).not.toHaveBeenCalled();
-        expect(await f.items()).toMatchObject([{ state: 'review_unavailable' }]);
+        expect(await f.items()).toMatchObject([{ state: 'awaiting_approval' }]);
+        expect(await f.cards()).toHaveLength(1);
+        const [{ reviewOperationId }] = await f.items();
+        await f.answer({ operationId: reviewOperationId, choice: 'allow' });
+        await vi.waitFor(() => expect(f.publish).toHaveBeenCalledTimes(1));
     } finally { await f.close(); }
 });
 

@@ -107,8 +107,9 @@ function dueCall({ key, data }: { key: ScheduleKey; data: ScheduleData }): ToolC
         input: { ...target, label: data.destination!, revision: data.publisherRevision, text: caption.text, image: data.image, scheduledAt: data.scheduledAt, timeZone: data.timeZone } };
 }
 
+/** The publisher revision may differ: that voids the approval, so the post gets a fresh card. */
 function sameReview({ current, stored }: { current: ScheduleData; stored: ScheduleData }) {
-    return current.publisherRevision === stored.publisherRevision && current.destination === stored.destination
+    return current.destination === stored.destination
         && current.image?.sha256 === stored.image?.sha256 && current.image?.assetId === stored.image?.assetId;
 }
 
@@ -261,8 +262,9 @@ export function bindOrganicSchedules(deps: Dependencies) {
         if ((await deps.operation({ context, operationId })).ok) return 'awaiting_approval';
         const checked = await resolveSchedule({ deps, context, key, data });
         if (!checked.ok || !sameReview({ current: checked.value, stored: data })) return 'review_unavailable';
-        const call = dueCall({ key, data });
-        if (!publishesAlone({ data, now: deps.clock.now({}) })) {
+        const current = checked.value;
+        const call = dueCall({ key, data: current });
+        if (!publishesAlone({ data: current, now: deps.clock.now({}) })) {
             const card = await deps.dispatch({ context, call });
             return card.ok && card.value.status === 'pending' && card.value.cardId ? 'awaiting_approval' : 'review_unavailable';
         }
