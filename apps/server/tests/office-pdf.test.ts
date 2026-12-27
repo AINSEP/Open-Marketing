@@ -45,9 +45,9 @@ it('reads and edits a Library PDF only in its own workspace', async () => {
     const rotated = await PDFDocument.load(save.mock.calls[0]![0].file.bytes);
     expect(rotated.getPage(0).getRotation().angle).toBe(90);
     expect(pdf.getPage(0).getRotation().angle).toBe(0);
-    expect(await call({ name: 'om_pdf_find_text', input: { id, text: 'payment  TERMS' } })).toMatchObject({
-        ok: true, value: { count: 1, pages: [2], matches: [{ page: 2, context: 'Payment terms' }] } });
-    expect(await call({ name: 'om_pdf_find_text', input: { id, text: 'terms (net 30)' } })).toMatchObject({ ok: true, value: { count: 0, pages: [] } });
+    expect(await call({ name: 'om_pdf_find_text', input: { id, query: 'payment  TERMS' } })).toEqual({
+        ok: true, value: { count: 1, pages: [2], matches: [{ page: 2, text: 'Payment terms' }] } });
+    expect(await call({ name: 'om_pdf_find_text', input: { id, query: 'terms (net 30)' } })).toMatchObject({ ok: true, value: { count: 0, pages: [] } });
     save.mockClear();
     expect(await call({ name: 'om_pdf_split', input: { id, ranges: [{ start: 1, end: 2 }, { start: 2, end: 2 }] } })).toMatchObject({ ok: true });
     expect(await call({ name: 'om_pdf_merge', input: { ids: [id, id], name: 'Agreement pack' } })).toMatchObject({ ok: true });
@@ -55,6 +55,30 @@ it('reads and edits a Library PDF only in its own workspace', async () => {
     expect(files).toEqual([{ name: 'Campaign agreement pages 1-2.pdf', pages: 2 }, { name: 'Campaign agreement page 2.pdf', pages: 1 }, { name: 'Agreement pack.pdf', pages: 4 }]);
     expect(await call({ name: 'om_pdf_split', input: { id, ranges: [{ start: 2, end: 9 }] } })).toMatchObject({ ok: false });
     expect(await call({ name: 'om_pdf_merge', input: { ids: [id, id], name: 'Pack' }, principal: other })).toMatchObject({ ok: false });
+});
+
+it('tells the assistant when a PDF has no text to search, and caps a long match list', async () => {
+    const context = owner({ workspaceId: 'workspace-a' });
+    const id = '11111111-1111-4111-8111-111111111111';
+    const search = async ({ pdf, query }: { pdf: PDFDocument; query: string }) => {
+        const bytes = await pdf.save();
+        const tools = officePdfTools({ library: {
+            save: async () => { throw new Error('A search saves nothing'); },
+            read: async () => ({ name: 'Agreement.pdf', mimeType: 'application/pdf', bytes }),
+            listPdfs: async () => ({ items: [], cursor: null }),
+        } });
+        return tools.find(tool => tool.name === 'om_pdf_find_text')!.invoke({ input: { id, query }, context });
+    };
+    const scan = await PDFDocument.create();
+    scan.addPage();
+    expect(await search({ pdf: scan, query: 'payment' })).toEqual({ ok: true,
+        value: { count: 0, pages: [], matches: [], message: 'This PDF has no selectable text, so it may be a scan.' } });
+    const long = await PDFDocument.create();
+    const page = long.addPage();
+    for (let line = 0; line < 60; line++) page.drawText('Payment due', { x: 50, y: 780 - line * 12, size: 8 });
+    const result = await search({ pdf: long, query: 'payment' });
+    expect(result).toMatchObject({ ok: true, value: { count: 60, pages: [1] } });
+    expect((result as unknown as { value: { matches: unknown[] } }).value.matches).toHaveLength(50);
 });
 
 it('returns where each match sits on the page for the viewer', async () => {

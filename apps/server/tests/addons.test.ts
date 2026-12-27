@@ -7,6 +7,7 @@ import * as fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { removeStateRoot } from './state-root.js';
+import { writeLegacyRecharts } from './jini-recharts.js';
 import { basename, join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { createAgentPluginLayout } from '@jini-ai/agent-plugins/lifecycle';
@@ -384,11 +385,12 @@ it('enables legacy seeded charts while honoring their recorded owner disables', 
     const argumentsDigest = value({ result: digestArguments({ arguments: { operation: 'disable.requested', pluginId } }) });
     const restarted = bindServerAddons({ ...f.dependencies, async readChoices() { return [argumentsDigest]; } });
     try {
-        const paths = ['jini.plugin.json', 'client/provider.js', 'client/styles.css', 'server/index.mjs', 'NOTICE'];
-        for (const id of ['charts-recharts', pluginId]) {
-            const source = new URL('../../../content/plugins/' + id + '/0.1.0/', import.meta.url);
-            await fs.cp(source, join(f.root, 'content/plugins', id, '0.1.0'), { recursive: true });
-            const files = await Promise.all(paths.map(async path => ({ path, base64: await fs.readFile(new URL(path, source), 'base64') })));
+        const chartjs = join(f.root, 'content/plugins', pluginId, '0.1.0');
+        await fs.cp(new URL('../../../content/plugins/' + pluginId + '/0.1.0/', import.meta.url), chartjs, { recursive: true });
+        for (const [id, source] of [['charts-recharts', await writeLegacyRecharts({ root: f.root })], [pluginId, chartjs]] as const) {
+            const manifest = JSON.parse(await fs.readFile(join(source, 'jini.plugin.json'), 'utf8')) as { integrity: Record<string, string> };
+            const files = await Promise.all(['jini.plugin.json', ...Object.keys(manifest.integrity)]
+                .map(async path => ({ path, base64: await fs.readFile(join(source, path), 'base64') })));
             const installed = value({ result: await f.binding.addons.install({ context, request: { kind: 'plugin', upload: { kind: 'files', files } } }) });
             expect(installed).toMatchObject({ id, enabled: true });
             await createSqlAddonRepository({ db: f.db }).save({ context, addon: { ...installed, enabled: false } });

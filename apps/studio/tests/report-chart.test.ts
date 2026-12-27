@@ -150,16 +150,16 @@ it('shows an empty-period message without mounting axes, then draws when rows ar
 it('explains why the preferred renderer refused the chart and identifies the renderer that drew it', async () => {
     const recharts = { ...descriptor, id: 'plugin.recharts', pluginId: 'openmarketing/charts-recharts',
         kinds: ['bar', 'line', 'pie'], javascript: descriptor.javascript.replace('provider.js', 'recharts.js') };
-    const loaded = await loadStudioChartProviders({ descriptors: [recharts, descriptor],
-        importModule: ({ url }) => url === recharts.javascript ? import('../../../content/plugins/charts-recharts/0.1.0/client/provider.js') : Promise.resolve({ mount: strictMount }),
+    const loaded = await loadStudioChartProviders({ descriptors: [recharts, { ...descriptor, kinds: ['bar', 'combo', 'pie'] }],
+        importModule: ({ url }) => url === recharts.javascript ? import('../../server/node_modules/@jini-ai/provider-plugins/plugins/charts-recharts/0.7.57/client/provider.js') : Promise.resolve({ mount: strictMount }),
         dependencies: { signal: new AbortController().signal, loadStylesheet: async () => () => {} } });
     if (!loaded.ok) throw new Error(loaded.error.code);
     const entry = reportRegistry({ providers: loaded.value, siteProvider: recharts.id }).list().find(item => item.id === CHART_SPEC_COMPONENT_ID)!;
-    const spec = { ...demoSpec, provider: recharts.id, kind: 'bar', series: [{ key: 'spend', label: 'Search' }, { key: 'clicks', label: 'Social' }],
+    const spec = { ...demoSpec, provider: recharts.id, kind: 'pie', series: [{ key: 'spend', label: 'Search' }, { key: 'clicks', label: 'Social' }],
         data: [{ week: '2026-11-16', spend: -98.15, clicks: 213 }] };
     const first = render(createElement(entry.Component, { spec }));
     await waitFor(() => expect(first.container.querySelector('[data-om-chart-provider]')?.getAttribute('data-om-chart-provider')).toBe('echarts'));
-    expect(first.getByRole('status').textContent).toBe('plugin.recharts does not support this bar chart with 2 series, axis settings, and number formatting. Rendered with echarts.');
+    expect(first.getByRole('status').textContent).toBe('plugin.recharts does not support this pie chart with 2 series, axis settings, and number formatting. Rendered with echarts.');
     first.unmount();
 
     const next = render(createElement(entry.Component, { spec }));

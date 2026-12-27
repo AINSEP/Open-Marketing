@@ -169,6 +169,9 @@ describe('slide tools for the assistant', () => {
 
     it('names the deck on the delete card, then deletes only the revision the owner saw', async () => withOffice({ work: async ({ call, tool }) => {
         const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
+        // Jini's own command: it takes the deck ID, never the slug, and says so before any card.
+        expect(tool({ name: 'om_deck_delete' }).description).toContain('Permanently delete a saved slide deck.');
+        expect(await tool({ name: 'om_deck_delete' }).prepareReview!({ context, input: { id: 'november-report', revision: 1 } })).toMatchObject({ ok: false });
         const review = await tool({ name: 'om_deck_delete' }).prepareReview!({ context, input: { id: deck.id, revision: 1 } });
         expect(review.ok).toBe(true);
         expect(JSON.stringify(review)).toContain('Delete this slide deck permanently?');
