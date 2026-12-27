@@ -212,7 +212,7 @@ it('keeps reminders on time while assistant runs are waiting', async () => {
     for (const name of ['First', 'Second', 'Third']) await call({ routines, name: 'om_scheduler_create', input: assistantRun({ name, schedule: once }) });
     await call({ routines, name: 'om_scheduler_create', input: { remind: { text: 'Send the invoice', at: '2027-01-04T08:15:00Z' } } });
     await vi.advanceTimersByTimeAsync(16 * 60_000);
-    expect(runs.started).toHaveLength(2);
+    expect(runs.started).toHaveLength(3);
     expect(notices()).toMatchObject([{ title: 'Send the invoice' }]);
     await routines.stop({});
 });
@@ -245,4 +245,22 @@ it('lets a scheduled run add a reminder but not another assistant run', async ()
     expect(await create.invoke({ context: scheduled, input: { remind: { text: 'Check it', at: '2027-01-04T10:00:00Z' } } }))
         .toMatchObject({ ok: true });
     await routines.stop({});
+});
+
+it.each([
+    { shape: 'bare JSON', verdict: '{"notify": true, "text": "Two new leads"}' },
+    { shape: 'untagged fence', verdict: '```\n{"notify": true, "text": "Two new leads"}\n```' },
+    { shape: 'tagged fence', verdict: '```json\n{"notify": true, "text": "Two new leads"}\n```' },
+])('tells the owner when a judged run ends its reply with a $shape verdict', async ({ verdict }) => {
+    vi.useFakeTimers({ now: Date.parse('2027-01-04T08:00:00Z') });
+    const runs = fakeRuns({ lasts: 1_000, events: [
+        { sequence: 1, kind: 'delta', payload: { text: 'I checked the inbox {today}.\n\n' + verdict } },
+    ] as unknown as RunEvent[] });
+    const routines = await open({ runs: runs.port });
+    await call({ routines, name: 'om_scheduler_create', input: { name: 'Lead watch',
+        schedule: { kind: 'once', at: Date.parse('2027-01-04T09:00:00Z'), timezone: 'UTC' },
+        job: { kind: 'agent-run', input: { prompt: 'Check the inbox', notifyWhen: 'judged' } } } });
+    await vi.advanceTimersByTimeAsync(3_600_000 + 60_000);
+    await routines.stop({});
+    expect(notices()).toMatchObject([{ title: 'Lead watch', body: 'Two new leads' }]);
 });

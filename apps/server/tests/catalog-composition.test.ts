@@ -1403,6 +1403,26 @@ it('imports lead rows directly and reports invalid rows without losing the rest'
     } finally { await f.close(); }
 });
 
+it('adds each person once however often a lead file repeats or returns them', async () => {
+    const f = await fixture();
+    try {
+        const file = Buffer.from('name,email,source\r\nRiver,river@example.test,Conference\r\nRiver again,River@example.test,Referral\r\n');
+        const staged = value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes: file, filename: 'repeats.csv',
+            kind: 'document', contentTypes: ['image/png'] }) });
+        const run = ({ operationId }: { operationId: string }) => f.tools.dispatch({ context: f.owner,
+            call: { name: 'om_leads_import', operationId, input: { attachmentId: staged.record.id } } });
+        expect(await run({ operationId: 'repeat-1' })).toMatchObject({ ok: true, value: { output: { added: 1, rejected: [{ row: 3, reason: 'conflict' }] } } });
+        expect(await run({ operationId: 'repeat-2' })).toMatchObject({ ok: true, value: { output: { added: 0, rejected: [{ row: 2, reason: 'conflict' }, { row: 3, reason: 'conflict' }] } } });
+        const sheet = join(f.stateRoot, 'repeats.csv');
+        const workspaceId = createHash('sha256').update(JSON.stringify([f.agent.scope, 'fixture-conversation'])).digest('hex');
+        await mkdir(join(f.stateRoot, 'cli-workspaces', '.om-session-' + workspaceId), { recursive: true });
+        await writeFile(sheet, file);
+        expect(await f.tools.dispatch({ context: f.owner, call: { name: 'om_leads_import', operationId: 'repeat-path', input: { path: sheet } } }))
+            .toMatchObject({ ok: true, value: { output: { added: 0 } } });
+        expect(await f.call({ name: 'om_leads_list', input: { query: { page: { limit: 50 } } } })).toMatchObject({ output: { items: [{ manual: { name: 'River' } }] } });
+    } finally { await f.close(); }
+});
+
 it('imports an owner-named CSV path and a generated image into the Media library', async () => {
     const f = await fixture();
     try {
@@ -1535,6 +1555,31 @@ it('shows an organic review cancelled through the jobs tool and frees its draft 
         expect(await f.tools.dispatch({ context: f.agent, call: { name: 'om_posts_schedule', operationId: 'second-review', input } }))
             .toMatchObject({ ok: true, value: { status: 'completed', output: { scheduleId: 'second-review', state: 'scheduled' } } });
         expect(publish).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
+
+it('keeps a due post review answerable while nobody is at the desk', async () => {
+    const publish = vi.fn(async () => ({ ok: true as const, value: { status: 'published', postId: 'fake-post' } }));
+    const tool = 'vendor_fixture_organic_publish_v1';
+    const f = await fixture({ publisher: {
+        name: tool, description: 'Fixture organic publisher', capability: 'Organic publish', typedCapability: 'organic.publish.v1',
+        effects: ['publish'], policy: 'write', revision: 'fixture-a', ownerOnly: true, inputSchema: { type: 'object' },
+        parse: ({ input }) => ({ ok: true, value: input }), invoke: publish,
+    } });
+    try {
+        const initial = f.clock.now({});
+        const publisher = { tool, connectionId: 'fake-connection', accountId: 'fake-account', arguments: { text: 'Fixtures only' } };
+        const scheduled = await f.call({ name: 'om_posts_schedule', operationId: 'organic-away',
+            input: { publisher, scheduledAt: initial + 60_000, timeZone: 'America/Los_Angeles' } });
+        const { reviewOperationId: operationId } = z.object({ reviewOperationId: z.string() }).parse(scheduled.status === 'completed' ? scheduled.output : null);
+        f.clock.now = () => initial + 60_000;
+        await f.workers.processOne();
+        // The owner comes back half an hour after the post came due.
+        f.clock.now = () => initial + 31 * 60_000;
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId }) });
+        value({ result: await f.tools.answer({ context: f.owner, approver: { kind: 'local_token', ownerId: f.owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
+            response: { cardId: card!.cardId, operationId, argumentsDigest: card!.argumentsDigest, choice: 'allow' } }) });
+        await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     } finally { await f.close(); }
 });
 

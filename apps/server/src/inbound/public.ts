@@ -153,7 +153,8 @@ async function formPost(required: PublicInput & { slug: string }): Promise<HttpR
     if (!saved.value) return { status: 404, body: localFailure({ message: 'Form unavailable' }) };
     const raw = required.request.readBody ? await required.request.readBody({}) : { ok: true as const, value: required.request.body };
     if (!raw.ok) return response({ result: raw });
-    const parsed = parseBoundary({ schema: z.record(z.string().max(256), z.string().max(4096)).refine(input => Object.keys(input).length <= 25), input: raw.value });
+    const answer = z.string().max(4096);
+    const parsed = parseBoundary({ schema: z.record(z.string().max(256), z.union([answer, z.array(answer).max(100)])).refine(input => Object.keys(input).length <= 25), input: raw.value });
     if (!parsed.ok) return response({ result: parsed });
     const fields = parsed.value;
     const metadata = z.strictObject({ publicationId: z.literal(saved.value.publicationId), attemptId: idSchema, visitToken: z.string().max(1024).optional() }).safeParse({ publicationId: fields.om_publication, attemptId: fields._attempt, visitToken: fields.om_vt });
@@ -181,26 +182,32 @@ async function verifyOptionalVisit(required: { request: HttpRequest; visits: Ret
     return { ok: true, value: result.ok ? cookie.value : undefined };
 }
 
-function answers(required: { fields: Record<string, string>; publication: FormPublication }): Outcome<Record<string, string | boolean>> {
+/** Only a choice group posts one name more than once. */
+function repeatedSingleField(required: { fields: Record<string, string | string[]>; publication: FormPublication }): boolean {
+    const groups = new Set(required.publication.fields.filter(field => field.type === 'multi-select' || field.type === 'checkbox-group').map(field => field.id));
+    return Object.entries(required.fields).some(([key, value]) => Array.isArray(value) && !groups.has(key));
+}
+function answers(required: { fields: Record<string, string | string[]>; publication: FormPublication }): Outcome<Record<string, string | string[] | boolean>> {
     if (!required.publication) return localFailure({ message: 'Publication unavailable' });
     const metadata = ['om_publication', '_attempt', 'om_vt', '_hp'];
     const allowed = new Set([...metadata, ...required.publication.fields.map(field => field.id)]);
     if (Object.keys(required.fields).some(key => !allowed.has(key))) return localFailure({ code: 'invalid_input', message: 'Unknown form field' });
-    const body: Record<string, string | boolean> = {};
+    if (repeatedSingleField(required)) return localFailure({ code: 'invalid_input', message: 'Duplicate form fields' });
+    const body: Record<string, string | string[] | boolean> = {};
     for (const field of required.publication.fields) {
         const answer = answerValue({ field, raw: required.fields[field.id] });
         if (!answer.ok) return answer;
         if (answer.value !== undefined) body[field.id] = answer.value;
     }
-    if (required.fields._hp !== undefined) body._hp = required.fields._hp;
+    if (required.fields._hp !== undefined) body._hp = required.fields._hp as string;
     return { ok: true, value: body };
 }
 /** Optional unusable phones and unchecked boxes stay absent. Explicit false is a withdrawal choice. */
-function answerValue(required: { field: FormPublication['fields'][number]; raw: string | undefined }): Outcome<string | boolean | undefined> {
+function answerValue(required: { field: FormPublication['fields'][number]; raw: string | string[] | undefined }): Outcome<string | string[] | boolean | undefined> {
     const { field, raw } = required;
-    if (raw === undefined) return { ok: true, value: undefined };
+    if (raw === undefined || Array.isArray(raw)) return { ok: true, value: raw };
     if (field.type === 'phone' && !field.required && !normalizePhoneE164({ raw }).ok) return { ok: true, value: undefined };
-    if (field.type !== 'checkbox') return { ok: true, value: raw };
+    if (field.type !== 'checkbox' || raw === field.checkboxValue) return { ok: true, value: raw };
     if (raw === 'false') return { ok: true, value: false };
     if (!['on', 'true', '1'].includes(raw)) return localFailure({ code: 'invalid_input', message: 'Invalid checkbox choice' });
     return { ok: true, value: true };

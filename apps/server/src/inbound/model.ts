@@ -76,7 +76,7 @@ async function verifyModelGrant(required: { input: BrokerInput; authorization: s
 }
 
 /** Parse the provider wire envelope, with a second byte bound for in-memory callers.
- * Tool-result messages may extend the 40-message initial context across 24 tool turns.
+ * Tool-result messages may extend the 40-message initial context across Jini's default 100 tool turns.
  * @complexity O(b) time/space, b <=8 MiB; malformed/cyclic inputs return typed failures.
  */
 async function modelBody(required: { request: HttpRequest; protocol: keyof typeof modelProtocols }): Promise<Outcome<Record<string, unknown>>> {

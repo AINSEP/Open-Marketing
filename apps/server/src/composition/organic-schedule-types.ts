@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 export const organicCapability = 'organic.publish.v1';
 export const organicReviewHandler = 'organic.review';
+export const organicReviewOperationPrefix = 'organic-review:';
 const timeZone = z.string().min(1).max(100).refine(value => !/^[+-]/.test(value) && validTimezone({ value }),
     'Use an IANA time zone such as America/Los_Angeles.').describe('IANA time zone used for the specified date and time.');
 export const reviewTime = { scheduledAt: epochSchema.max(8_640_000_000_000_000).describe('Scheduled instant in Unix epoch milliseconds.'), timeZone };
@@ -27,6 +28,6 @@ export type ScheduleState = z.infer<typeof scheduleState>;
 
 export function reviewJob({ key }: { key: ScheduleKey }) {
     const digest = createHash('sha256').update(JSON.stringify([key.scheduleId, key.revision])).digest('hex');
-    const operationId = 'organic-review:' + digest;
+    const operationId = organicReviewOperationPrefix + digest;
     return { handler: organicReviewHandler, operationId, idempotencyKey: operationId, argumentsDigest: digest, payload: key };
 }

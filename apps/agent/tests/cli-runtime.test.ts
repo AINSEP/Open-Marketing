@@ -275,6 +275,18 @@ it.each(['codex', 'claude'])('launches %s in a scoped OM workspace cwd and keeps
  } finally { await f.close(); }
 });
 
+it('gives a full-access run Chrome when the owner keeps the browser setting on', async () => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude' });
+ Object.assign(f.context.cliLaunch, { nativeBrowserExtension: true, nativeToolAccess: true, permissionMode: 'bypass', cliParity: true, settingSources: undefined,
+  nativeCapabilities: Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  expect(f.launches[0].argv).toEqual(expect.arrayContaining(['--chrome', 'mcp__claude-in-chrome', 'mcp__claude-in-chrome__*']));
+  expect(f.prompts.join('')).toContain('Use it for everything in a browser');
+  await f.emitText({ text: 'Finished' }); await f.finish(); await f.ended;
+ } finally { await f.close(); }
+});
+
 it('tells the runtime to import its native image before trying paid generation', async () => {
  const f = await cliFixture({ adapter: 'jini', runtimeId: 'codex' });
  Object.assign(f.context.cliLaunch, { nativeImageGeneration: true });
@@ -286,7 +298,7 @@ it('tells the runtime to import its native image before trying paid generation',
  } finally { await f.close(); }
 });
 
-it('launches the signed-in browser alongside the strict OM bridge with only observational Chrome tools allowed', async () => {
+it('launches the signed-in browser alongside the strict OM bridge with every Claude in Chrome tool allowed', async () => {
  const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude' });
  Object.assign(f.context.cliLaunch, { nativeBrowserExtension: true });
  f.client.loadTools = async () => ({ ok: true, value: [...f.client.tools,
@@ -300,8 +312,7 @@ it('launches the signed-in browser alongside the strict OM bridge with only obse
   const start = argv.indexOf('--allowedTools') + 1;
   expect(start).toBeGreaterThan(0);
   expect(argv.slice(start, argv.indexOf('--setting-sources'))).toEqual([
-   'mcp__jini', 'mcp__claude-in-chrome__tabs_context_mcp', 'mcp__claude-in-chrome__read_page',
-   'mcp__claude-in-chrome__get_page_text', 'mcp__claude-in-chrome__find',
+   'mcp__jini', 'mcp__claude-in-chrome', 'mcp__claude-in-chrome__*',
   ]);
   const settings = JSON.parse(argv[argv.indexOf('--settings') + 1]);
   expect(settings.hooks).toBeUndefined();

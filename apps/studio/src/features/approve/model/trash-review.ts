@@ -2,7 +2,7 @@ import { idSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
 import type { ApprovalText } from './approval-text.js';
 
-const reviewSchema = z.object({ ids: z.array(idSchema).min(1).max(25), names: z.array(z.string().min(1).max(4096)).min(1).max(25) })
+const reviewSchema = z.object({ ids: z.array(idSchema).min(1).max(100), names: z.array(z.string().min(1).max(4096)).min(1).max(100) })
   .refine(({ ids, names }) => ids.length === names.length);
 
 export function trashReview({ args, t, locale }: { args: Record<string, unknown>; t: ApprovalText; locale?: string }) {

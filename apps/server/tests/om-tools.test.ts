@@ -484,11 +484,9 @@ it('routes all ten AT1 capabilities through their existing service results', asy
         expect(await f.tools.card({ context: owner, operationId: 'owner-stop' })).toEqual({ ok: true, value: null });
         expect(cancelRun).toHaveBeenCalledExactlyOnceWith({ context: owner, runId: 'owned-run' });
         const assistantStop = { name: 'om_runs_cancel', input: { runId: 'other' } };
-        expect(await f.call(assistantStop)).toMatchObject({ ok: true, value: { status: 'pending' } });
-        expect(cancelRun).toHaveBeenCalledTimes(1);
-        expect(await f.approve(assistantStop)).toMatchObject({ status: 'completed', output: { runId: 'other', status: 'cancelled' } });
+        expect(await f.call(assistantStop)).toMatchObject({ ok: true, value: { status: 'completed', output: { runId: 'other', status: 'cancelled' } } });
         expect(cancelRun).toHaveBeenCalledTimes(2);
-        expect(cancelRun).toHaveBeenCalledWith({ context: { ...owner, runId: agent.runId, correlationId: agent.correlationId, traceId: agent.traceId }, runId: 'other' });
+        expect(cancelRun).toHaveBeenCalledWith({ context: agent, runId: 'other' });
         expect(await f.call({ name: 'om_media_import', operationId: 'import-replay', input: { request: f.request } })).toMatchObject({ value: { status: 'completed' } });
     } finally { await f.close(); }
 });
@@ -551,7 +549,7 @@ it('self-cancellation persists the controller event even when its tool cannot co
         const started = { protocolVersion: 1 as const, eventId: 'started', runId, sequence: 1, kind: 'started' as const,
             correlationId: owner.correlationId, traceId: owner.traceId, payload: {} };
         value({ result: await local.callbacks.record({ grant: accepted!.grant, event: started }) });
-        expect(await f.approve({ context: accepted!.context, name: 'om_runs_cancel', input: { runId } })).toMatchObject({ status: 'unknown', error: { code: 'cancelled', retryable: false } });
+        expect(await f.call({ context: accepted!.context, name: 'om_runs_cancel', input: { runId } })).toMatchObject({ ok: false, error: { code: 'cancelled', retryable: false } });
         const tail = value({ result: await f.persistence.events({ context: owner, runId, after: 1 }) });
         expect(tail).toMatchObject({ status: 'cancelled', events: [{ runId, sequence: 2, kind: 'cancelled', payload: {}, correlationId: owner.correlationId, traceId: owner.traceId }] });
         const stored = f.native.prepare('SELECT data AS event_json FROM jini_event_log_entries WHERE run_id=? AND cursor=2').get(runId) as { event_json: string };
@@ -2723,6 +2721,21 @@ it.each([
         expect(listed.items.map(item => item.record.id).sort()).toEqual([...moved].sort());
         for (const assetId of moved) expect(await f.call({ name: 'om_media_restore', operationId: `restore-${assetId}`, input: { assetId } })).toMatchObject({ value: { status: 'completed', output: { status: 'active' } } });
         expect(value({ result: await media.list({ context: owner, query: { limit: 10, status: 'trashed' } }) }).items).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it('reviews more than 25 media items in one Trash batch', async () => {
+    const f = await at1Fixture();
+    try {
+        const media = f.services.media;
+        if (!media) throw new Error('Missing media fixture');
+        const { record } = value({ result: await media.importAsset({ context: owner, request: f.request }) });
+        const assetIds = Array.from({ length: 30 }, (_, index) => `${record.id}-copy-${index}`);
+        await Promise.all(assetIds.map(id => f.dependencies.mediaRepo.save({ ...record, id, slug: id })));
+        const call = { name: 'om_media_trash_batch', operationId: 'trash-thirty', input: { assetIds }, context: owner };
+        expect(await f.call(call)).toMatchObject({ value: { status: 'pending' } });
+        const card = value({ result: await f.tools.card({ context: owner, operationId: call.operationId }) });
+        expect(card?.arguments).toMatchObject({ trashBatch: { ids: assetIds } });
     } finally { await f.close(); }
 });
 

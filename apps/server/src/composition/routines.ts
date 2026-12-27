@@ -62,9 +62,7 @@ export async function openRoutines(required: RoutinesInput) {
     const agentRuns = createRoutineRuns(required);
     const handlers = [required.plugin.createReminderHandler(), agentRunHandler({ create: required.plugin.createAgentRunHandler, startRun: agentRuns.start })]
         .map(handler => timedRoutine({ handler }, { job: required.jobSpan }));
-    // Two unattended runs at most; reminders are not counted, so a waiting card never holds them up.
     const service = new RoutineService({ persistence, store, handlers, delivery: feedDelivery(required, agentRuns) }, { now, newId, holderId: newId(),
-        maxConcurrentRunsByKind: { 'agent-run': 2 },
         log: () => required.observer.observe({ operation: 'server.routines', outcome: 'unavailable',
             correlationId: context.correlationId, traceId: context.traceId }) });
     const actor = { principalId: context.scope.ownerId, workspaceId: context.scope.workspaceId };

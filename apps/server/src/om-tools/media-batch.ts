@@ -5,7 +5,8 @@ import { localFailure } from '../composition/local-auth.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { serviceDefinition } from './service-definition.js';
 
-const maxItems = 25;
+/** The media list pages at most 100, and the review must fit the 32 KB approval card. */
+const maxItems = 100;
 const assetIds = z.array(idSchema).min(1).max(maxItems).refine(ids => new Set(ids).size === ids.length, 'Choose distinct media items');
 const batchInput = z.strictObject({ assetIds: assetIds.min(2).describe('Distinct media IDs selected for the reviewed batch.') });
 const emptyInput = z.strictObject({});
@@ -18,7 +19,7 @@ export function mediaBatchDefinitions({ media }: { media?: MediaLibrary }): OmTo
     if (!media) return [];
     const trash = { ...serviceDefinition({ name: 'om_media_trash_batch', schema: batchInput, policy: 'destructive',
         capability: `Move a group of selected media items to Trash.
-Use when: You selected two to twenty-five items to remove from the active library together.
+Use when: You selected two to one hundred items to remove from the active library together.
 Don't use when: You want to move just one item — use om_media_trash instead.
 Arguments: Use assetIds from the Media list. Review either media assets or filed documents in one batch.
 Returns: An object with moved IDs and failed items. Check both to see which moves completed.
@@ -31,7 +32,7 @@ Fails when: An item is no longer active (conflict), the group mixes files with f
         capability: `Permanently clear the contents of the media Trash after review.
 Use when: You want to erase everything currently in Trash and the full list fits in one approval.
 Don't use when: You only want to remove one trashed item — use om_media_purge instead.
-Arguments: The tool loads the items itself and reviews at most 25 at once.
+Arguments: The tool loads the items itself and reviews at most 100 at once.
 Returns: An object with removed IDs and individual failures. Check failed before assuming Trash is empty.
 Side effects: Permanently deletes only the items frozen in the approval. Files added to Trash later are left alone.
 Fails when: Trash is already empty (conflict), or there are too many items or too much review text (limit_exceeded)`,
@@ -80,10 +81,10 @@ async function prepareTrash({ media, context, input, signal }: MediaCall & { inp
 async function prepareEmpty({ media, context, input, signal }: MediaCall & { input: unknown }) {
     const parsed = parseBoundary({ schema: emptyInput, input });
     if (!parsed.ok) return parsed;
-    const page = await media.list({ context, query: { status: 'trashed', limit: maxItems + 1 } }, { signal });
+    const page = await media.list({ context, query: { status: 'trashed', limit: maxItems } }, { signal });
     if (!page.ok) return page;
     if (!page.value.items.length) return localFailure<never>({ code: 'conflict', message: 'Trash is empty' });
-    if (page.value.cursor || page.value.items.length > maxItems)
+    if (page.value.cursor)
         return localFailure<never>({ code: 'limit_exceeded', message: 'Trash has too many items for one exact permanent deletion' });
     const review = batchReview({ assets: page.value.items });
     return review.ok ? { ok: true as const, value: { emptyTrash: review.value } } : review;

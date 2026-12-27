@@ -15,7 +15,7 @@ export function useArchiveSelected({ cleanup }: { cleanup: WiredChatCleanup }) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   async function archive() {
-    if (pending.current || busy || !selectedIds.length || selectedIds.length > 100) return;
+    if (pending.current || busy || !selectedIds.length) return;
     pending.current = true;
     setWorking(true);
     setError('');
@@ -34,7 +34,7 @@ export function useArchiveSelected({ cleanup }: { cleanup: WiredChatCleanup }) {
     }
   }
   return {
-    enabled: Boolean(api.moveConversation), error, disabled: busy || working || !selectedIds.length || selectedIds.length > 100,
+    enabled: Boolean(api.moveConversation), error, disabled: busy || working || !selectedIds.length,
     label: t('Archive selected ({count})', { count: new Intl.NumberFormat().format(selectedIds.length) }), archive,
   };
 }
