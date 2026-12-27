@@ -35,6 +35,8 @@ export interface HttpResponse {
  readonly body: unknown;
  readonly contentType?: string;
  readonly headers?: Readonly<Record<string, string>>;
+ /** Internal reason for the server's shutdown reply. */
+ readonly unavailableReason?: 'stopping';
  /** Lazy bytes; the listener owns cancellation, including before iteration begins. */
  readonly stream?: { readonly chunks: AsyncIterable<Uint8Array>; cancel(required: Record<string, never>): Promise<void> };
 }

@@ -19,7 +19,7 @@ function listenerFixture() {
 it.each([
     { name: 'typed failure', cause: undefined, outcome: '502', status: 502, error: typedError,
         respond: (): HttpResponse => ({ status: 502, body: { ok: false, error: typedError } }) },
-    { name: 'catch-all', cause: 'TypeError EACCES', outcome: 'unavailable', status: 503,
+    { name: 'catch-all', cause: 'TypeError EACCES', outcome: 'unavailable.dispatch', status: 503,
         error: { code: 'unavailable', message: 'HTTP request unavailable', retryable: false },
         respond: (): HttpResponse => { throw Object.assign(new TypeError('Fixture private exception'), { code: 'EACCES' }); } },
 ])('stamps the trace on the $name and observes the request once', async ({ status, error, outcome, respond, cause }) => {
@@ -33,7 +33,8 @@ it.each([
         expect(body).toEqual({ ok: false, error: { ...error, incidentId: traceId } });
         expect(appErrorSchema.safeParse(body.error).success).toBe(true);
         expect(response.headers.get('x-incident-id')).toBe(traceId);
-        expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', outcome, traceId, correlationId: 'fixture-correlation', ...(cause ? { vendorMessage: cause } : {}) });
+        expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', outcome, traceId, correlationId: 'fixture-correlation',
+            ...(cause ? { vendorMessage: cause, http: { route: 'GET /:studioAsset' } } : {}) });
     } finally { await listener.stop({}); }
 });
 
@@ -54,7 +55,7 @@ it('correlates raw 5xx replies while preserving the wire body and excludes 4xx r
     } finally { await listener.stop({}); }
 });
 
-it('stamps the request trace on the application overload response', async () => {
+it('logs the routes and traces holding slots when a tool call is refused for application overload', async () => {
     const { listener, observe } = listenerFixture();
     const admitted = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
@@ -66,15 +67,22 @@ it('stamps the request trace on the application overload response', async () => 
     let held: Promise<Response[]> | undefined;
     try {
         expect((await listener.start({ handle })).ok).toBe(true);
-        const target = listener.origin({}) + '/fixture';
+        const origin = listener.origin({});
         const signal = AbortSignal.timeout(3000);
-        held = Promise.all(Array.from({ length: 64 }, () => fetch(target, { signal })));
+        held = Promise.all(Array.from({ length: 64 }, (_, index) => fetch(origin + '/health?private=fixture', {
+            headers: { 'x-trace-id': 'held-' + index }, signal,
+        })));
         await Promise.race([admitted.promise, held]);
-        const response = await fetch(target, { headers, signal });
+        const response = await fetch(origin + '/api/tools/call', {
+            method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: '{}', signal,
+        });
         expect(response.status).toBe(503);
         expect(response.headers.get('retry-after')).toBe('1');
         expect(await response.json()).toMatchObject({ ok: false, error: { code: 'limit_exceeded', incidentId: traceId } });
-        expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', outcome: '503', traceId, correlationId: 'fixture-correlation' });
+        expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', outcome: 'unavailable.overloaded', traceId,
+            correlationId: 'fixture-correlation', http: { route: 'POST /api/tools/call', slots: expect.arrayContaining(
+                Array.from({ length: 64 }, (_, index) => ({ route: 'GET /health', traceId: 'held-' + index, phase: 'handler' })),
+            ) } });
         expect(handle).toHaveBeenCalledTimes(64);
     } finally {
         release.resolve();

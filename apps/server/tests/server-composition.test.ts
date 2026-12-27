@@ -156,10 +156,11 @@ it('injects same-origin Studio configuration for buffer and string assets and re
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-server-composition-'));
     const stateRoot = join(directory, 'state');
     const fixture = bootIo({ studioRoot: directory });
+    const observe = vi.fn();
     try {
         await fs.writeFile(join(directory, 'index.html'), html);
         const result = await bootServer({ env: { OM_STATE_ROOT: stateRoot }, io: fixture.io, ids: fixture.ids,
-            clock: { now: () => 1000 }, observer: { observe() {} } });
+            clock: { now: () => 1000 }, observer: { observe } });
         if (!result.ok) throw new Error(result.error.message);
         try {
             expect(fixture.fetchAgent.mock.calls.map(([url]) => String(url)))
@@ -181,6 +182,8 @@ it('injects same-origin Studio configuration for buffer and string assets and re
             expect(await stopping.json()).toStrictEqual({
                 ok: false, error: { code: 'unavailable', message: 'Server is stopping', retryable: false, incidentId },
             });
+            expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'server.http.request',
+                outcome: 'unavailable.stopping', traceId: incidentId, http: { route: 'GET /health' } }));
         } finally {
             await result.value.stop({});
         }
