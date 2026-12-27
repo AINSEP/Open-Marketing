@@ -197,6 +197,26 @@ function count(required: { fixture: Fixture; table: 'contact_subject' | 'policy_
     return z.object({ n: z.number() }).parse(required.fixture.native.prepare('SELECT COUNT(*) AS n FROM ' + required.table).get()).n;
 }
 
+it('renders the published title as text in the hosted form page', async () => {
+    const f = await fixture({});
+    try {
+        const { forms } = f.adapters();
+        const original = await forms.publications.findBySlug({ context: f.context, slug: 'lead' });
+        if (!original.ok || !original.value) throw new Error('Missing fixture publication');
+        const title = 'Open house & <b>Q&A</b>';
+        const publication = { ...original.value, publicationId: 'titled-publication', version: 2, title };
+        expect(await forms.forms.publish({ context: f.context, publication })).toMatchObject({ ok: true });
+
+        const { html, fields } = await form({ fixture: f });
+        const escaped = 'Open house &amp; &lt;b&gt;Q&amp;A&lt;/b&gt;';
+        expect(html).toContain(`<title>${escaped}</title>`);
+        expect(html).toContain(`<h1>${escaped}</h1>`);
+        expect(html).not.toContain(title);
+        expect(html).not.toContain('Stored only in this local sandbox.');
+        expect(fields.om_publication).toBe(publication.publicationId);
+    } finally { await f.close(); }
+});
+
 it('public lead acceptance is async, exact, linked to a landing, visible in studio and replay-safe after restart', async () => {
     const f = await fixture({});
     try {

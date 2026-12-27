@@ -62,13 +62,14 @@ export function createFormsService(required: { definitions: FormDefinitionRepoPo
         return { ok: true, value: { status: "accepted", receipt } };
       } });
     } }); },
-    renderHostedForm(input, optional) { return formsBoundary<{ html: string; publicationId: string }>({ work: async () => {
+    renderHostedForm(input, optional) { return formsBoundary<{ html: string; publicationId: string; title?: string }>({ work: async () => {
       unwrap({ outcome: checkContext(input, optional) });
       unwrap({ outcome: parseBoundary({ schema: idSchema, input: input.slug }) });
       const publication = requirePublication({ context: input.context, publication: unwrap({ outcome: await required.publications.findBySlug(input, optional) }) });
       if (publication.slug !== input.slug) return deny({ code: "conflict", message: "Publication slug mismatch" });
       const attemptId = unwrap({ outcome: parseBoundary({ schema: idSchema, input: required.ids.next({}) }) });
-      return { ok: true, value: { html: renderPublication({ publication, attemptId }), publicationId: publication.publicationId } };
+      return { ok: true, value: { html: renderPublication({ publication, attemptId }), publicationId: publication.publicationId,
+        ...(publication.title === undefined ? {} : { title: publication.title }) } };
     } }); },
     listPublished(input, optional) { return formsBoundary({ work: async () => {
       unwrap({ outcome: checkContext(input, optional) });
