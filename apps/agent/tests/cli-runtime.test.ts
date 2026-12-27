@@ -1190,6 +1190,32 @@ it('routes owner turns through the same executor with stable, conversation-scope
  } finally { await f.close(); }
 });
 
+it('opens a live single turn and holds a native delete for approval with Always on disabled', async () => {
+ const decision = Promise.withResolvers<{ approved: boolean }>();
+ const requestApproval = vi.fn(() => decision.promise);
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude', live: true, deleteFixture: 'fixture.txt',
+  executorOptions: { nativeDeleteApproval: { requestApproval } } });
+ try {
+  await attachmentFiles.writeFile(join(f.root, 'fixture.txt'), 'keep this file');
+  Object.assign(f.context.settings, { chatBehavior: { alwaysOn: false } });
+  expect(await f.runtime.startRun(f.request)).toMatchObject({ ok: true });
+  await f.entered;
+  await vi.waitFor(() => expect(requestApproval).toHaveBeenCalledExactlyOnceWith(
+   expect.objectContaining({ mode: 'targets', targets: [expect.objectContaining({ requestedPath: 'fixture.txt' })] }),
+   expect.objectContaining({ turnId: f.request.runId }),
+  ));
+  expect(f.publications.some(event => event.kind === 'delta')).toBe(false);
+  decision.resolve({ approved: false });
+  await f.ended;
+  const wire = f.prompts.map(frame => JSON.parse(frame));
+  expect(wire).toContainEqual(expect.objectContaining({ type: 'control_response', response: expect.objectContaining({
+   request_id: 'fixture-delete', response: { hookSpecificOutput: expect.objectContaining({ permissionDecision: 'deny' }) },
+  }) }));
+  expect(f.publications.at(-1)?.kind).toBe('ended');
+  expect(await attachmentFiles.readFile(join(f.root, 'fixture.txt'), 'utf8')).toBe('keep this file');
+ } finally { decision.resolve({ approved: false }); await f.close(); }
+});
+
 it('keeps one Claude child per conversation and rebinds the bridge for each owner turn', async () => {
  let bridge = 0;
  const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude', live: true, async prepareBridge() {

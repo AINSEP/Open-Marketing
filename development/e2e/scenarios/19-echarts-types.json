@@ -13,9 +13,9 @@
     {"do": "click", "target": {"role": "link", "name": "Playground", "within": ".nav-top"}},
     {"do": "visible", "target": {"css": ".shell[data-chat-open=true] [data-agent-label=\"Message draft\"]"}},
     {"do": "prompt", "text": "Draw a conversion funnel, a channel heatmap, and a weekly combo chart from the fixture rows.", "reply": "All three charts are on Playground."},
-    {"do": "chartMarks", "chart": ".playground-render-target [data-a2ui-component-id=\"funnel\"] .jini-chart-host", "labels": [{"label": "Visits", "value": 120}, {"label": "Purchases", "value": 0}]},
-    {"do": "chartMarks", "chart": ".playground-render-target [data-a2ui-component-id=\"heatmap\"] .jini-chart-host", "labels": [{"label": "Monday", "value": 8}, {"label": "Tuesday", "value": 5}]},
-    {"do": "chartMarks", "chart": ".playground-render-target [data-a2ui-component-id=\"combo\"] .jini-chart-host", "labels": [{"label": "Week 1", "value": 40}, {"label": "Week 2", "value": 35}]}
+    {"do": "chartMarks", "chart": ".playground-render-target .jini-chart-host:has([data-chart-provider=\"plugin.echarts\"][aria-label=\"Conversion funnel\"])", "labels": [{"label": "Visits", "value": 120}, {"label": "Purchases", "value": 0}]},
+    {"do": "chartMarks", "chart": ".playground-render-target .jini-chart-host:has([data-chart-provider=\"plugin.echarts\"][aria-label=\"Channel heatmap\"])", "labels": [{"label": "Monday", "value": 8}, {"label": "Tuesday", "value": 5}]},
+    {"do": "chartMarks", "chart": ".playground-render-target .jini-chart-host:has([data-chart-provider=\"plugin.echarts\"][aria-label=\"Weekly combo\"])", "labels": [{"label": "Week 1", "value": 40}, {"label": "Week 2", "value": 35}]}
   ],
   "modelTurns": [
     {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "assistant_render_ui", "input": {
