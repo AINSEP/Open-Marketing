@@ -3,7 +3,7 @@
 import { homedir } from 'node:os';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { appErrorSchema } from '@open-marketing/contracts';
-import { redactErrorText, redactSecrets } from '@jini-ai/core/redaction';
+import { redactSecrets } from '@jini-ai/core/redaction';
 import { errorClass } from './errors.js';
 
 type MaskOptions = { exactSecrets?: readonly string[]; home?: string };
@@ -18,13 +18,16 @@ const homeFolder = /(?<![\w.-])(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+(?:[^\\/:
 // A JSON parse error quotes the text it could not read, which may be chat text or a contact.
 const unreadJson = /(?:\.{3})?"[\s\S]{0,100}?"(?:\.{3})? is not valid JSON/g;
 
-/** Keep local timing and privacy conventions while using the shared diagnostic masker. */
+/** The one masking function: keys, passwords, emails, phone numbers, home folders and unreadable JSON.
+ * To be replaced by the shared Jini one when it covers these. */
 export function maskErrorText({ text }: { text: string }, { exactSecrets = [], home = homedir() }: MaskOptions = {}): string {
-    // Match exact values before changing path and timestamp spellings.
     const known = redactSecrets({ input: text }, { exactSecrets, policy: 'exact-only' });
-    const unnamed = known.replace(homeFolder, '~').replace(unreadJson, '[text] is not valid JSON');
+    const slashed = home.replaceAll('\\', '/');
+    const local = home.length > 1
+        ? [home, slashed, encodeURI(slashed)].reduce((rest, form) => rest.replaceAll(form, '~'), known) : known;
+    const unnamed = local.replace(homeFolder, '~').replace(unreadJson, '[text] is not valid JSON');
     const dated = unnamed.replace(epoch, value => new Date(Number(value.padEnd(13, '0'))).toISOString());
-    return redactErrorText({ text: dated.replace(phone, '[REDACTED:phone]') }, { homeDir: home });
+    return redactSecrets({ input: dated.replace(phone, '[REDACTED:phone]') });
 }
 
 function codeOf({ error }: { error: unknown }): string | undefined {

@@ -1,26 +1,32 @@
-import { createStreamingRedactor } from "@jini-ai/core/redaction";
-
-/** Adapt the shared streaming redactor to the line-based log callback.
+/** Splits a diagnostic stream into redacted whole lines, so a secret split across chunks is still caught.
+ * A line over the cap is cut at the last space before the cap, so no partial secret is ever written.
  * @example const lines = createRedactedLines({ redact, emit }); lines.push({ chunk: "token=ab" }); lines.push({ chunk: "c\n" });
- * @complexity O(n) per chunk, with only the shared redactor's bounded output prefix carried forward.
+ * @complexity O(n) time per chunk, at most `maxChars` buffered.
  */
 export function createRedactedLines(required: { redact(required: { text: string }): string; emit(required: { line: string }): void }, optional: { maxChars?: number } = {}) {
- const redactor = createStreamingRedactor({ lines: true, maxHold: optional.maxChars ?? 4096, redactPii: false });
- let prefix = "";
+ const maxChars = optional.maxChars ?? 4096;
+ let pending = "";
+ let cut = false;
 
- function emitLines({ text }: { text: string }): void {
-  const lines = (prefix + text).split("\n");
-  // The shared redactor can emit the safe prefix of a cut line before its newline arrives.
-  prefix = lines.pop() ?? "";
-  for (const text of lines) {
-   // Keep the log's stricter URL and opaque value masking and omit blank records.
-   const line = required.redact({ text });
-   if (line) required.emit({ line });
-  }
+ function append(input: { text: string }): void {
+  if (cut) return;
+  cut = pending.length + input.text.length > maxChars;
+  pending += input.text.slice(0, maxChars - pending.length);
  }
 
- return {
-  push: ({ chunk }: { chunk: string }) => emitLines({ text: redactor.push(chunk) }),
-  flush: () => emitLines({ text: redactor.flush() + "\n" }),
- };
+ function flush(): void {
+  const text = cut ? `${pending.replace(/\S*$/, "")}[line truncated]` : pending;
+  pending = "";
+  cut = false;
+  const line = required.redact({ text });
+  if (line) required.emit({ line });
+ }
+
+ function push(input: { chunk: string }): void {
+  const [first = "", ...rest] = input.chunk.split("\n");
+  append({ text: first });
+  for (const part of rest) { flush(); append({ text: part }); }
+ }
+
+ return { push, flush };
 }
