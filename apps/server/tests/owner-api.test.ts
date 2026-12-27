@@ -954,6 +954,7 @@ it('queries a CSV from the previous turn with the installed Spreadsheets server'
         };
         const spreadsheet = value({ result: await sessions.definitions({ context: f.context }) }).find(tool => tool.name.endsWith('_spreadsheet_query'));
         expect(spreadsheet?.policy).toBe('read');
+        expect(spreadsheet?.description).toContain('"attachment:<file ID>" as arguments.jiniAttachmentId');
         const result = await rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: spreadsheet!.name,
             input: { arguments: { jiniAttachmentId: 'attachment:' + attached.path, steps: [{ select: ['name'] }] } } }, id: 'spreadsheet-query' });
         expect(result).toMatchObject({ status: 'completed', output: { status: 'succeeded' } });
