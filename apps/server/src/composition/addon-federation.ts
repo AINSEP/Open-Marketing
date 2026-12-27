@@ -384,8 +384,7 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
   const label = required.packageLabel && !advertisedDescription?.includes('\nUse when:')
     ? `Package ${required.packageLabel}. Tool ${tool.name}. ${advertisedDescription ?? ''}`.trim()
     : advertisedDescription || tool.name;
-  const description = attachmentAware(tool)
-    ? label + '\nFor an attached workspace file, pass "attachment:<file ID>" as arguments.jiniAttachmentId.'  : label;
+  const description = attachmentAware(tool) ? workspaceAttachmentDescription({ label }) : label;
   const definition: OmToolDefinition = { name, description, displayName: required.sourcePackage?.name ?? binding.connection.connectionId,
     sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
