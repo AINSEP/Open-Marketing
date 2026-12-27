@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { chatDocumentMaxBytes, studioNavigationTargetSchema } from '@open-marketing/contracts';
 import { prompt, writePromptValues } from './chat.mjs';
 import { assertPromptBudget, assertWithinClocks } from './budget.mjs';
+import { assertSingleConversation } from './hard/long-chat.mjs';
 import { desktopLifecycle } from './desktop.mjs';
 import { until } from './environment.mjs';
 import { assertCalls, dig, matches, query, runRecords } from './evidence.mjs';
@@ -347,6 +348,10 @@ async function labelled({ label, work }) {
 async function verify({ ctx }) {
   const { expect } = ctx.scenario;
   const runs = runRecords({ db: ctx.files.db });
+  // A batch can reuse a browser while changing chats. The long-context case needs the same chat throughout.
+  if (ctx.scenario.long) assertSingleConversation({
+    runs, expectedPrompts: ctx.scenario.steps.filter(({ do: action }) => action === 'prompt').length,
+  });
   const calls = runs.flatMap(run => run.calls);
   const expected = substitute({ value: expect.calls, lookup: ({ key }) => valueOf({ ctx, key }) });
   assertCalls({ calls, expected });
