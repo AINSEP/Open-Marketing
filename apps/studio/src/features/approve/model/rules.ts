@@ -154,7 +154,7 @@ export function useActivationSummary({ card }: { card: unknown }) {
     budget: t(activation.budgetKind === 'lifetime' ? 'Lifetime budget: {budget} (total for the whole flight)' : 'Configured daily budget: {budget}', { budget: money(activation.configuredBudget) })
       + (input.budgetIncrease ? ' → ' + money(input.budgetIncrease.dailyBudget) : ''),
     spendCap: input.budgetIncrease && money(input.budgetIncrease.spendCap),
-    ceilings: t('Maximum billed per day: {daily} · Maximum billed for flight: {flight}', { daily: money(activation.dailyCeiling), flight: money(activation.flightCeiling) }),
+    ceilings: t('Maximum billed per day: {daily} · Maximum billed for flight: {flight}', { daily: money(activation.dailyCeiling), flight: money(activation.flightCeiling) }) + ' (' + activation.flightCeiling.currency + ')',
     account: t('Resettable account cap: {cap} · Current room: {room}', { cap: money(accountLimit.cap), room: money(accountLimit.room) }),
     workspace: activation.workspaceDailyCap && activation.workspaceDailyRoom
       ? t('Workspace daily cap: {cap} · Room today: {room}', { cap: money(activation.workspaceDailyCap), room: money(activation.workspaceDailyRoom) })

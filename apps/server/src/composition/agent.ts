@@ -500,7 +500,7 @@ export function createLocalAgent(required: {
             if (required.persistence) {
                 const { frontendSessionId, frontendBindToken, watch, screen, replyLength } = options;
                 const excludedAgentPluginIds = options.excludedAgentPluginIds?.slice();
-                const ownerToolDigest = readOwnerToolIntent({ context, text: options.typed ?? prompt, automation: options.automation });
+                const ownerToolDigest = options.authenticatedOwner ? readOwnerToolIntent({ context, text: options.typed ?? prompt, automation: options.automation }) : undefined;
                 return required.persistence.start({ beforeAccept, context, prompt, typed: options.typed, conversationId: options.conversationId, attachments: options.attachments, surface: runSurface(options),
                     launch: input => begin({ ...input, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds, watch, screen, replyLength, ownerToolDigest }) });
             }

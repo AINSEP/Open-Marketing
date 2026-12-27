@@ -50,7 +50,7 @@ export function createToolApproval(required: {
         const card = financial && input.definition.safety && input.definition.prepareEffect
             ? await input.definition.safety.prepareApproval({ context: operation.context, request: operation.request })
             : await required.confirmations.present({ context: operation.context, request: operation.request, policyRevision: 0, classification: operation.classification,
-                irreversible: toolNeedsExactApproval(input.definition),
+                irreversible: operation.policy === 'destructive' || toolNeedsExactApproval(input.definition),
                 // Nobody is watching a scheduled run or a due post, so its card stays open as long as the operation can.
                 ...(required.isScheduledRun?.({ runId: operation.context.runId }) || operation.call.operationId.startsWith(organicReviewOperationPrefix)
                     ? { ttlMs: runDeadlineMs } : {}) });

@@ -85,14 +85,14 @@ Returns: The saved preference and whether a connected, bound account has a lead 
 Side effects: None.
 Fails when: Settings cannot be read (unavailable)`, policy: 'read', schema: z.strictObject({}), outputSchema,
             invoke: ({ context, signal }) => settings({ context }, { signal }) }),
-        serviceDefinition({ name: 'om_lead_conversions_set', capability: `Turn qualified and won lead conversion sharing on or off.
+        { ...serviceDefinition({ name: 'om_lead_conversions_set', capability: `Turn qualified and won lead conversion sharing on or off.
 Use when: The owner asks to change automatic lead conversion sharing.
-Arguments: Set enabled to true or false. Use the destination’s conversion settings to map qualified and won.
+Arguments: Set enabled to true or false. Use the destination’s conversion settings to map qualified and won. In chat, the owner sends om om_lead_conversions_set followed by the exact JSON arguments as the whole message.
 Returns: The saved preference and whether a bound account has an active grant.
 Side effects: Changes a workspace setting. Future qualified and won events require ad account access and visitor consent.
 Fails when: Settings cannot be saved (unavailable)`, policy: 'write', sideEffects: 'local-preference',
             schema: z.strictObject({ enabled: z.boolean().describe('Enable automatic lead conversion sharing.') }), outputSchema,
-            invoke: ({ context, value, signal }) => settings({ context, ...value }, { signal }) }),
+            invoke: ({ context, value, signal }) => settings({ context, ...value }, { signal }) }), requiresOwnerIntent: true as const },
     ];
 }
 

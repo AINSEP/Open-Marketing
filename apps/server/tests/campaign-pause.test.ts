@@ -49,7 +49,7 @@ it('offers om_campaign_pause as a spend-reducing stop with no approval card', as
     const services = { async campaignPause(input: { context: CallContext }) { callers.push(input.context.principal); return { ok: true as const, value: { campaignId: 'campaign-1', status: 'paused' as const, remoteCampaigns: 1 } }; } };
     const agentContext: CallContext = { ...context, runId: 'run', principal: { kind: 'agent', agentInstanceId: 'agent', runId: 'run' } };
     const [owner] = campaignPauseDefinitions({ services });
-    expect(owner).toMatchObject({ name: 'om_campaign_pause', policy: 'write', sideEffects: 'external-stop', bindOperationId: true });
+    expect(owner).toMatchObject({ name: 'om_campaign_pause', policy: 'write', sideEffects: 'external-stop', requiresOwnerIntent: true });
     expect(owner?.exactApproval).toBeUndefined();
     expect(owner?.prepareReview).toBeUndefined();
     expect(await owner!.invoke({ context: agentContext, input: { campaignId: 'campaign-1' }, operationId: 'pause-1' }))

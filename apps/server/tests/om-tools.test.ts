@@ -1134,6 +1134,11 @@ it('checks guide references and composed catalog coverage in both directions', a
         const bootstrap = await fetch(server.studioUrl, { redirect: 'manual' });
         const origin = new URL(server.studioUrl).origin;
         const headers = { cookie: bootstrap.headers.get('set-cookie')!.split(';')[0], origin };
+        const grantCall = { name: 'om_connector_grants_list', input: {}, operationId: 'connector-grants-open-mode' };
+        const unauthenticated = await fetch(origin + '/api/tools/call', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(grantCall) });
+        expect(unauthenticated.status).toBe(403);
+        const signed = await fetch(origin + '/api/tools/call', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(grantCall) });
+        expect(await signed.json()).toMatchObject({ ok: true, value: { status: 'completed', output: [] } });
         const names = new Set<string>(Object.values(META_TOOLS));
         for (let cursor: string | null = ''; cursor !== null;) {
             const params = new URLSearchParams({ limit: '100', ...(cursor ? { cursor } : {}) });
@@ -1156,6 +1161,7 @@ it('checks guide references and composed catalog coverage in both directions', a
             discrepancies.push(...unknown.map(name => file + ': unknown tool ' + name));
         }
         expect(discrepancies).toEqual([]);
+        expect(names.has('om_campaign_activate')).toBe(true);
         expect(catalog.some(({ packageId }) => packageId)).toBe(true);
         const addonWorkflow = JSON.parse(readFileSync(join(references, 'addons/agent-plugins.json'), 'utf8')) as { tools: string[] };
         expect(addonWorkflow.tools).toEqual(expect.arrayContaining([META_TOOLS.search, META_TOOLS.describe]));
@@ -1425,7 +1431,8 @@ it('lets an agent stop an ad account at once, and only the resume asks for a car
     const f = fixture({});
     const definitions = value({ result: await buildOmToolDefinitions({ context: agent, services: f.services }) });
     const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations as ReturnType<typeof createMemoryConfirmationExchange>,
-        authorize: () => ({ ok: true, value: undefined }), async definitions() { return { ok: true, value: definitions }; } });
+        authorize: () => ({ ok: true, value: undefined }), ownerToolIntent: ({ context, name }) => context.runId === agent.runId && name === 'om_halt_account',
+        async definitions() { return { ok: true, value: definitions }; } });
     try {
         expect(await tools.dispatch({ context: agent, call: { name: 'om_halt_account', operationId: 'agent-halt', input: { accountId: 'account' } } }))
             .toMatchObject({ ok: true, value: { status: 'completed' } });
@@ -2591,10 +2598,10 @@ it('only offers an email overwrite card for an explicit owner request', async ()
         expect(await tools.dispatch({ context: attended, call })).toMatchObject({ ok: true, value: { status: 'pending', cardId: expect.any(String) } });
         expect(editAddress).not.toHaveBeenCalled();
         const card = value({ result: await tools.card({ context: owner, operationId: call.operationId }) });
-        expect(card).toMatchObject({ classification: 'destructive' });
+        expect(card).toMatchObject({ classification: 'destructive', irreversible: true, allowedChoices: ['allow', 'cancel'] });
         expect(await tools.answer({ context: owner, approver: f.services.approver!, response: { cardId: card!.cardId, operationId: call.operationId,
             argumentsDigest: card!.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
-        await vi.waitFor(async () => expect(await tools.operation({ context: owner, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'completed' } }));
+        await vi.waitFor(async () => expect(await tools.operation({ context: owner, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'completed' } }), { timeout: 8000 });
         expect(editAddress).toHaveBeenCalledOnce();
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });

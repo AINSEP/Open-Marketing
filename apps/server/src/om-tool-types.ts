@@ -9,7 +9,8 @@ import { effectRequestSchema } from '@open-marketing/safety';
 import type { routes } from './cli/http.js';
 import type { ApproverRef, ApprovalResponse, CallContext, CallOptions, ConfirmationCard, ConnectorGrant, Outcome, ToolCall, ToolDescriptor, ToolOperation, ToolPage, ToolResult } from '@open-marketing/contracts';
 
-export type ConnectorGrantInput = { context: CallContext; connectors: readonly { id: string; title: string }[] };
+export type ConnectorGrantTarget = { id: string; title: string };
+export type ConnectorGrantInput = { context: CallContext; connectors: readonly ConnectorGrantTarget[] };
 export interface ConnectorGrants {
     list(input: ConnectorGrantInput): Promise<Outcome<ConnectorGrant[]>>;
     revoke(input: ConnectorGrantInput & { operationId: string }): Promise<Outcome<{ revoked: true }>>;
@@ -24,10 +25,12 @@ export interface OmTools {
     list(required: { context: CallContext; query?: string; limit: number; cursor?: string; names?: readonly string[] }): Promise<Outcome<ToolPage>>;
     model: {
         readonly tools: CommandSurface['tools'];
-        call(required: CommandSurfaceRequest & { callContext: CallContext; operationId: string }): ReturnType<CommandSurface['call']>;
+        call(required: CommandSurfaceRequest & { callContext: CallContext; operationId: string; authenticatedOwner?: boolean }): ReturnType<CommandSurface['call']>;
     };
     describe(required: { context: CallContext; name: string }): Promise<Outcome<ToolDescriptor>>;
     dispatch(required: { context: CallContext; call: ToolCall; signal?: AbortSignal; requireReadOnly?: true;
+        /** Verified ingress evidence. Open local mode can admit ordinary calls without a credential. */
+        authenticatedOwner?: boolean;
         onReceipt?(receipt: DelegatedOperationReceipt): void;
         /** Server-only, never parsed from a request: the owner already approved this exact write. */
         ownerApprovedRevision?: string }): Promise<Outcome<ToolResult>>;

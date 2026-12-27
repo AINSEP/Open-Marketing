@@ -44,6 +44,7 @@ import { formRetryPolicy } from '../src/composition/forms.js';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
 import type { NeutralCampaignLaunch } from '@open-marketing/campaigns';
 import { bindPausedCampaignDeployment } from '../src/composition/campaigns.js';
+import { servingCampaignActivationHost } from '../src/composition/campaign-activation.js';
 import { handleOwnerRequest } from '../src/inbound/owner.js';
 
 /** Captured approval evidence; each fixture owns its audit records. */
@@ -771,7 +772,7 @@ function socialMetadata(required: { pluginId: string }) {
 /** Prepared vendor plans isolate approval/outbox regressions from unsupported v2 translation.
  * Only these two translators are doubled; deployment codecs/adapters and readback remain real.
  */
-function usePreparedSocialPlans(required: { ports: Parameters<typeof bindAgentPluginBackends>[0] }): void {
+function bindPreparedSocialPlans(required: { ports: Parameters<typeof bindAgentPluginBackends>[0]; activation?: boolean }): void {
     const plans = {
         'meta-ads': {
             campaign: { kind: 'create-campaign', name: 'Traffic', objective: 'OUTCOME_TRAFFIC', specialAdCategories: [] },
@@ -786,8 +787,8 @@ function usePreparedSocialPlans(required: { ports: Parameters<typeof bindAgentPl
     };
     const load = required.ports.loadModule;
     required.ports.loadModule = async input => {
-        const module = await load(input);
         const pluginId = new URL(input.moduleUrl).pathname.split('/').at(-4);
+        const module = required.activation && pluginId === 'meta-ads' ? metaSource : await load(input);
         if (pluginId !== 'meta-ads' && pluginId !== 'linkedin-ads') return module;
         return { ...module, translateCampaign: () => ({ ok: true, value: plans[pluginId] }) };
     };
@@ -796,7 +797,7 @@ function usePreparedSocialPlans(required: { ports: Parameters<typeof bindAgentPl
 async function deploymentFixture(required: Parameters<typeof socialVendor>[0] = {}) {
     const campaign = required.activation ? { ...socialCampaign, targets: socialCampaign.targets.slice(0, 1) } : required.includeTikTok ? { ...socialCampaign, targets: [...socialCampaign.targets, { ...socialCampaign.targets[0], pluginId: 'tiktok-ads' }] } : socialCampaign;
     const vendor = socialVendor(required); const f = await fixture({ admitted: true, fetch: vendor.fetch });
-    usePreparedSocialPlans({ ports: f.ports });
+    bindPreparedSocialPlans({ ports: f.ports, activation: required.activation });
     for (const [pluginId, state] of f.states) { state.capabilities = [capabilityRow({ pluginId, capabilityId: 'campaign.create-paused.v1', effects: ['write'] })]; state.enabled = ['meta-ads', 'linkedin-ads'].includes(pluginId) || (pluginId === 'tiktok-ads' && required.includeTikTok === true); state.metadata = { ...state.metadata, campaignFixture: socialMetadata({ pluginId }) }; }
     if (required.activation) {
         const state = f.states.get('meta-ads')!;
@@ -921,16 +922,18 @@ it.each([false, true])('composes exact launch approval and checks halt again at 
         const campaign = f.vendor.rows.get('201')!;
         const before = f.calls.filter(call => call.options?.method === 'POST').length;
         let proof = false;
+        const assistant: CallContext = { ...context, runId: 'owner-chat', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'owner-chat' } };
         const host = bindAgentPluginBackends({ ...f.ports, mode: 'production', unit: f.unit, confirmations: f.confirmations,
             policyForTransaction() { throw new Error('Unexpected conversion'); },
             async wait(_input, options) {
                 return new Promise(resolve => options?.signal?.addEventListener('abort', () => resolve({ ok: true, value: undefined }), { once: true }));
             },
-            activationHost: { mode: 'desktop', drafts: f.repo, repo: f.safetyRepo, ids: f.ids, audit: createMemorySafetyAudit({}), policy: createMemorySpendPolicy({}),
-                async billingProof() { return proof ? { ok: true, value: 'f'.repeat(64) } : { ok: false, error: { code: 'unavailable', message: 'Fixture only', retryable: false } }; } } });
-        const tools = createOmTools({ ...f.ports, definitions: host.definitions, confirmations: f.confirmations, authorize: () => ({ ok: true, value: undefined }) });
+            activationHost: servingCampaignActivationHost({ mode: 'desktop', drafts: f.repo, repo: f.safetyRepo, ids: f.ids, audit: createMemorySafetyAudit({}),
+                accounts: { find: (input, options) => proof ? f.ports.accounts.find(input, options) : Promise.resolve({ ok: true, value: null }) } }) });
+        const tools = createOmTools({ ...f.ports, definitions: host.definitions, confirmations: f.confirmations, authorize: () => ({ ok: true, value: undefined }),
+            ownerToolIntent: ({ context }) => context.runId === assistant.runId });
         const input = { campaignId: f.draftId, deploymentOperationId: 'social-launch' };
-        const invoke = ({ operationId }: { operationId: string }) => tools.dispatch({ context, call: { name: campaignActivationName, operationId, input } });
+        const invoke = ({ operationId }: { operationId: string }) => tools.dispatch({ context: assistant, call: { name: campaignActivationName, operationId, input } });
         try {
             expect(value({ result: await f.binding.definitions({ context }) }).some(tool => tool.name === campaignActivationName)).toBe(false);
             expect(value({ result: await host.definitions({ context }) }).some(tool => tool.typedCapability === 'campaign.activation-evidence.v1')).toBe(false);
@@ -938,6 +941,13 @@ it.each([false, true])('composes exact launch approval and checks halt again at 
             proof = true;
             expect(await invoke({ operationId: 'no-cap' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
             Object.assign(campaign, { spend_cap: '7500', can_use_spend_cap: true, is_adset_budget_sharing_enabled: false });
+            const delegated: CallContext = { ...assistant, runId: 'delegate', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'delegate' } };
+            const beforeRefusal = f.calls.length;
+            expect(await tools.dispatch({ context: delegated, call: { name: campaignActivationName, operationId: 'refused', input } }))
+                .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+            expect(await tools.dispatch({ context: { ...context, runId: undefined }, authenticatedOwner: false,
+                call: { name: campaignActivationName, operationId: 'open-mode-refused', input } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+            expect(f.calls).toHaveLength(beforeRefusal);
             if (!halted) await expectActivationCards({ tools, invoke, before, calls: f.calls, native: f.native });
             else await expectHaltedActivation({ tools, invoke, f, before });
         } finally { await tools.dispose({}); }
@@ -947,8 +957,9 @@ it.each([false, true])('composes exact launch approval and checks halt again at 
 it.each([
     { name: 'observed', lose: false, drift: {}, sent: ['daily_budget=5000'], operation: { status: 'completed', output: { status: 'budget_observed', dailyBudgetMinor: 5000 } } },
     { name: 'reply lost after sending', lose: true, drift: {}, sent: ['daily_budget=5000'], operation: { status: 'unknown' } },
-    { name: 'spend cap changed after the card', lose: false, drift: { spend_cap: '7000' }, sent: [], operation: { status: 'failed' } }
-])('sends only the reviewed higher budget from the exact card: $name', async ({ lose, drift, sent, operation }) => {
+    { name: 'spend cap changed after the card', lose: false, drift: { spend_cap: '7000' }, sent: [], operation: { status: 'failed' } },
+    { name: 'target changed after the card', lose: false, drift: {}, target: { campaign_id: '999' }, sent: [], operation: { status: 'failed' } },
+])('sends only the reviewed higher budget from the exact card: $name', async ({ lose, drift, target, sent, operation }) => {
     const f = await deploymentFixture({ activation: true, loseBudgetWrite: lose });
     const host = bindAgentPluginBackends({ ...f.ports, mode: 'production', unit: f.unit, confirmations: f.confirmations,
         policyForTransaction() { throw new Error('Unexpected conversion'); },
@@ -967,7 +978,7 @@ it.each([
         const dailyBudget = { currency: 'USD', minorUnits: 5000 };
         const spendCap = { currency: 'USD', minorUnits: 7500 };
         const input = { campaignId: f.draftId, deploymentOperationId: 'social-launch', budgetIncrease: { dailyBudget, spendCap } };
-        expect(await tools.dispatch({ context, call: { name: campaignActivationName, operationId, input } }))
+        expect(await tools.dispatch({ context: { ...context, runId: undefined }, call: { name: campaignActivationName, operationId, input } }))
             .toMatchObject({ ok: true, value: { status: 'pending' } });
         const card = value({ result: await tools.card({ context, operationId }) })!;
         expect(card).toMatchObject({ classification: 'spend', allowedChoices: ['allow', 'cancel'], arguments: { input,
@@ -976,10 +987,12 @@ it.each([
         const approver = { kind: 'local_token' as const, ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
         const response = { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' as const };
         Object.assign(f.vendor.rows.get('201')!, drift);
-        await tools.answer({ context, approver, response });
+        Object.assign(f.vendor.rows.get('202')!, target);
+        expect(await tools.answer({ context, approver, response })).toMatchObject({ ok: true });
+        const actual = value({ result: await tools.operation({ context, operationId }) });
+        expect(actual, JSON.stringify(actual)).toMatchObject(operation);
         expect(readWrites().slice(before).map(call => call.options?.body)).toEqual(sent);
         expect(f.vendor.rows.get('202')).toMatchObject({ configured_status: 'PAUSED' });
-        expect(await tools.operation({ context, operationId })).toMatchObject({ ok: true, value: operation });
     } finally { await tools.dispose({}); await f.closeAll(); }
 });
 
@@ -1008,7 +1021,8 @@ async function expectActivationCards({ tools, invoke, before, calls, native }: {
         expect(value({ result: await invoke({ operationId }) })).toMatchObject({ status: 'pending' });
         const card = value({ result: await tools.card({ context, operationId }) })!;
         expect(card).toMatchObject({ classification: 'spend', operationId, allowedChoices: ['allow', 'cancel'], arguments: { activation: {
-            configuredBudget: { currency: 'USD', minorUnits: 4321 }, dailyCeiling: { minorUnits: 7500 }, flightCeiling: { minorUnits: 7500 } } } });
+            name: 'Traffic', accountId: '123', configuredBudget: { currency: 'USD', minorUnits: 4321 },
+            dailyCeiling: { currency: 'USD', minorUnits: 7500 }, flightCeiling: { currency: 'USD', minorUnits: 7500 } } } });
         cards.push(card);
     }
     expect(calls.filter(call => call.options?.method === 'POST')).toHaveLength(before);

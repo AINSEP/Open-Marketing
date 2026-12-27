@@ -181,16 +181,16 @@ const pauseOutputSchema = z.strictObject({ campaignId: idSchema, status: z.enum(
 export function campaignPauseDefinitions({ services }: { services: Pick<OmFeatureServices, 'campaignPause'> }): OmToolDefinition[] {
     const pause = services.campaignPause;
     if (!pause) return [];
-    return [{ ...serviceDefinition({ name: 'om_campaign_pause', bindOperationId: true, policy: 'write', sideEffects: 'external-stop', outputSchema: pauseOutputSchema,
+    return [{ ...serviceDefinition({ name: 'om_campaign_pause', policy: 'write', sideEffects: 'external-stop', outputSchema: pauseOutputSchema,
         capability: `Pause a campaign that has already been sent to an ad platform.
 Use when: You want a specific deployed campaign to stop serving and stop adding spend.
 Don't use when: You need to block dispatch for the entire ad account — use om_halt_account instead.
-Arguments: Use the local campaignId from om_campaigns_list. Resume under the separately reviewed om_campaign_activate flow.
+Arguments: Use the local campaignId from om_campaigns_list. In chat, the owner sends om om_campaign_pause followed by the exact JSON arguments as the whole message. Resume under the separately reviewed om_campaign_activate flow.
 Returns: A status of paused or unknown, the campaignId and the number of remote campaigns. Verify unknown results.
 Side effects: Requests a remote pause for the campaign. The operation does not activate campaigns or raise budget.
 Fails when: The campaign has no remote deployment (conflict) or its platform connection is no longer available in the workspace (forbidden)`,
         schema: z.strictObject({ campaignId: idSchema.describe('Workspace campaign ID from the campaign list or save result.') }),
         invoke: ({ context: callContext, value, operationId, signal }) => pause({ context: scopedReadContext({ context: callContext }), campaignId: value.campaignId, operationId: operationId ?? '' }, { signal }) }),
-        search: { keywords: ['pause ads', 'stop spending', 'turn off live campaign'],
+        requiresOwnerIntent: true, search: { keywords: ['pause ads', 'stop spending', 'turn off live campaign'],
             queries: ['Can you pause my live campaign?', 'Stop spending on this ad campaign for now.'] } }];
 }

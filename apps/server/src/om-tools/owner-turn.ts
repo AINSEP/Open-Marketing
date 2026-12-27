@@ -14,7 +14,7 @@ export function ownerToolDigest({ name, input }: ToolIntent): string | undefined
  * text, and data appended to the model prompt cannot supply or change the command. */
 export function readOwnerToolIntent({ context, text, automation }: { context: CallContext; text: string; automation?: boolean }): string | undefined {
     if (automation || !isOwnerClick({ context })) return;
-    const command = /^om (\S+) (\{[^\r\n]*\})$/u.exec(text.trim());
+    const command = /^om[ \t]+(\S+)[ \t]+(\{[\s\S]*\})$/u.exec(text.trim());
     if (!command) return;
     try {
         const call = toolCallSchema.safeParse({ name: command[1], input: JSON.parse(command[2]), operationId: 'owner-intent' });

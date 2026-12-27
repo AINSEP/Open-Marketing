@@ -118,10 +118,10 @@ export function createOmTools(required: Dependencies): OmTools {
             return selected;
         }
         const definition = selected.value;
+        if (!ownerIntentAdmitted({ ...input, call: parsed.value, definition, ownerToolIntent: required.ownerToolIntent }))
+            return localFailure({ code: 'forbidden', message: 'This action requires the exact command in the authenticated owner’s current chat message.' });
         await releaseRevokedRuns();
-        const receipt = checkPostGuardReceipt({ ...input, call: parsed.value, operations: operations.values(), now: required.clock.now({}) });
-        if (!receipt.ok) return receipt;
-        const digest = digestArguments({ arguments: parsed.value });
+        const digest = reviewedCallDigest({ ...input, call: parsed.value, operations: operations.values(), now: required.clock.now({}) });
         if (!digest.ok) return digest;
         const prior = await lookup({ ...input, operationId: parsed.value.operationId });
         if (!prior.ok) return prior;
@@ -133,7 +133,7 @@ export function createOmTools(required: Dependencies): OmTools {
      */
     async function reserveAndDispatch(input: { context: CallContext; call: ToolCall; definition: OmToolDefinition; digest: string; signal?: AbortSignal }): Promise<Outcome<ToolResult>> {
         const { definition } = input;
-        const policy = reviewedDispatchPolicy({ ...input, ownerToolIntent: required.ownerToolIntent });
+        const policy = reviewedDispatchPolicy(input);
         if (!policy.ok) {
             observeOperationFailure({ observer: required.observer, operation: input, name: 'om.tools.refused', failure: policy.error });
             return policy;
@@ -303,7 +303,7 @@ function browserDelivery({ definition }: { definition: OmToolDefinition }): bool
 
 function usesWatch(input: Prepared): boolean {
     const { definition } = input;
-    return definition.name === 'om_brand_save_draft' || (!browserDelivery(input) && !runsWithoutApproval(input)
+    return definition.name === 'om_brand_save_draft' || (!definition.activationDispatch && !browserDelivery(input) && !runsWithoutApproval(input)
         && !definition.humanInteraction && (!definition.prepareReview || definition.name === 'om_media_trash'));
 }
 
@@ -336,13 +336,24 @@ function executionDefinition(required: {
     return { ok: true, value: definition };
 }
 
-function reviewedDispatchPolicy({ definition, context, call, ownerToolIntent }: { definition: OmToolDefinition; context: CallContext; call: ToolCall; ownerToolIntent?: OwnerToolIntent }): Outcome<OmToolPolicy> {
+function reviewedCallDigest(input: Parameters<typeof checkPostGuardReceipt>[0]): Outcome<string> {
+    const receipt = checkPostGuardReceipt(input);
+    return receipt.ok ? digestArguments({ arguments: input.call }) : receipt;
+}
+
+function ownerIntentAdmitted({ definition, context, call, authenticatedOwner, ownerToolIntent }: {
+    definition: OmToolDefinition; context: CallContext; call: ToolCall; authenticatedOwner?: boolean; ownerToolIntent?: OwnerToolIntent;
+}): boolean {
+    const intent = definition.requiresOwnerIntent;
+    if (intent !== true && !intent?.({ input: call.input })) return true;
+    if (context.principal.kind === 'agent') return ownerToolIntent?.({ context, name: call.name, input: call.input }) === true;
+    return authenticatedOwner !== false && isOwnerClick({ context });
+}
+
+function reviewedDispatchPolicy({ definition, context, call }: { definition: OmToolDefinition; context: CallContext; call: ToolCall }): Outcome<OmToolPolicy> {
     if (definition.unavailableReason) return localFailure({ code: 'not_implemented', message: definition.unavailableReason });
     const valid = definition.parse({ input: call.input });
     if (!valid.ok) return valid;
-    const intent = definition.requiresOwnerIntent;
-    if ((intent === true || intent?.({ input: valid.value })) && !isOwnerClick({ context }) && !ownerToolIntent?.({ context, name: call.name, input: call.input }))
-        return localFailure({ code: 'forbidden', message: 'This action requires the exact command in the owner’s current chat message.' });
     const declared = definition.argumentPolicy?.({ input: valid.value }) ?? toolPolicy({ effects: definition.effects });
     const policy = browserControlPolicy({ definition, context, parsed: valid.value }) ?? { ok: true, value: declared };
     if (!policy.ok) return policy;

@@ -3,11 +3,11 @@ import { z } from 'zod';
 import type { ConfirmationExchangePort } from '@open-marketing/safety';
 import { localFailure } from '../composition/local-auth.js';
 import { federatedToolPrefix, hostedConnectionId } from '../connector-tool-name.js';
-import type { ConnectorGrantInput, ConnectorGrants, OmToolDefinition, StoredToolOperation } from '../om-tool-types.js';
+import type { ConnectorGrantInput, ConnectorGrantTarget, ConnectorGrants, OmToolDefinition, StoredToolOperation } from '../om-tool-types.js';
 import { operationKey } from './dispatch-operation.js';
 import { serviceDefinition } from './service-definition.js';
 
-export type ConnectorGrantInstaller = { list(): Promise<ConnectorGrantInput['connectors']> };
+export type ConnectorGrantInstaller = { list(): Promise<readonly ConnectorGrantTarget[]> };
 
 export function connectorGrantDefinitions({ grants, installer }: { grants?: ConnectorGrants; installer?: ConnectorGrantInstaller }): OmToolDefinition[] {
     if (!grants || !installer) return [];

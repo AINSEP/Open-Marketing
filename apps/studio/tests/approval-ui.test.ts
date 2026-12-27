@@ -4,6 +4,7 @@ import { createElement, StrictMode } from "react";
 import { render, screen, cleanup, within, act, renderHook, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import type { ConfirmationCard, ToolOperation } from "@open-marketing/contracts";
+import { campaignActivationName } from "@open-marketing/contracts";
 import { ApprovalCard } from "../src/features/approve/index.js";
 import { sampleCards } from "../src/shared/api/sample-data.js";
 import { createNoopObservabilityPort } from "@jini-ai/core/contracts/observability";
@@ -201,6 +202,27 @@ it('labels a lifetime budget as the total for the whole flight, with no daily fi
   render(createElement(ApprovalCard, { card: lifetimeCard, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
   expect(screen.getByText('Lifetime budget: $100.00 (total for the whole flight)')).toBeDefined();
   expect(screen.queryByText(/Daily budget/)).toBeNull();
+});
+
+it('shows the account, campaign and currency with both activation spending limits', () => {
+  const { runtime } = testRuntime();
+  const card = groupedCard({ runtime });
+  const configuredBudget = { currency: 'USD', minorUnits: 1000 };
+  const dailyCeiling = { ...configuredBudget, minorUnits: 1500 };
+  const flightCeiling = { ...configuredBudget, minorUnits: 3000 };
+  const activationCard = { ...card, arguments: { tool: campaignActivationName, input: { campaignId: 'local-campaign', deploymentOperationId: 'paused-deployment' },
+    activation: { campaignId: 'remote-campaign', accountId: 'fixture-account', pluginId: 'fixture-ads', connectionId: 'fixture-connection', name: 'Spring offer',
+      deploymentOperationId: 'paused-deployment', coverage: card.arguments.campaign.schedule.window, timezone: 'UTC', configuredBudget, dailyCeiling, flightCeiling,
+      materialDigest: 'a'.repeat(64), draftDigest: 'b'.repeat(64), workspaceDailyCap: null, workspaceDailyRoom: null,
+      accountLimit: { scope: 'account', semantics: 'resettable_cumulative', cap: flightCeiling, room: flightCeiling, observedAt: runtime.clock.now({}) },
+      entities: [{ entityId: 'remote-campaign', parentId: null, kind: 'campaign', configured: 'paused', effective: 'PAUSED' },
+        { entityId: 'remote-adset', parentId: 'remote-campaign', kind: 'adset', configured: 'paused', effective: 'PAUSED' },
+        { entityId: 'remote-ad', parentId: 'remote-adset', kind: 'ad', configured: 'paused', effective: 'PAUSED' }] } } };
+  render(createElement(ApprovalCard, { card: activationCard, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  expect(screen.getByText('Spring offer')).toBeDefined();
+  expect(screen.getByText(/Account .*fixture-account/)).toBeDefined();
+  expect(screen.getByText('Configured daily budget: $10.00')).toBeDefined();
+  expect(screen.getByText('Maximum billed per day: $15.00 · Maximum billed for flight: $30.00 (USD)')).toBeDefined();
 });
 
 it('shows requested audience filters on the initial paused deployment card', () => {

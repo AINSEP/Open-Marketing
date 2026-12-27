@@ -61,22 +61,22 @@ it('only connects to a private peer for the exact owner turn and keeps redirect 
     let requested = '';
     const tool = webDefinitions({ web, ownerToolIntent: ({ context: caller, input }: { context: CallContext; input: unknown }) =>
         caller.runId === context.runId && (input as { url?: string }).url === requested }).find(definition => definition.name === 'om_web_fetch_page')!;
-    const read = (url: string, caller = context) => tool.invoke({ context: caller, input: { url } satisfies ToolCall['input'] });
+    const read = ({ url, caller = context }: { url: string; caller?: CallContext }) => tool.invoke({ context: caller, input: { url } satisfies ToolCall['input'] });
     const delegated: CallContext = { ...context, runId: 'delegated', principal: { kind: 'agent', runId: 'delegated', agentInstanceId: 'fixture' } };
     for (const url of ['http://127.0.0.1/', 'http://192.168.1.2/', 'http://[fd12::3]/']) {
         requested = url;
-        await expect(read(url, delegated)).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
-        await expect(read(url)).resolves.toMatchObject({ ok: true, value: { content: 'Fixture LAN page' } });
+        await expect(read({ url, caller: delegated })).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        await expect(read({ url })).resolves.toMatchObject({ ok: true, value: { content: 'Fixture LAN page' } });
     }
     requested = 'https://public.example/to-lan';
-    await expect(read(requested, delegated)).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
-    await expect(read(requested)).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    await expect(read({ url: requested, caller: delegated })).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    await expect(read({ url: requested })).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     requested = 'http://192.168.1.2/to-local-page';
-    await expect(read(requested)).resolves.toMatchObject({ ok: true, value: { finalUrl: 'http://192.168.1.2/more' } });
+    await expect(read({ url: requested })).resolves.toMatchObject({ ok: true, value: { finalUrl: 'http://192.168.1.2/more' } });
     for (const url of ['http://192.168.1.2/to-other-origin', 'http://192.168.1.2/to-metadata', 'http://169.254.169.254/',
         'http://[::ffff:169.254.169.254]/', 'http://[fd00:ec2:0:0:0:0:0:254]/', 'http://100.100.100.200/', 'http://168.63.129.16/', 'http://alias.example/']) {
         requested = url;
-        await expect(read(url)).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        await expect(read({ url })).resolves.toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     }
     expect(connected).toEqual(['http://127.0.0.1/', 'http://192.168.1.2/', 'http://[fd12::3]/',
         'https://public.example/to-lan', 'https://public.example/to-lan', 'http://192.168.1.2/to-local-page',

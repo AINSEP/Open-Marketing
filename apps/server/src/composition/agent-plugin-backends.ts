@@ -168,7 +168,7 @@ export function bindAgentPluginBackends(required: Dependencies) {
                 reconcile: (request: Parameters<ReturnType<typeof createConversionDispatcher>['reconcile']>[0], options?: CallOptions) => reconcileConversion({ dependencies: required, dispatcher: input, input: request }, options) };
         },
         haltStop: (input: { context: CallContext; pluginId: string; permit: HaltStopPermit }) => haltStop({ dependencies: required, ...input }),
-        /** Pause one remote campaign by hand after the owning exact `om_campaign_pause` card. */
+        /** Pause one remote campaign through the typed cut-only binding. */
         pauseCampaign: (input: Omit<Parameters<typeof pauseCampaign>[0], 'dependencies'>, options?: CallOptions) => pauseCampaign({ dependencies: required, ...input }, options),
         /** Send through the selected installed module; reserve must recheck notification consent.
          * @example backends.mail({ context, pluginId, request: { connectionId, idempotencyKey, message, reserve } }); */

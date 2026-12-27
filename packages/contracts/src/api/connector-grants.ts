@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { epochSchema, idSchema } from '../values/index.js';
 
 export const connectorGrantsPath = '/api/connectors/grants';
-export const connectorGrantRequestSchema = z.strictObject({ operationId: idSchema });
+export const connectorGrantRequestSchema = z.strictObject({ operationId: idSchema.describe('Operation ID of the retained approval from the connector grants list.') });
 export const connectorGrantListSchema = z.array(z.strictObject({
     operationId: idSchema,
     connector: z.string(),

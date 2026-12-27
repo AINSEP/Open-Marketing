@@ -40,32 +40,33 @@ import { ownerToolDigest, readOwnerToolIntent } from '../src/om-tools/owner-turn
 const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace' };
 
-it.each<[string, Partial<AssistantSettings>]>([
- ['full CLI access', { fullCliAccess: false }],
- ['CLI capabilities', { cliCapabilities: { subagents: true } }],
- ['CLI provider-key selection', { cliProviderKeys: { opencode: ['subq'] } }],
-])('lets only the owner’s expressly instructed assistant change %s', async (_label, change) => {
+it.each<{ label: string; change: Partial<AssistantSettings> }>([
+ { label: 'full CLI access', change: { fullCliAccess: false } },
+ { label: 'CLI capabilities', change: { cliCapabilities: { subagents: true } } },
+ { label: 'CLI provider-key selection', change: { cliProviderKeys: { opencode: ['subq'] } } },
+])('lets only the owner’s expressly instructed assistant change $label', async ({ change }) => {
  const { cliInventory, seen } = providerKeyFixture();
  const f = await fixture({ addons: cliAddons(), cliInventory });
  const clock = { now: () => 1000 };
  const ids = { next: () => 'fixture' };
  const observer = { observe() {} };
  const confirmations = createMemoryConfirmationExchange({ clock, ids, recordAnswer: async () => ({ ok: true, value: undefined }) });
- const agent = (runId: string): CallContext => ({ ...context, runId, principal: { kind: 'agent', agentInstanceId: 'fixture', runId } });
+ const agent = ({ runId }: { runId: string }): CallContext => ({ ...context, runId, principal: { kind: 'agent', agentInstanceId: 'fixture', runId } });
  const settings = { ...value({ result: await f.conversations.settings({ context }) }).settings, ...change };
  const name = 'om_assistant_settings_set';
  const intent = readOwnerToolIntent({ context, text: `om ${name} ${JSON.stringify(settings)}` });
  const ownerToolIntent = ({ context: caller, name, input }: { context: CallContext; name: string; input: unknown }) =>
   caller.runId === 'owner-chat' && intent !== undefined && intent === ownerToolDigest({ name, input });
- const services = { conversations: f.conversations, ownerToolIntent } as OwnerServices;
+ const services = { conversations: f.conversations } as OwnerServices;
  const definition = ownerSettingsDefinition({ services });
- const tools = createOmTools({ clock, observer, confirmations, definitions: async () => ({ ok: true, value: [definition] }), authorize: () => ({ ok: true, value: undefined }) });
+ const tools = createOmTools({ clock, observer, confirmations, ownerToolIntent, definitions: async () => ({ ok: true, value: [definition] }), authorize: () => ({ ok: true, value: undefined }) });
  const call = { name, input: settings, operationId: 'change' };
  try {
-  expect(await tools.dispatch({ context: agent('delegated'), call })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
-  expect(await tools.dispatch({ context: agent('owner-chat'), call: { ...call, input: { ...settings, model: 'different' }, operationId: 'changed' } }))
+  expect(await tools.dispatch({ context: agent({ runId: 'delegated' }), call })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(await tools.dispatch({ context, call, authenticatedOwner: false })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(await tools.dispatch({ context: agent({ runId: 'owner-chat' }), call: { ...call, input: { ...settings, model: 'different' }, operationId: 'changed' } }))
    .toMatchObject({ ok: false, error: { code: 'forbidden' } });
-  expect(await tools.dispatch({ context: agent('owner-chat'), call: { ...call, operationId: 'authorized' } }))
+  expect(await tools.dispatch({ context: agent({ runId: 'owner-chat' }), call: { ...call, operationId: 'authorized' } }))
    .toMatchObject({ ok: true, value: { status: 'completed' } });
   expect(value({ result: await f.conversations.settings({ context }) }).settings).toMatchObject(change);
   if (change.cliProviderKeys) expect(seen.at(-1)).toEqual({ opencode: ['SUBQ_API_KEY'] });
@@ -78,6 +79,7 @@ it('binds a privileged tool to the exact command in the owner’s own turn', () 
  const text = `om ${name} {"model":"sandbox","fullCliAccess":true}`;
  const input = { fullCliAccess: true, model: 'sandbox' };
  expect(readOwnerToolIntent({ context, text })).toEqual(ownerToolDigest({ name, input }));
+ expect(readOwnerToolIntent({ context, text: `om ${name} ${JSON.stringify(input, null, 2)}` })).toEqual(ownerToolDigest({ name, input }));
  expect(readOwnerToolIntent({ context, text })).not.toEqual(ownerToolDigest({ name, input: { ...input, fullCliAccess: false } }));
  expect(readOwnerToolIntent({ context, text, automation: true })).toBeUndefined();
  expect(readOwnerToolIntent({ context: { ...context, runId: 'delegated' }, text })).toBeUndefined();
