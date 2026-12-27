@@ -1,5 +1,5 @@
 /** Agent tools over the browser safety service. The caller's principal passes through unchanged, so scheduled
- * (service) runs stay read-only inside the service; approval comes from the generic dispatcher. */
+ * (service) runs are held to the service's unattended rule; approval comes from the generic dispatcher. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { browserActionSchema, browserBackendFormSchema, browserBackendListSchema, browserCommitSchema, browserOwnerStateSchema, browserRefusal, browserConditionSchema, browserHandoffRequestSchema, browserLookRequestSchema,
