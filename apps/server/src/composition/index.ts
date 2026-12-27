@@ -717,7 +717,7 @@ export async function bootServer(required: {
         const budgetPause = bindBudgetPause({ ...alertDependencies, integrations, campaigns: services.campaigns, deployedCampaign: halt.stopTargets,
             pause: pluginBackends?.pauseCampaign, notificationFetch: required.io.budgetNotificationFetch });
         services.budgetAlerts = budgetPause;
-        const organicSchedules = bindOrganicSchedules({ ...required, unit: database.unit, owner: context,
+        const organicSchedules = bindOrganicSchedules({ ...required, unit: database.unit, owner: context, media,
             definitions: input => pluginBackends?.definitions(input) ?? Promise.resolve({ ok: true as const, value: [] }),
             dispatch: input => resources.tools!.dispatch(input), operation: input => resources.tools!.operation(input) });
         services.organicSchedules = organicSchedules;

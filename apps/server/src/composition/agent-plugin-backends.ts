@@ -46,7 +46,8 @@ import { localFailure } from './local-auth.js';
 import { processingAllowed } from './identity.js';
 import { bindCampaignActivation, type CampaignActivationHost, type ActivationBinding, type ActivationCapability } from './campaign-activation.js';
 import type { createSubjectLane } from './subject-lane.js';
-import { organicImageDefinitions, type OrganicImageDestination } from './organic-image-review.js';
+import { imagePublishCapability } from './organic-schedule-types.js';
+import { organicImageDefinitions, readPublicationImage, type OrganicImageDestination } from './organic-image-review.js';
 import { emailReadinessDefinition } from './email-readiness.js';
 import { emailDraftDefinitions } from './email-drafts.js';
 import { bindCatalogAudit } from './catalog.js';
@@ -73,7 +74,7 @@ type Dependencies = AgentPluginEffects & { activationHost?: CampaignActivationHo
 type Namespace = Record<string, unknown>;
 type Factory<T> = (required: Record<string, unknown>) => T;
 type Contribution = { ownerOnly?: true; connectionOnly?: true; unavailableReason?: string; capability?: CapabilityEnvelope; capabilityId?: string; name: string; description: string; inputSchema: Record<string, unknown>; effects: readonly string[]; parse(required: { input: unknown }): Outcome<unknown> };
-const assistantWriteCapabilities = new Set(['organic.publish.v1']);
+const assistantWriteCapabilities = new Set(['organic.publish.v1', imagePublishCapability]);
 const selectionSchema = z.strictObject({ operationId: idSchema.describe('Stable identity of this exact tool operation.'),
     connectionId: idSchema.describe('Verified saved integration connection ID.'), accountId: idSchema.nullable().describe('Bound provider account ID, or null for connection-only tools.'),
     arguments: z.record(z.string(), boundedJsonSchema).describe('Arguments specific to the selected plugin command.'),
@@ -554,7 +555,7 @@ async function executeCapability(required: Execution): Promise<Outcome<unknown>>
             controller.abort(expired);
             return failure();
         });
-        return await Promise.race([capabilityCall({ ...required, signal, capabilityId: required.contribution.capability!.capabilityId as CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | AudienceCapability }), cancelled, deadline]);
+        return await Promise.race([capabilityCall({ ...required, signal, capabilityId: required.contribution.capability!.capabilityId as InvokedCapabilityId }), cancelled, deadline]);
     }
     finally { signal.removeEventListener('abort', onAbort); timer.abort(); controller.abort(); }
 }
@@ -901,19 +902,26 @@ async function ingestWebhook(required: WebhookInvocation & { dependencies: Depen
     }
 }
 
+type InvokedCapabilityId = CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | typeof imagePublishCapability | 'campaign.cut.v1' | AudienceCapability;
+
+function boundCapabilityInput({ capabilityId, input, pluginId }: Execution & { capabilityId: InvokedCapabilityId }) {
+    const parsed = parseBoundary<CapabilityInput<typeof capabilityId>>({ schema: capabilityCatalog[capabilityId].input, input: input.arguments });
+    if (!parsed.ok || capabilityId !== 'tracking.tag.v1') return parsed;
+    // A tracking request carries a second account key. It must match the bound account.
+    const key = capabilityCatalog['tracking.tag.v1'].input.parse(parsed.value).campaignKey;
+    return key.pluginId === pluginId && key.accountId === input.accountId ? parsed
+        : localFailure<never>({ code: 'forbidden', message: 'Tracking campaign outside binding' });
+}
+
 /** Call-scoped factory and catalog validation; no token/adapter registry survives a call.
  * Missing exports return not_implemented; malformed input/output returns a typed boundary failure.
  * @complexity One factory/capability call; O(n) output validation, reporting bounded to 5000 rows.
  */
-async function capabilityCall(required: Execution & { capabilityId: CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | 'campaign.cut.v1' | AudienceCapability }): Promise<Outcome<unknown>> {
+async function capabilityCall(required: Execution & { capabilityId: InvokedCapabilityId }): Promise<Outcome<unknown>> {
     const { capabilityId } = required;
-    const parsed = parseBoundary<CapabilityInput<typeof capabilityId>>({ schema: capabilityCatalog[capabilityId].input, input: required.input.arguments });
+    const parsed = boundCapabilityInput(required);
     if (!parsed.ok) return parsed;
-    if (capabilityId === 'tracking.tag.v1') {
-        const key = capabilityCatalog['tracking.tag.v1'].input.parse(parsed.value).campaignKey;
-        if (key.pluginId !== required.pluginId || key.accountId !== required.input.accountId) return localFailure({ code: 'forbidden', message: 'Tracking campaign outside binding' });
-    }
-    const dependencies = await pluginDependencies(required);
+    const dependencies = await capabilityDependencies(required);
     if (!dependencies.ok) return dependencies;
     const factory = required.activation?.createCapabilities ?? required.module.createCapabilities;
     if (typeof factory !== 'function') return localFailure({ code: 'not_implemented', message: 'Plugin has no ' + capabilityId + ' capability' });
@@ -927,8 +935,22 @@ async function capabilityCall(required: Execution & { capabilityId: CallableCapa
     return capabilityOutputScope({ execution: required, capabilityId, output: outcome.value.value });
 }
 
+/** Supply only the exact approved image to a publisher's call-local factory. */
+async function capabilityDependencies(required: Execution & { capabilityId: string }): Promise<Outcome<PluginCapabilityDependencies>> {
+    const dependencies = await pluginDependencies(required);
+    if (!dependencies.ok || required.capabilityId !== imagePublishCapability) return dependencies;
+    const reference = capabilityCatalog[imagePublishCapability].input.shape.image.safeParse(required.input.arguments.image);
+    if (!reference.success) return localFailure({ code: 'invalid_input', message: 'Choose the exact image to publish.' });
+    const media = await readPublicationImage({ ...required, media: required.dependencies.media, assetId: reference.data.assetId }, { signal: required.signal });
+    if (!media.ok) return media;
+    // A replaced image cannot inherit the earlier post approval, even between job and dispatch.
+    if (media.value.image.sha256 !== reference.data.sha256) return localFailure({ code: 'conflict', message: 'The approved image changed. Review a fresh post.' });
+    const { bytes, contentType } = media.value;
+    return { ok: true, value: { ...dependencies.value, publicationImage: { bytes, contentType } } };
+}
+
 /** Schema-valid data must also belong to the requested identity/window, not another account. */
-function capabilityOutputScope(required: { execution: Execution; capabilityId: CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | 'campaign.cut.v1' | AudienceCapability; output: unknown }): Outcome<unknown> {
+function capabilityOutputScope(required: { execution: Execution; capabilityId: InvokedCapabilityId; output: unknown }): Outcome<unknown> {
     const { execution } = required;
     if (required.capabilityId === 'report.metrics.v1') return reportingOutputScope(required);
     if (required.capabilityId === 'campaign.status.v1') {

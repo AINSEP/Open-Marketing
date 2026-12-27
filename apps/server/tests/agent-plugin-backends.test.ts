@@ -1629,6 +1629,37 @@ it('labels the admitted publishing capability and dispatches through the outbox'
     } finally { f.close(); }
 });
 
+it('passes only the verified image to the installed publishing capability', async () => {
+    const capabilityId = 'organic.publish-image.v1';
+    const bytes = new Uint8Array([1, 2, 3]);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const contentType = 'image/png';
+    const operationId = 'image-post';
+    const assetId = 'fixture-image';
+    const published = { status: 'published' as const, postId: 'fixture-post' };
+    const handler = vi.fn(async (_image: PluginCapabilityDependencies['publicationImage']) => ({ ok: true as const, value: published }));
+    const createCapabilities: PluginCapabilitiesFactory = ports => ({ [capabilityId]: () => handler(ports.publicationImage) });
+    const f = await capabilityFixture({ module: { createCapabilities }, capabilities: [capabilityRow({ capabilityId, effects: ['publish'] })] });
+    try {
+        const { workspaceId } = context.scope;
+        const createdAt = new Date(clock.now()).toISOString();
+        const record = { id: assetId, workspaceId, title: 'Fixture image', slug: 'fixture-image', alt: '', caption: '', credit: '',
+            status: 'active' as const, source: { sha256, contentType }, createdAt, updatedAt: createdAt, version: 1,
+            width: null, height: null, cssClass: null, htmlAttributes: null };
+        const blob = { id: 'fixture-blob', workspaceId, sha256, storageKey: 'fixture-storage', createdByPrincipal: 'fixture', createdAt, status: 'active' as const };
+        const readImage = vi.fn(async () => ({ ok: true as const, value: { asset: { record, blob, provenance: null }, bytes } }));
+        const binding = bindAgentPluginBackends({ ...f.ports, media: { readImage } });
+        const tool = value({ result: await binding.definitions({ context }) }).find(row => row.typedCapability === capabilityId)!;
+        const input = { operationId, connectionId: 'connection', accountId: '123', arguments: { text: 'Exact caption', image: { assetId, sha256 } } };
+        const stale = { ...input, operationId: 'stale-image', arguments: { ...input.arguments, image: { assetId, sha256: 'a'.repeat(64) } } };
+        expect(await tool.invoke({ context, input: stale })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(handler).not.toHaveBeenCalled();
+        expect(await tool.invoke({ context, input })).toEqual({ ok: true, value: published });
+        expect(readImage).toHaveBeenLastCalledWith(expect.objectContaining({ context, assetId }), expect.anything());
+        expect(handler).toHaveBeenCalledExactlyOnceWith({ bytes, contentType });
+    } finally { f.close(); }
+});
+
 it('does not call a repeat of a sent plugin write unsent after its plugin is disabled', async () => {
     const f = await capabilityFixture({ capabilities: [capabilityRow({ capabilityId: 'organic.publish.v1', effects: ['write'] })],
         output: { status: 'published', postId: 'fixture-post' } });

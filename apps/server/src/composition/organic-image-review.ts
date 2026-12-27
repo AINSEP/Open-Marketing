@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { chatImageMaxBytes, digestSchema, idSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { chatImageMaxBytes, digestSchema, idSchema, type CallContext, type CallOptions, type Outcome } from '@open-marketing/contracts';
 import type { MediaLibrary } from '@open-marketing/media-library';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { serviceDefinition } from '../om-tools/service-definition.js';
@@ -37,6 +38,20 @@ async function readSnapshot(input: Scope & { deps: Deps; target: Target; assetId
     const { record, blob } = media.value.asset;
     const image = imageSnapshot.safeParse({ assetId: record.id, title: record.title || record.originalFilename, sha256: digestSchema.parse(blob.sha256) });
     return image.success ? { ok: true as const, value: { ...row, image: image.data } } : unavailable();
+}
+
+/** Resolve exactly one active image in the authenticated workspace. Recheck the bytes at dispatch. */
+export async function readPublicationImage(input: Scope & { media?: Deps['media']; assetId: string }, options?: CallOptions) {
+    const result = await input.media?.readImage({ context: input.context, assetId: input.assetId, maxBytes: chatImageMaxBytes }, options);
+    if (!result?.ok) return result ?? localFailure<never>({ message: 'Image library unavailable.' });
+    const { asset: { record, blob }, bytes } = result.value;
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    // A stale or corrupted blob cannot substitute for the image selected for publication.
+    if (sha256 !== blob.sha256) return localFailure<never>({ code: 'conflict', message: 'The saved image could not be verified.' });
+    const contentType = record.source.contentType;
+    const image = imageSnapshot.safeParse({ assetId: record.id, title: record.title || record.originalFilename, sha256 });
+    return image.success && contentType?.startsWith('image/') ? { ok: true as const, value: { image: image.data, bytes, contentType } }
+        : localFailure<never>({ code: 'invalid_input', message: 'Choose a valid saved image.' });
 }
 
 const requestedImage = z.strictObject({ target: target.describe('Exact destination returned by image destination discovery.'), assetId: idSchema.describe('Media library asset ID of the still image.') });

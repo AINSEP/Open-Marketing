@@ -79,6 +79,7 @@ Read `references/x-video.json` for posting or scheduling a Media video on X from
 3. For the user’s own browser tools, check the signed-in account and use the browser’s own upload control for the reviewed image if available. For a scheduled post, confirm the date, time and time zone before scheduling it.
 4. If the connected tool needs a public URL you do not have, or no connected tool supports the image, and the user’s browser is unavailable for posting, use `om_posts_draft_save` with the caption in `text` and the asset ID in `mediaAssetIds`. Say nothing was published and explain what is missing. Use `om_posts_schedule` when the owner asks for a future review. A scheduled still-image review or `om_posts_image_review` only reviews the image and caption.
 5. Check the published status before saying the post went out. For a scheduled post, verify the scheduled entry and time.
+6. To send a saved image later, first find a connected publisher advertising `organic.publish-image.v1`. Use `om_posts_schedule` with that tool and account, the exact caption, `imageAssetId`, `imageMode: "publish"`, and the intended time and time zone. Ask the owner to answer the schedule card once. If that capability is unavailable, explain that only a future preview or a draft can be saved here.
 
 ## Answer a rival’s ad
 
