@@ -36,9 +36,10 @@ afterEach(async () => {
 
 const unit = () => bindServerDatabase({ native, context, observer }).unit;
 
-async function open(required: { runs: OwnerRunPort } = { runs: {} as OwnerRunPort }) {
+async function open(required: { runs: OwnerRunPort; leaseTtlMs?: number } = { runs: {} as OwnerRunPort }) {
     const bundled = await bundledScheduler({ projectRoot: fileURLToPath(new URL('../../..', import.meta.url)) });
     const routines = await openRoutines({ runs: required.runs, plugin: bundled!.plugin, stateRoot, fs: filesystem, context, observer,
+        leaseTtlMs: required.leaseTtlMs,
         openSqlite: ({ path }) => new Database(path), unit: unit(), timeZone: 'Europe/Berlin',
         clock: { now: () => Date.now() }, ids: { next: () => 'erasure-test-' + String(++sequence).padStart(4, '0') } });
     routines.start();
@@ -74,7 +75,8 @@ const erase = (required: { routines: Routines }) => eraseScheduledMentions({ ...
 
 it('removes the name, email and phone from schedules and leaves other text alone, also when run twice', async () => {
     const start = vi.fn();
-    const routines = await open({ runs: { start } as unknown as OwnerRunPort });
+    // The entire week still runs on fake time, with fewer lease renewals against SQLite.
+    const routines = await open({ runs: { start } as unknown as OwnerRunPort, leaseTtlMs: 3_600_000 });
     await remind({ routines, text: 'Call Mark  Hale on (415) 555-0100', at: '2027-02-01T09:00:00Z' });
     await remind({ routines, text: 'Call Ada King on +1 415 555 0199', at: '2027-02-02T09:00:00Z' });
     await remind({ routines, text: 'Mark the invoice as paid', at: '2027-02-03T09:00:00Z' });

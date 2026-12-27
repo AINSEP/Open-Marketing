@@ -50,10 +50,11 @@ function fakeRuns(required: { lasts: number; events?: RunEvent[]; unreadable?: b
     return { port, started, cancelled };
 }
 
-async function open(required: { runs: OwnerRunPort; notify?: Parameters<typeof openRoutines>[0]['notify'] } = { runs: fakeRuns({ lasts: 0 }).port }) {
+async function open(required: { runs: OwnerRunPort; notify?: Parameters<typeof openRoutines>[0]['notify']; leaseTtlMs?: number } = { runs: fakeRuns({ lasts: 0 }).port }) {
     const bundled = await bundledScheduler({ projectRoot: fileURLToPath(new URL('../../..', import.meta.url)) });
     const observer = { observe() {} };
     const routines = await openRoutines({ runs: required.runs, notify: required.notify, plugin: bundled!.plugin, stateRoot, fs: filesystem, context, observer,
+        leaseTtlMs: required.leaseTtlMs,
         openSqlite: ({ path }) => new Database(path),
         unit: bindServerDatabase({ native, context, observer }).unit, timeZone: 'Europe/Berlin',
         clock: { now: () => Date.now() }, ids: { next: () => 'routine-test-' + String(++sequence).padStart(4, '0') } });
@@ -120,7 +121,8 @@ it.each([
     { season: 'autumn', from: '2027-10-24T12:00:00Z', first: '2027-10-25T07:00', second: '2027-11-01T08:00' },
 ])('keeps "every Monday at 9" on the wall clock across the $season change', async ({ from, first, second }) => {
     vi.useFakeTimers({ now: Date.parse(from) });
-    const routines = await open();
+    // Keep visiting every due time without thousands of lease renewals during the simulated days.
+    const routines = await open({ runs: fakeRuns({ lasts: 0 }).port, leaseTtlMs: 3_600_000 });
     await call({ routines, name: 'om_scheduler_create', input: { name: 'Monday review',
         schedule: { kind: 'weekly', weekday: 1, time: '09:00', timezone: 'Europe/Berlin' },
         job: { kind: 'reminder', input: { text: 'Review last week' } } } });

@@ -5,6 +5,7 @@ import { createPluginPageHost } from '../../../shared/api/plugin-page.js';
 import type { PluginPageBrowser } from '../../../shared/api/plugin-page.js';
 import { officeDeclaredPieces } from './office-assets.js';
 import { exported, type StudioOfficeHost } from './office-module.js';
+import { officeFileNavigation } from './office-piece.js';
 import { slidesUiSlots } from '../ui/SlidesUiSlots.js';
 import type { OfficeRoute, OfficeSaveFailure, officeInvoke } from './office.js';
 
@@ -20,6 +21,7 @@ type MountOffice = (target: { root: HTMLElement; invoke: ReturnType<typeof offic
 /** Jini leaves the PowerPoint, PDF and PNG renderer to the app. It loads on the first export, because it is large. */
 const renderStructured: typeof renderDeck = async (...request) => (await import('@jini-ai/office/slides/react')).renderDeck(...request);
 type LoadSlidesPage = () => Promise<SlidesAdapter>;
+const openFile = officeFileNavigation({ route: '/slides' });
 export type { MountedOffice, SlidesOptions };
 export type { StudioOfficeHost };
 
@@ -49,7 +51,7 @@ export async function mountSlidesPage(required: SlidesOptions & {
         onSaveFailed: required.onSaveFailed,
         loaders: { slides: async () => {
             const page = await loadSlidesPage();
-            return { mount: context => page.mount({ ...context, deleteDeck, onChanged, library: files.library, ui: { renderStructured, ...slidesUiSlots, ...files.ui } }) };
+            return { mount: context => page.mount({ ...context, openFile, deleteDeck, onChanged, library: files.library, ui: { renderStructured, ...slidesUiSlots, ...files.ui } }) };
         } },
     });
 }

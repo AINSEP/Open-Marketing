@@ -5,6 +5,7 @@ import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { A2UI_DISPLAY_ONLY_PROPERTY, createA2uiInterpreter, createLabCatalog, flattenRenderTree } from '@jini-ai/protocol/a2ui';
 import type { ApplyMessageResult, Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
 import { describeComponentTool, searchComponentsTool } from '@jini-ai/mcp';
+import { chartKindProblem } from '@jini-ai/core/contracts/charts';
 import { CHART_SPEC_COMPONENT_ID, chartSpecSchema } from '@jini-ai/ui/charts';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, epochSchema, idSchema, moneySchema, parseBoundary, studioPageToolIds, studioToolFailureText, themePackActionSchema, themePackCapability, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
@@ -85,9 +86,9 @@ export function createUiCatalog(required: Record<string, never>): Catalog {
 export function prepareUiSurface(required: { input: unknown; surfaceId: string; clock: ClockPort; ids: IdPort }): Outcome<readonly unknown[]> {
     const parsed = checkedRenderInput({ input: required.input });
     if (!parsed.ok) return parsed;
-    const missingColumn = parsed.value.components.map(component => missingHeatmapColumn({ component })).find(key => key !== undefined);
-    if (missingColumn !== undefined) return localFailure({ code: 'invalid_input',
-        message: studioToolFailureText.heatmapColumnPrefix + missingColumn + studioToolFailureText.heatmapColumnSuffix });
+    const problem = parsed.value.components.map(component => neutralChartProblem({ component })).find(reason => reason !== undefined);
+    if (problem !== undefined) return localFailure({ code: 'invalid_input',
+        message: studioToolFailureText.chartProblemPrefix + problem + '.' });
     const catalog = createUiCatalog({});
     const messages = [
         { version: 'v1.0', createSurface: { surfaceId: required.surfaceId, catalogId: catalog.catalogId, dataModel: {},
@@ -114,12 +115,11 @@ function surfaceRejection({ applied }: { applied: ApplyMessageResult }): string 
 
 const neutralChart = z.object({ component: z.literal(CHART_SPEC_COMPONENT_ID), spec: z.unknown() });
 
-function missingHeatmapColumn({ component }: { component: unknown }): string | undefined {
+function neutralChartProblem({ component }: { component: unknown }): string | undefined {
     const chart = neutralChart.safeParse(component).data;
     if (!chart) return;
     const spec = chartSpecSchema.safeParse(chart.spec).data;
-    if (spec?.kind !== 'heatmap') return;
-    return spec.series.find(({ key }) => !spec.data.some(row => typeof row[key] === 'number'))?.key;
+    return spec && chartKindProblem({ spec });
 }
 
 /** Reject missing/cyclic references and expansion beyond the declared rendering bounds. */
@@ -193,7 +193,7 @@ Fails when: The component ID is unknown or its description cannot be represented
         definition({ name: renderUiToolName, description: `Render a chart, table or other data display in the live Studio conversation.
 Use when: You want to make a chart from retrieved spreadsheet rows, display a data table, or show text options side by side. Use every source row in the chart or its aggregation. A repeated date and channel alone does not make a row a duplicate. If any row is left out, identify each excluded row, explain why, and state the effect on totals.
 Don't use when: You want to remove a chart note or undo an edit — use assistant_chart_surface instead.
-Arguments: Use search_components and describe_component for props. Pass flat components with exactly one component whose ID is root, and reference children by ID. To show text options side by side, use a Row with a shadcn.card for each option. For an Image use the displayUrl returned by media_import_file. Pass the current surfaceId as target to replace a chart.
+Arguments: Use search_components and describe_component for props. Use chart.spec with kind funnel, heatmap or combo and the corresponding data shape from describe_component. Pass flat components with exactly one component whose ID is root, and reference children by ID. To show text options side by side, use a Row with a shadcn.card for each option. For an Image use the displayUrl returned by media_import_file. Pass the current surfaceId as target to replace a chart.
 Returns: An acknowledgement with placement and charts in display order. Check each renderer for a provider ID. A table fallback means the chart did not render. If status is sent, the rendering outcome is still pending. Read assistant_chart_surface with that surfaceId before reporting whether it drew.
 Side effects: Adds a display card when target is omitted or replaces the specified chart in place. It does not save the result to Reports.
 Fails when: The view has no bound frontend (unavailable), components are invalid (invalid_input), or the surface exceeds the response bounds (limit_exceeded).`, schema: renderSchema, policy: 'write', frontend: true, parse: checkedRenderInput,
