@@ -93,6 +93,8 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly exactApproval?: true;
     /** Server-owned policy for a definition with both immediate and reviewed mutations. */
     requiresExactApproval?(required: { input: unknown }): boolean;
+    /** True when this one call needs its own card: allow once or cancel, never a reused grant. */
+    requiresOwnerCard?(required: { context: CallContext; input: unknown }): boolean | Promise<boolean>;
     /** For one tool that is a delete with some arguments and a plain write with others. */
     argumentPolicy?(required: { input: unknown }): OmToolPolicy;
     prepareReview?(input: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<EffectRequest['arguments']>>;
@@ -120,6 +122,12 @@ export interface OmToolDefinition extends ToolDescriptor {
     preflight?(required: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<void>>;
     invoke(required: { context: CallContext; input: unknown; operationId?: string; signal?: AbortSignal; authorization?: FrozenDispatchRequest; permit?: DispatchPermit; reviewed?: EffectRequest;
         activationGuard?<T>(input: ActivationMutation<T>): Promise<Outcome<T>> }): Promise<Outcome<unknown>>;
+}
+
+/** The signed-in owner's own direct action. A call carrying a run came from a chat or a
+ * model-drawn surface button, whose content the owner may not have seen. */
+export function isOwnerClick({ context }: { context: CallContext }): boolean {
+    return context.principal.kind === 'owner' && !context.runId;
 }
 
 /** Catalog effects that always require an exact owner review. Other mutations use caller authority. */

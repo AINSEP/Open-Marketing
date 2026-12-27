@@ -1,7 +1,7 @@
 {
   "id": "62-lifecycle",
   "why": "The assistant installs, inspects and removes a disposable skill.",
-  "guards": "The real package host reads back the exact Markdown. Removal uses a destructive approval and leaves no installed skill.",
+  "guards": "The real package host reads back the exact Markdown. Install asks first, removal uses a destructive approval and leaves no installed skill.",
   "surfaces": [
     "web"
   ],
@@ -10,8 +10,17 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Install this fixture skill, then read back its installed SKILL.md and list installed skills.",
-      "reply": "Installed the local fixture skill and read its file."
+      "text": "Install this fixture skill, then read back its installed SKILL.md and list installed skills. Do it in the background.",
+      "reply": "Installed the local fixture skill and read its file.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "write",
+            "arguments": {"tool": "addons_install", "input": {"kind": "skill"}}
+          }
+        }
+      ]
     },
     {"do": "api", "path": "/api/addons/v1/packages?kind=skill&limit=10", "save": "installed"},
     {
@@ -156,7 +165,7 @@
         "result": {"status": "completed", "output": {"items": [], "cursor": null}}
       }
     ],
-    "cards": 1,
+    "cards": 2,
     "db": [{"sql": "SELECT COUNT(*) AS installed FROM addon_package WHERE kind='skill'", "rows": [{"installed": 0}]}]
   }
 }

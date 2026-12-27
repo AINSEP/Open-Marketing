@@ -1045,7 +1045,7 @@ it('serves the same Developer buffer over Settings HTTP and the generic tool CLI
     } finally { await tools.dispose({}); await fixture.close(); }
 });
 
-it('stages a large ZIP, confines it to the accepting turn, and installs once without a card', async () => {
+it('stages a large ZIP, confines it to the accepting turn, and installs once after its card', async () => {
     const f = await documentFixture();
     const zip = zipSync({ 'SKILL.md': strToU8('---\n{"name":"zip-fixture","description":"Fixture install"}\n---\nValid skill'), 'notes.txt': new Uint8Array(70000) }, { level: 0 });
     const install = vi.fn(async () => ({ ok: true as const, value: { id: 'zip-fixture', kind: 'skill' as const,
@@ -1071,10 +1071,29 @@ it('stages a large ZIP, confines it to the accepting turn, and installs once wit
         const agent: CallContext = { ...f.context, runId: run.runId, principal: { kind: 'agent', agentInstanceId: 'agent', runId: run.runId } };
         const call = { name: 'addons_install', operationId: 'install', input: { upload: { kind: 'attachmentRef', ref: { id: ref.path, name: ref.name } } } };
         expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'renamed', input: { upload: { ...call.input.upload, ref: { id: ref.path, name: 'renamed.zip' } } } } })).toMatchObject({ ok: false, error: { code: 'expired' } });
-        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'completed' } });
-        expect(await tools.card({ context: f.context, operationId: call.operationId })).toEqual({ ok: true, value: null });
+        // Installing can run code, so the assistant asks first, and nothing is installed until the owner answers.
+        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'pending' } });
+        const card = await tools.card({ context: f.context, operationId: call.operationId });
+        if (!card.ok || !card.value) throw new Error('Install card missing');
+        expect(card.value).toMatchObject({ allowedChoices: ['allow', 'cancel'], arguments: { tool: 'addons_install', input: call.input, review: expect.stringContaining('run code') } });
+        const approver = { kind: 'local_token' as const, ownerId: f.context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token' };
+        const respond = (choice: 'allow' | 'cancel', shown: typeof card.value) => tools.answer({ context: f.context, approver,
+            response: { cardId: shown.cardId, operationId: shown.operationId, argumentsDigest: shown.argumentsDigest, choice } });
+        // A second install still asks, and a declined one never installs.
+        expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'declined' } })).toMatchObject({ value: { status: 'pending' } });
+        const declined = await tools.card({ context: f.context, operationId: 'declined' });
+        if (!declined.ok || !declined.value) throw new Error('Install card missing');
+        expect(await respond('cancel', declined.value)).toMatchObject({ ok: true });
+        // A button the model drew on a surface carries the owner's identity and the run: it asks too.
+        expect(await tools.dispatch({ context: { ...f.context, runId: run.runId }, call: { ...call, operationId: 'button' } })).toMatchObject({ value: { status: 'pending' } });
+        expect(install).not.toHaveBeenCalled();
+        expect(await respond('allow', card.value)).toMatchObject({ ok: true });
         expect(await tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'completed', output: { enabled: false } } });
         expect(install).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ request: { kind: undefined, upload: { kind: 'zip', base64: Buffer.from(zip).toString('base64') } } }), expect.anything());
+        // The owner's own click needs no card.
+        expect(await tools.dispatch({ context: f.context, call: { name: 'addons_install', operationId: 'owner-click',
+            input: { upload: { kind: 'files', files: [{ path: 'SKILL.md', base64: 'YQ==' }] } } } })).toMatchObject({ value: { status: 'completed' } });
+        expect(install).toHaveBeenCalledTimes(2);
     } finally { await tools.dispose({}); await f.close(); }
 });
 
