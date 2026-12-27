@@ -1474,6 +1474,24 @@ it('trusts the bundled Calendar page without admitting an Open Marketing backend
     } finally { await binding.dispose(); await f.dispose(); }
 });
 
+it('loads bundled mailbox skills and waits for a scoped credential transport before offering mailbox calls', async () => {
+    const f = await fixture({});
+    const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });
+    const pluginId = 'gmail';
+    try {
+        const source = new URL('../../../content/agent-plugins/gmail/package-source.json', import.meta.url);
+        await writeBundledFixture({ root: f.root, pluginId, files: { 'package-source.json': await fs.readFile(source) } });
+        value({ result: await binding.start() });
+        const [plugin] = value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items;
+        expect(plugin).toMatchObject({ id: pluginId, enabled: true, builtIn: true, skills: ['draft-reply', 'inbox-triage'] });
+        const draft = value({ result: await binding.addons.describe({ context, kind: 'agent-plugin', id: pluginId,
+            revision: plugin.revision, skill: 'draft-reply' }) });
+        expect(draft.instructions).toContain('the host approves the');
+        expect(value({ result: await binding.externalMcp.list({ context, pluginId }) })).toEqual([]);
+        expect(value({ result: await binding.readOAuthMetadata({ context, pluginId }) })).toBeNull();
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
 it('keeps a trusted page verdict across requests until the package is switched off or on', async () => {
     const f = await fixture({});
     const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });
