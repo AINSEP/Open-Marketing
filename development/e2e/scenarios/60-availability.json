@@ -1,0 +1,56 @@
+{
+  "id": "60-availability",
+  "why": "Check busy and free intervals, find an open slot, and verify source visibility is unavailable without a preferences store.",
+  "guards": "Use a synthetic event and source in a disposable workspace. Verify there is no approval card for a source visibility change the workspace cannot apply.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {"do": "tool", "name": "om_calendar_create_event", "input": {
+      "title": "Fixture review", "start": "2027-01-04T10:00:00Z", "end": "2027-01-04T11:00:00Z"
+    }}
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Check availability between 10:00 and noon UTC on January 4, 2027 and find one 30-minute slot. Read the display preferences and request to hide the fixture source."
+    }
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {
+      "toolId": "om_calendar_free_busy", "input": {"range": {"start": "2027-01-04T10:00:00Z", "end": "2027-01-04T12:00:00Z"}}
+    }}]},
+    {"after": "om_calendar_free_busy", "calls": [{"name": "execute_readonly_delegated_tool", "input": {
+      "toolId": "om_calendar_find_time", "input": {
+        "range": {"start": "2027-01-04T10:00:00Z", "end": "2027-01-04T12:00:00Z"},
+        "durationMinutes": 30, "limit": 1
+      }
+    }}]},
+    {"after": "om_calendar_find_time", "calls": [{"name": "execute_readonly_delegated_tool", "input": {
+      "toolId": "om_calendar_get_source_visibility", "input": {}
+    }}]},
+    {"after": "om_calendar_get_source_visibility", "resultIncludes": ["SOURCE_PREFERENCES_UNAVAILABLE"], "calls": [
+      {"name": "execute_delegated_tool", "input": {
+        "toolId": "om_calendar_set_source_visibility", "input": {"sourceId": "fixture", "visible": false}
+      }}
+    ]},
+    {"after": "om_calendar_set_source_visibility", "resultIncludes": ["SOURCE_PREFERENCES_UNAVAILABLE"],
+      "text": ["11:00–11:30 UTC is free. Source visibility preferences are unavailable."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "om_calendar_free_busy", "result": {"status": "completed", "output": {
+        "complete": true,
+        "busy": [{"start": "2027-01-04T10:00:00.000Z", "end": "2027-01-04T11:00:00.000Z"}],
+        "free": [{"start": "2027-01-04T11:00:00.000Z", "end": "2027-01-04T12:00:00.000Z"}]
+      }}},
+      {"name": "om_calendar_find_time", "result": {"status": "completed", "output": {
+        "complete": true,
+        "slots": [{"start": "2027-01-04T11:00:00.000Z", "end": "2027-01-04T11:30:00.000Z"}]
+      }}},
+      {"name": "om_calendar_get_source_visibility", "result": {"status": "failed", "error": {"code": "invalid_input"}}},
+      {"name": "om_calendar_set_source_visibility", "result": {"status": "failed", "error": {"code": "invalid_input"}}}
+    ],
+    "cards": 0,
+    "noPost": true
+  }
+}

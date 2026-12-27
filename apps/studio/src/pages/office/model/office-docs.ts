@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 import { withDocsIcons } from './docs-icons.js';
-import { downloadOfficeFile, importOfficePage, lastingSignal, officeAction, officeField, officeImport, officeLibraryPicker, listOfficeFiles, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
+import { downloadOfficeFile, importOfficePage, lastingSignal, officeAction, officeField, officeImport, officeLibraryPicker, listOfficeFiles, officeListNavigation, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
 import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.js';
 
 const listenerSchema = z.function({ input: [z.unknown()] });
@@ -9,8 +9,7 @@ const id = z.object({ id: z.string() });
 const listCreate = z.object({ title: z.string() });
 const listChange = z.object({ id: z.string(), revision: z.number(), title: z.string().optional(), trashed: z.boolean().optional() });
 const documentSnapshot = z.object({ title: z.string(), revision: z.number() }).passthrough();
-const openDocument = z.function({ input: [z.string(), z.string(), z.object({ ref: z.string().optional() }).optional()] })
-    .implement((_piece, _view, params) => openOfficeRecord({ piece: 'docs', ref: params?.ref }));
+const navigation = officeListNavigation({ piece: 'docs' });
 /** Reads and exports leave a document as it is; every other completed om_doc_* call changes one. */
 export const docWrites = /^(?:.*__)?om_doc_(?!(?:list|read|export)$)[a-z_]{1,40}$/;
 const docCommands = {
@@ -46,7 +45,7 @@ export async function connectDocs(connection: PieceConnection) {
                 },
                 delivery: { download: z.function({ input: [z.unknown()] }).implement(file => downloadOfficeFile({ file, root: scope.root })) },
             });
-            const release = await page.mount({ ...scope, open: openDocument });
+            const release = await page.mount({ ...scope, ...navigation });
             scope.root.prepend(controls);
             if (!ref) return release;
             // Jini's page keeps unsaved typing and offers the newer revision instead of replacing it.

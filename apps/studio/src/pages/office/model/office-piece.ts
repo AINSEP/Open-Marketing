@@ -28,6 +28,19 @@ export function openOfficeRecord({ piece, ref, view }: { piece: OfficePiece; ref
     goToRoute({ route: '#' + officePaths[piece] + (ref ? '/' + encodeURIComponent(ref) : '') + (view === 'signing' ? '/sign' : '') });
 }
 
+/** Both Office list callbacks must update the Studio URL before the editor mounts. */
+export function officeListNavigation({ piece }: { piece: 'docs' | 'spreadsheet' }) {
+    const open = z.function({ input: [z.string(), z.string(), z.object({ ref: z.string().optional() }).optional()] })
+        .implement((_piece, _view, params) => openOfficeRecord({ piece, ref: params?.ref }));
+    return { open, openFile: officeFileNavigation({ route: officePaths[piece] }) };
+}
+
+/** The fragment opens a named file through the same address a reload reads. */
+export function officeFileNavigation({ route }: { route: '/docs' | '/spreadsheets' | '/slides' }) {
+    return z.function({ input: [z.object({ ref: z.string() })] })
+        .implement(({ ref }) => goToRoute({ route: '#' + route + '/' + encodeURIComponent(ref) }));
+}
+
 export async function importOfficePage<T>({ host, page, piece, name }: Pick<PieceConnection, 'host' | 'page'> & { piece: OfficePiece; name: string }) {
     const path = officePageAsset({ assets: page.assets, module: officePaths[piece].slice(1) + '/page' });
     if (!path) throw new Error('The Office fragment does not declare the ' + piece + ' page.');

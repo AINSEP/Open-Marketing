@@ -39,26 +39,38 @@ function cliChild(required: { pid: number; prompts: string[] }) {
  return child;
 }
 
-function replyOnLivePipe({ child, mcp }: { child: ReturnType<typeof cliChild>; mcp: unknown[] }): void {
+function replyOnLivePipe({ child, mcp, deleteFixture }: { child: ReturnType<typeof cliChild>; mcp: unknown[]; deleteFixture?: string }): void {
  const send = (frame: Record<string, unknown>) => child.stdout.write(JSON.stringify(frame) + '\n');
- child.stdin.on('data', chunk => {
-  for (const line of String(chunk).trim().split('\n')) {
-   const frame = JSON.parse(line);
-   if (frame.type === 'control_request') {
+ const finish = () => {
+  send({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Live reply' } } });
+  send({ type: 'result', subtype: 'success', is_error: false, session_id: '019eef4f-7409-7c82-bebe-30504eed3959', result: 'Live reply' });
+ };
+ // Each synthetic stream frame is a newline-delimited JSON message.
+ function receive({ line }: { line: string }): void {
+  const frame = JSON.parse(line);
+  switch (frame.type) {
+   case 'control_request':
     if (frame.request.subtype === 'mcp_set_servers') mcp.push(frame.request.servers.jini);
     send({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response: {} } });
-   }
-   if (frame.type === 'user') {
+    return;
+   case 'user':
     send(frame);
-    send({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Live reply' } } });
-    send({ type: 'result', subtype: 'success', is_error: false, session_id: '019eef4f-7409-7c82-bebe-30504eed3959', result: 'Live reply' });
-   }
+    if (deleteFixture) send({ type: 'control_request', request_id: 'fixture-delete', request: {
+     subtype: 'hook_callback', callback_id: 'owner-turn', tool_use_id: 'fixture-tool',
+     input: { tool_name: 'DeleteFile', tool_input: { file_path: deleteFixture } },
+    } });
+    else finish();
+    return;
+   case 'control_response':
+    if (frame.response.request_id === 'fixture-delete') finish();
+    return;
   }
- });
+ }
+ child.stdin.on('data', chunk => String(chunk).trim().split('\n').forEach(line => receive({ line })));
 }
 
 /** Same OM runtime contract with either a structural executor or published Jini subprocess adapter. */
-export async function cliFixture(required: { adapter: 'structural' | 'jini'; live?: boolean; runtimeId?: string; model?: string; bridgeFails?: boolean; cwd?: string; home?: string; store?: string;
+export async function cliFixture(required: { adapter: 'structural' | 'jini'; live?: boolean; deleteFixture?: string; runtimeId?: string; model?: string; bridgeFails?: boolean; cwd?: string; home?: string; store?: string;
  messages?: AssistantContext['messages']; prepareBridge?: CliDependencies['prepareBridge']; deferCloseOnStop?: boolean;
  observer?: CliDependencies['observer']; exitDeadline?: ModelClient['deadline'];
  executorOptions?: NonNullable<Parameters<typeof createAgentExecutor>[1]>;
@@ -108,7 +120,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; liv
    }
    if (launches.length > 1) { child = cliChild({ pid: child.pid + 2, prompts }); children.push(child); }
    const spawned = child;
-   if (required.live) replyOnLivePipe({ child: spawned, mcp });
+   if (required.live) replyOnLivePipe({ child: spawned, mcp, deleteFixture: required.deleteFixture });
    queueMicrotask(() => { spawned.emit('spawn'); entered.resolve(); });
    return spawned as unknown as ChildProcess;
   },

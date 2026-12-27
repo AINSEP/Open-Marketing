@@ -1,0 +1,48 @@
+{
+  "id": "19-echarts",
+  "why": "Funnel stages, a heatmap with gaps, and a combo with three metrics render through the assistant chart tool.",
+  "guards": "Require three ECharts receipts and painted canvases backed by the original numbers.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {"do": "api", "path": "/api/addons/v1/set-enabled", "body": {"kind": "plugin", "id": "charts-chartjs", "enabled": false}},
+    {"do": "api", "path": "/api/addons/v1/set-enabled", "body": {"kind": "plugin", "id": "charts-recharts", "enabled": false}},
+    {"do": "api", "path": "/api/addons/v1/set-enabled", "body": {"kind": "plugin", "id": "charts-echarts", "enabled": true}}
+  ],
+  "steps": [
+    {"do": "click", "target": {"role": "link", "name": "Playground", "within": ".nav-top"}},
+    {"do": "visible", "target": {"css": ".shell[data-chat-open=true] [data-agent-label=\"Message draft\"]"}},
+    {"do": "prompt", "text": "Draw a conversion funnel, a channel heatmap, and a weekly combo chart from the fixture rows.", "reply": "All three charts are on Playground."},
+    {"do": "chartMarks", "chart": ".playground-render-target .jini-chart-host:has([data-chart-provider=\"plugin.echarts\"][aria-label=\"Conversion funnel\"])", "labels": [{"label": "Visits", "value": 120}, {"label": "Purchases", "value": 0}]},
+    {"do": "chartMarks", "chart": ".playground-render-target .jini-chart-host:has([data-chart-provider=\"plugin.echarts\"][aria-label=\"Channel heatmap\"])", "labels": [{"label": "Monday", "value": 8}, {"label": "Tuesday", "value": 5}]},
+    {"do": "chartMarks", "chart": ".playground-render-target .jini-chart-host:has([data-chart-provider=\"plugin.echarts\"][aria-label=\"Weekly combo\"])", "labels": [{"label": "Week 1", "value": 40}, {"label": "Week 2", "value": 35}]}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "assistant_render_ui", "input": {
+      "components": [
+        {"id": "root", "component": "Column", "children": ["funnel", "heatmap", "combo"]},
+        {"id": "funnel", "component": "chart.spec", "spec": {
+          "kind": "funnel", "title": "Conversion funnel", "categoryKey": "stage", "series": [{"key": "count"}],
+          "data": [{"stage": "Visits", "count": 120}, {"stage": "Trials", "count": 14}, {"stage": "Purchases", "count": 0}]
+        }},
+        {"id": "heatmap", "component": "chart.spec", "spec": {
+          "kind": "heatmap", "title": "Channel heatmap", "categoryKey": "day", "series": [{"key": "search"}, {"key": "social"}],
+          "data": [{"day": "Monday", "search": 8, "social": null}, {"day": "Tuesday", "search": 0, "social": 5}]
+        }},
+        {"id": "combo", "component": "chart.spec", "spec": {
+          "kind": "combo", "title": "Weekly combo", "categoryKey": "week",
+          "series": [{"key": "visits"}, {"key": "trials"}, {"key": "sales"}],
+          "axes": {"y": {"label": "Visits"}, "y2": {"label": "Conversions"}},
+          "data": [{"week": "Week 1", "visits": 40, "trials": 8, "sales": 2}, {"week": "Week 2", "visits": 35, "trials": 5, "sales": 1}]
+        }}
+      ]
+    }}}]},
+    {"after": "assistant_render_ui", "resultIncludes": ["plugin.echarts"], "text": ["All three charts are on Playground."]}
+  ],
+  "expect": {
+    "noPost": true,
+    "calls": [{"name": "assistant_render_ui", "result": {"status": "completed", "output": {
+      "status": "rendered", "placement": "playground", "charts": [{"renderer": "plugin.echarts"}, {"renderer": "plugin.echarts"}, {"renderer": "plugin.echarts"}]
+    }}}]
+  }
+}
