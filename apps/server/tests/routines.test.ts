@@ -121,12 +121,19 @@ it.each([
 ])('keeps "every Monday at 9" on the wall clock across the $season change', async ({ from, first, second }) => {
     vi.useFakeTimers({ now: Date.parse(from) });
     const routines = await open();
-    await call({ routines, name: 'om_scheduler_create', input: { name: 'Monday review',
-        schedule: { kind: 'weekly', weekday: 1, time: '09:00', timezone: 'Europe/Berlin' },
-        job: { kind: 'reminder', input: { text: 'Review last week' } } } });
-    await vi.advanceTimersByTimeAsync(9 * 86_400_000);
-    await routines.stop({});
-    expect(notices().map(notice => notice.at.slice(0, 16))).toEqual([first, second]);
+    const slots = [first, second].map(time => `${time}:00.000Z`);
+    try {
+        await call({ routines, name: 'om_scheduler_create', input: { name: 'Monday review',
+            schedule: { kind: 'weekly', weekday: 1, time: '09:00', timezone: 'Europe/Berlin' },
+            job: { kind: 'reminder', input: { text: 'Review last week' } } } });
+        for (const slot of slots) {
+            // Wake before the slot, skipping the lease heartbeats between occurrences.
+            vi.setSystemTime(Date.parse(slot) - 60_000);
+            await routines.service.reconcile({ reason: 'wake' });
+            await vi.advanceTimersByTimeAsync(60_000);
+        }
+        expect(notices().map(notice => notice.at)).toEqual(slots);
+    } finally { await routines.stop({}); }
 }, 30_000);
 
 it('says how often a scheduled assistant run costs, and asks before deleting a schedule', async () => {
