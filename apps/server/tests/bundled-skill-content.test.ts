@@ -228,7 +228,7 @@ it('turns a web address into an unconfirmed brand kit draft', () => {
   const brand = skill.slice(skill.indexOf('## Briefs and copy use the brand kit'), skill.indexOf('## Finish on the result'));
   expect(brand).toContain('`om_web_fetch_page`');
   expect(brand).toContain('save with `om_brand_save_draft`');
-  expect(brand).toContain('Call `om_brand_confirm` only after the owner approves it.');
+  expect(brand).toContain('If the owner asks to confirm the saved kit, use `om_brand_confirm`');
 });
 
 it('builds swipe and competitor gap notes from supplied and public ads', () => {
@@ -306,6 +306,8 @@ it('tells the assistant that an approved scheduled text post publishes by itself
     const { approval } = JSON.parse(read({ path: 'om-playbook/skills/om-playbook/references/calendar.json' })) as { approval: string };
     expect(approval).toContain('approved once and publishes by itself at its time');
     expect(approval).toContain('more than one hour past its time');
-    expect(approval).toContain('publishing plugin changed');
+    expect(approval).toContain('no approval for the current account, destination, text and media');
+    expect(approval).toContain('Moving an approved post to another time keeps its approval.');
+    expect(approval).not.toContain('publishing plugin changed');
     expect(approval).not.toContain('A due text post opens its own exact approval card');
 });
