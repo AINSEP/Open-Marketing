@@ -1,9 +1,28 @@
 import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
 import { access, lstat, mkdir, mkdtemp, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { expect, it } from 'vitest';
+import { createNodeGuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
+import { expect, it, vi } from 'vitest';
 import { createCatalogMediaFiles } from '../src/composition/catalog-media-files.js';
+
+vi.mock(import('@jini-ai/platform/fs/guarded-reader'), { spy: true });
+
+it('keeps media services available when the filesystem lacks guarded descriptor flags', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'om-upload-'));
+    try {
+        const filesystem = createNodeGuardedReaderFilesystem({});
+        vi.mocked(createNodeGuardedReaderFilesystem).mockReturnValueOnce({
+            ...filesystem, constants: { ...constants, O_NOFOLLOW: 0, O_NONBLOCK: 0 },
+        });
+        const media = createCatalogMediaFiles({ root });
+        const uploadRoot = join(root, 'copies');
+        const result = await media.stageBrowserUpload({ storageKey: 'video', sha256: 'a'.repeat(64), filename: 'video.mp4', uploadRoot });
+        expect(result).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        await expect(access(uploadRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 it('stages a video larger than the still-image limit by path and releases the private copy', async () => {
     const root = await mkdtemp(join(tmpdir(), 'om-upload-'));

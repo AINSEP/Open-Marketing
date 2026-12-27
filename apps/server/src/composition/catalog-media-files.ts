@@ -69,16 +69,16 @@ async function sweepStaleUploads({ uploadRoot }: { uploadRoot: string }): Promis
 
 /** Copy a bounded, digest-verified stream into a private per-call folder. */
 function bindBrowserUploadFiles({ root }: { root: string }) {
-  const reader = createGuardedFileReader({ rootPath: root, filesystem: createNodeGuardedReaderFilesystem({}),
-    denyRules: { segments: new Set(), filenamePatterns: [] },
-    limits: { maxFileBytes: MEDIA_MAX_UPLOAD_BYTES, binarySniffBytes: 4096, maxListedFiles: 1, maxWalkEntries: 1, maxWalkDepth: 1 },
-  }, { descriptorRead: { rejectGrowth: true } });
   return async function stageBrowserUpload({ storageKey, sha256, filename, uploadRoot }: {
     storageKey: string; sha256: string; filename: string; uploadRoot: string;
   }, options?: CallOptions): ReturnType<BrowserFilesPort['localPath']> {
     const name = filename.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '').slice(0, 120) || 'upload';
     let folder: string | undefined;
     try {
+      const reader = createGuardedFileReader({ rootPath: root, filesystem: createNodeGuardedReaderFilesystem({}),
+        denyRules: { segments: new Set(), filenamePatterns: [] },
+        limits: { maxFileBytes: MEDIA_MAX_UPLOAD_BYTES, binarySniffBytes: 4096, maxListedFiles: 1, maxWalkEntries: 1, maxWalkDepth: 1 },
+      }, { descriptorRead: { rejectGrowth: true } });
       await mkdir(uploadRoot, { recursive: true, mode: 0o700 });
       await sweepStaleUploads({ uploadRoot });
       const staging = folder = await mkdtemp(resolve(uploadRoot, 'file-'));

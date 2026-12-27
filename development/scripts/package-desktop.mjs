@@ -25,11 +25,14 @@ function findPackageDir({ from, name, stopAt }) {
 }
 
 /** Preserve installed production and peer resolutions, including pnpm's Zod 3 peers.
- * Missing optional packages are skipped; missing required edges throw before builder runs.
+ * Skip absent optional packages and the host's optional Electron peer. Missing required edges throw before builder runs.
  */
 function dependencyEdges({ source }) {
  const pkg = manifest({ directory: source });
- const names = new Set([...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.peerDependencies ?? {}), ...Object.keys(pkg.optionalDependencies ?? {})]);
+ const peers = { ...pkg.peerDependencies };
+ // Electron ships as the desktop shell, and the Node sidecar uses the browser slide capture adapter.
+ if (pkg.peerDependenciesMeta?.electron?.optional === true) delete peers.electron;
+ const names = new Set([...Object.keys(pkg.dependencies ?? {}), ...Object.keys(peers), ...Object.keys(pkg.optionalDependencies ?? {})]);
  const edges = [];
  for (const name of names) {
   const resolved = findPackageDir({ from: source, name });
