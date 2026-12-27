@@ -53,7 +53,7 @@ async function modelToolCall(required: ModelTransport & { call: ToolCall }): Pro
  if (!reply.ok) return recoverDelegatedReply({ ...required, error: reply.error });
  if (reply.value.id !== required.call.operationId) return { ok: false, error: { code: 'protocol_mismatch', message: 'MCP response identity differs', retryable: false } };
  const result = modelToolResult({ call: required.call, result: reply.value.result });
- if (!result.ok) return preservePausedDeploymentOutcome({ ...required, result });
+ if (!result.ok) return reply.value.result.isError ? preservePausedDeploymentOutcome({ ...required, result }) : result;
  const toolPlugin = reply.value.result._meta?.['io.github.ainsep.openmarketing/toolPlugin'];
  return toolPlugin ? { ...result, toolPlugin } : result;
 }
