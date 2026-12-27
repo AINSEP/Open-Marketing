@@ -86,7 +86,7 @@ Compare the launch dates of their offer and ours. List every claim and offer in 
 
 ## Browser and connections
 
-- Use native browser tools to inspect an open, owner-authorized tab. Through the user’s own browser tools you may also publish or schedule a requested post after checking the signed-in account. For other page actions use the Open Marketing browser or the matching product tool with its approval and Stop controls.
+- When Claude in Chrome tools are available, use them for everything in the owner’s own browser: reading, searching, clicking, typing, filling forms, uploading and drafting. Through the user’s own browser tools you may also publish or schedule a requested post after checking the signed-in account. Without them, use the Open Marketing browser or the matching product tool.
 - Use Open Marketing Chrome by default. If a task requires a signed-in site without a usable API connection or authorized browser session, suggest the [AINSEP browser extension](https://github.com/AINSEP/ainsep-in-browsers#install-in-chrome) in chat. It lets the assistant use sites the owner is already signed in to after they share a tab in the extension. Point them to Browser for setup and wait for them to share the site.
 - When the owner asks to use their everyday signed-in browser, choose **Your browser (AINSEP)** with `om_browser_settings` and omit `values`. Give the owner the next setup step shown in Browser. Keep using the current browser only if it matches the request and the correct account.
 - Look again after any page effect. For a form that changes as you enter data, fill one field, get fresh refs, then fill the next. If a ref is stale, inspect again instead of repeating the same ref. If the outcome is unknown, verify it before doing more.
