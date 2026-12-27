@@ -9,9 +9,16 @@ import { findLeadSubjects } from './lead-identities.js';
 
 type Answers = Readonly<Record<string, unknown>>;
 
+type ContactFields = { emailFieldId?: string; phoneFieldId?: string };
+/** Which answers hold the contact details: the field named `email`, else the first email field, and the first phone field. */
+export function contactFields(required: { fields: readonly { id: string; type: string }[] }): ContactFields {
+    const email = required.fields.find(field => field.id === 'email') ?? required.fields.find(field => field.type === 'email');
+    return { emailFieldId: email?.id, phoneFieldId: required.fields.find(field => field.type === 'phone')?.id };
+}
+
 /** The identifiers typed into a submission, normalized the way acceptance resolves them. */
-export function typedIdentifiers(required: { data: Answers; phoneFieldId?: string }): IdentifierInput[] {
-    const email = normalizeEmail({ raw: z.string().catch('').parse(required.data.email) });
+export function typedIdentifiers(required: { data: Answers } & ContactFields): IdentifierInput[] {
+    const email = normalizeEmail({ raw: z.string().catch('').parse(required.data[required.emailFieldId ?? 'email']) });
     const phone = normalizePhoneE164({ raw: z.string().catch('').parse(required.data[required.phoneFieldId ?? '']) });
     const found: IdentifierInput[] = [];
     if (email.ok) found.push({ kind: 'email', raw: email.value });
@@ -26,14 +33,14 @@ export function bindSubmissionErasure(required: {
 }) {
     async function subjectsNamed(input: { context: CallContext; data: Answers }): Promise<Outcome<string[]>> {
         const publicationId = idSchema.safeParse(input.data.om_publication);
-        let phoneFieldId: string | undefined;
+        let held: ReturnType<typeof contactFields> = {};
         if (publicationId.success) {
             const publication = await required.publications.find({ context: input.context, publicationId: publicationId.data });
             if (!publication.ok) return publication;
-            phoneFieldId = publication.value?.fields.find(field => field.type === 'phone')?.id;
+            held = contactFields({ fields: publication.value?.fields ?? [] });
         }
         const named: string[] = [];
-        for (const identifier of typedIdentifiers({ data: input.data, phoneFieldId })) {
+        for (const identifier of typedIdentifiers({ data: input.data, ...held })) {
             const found = await findLeadSubjects({ context: input.context, identifiers: [identifier], unit: required.reads, digestKey: required.digestKey });
             // A detail two people share names neither, and must not stall every erasure.
             if (!found.ok && found.error.code !== 'conflict') return found;

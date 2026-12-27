@@ -34,8 +34,8 @@ export function bindManualLeads(deps: Dependencies) {
         const { warnings } = identifiers.value;
         return result.ok && warnings ? { ok: true, value: { ...result.value, warnings } } : result;
     }
-    async function add(input: Entry, options?: CallOptions): Promise<Outcome<Lead & { warnings?: PhoneWarning[] }>> {
-        const result = await save({ ...input, skipExisting: false }, options);
+    async function add(input: Entry & { skipExisting?: boolean }, options?: CallOptions): Promise<Outcome<Lead & { warnings?: PhoneWarning[] }>> {
+        const result = await save({ ...input, skipExisting: input.skipExisting ?? false }, options);
         if (!result.ok) return result;
         const { lead, warnings } = result.value;
         return lead ? { ok: true, value: warnings ? { ...lead, warnings } : lead } : localFailure({ code: 'conflict', message: 'The lead already exists.' });

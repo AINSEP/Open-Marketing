@@ -1403,6 +1403,26 @@ it('imports lead rows directly and reports invalid rows without losing the rest'
     } finally { await f.close(); }
 });
 
+it('adds each person once however often a lead file repeats or returns them', async () => {
+    const f = await fixture();
+    try {
+        const file = Buffer.from('name,email,source\r\nRiver,river@example.test,Conference\r\nRiver again,River@example.test,Referral\r\n');
+        const staged = value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes: file, filename: 'repeats.csv',
+            kind: 'document', contentTypes: ['image/png'] }) });
+        const run = ({ operationId }: { operationId: string }) => f.tools.dispatch({ context: f.owner,
+            call: { name: 'om_leads_import', operationId, input: { attachmentId: staged.record.id } } });
+        expect(await run({ operationId: 'repeat-1' })).toMatchObject({ ok: true, value: { output: { added: 1, rejected: [{ row: 3, reason: 'conflict' }] } } });
+        expect(await run({ operationId: 'repeat-2' })).toMatchObject({ ok: true, value: { output: { added: 0, rejected: [{ row: 2, reason: 'conflict' }, { row: 3, reason: 'conflict' }] } } });
+        const sheet = join(f.stateRoot, 'repeats.csv');
+        const workspaceId = createHash('sha256').update(JSON.stringify([f.agent.scope, 'fixture-conversation'])).digest('hex');
+        await mkdir(join(f.stateRoot, 'cli-workspaces', '.om-session-' + workspaceId), { recursive: true });
+        await writeFile(sheet, file);
+        expect(await f.tools.dispatch({ context: f.owner, call: { name: 'om_leads_import', operationId: 'repeat-path', input: { path: sheet } } }))
+            .toMatchObject({ ok: true, value: { output: { added: 0 } } });
+        expect(await f.call({ name: 'om_leads_list', input: { query: { page: { limit: 50 } } } })).toMatchObject({ output: { items: [{ manual: { name: 'River' } }] } });
+    } finally { await f.close(); }
+});
+
 it('imports an owner-named CSV path and a generated image into the Media library', async () => {
     const f = await fixture();
     try {
