@@ -20,6 +20,7 @@ import { expectedRunStatus } from './hard/workflow-evidence.mjs';
 import { exerciseCoverage } from './coverage.mjs';
 import { chartMarks, screenshotFreeDock, terminalComposition } from './demo-witness.mjs';
 import { visualSweep } from './visual-sweep.mjs';
+import { pagePhotoWitness } from './page-photo-witness.mjs';
 import { pickerWitness } from './picker-fixture.mjs';
 import { backendFallback, fixtureSubmission, handoffRun, newChat, taskTabIsolation } from './browser-trust-witness.mjs';
 import { keyPortal, keysUi, secureClear } from './connection-witness.mjs';
@@ -84,6 +85,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('coverage') }),
   z.object({ do: z.literal('visualSweep'), dark: z.boolean() }),
   z.object({ do: z.literal('playgroundReport') }),
+  z.object({ do: z.literal('pagePhotoWitness'), caption: text.optional() }),
   z.object({ do: z.literal('chartMarks'), chart: text, labels: z.array(z.object({ label: text, value: z.number() })).max(8) }),
   z.object({ do: z.literal('dockLayout') }),
   z.object({ do: z.literal('pickerWitness') }),
@@ -248,6 +250,7 @@ export async function perform({ ctx, step: raw }) {
     case 'coverage': return exerciseCoverage({ ctx });
     case 'visualSweep': return visualSweep({ ctx, dark: step.dark });
     case 'playgroundReport': return playgroundReport({ ctx });
+    case 'pagePhotoWitness': return pagePhotoWitness({ ctx, caption: step.caption });
     case 'chartMarks': return chartMarks({ page, target: step.chart, labels: step.labels });
     case 'dockLayout': return screenshotFreeDock({ page });
     case 'pickerWitness': return pickerWitness({ ctx });

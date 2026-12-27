@@ -1,0 +1,233 @@
+{
+  "id": "99-pagephoto",
+  "why": "Publish one saved picture to the chosen Facebook Page through the real plugin adapter, only after the exact card is allowed.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only Page reads and uploads. A cancelled card sends nothing; the allowed card sends the exact bytes and caption once.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "operationId": "c1-bind-meta-page",
+      "input": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "accountId": "page-456"
+      },
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Media"
+      }
+    },
+    {
+      "do": "upload",
+      "target": {
+        "handle": "media-upload-file"
+      },
+      "name": "page-photo.png"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Upload media"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "page-photo"
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/media?status=active",
+      "save": "media"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Publish the saved picture to the fixture Facebook Page. Do this in the background.",
+      "reply": "The picture post was not published.",
+      "decisions": [
+        {
+          "choice": "cancel",
+          "card": {
+            "classification": "write",
+            "reviewTitle": "Publish this picture post?",
+            "arguments": {
+              "tool": "vendor_meta_ads_organic_publish-image_v1",
+              "input": {
+                "connectionId": "fixture-meta",
+                "accountId": "page-456",
+                "arguments": {
+                  "text": "  Synthetic Page photo\nSecond line ☀️  ",
+                  "image": {
+                    "assetId": "{{media.items.0.id}}",
+                    "sha256": "{{imageDigest}}"
+                  }
+                }
+              },
+              "picture": {
+                "assetId": "{{media.items.0.id}}",
+                "sha256": "{{imageDigest}}",
+                "caption": "  Synthetic Page photo\nSecond line ☀️  "
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "do": "pagePhotoWitness"
+    },
+    {
+      "do": "prompt",
+      "text": "Publish that picture to the fixture Facebook Page now. Do this in the background.",
+      "reply": "The picture post was published.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "write",
+            "reviewTitle": "Publish this picture post?",
+            "arguments": {
+              "tool": "vendor_meta_ads_organic_publish-image_v1",
+              "input": {
+                "connectionId": "fixture-meta",
+                "accountId": "page-456",
+                "arguments": {
+                  "text": "  Synthetic Page photo\nSecond line ☀️  ",
+                  "image": {
+                    "assetId": "{{media.items.0.id}}",
+                    "sha256": "{{imageDigest}}"
+                  }
+                }
+              },
+              "picture": {
+                "assetId": "{{media.items.0.id}}",
+                "sha256": "{{imageDigest}}",
+                "caption": "  Synthetic Page photo\nSecond line ☀️  "
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "do": "pagePhotoWitness",
+      "caption": "  Synthetic Page photo\nSecond line ☀️  "
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "vendor_meta_ads_organic_publish-image_v1",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": "page-456",
+              "arguments": {
+                "text": "  Synthetic Page photo\nSecond line ☀️  ",
+                "image": {
+                  "assetId": "{{media.items.0.id}}",
+                  "sha256": "{{imageDigest}}"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_organic_publish-image_v1",
+      "text": [
+        "The picture post was not published."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "vendor_meta_ads_organic_publish-image_v1",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": "page-456",
+              "arguments": {
+                "text": "  Synthetic Page photo\nSecond line ☀️  ",
+                "image": {
+                  "assetId": "{{media.items.0.id}}",
+                  "sha256": "{{imageDigest}}"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_organic_publish-image_v1",
+      "text": [
+        "The picture post was published."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "vendor_meta_ads_organic_publish-image_v1",
+        "receipt": {
+          "status": "cancelled"
+        }
+      },
+      {
+        "name": "vendor_meta_ads_organic_publish-image_v1",
+        "input": {
+          "connectionId": "fixture-meta",
+          "accountId": "page-456",
+          "arguments": {
+            "text": "  Synthetic Page photo\nSecond line ☀️  ",
+            "image": {
+              "assetId": "{{media.items.0.id}}",
+              "sha256": "{{imageDigest}}"
+            }
+          }
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "published",
+            "postId": "456_805"
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "cards": 2
+  }
+}
