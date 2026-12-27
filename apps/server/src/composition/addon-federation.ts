@@ -384,8 +384,7 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
   const label = required.packageLabel && !advertisedDescription?.includes('\nUse when:')
     ? `Package ${required.packageLabel}. Tool ${tool.name}. ${advertisedDescription ?? ''}`.trim()
     : advertisedDescription || tool.name;
-  const description = attachmentAware(tool)
-    ? label.replace('\nArguments:', '\nArguments: For a workspace file, pass attachment:<file ID> as jiniAttachmentId.') : label;
+  const description = attachmentAware(tool) ? workspaceAttachmentDescription({ label }) : label;
   const definition: OmToolDefinition = { name, description, displayName: required.sourcePackage?.name ?? binding.connection.connectionId,
     sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
@@ -531,6 +530,13 @@ async function dispatchDiscovered(required: DiscoveredCall): Promise<Outcome<Ext
     return { ok: true, value };
   }
   return invokeBound({ ...required, input, attachmentMetadata: attachment.value }, { signal: required.signal });
+}
+
+/** Keep the shared attachment syntax alongside the tool's own arguments. */
+function workspaceAttachmentDescription({ label }: { label: string }): string {
+  const guidance = 'For an attached workspace file, pass "attachment:<file ID>" as arguments.jiniAttachmentId.';
+  // Preserve the tool's own result and failure instructions at the end.
+  return label.includes('\nArguments:') ? label.replace('\nArguments:', '\nArguments: ' + guidance) : guidance + '\n' + label;
 }
 
 function attachmentAware(tool: RemoteTool): boolean {

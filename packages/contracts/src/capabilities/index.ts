@@ -203,8 +203,10 @@ export const capabilityCatalog = Object.freeze({
   "organic.publish.v1": Object.freeze({ requiredEffects: Object.freeze(["publish"] as const),
     input: organicPostInput, output: organicPostOutput }),
   "organic.publish-image.v1": Object.freeze({ requiredEffects: Object.freeze(["publish"] as const),
-    input: organicPostInput.extend({ image: z.strictObject({ assetId: idSchema, sha256: digestSchema })
-      .describe('The media asset and digest from the exact approval.') }), output: organicPostOutput }),
+    input: organicPostInput.extend({ image: z.strictObject({
+      assetId: idSchema.describe('The saved still-image asset ID.'),
+      sha256: digestSchema.describe('The image digest from the exact approval.'),
+    }).describe('The media asset and digest from the exact approval.') }), output: organicPostOutput }),
   "lead.forms-list.v1": Object.freeze({ requiredEffects: readFloor, input: z.strictObject({}), output: leadFormsListOutputSchema }),
   "lead.submissions-read.v1": Object.freeze({ requiredEffects: readFloor, input: leadSubmissionsInputSchema, output: leadSubmissionsOutputSchema }),
   "setup.check.v1": Object.freeze({ requiredEffects: readFloor, input: setupCheckInputSchema, output: setupCheckOutputSchema }),

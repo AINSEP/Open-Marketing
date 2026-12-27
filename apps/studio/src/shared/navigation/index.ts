@@ -1,6 +1,13 @@
 import { agentSubHandle } from '@jini-ai/core/agent-handles';
 import { addonNavigationTargetSchema, marketplaceNavigationTargetSchema, navigationTargetSchema, plannedNavigationTargetSchema } from "@open-marketing/contracts";
 import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarget, PlannedNavigationTarget, StudioContribution, StudioNavigationTarget } from "@open-marketing/contracts";
+const accountSetupRoute = '#/addons/agent-plugins?tab=installed&account=';
+export const accountSetupLinks = {
+  all: { handle: 'overview-connect-account', href: accountSetupRoute + 'all' },
+  ad: { handle: 'overview-connect-ad-account', href: accountSetupRoute + 'ad' },
+  social: { handle: 'overview-connect-social-account', href: accountSetupRoute + 'social' },
+} as const;
+
 /**
  * Icons: Lucide Static 1.61.0, ISC (Feather-derived icons retain MIT; notices below).
  * Sources relative to ADS-memory/.local-artifacts/codex-runs/2026-10-24-icons/sets/

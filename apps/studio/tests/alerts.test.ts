@@ -59,7 +59,7 @@ it('acknowledges with one owner click and reloads the first page without an assi
   const button = await screen.findByRole('button', { name: 'Acknowledge' }); const row = button.closest('article');
   const { driver } = screenDriver({ root: container, runtime: f.runtime });
   expect(button.getAttribute('data-agent-element')).toBe('alert-acknowledge-notice-1');
-  await expect(driver.click({ handle: 'alert-acknowledge-notice-1' })).rejects.toThrow('OM catalog'); expect(f.acknowledgeAlert).not.toHaveBeenCalled();
+  await expect(driver.click({ handle: 'alert-acknowledge-notice-1' })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.'); expect(f.acknowledgeAlert).not.toHaveBeenCalled();
   await user.click(button);
   await screen.findByText('Acknowledged', { exact: true });
   expect(container.querySelector('[data-agent-element="alert-row-notice-1"]')).toBe(row);

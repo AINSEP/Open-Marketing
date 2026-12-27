@@ -119,7 +119,8 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
         const oldest = catalogs.keys().next().value;
         if (catalogs.size > 8 && oldest !== undefined) catalogs.delete(oldest);
         const caller: Caller = { callContext, operationId };
-        const reply = await entry.call(request, { context: caller });
+        const response = await entry.call(request, { context: caller });
+        const reply = caller.dispatched ? response : publicCatalogMiss({ request, reply: response });
         if (reply.isError && !caller.dispatched) recordSurfaceRefusal({ required, request, reply, context: callContext, commands, tools: entry.tools });
         const definitions = found.value;
         const attributed = withToolPlugin({ request, callContext, definitions, reply });
@@ -145,6 +146,17 @@ function requestedTool({ request }: { request: Omit<Request, 'callContext' | 'op
     const input = request.input;
     const asked = input && typeof input === 'object' && 'toolId' in input ? input.toolId : undefined;
     return typeof asked === 'string' ? asked : undefined;
+}
+
+/** Jini returns a plain-text scoped catalog miss. Give it a public code without exposing the target. */
+function publicCatalogMiss({ request, reply }: {
+    request: Omit<Request, 'callContext' | 'operationId'>; reply: Awaited<ReturnType<OmTools['model']['call']>>;
+}) {
+    const [first] = reply.content;
+    if (!reply.isError || !catalogToolName({ request }) || first?.type !== 'text'
+        || first.text !== 'Command not found. Use search_tools to find a registered command.') return reply;
+    const message = toolFailureDetails.tool_not_found;
+    return { ...errorResult({ message }), structuredContent: { code: 'unavailable', message } };
 }
 
 /** No tool can be asked for without a catalog. The request is still kept as a refused tool call. */

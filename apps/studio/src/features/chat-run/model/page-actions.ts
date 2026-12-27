@@ -1,12 +1,12 @@
 /** Browser binding only: Jini owns execution, frontend attachment and invocation deduplication. */
 import { z } from 'zod';
-import { chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, watchPreferenceSchema, type Outcome } from '@open-marketing/contracts';
+import { chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, studioToolFailureText, watchPreferenceSchema, type Outcome } from '@open-marketing/contracts';
 import { createDomPageDriver, createPageEffects, type DomPageDriverRequired, type PageEffectsRequired } from '@jini-ai/agentic/dom';
 import { isValidElementHandle, resolveHandleSelector } from '@jini-ai/core/agent-handles';
 import type { PageDriver, PageScrollInput } from '@jini-ai/agentic';
 import type { StudioRuntime } from '../../../shared/api/index.js';
 import type { ChatDisplay } from '../../../shared/ui/chat-display.js';
-import { WORKSPACE_CANVAS_HANDLE } from '../../../shared/navigation/index.js';
+import { accountSetupLinks, WORKSPACE_CANVAS_HANDLE } from '../../../shared/navigation/index.js';
 import { frontmostModal, renderedOnPage } from '../../../shared/ui/page-visibility.js';
 import { chatControl, chatControlField, chatControlState, fillChatControl, isChatControl, watchPreferenceElement } from './chat-page-controls.js';
 import { stageAllowanceOwnerHandoff } from '../../../shared/ui/allowance-owner-handoff.js';
@@ -30,6 +30,16 @@ function mediaClick({ element, handle }: { element: Element; handle: string }): 
     if (!element.closest('[data-jini-part="media.lightbox"]')) return false;
     return part === 'media.lightbox.previous' && handle === 'media-lightbox-prev'
         || part === 'media.lightbox.next' && handle === 'media-lightbox-next';
+}
+
+/** Bind the handle to its exact in-app destination. Connector forms and sign-in have separate controls. */
+function accountSetupClick({ element, handle }: { element: Element; handle: string }): boolean {
+    if (!element.matches('.overview a[href]:not([target], [download])')) return false;
+    // A background link must not dismiss or bypass an open modal.
+    const modal = frontmostModal({ doc: element.ownerDocument });
+    if (modal && !modal.contains(element)) return false;
+    const href = element.getAttribute('href');
+    return Object.values(accountSetupLinks).some(link => link.handle === handle && link.href === href);
 }
 
 /** The desktop shell scrolls its canvas. Mobile uses the document viewport. */
@@ -72,17 +82,17 @@ export function createStudioPageDriver(required: {
     function admitted(input: { handle?: string; bound?: true }) {
         const run = required.currentRun();
         if (disposed || !run || run.expiresAt <= required.runtime.clock.now({}) || (input.bound && !run.frontendSessionId))
-            throw new Error('No live run is bound to this page');
+            throw new Error(studioToolFailureText.localRunUnavailable);
         if (input.handle && !visible({ handle: input.handle }))
-            throw new Error('Control is unavailable to the page driver');
+            throw new Error(studioToolFailureText.localControlUnavailable);
         return run;
     }
     function write(input: { handle: string; click?: true }): void {
         admitted({});
         const element = visible(input, { write: true });
-        if (!element) throw new Error('Control is unavailable to the page driver');
-        if (!required.localWriteHandles.has(input.handle) && !(input.click && mediaClick({ ...input, element })))
-            throw new Error('Use the OM catalog for this business action');
+        if (!element) throw new Error(studioToolFailureText.localControlUnavailable);
+        if (!required.localWriteHandles.has(input.handle) && !(input.click && (mediaClick({ ...input, element }) || accountSetupClick({ ...input, element }))))
+            throw new Error(input.click ? studioToolFailureText.localControlOnly : 'Use the tool catalog for this business action');
     }
     // These settings have no DOM fill targets. Jini observes their values through the existing page.fill binding.
     const displayField = { type: 'text', id: chatDisplayActionHandle };
@@ -140,9 +150,9 @@ export function createStudioPageDriver(required: {
         const { runId } = admitted({});
         const element = visible(input);
         const state = element && await driver.describeState?.({ handle: input.handle });
-        if (admitted({}).runId !== runId) throw new Error('No live run is bound to this page');
+        if (admitted({}).runId !== runId) throw new Error(studioToolFailureText.localRunUnavailable);
         if (!state || state.visible === false || !element || visible(input) !== element || element.closest('[hidden]'))
-            throw new Error('Control is unavailable to the page driver');
+            throw new Error(studioToolFailureText.localControlUnavailable);
         input.effect({ element });
     }
     function themePackAction(input: { input: unknown }, options: { signal?: AbortSignal } = {}): unknown {
@@ -170,7 +180,7 @@ export function createStudioPageDriver(required: {
             const run = admitted({});
             const element = visible(input);
             const state = element && await driver.describeState?.(input);
-            if (admitted({}).runId !== run.runId) throw new Error('No live run is bound to this page');
+            if (admitted({}).runId !== run.runId) throw new Error(studioToolFailureText.localRunUnavailable);
             return state && state.visible !== false && visible(input) === element
                 ? [{ handle: input.handle, label: input.handle, labelTruncated: false, role: undefined, page: undefined }] : [];
         },
@@ -178,7 +188,7 @@ export function createStudioPageDriver(required: {
             const run = admitted({});
             const elements = await driver.findElements(input, options);
             // Discovery is async; the run may be revoked or replaced before it resolves.
-            if (admitted({}).runId !== run.runId) throw new Error('No live run is bound to this page');
+            if (admitted({}).runId !== run.runId) throw new Error(studioToolFailureText.localRunUnavailable);
             const published = elements.filter(element => isValidElementHandle(element) && visible(element));
             const preference = required.watchMode && watchPreferenceElement({ root: required.dom.root, filter: options });
             return run.frontendSessionId && preference ? [preference, ...published] : published;
@@ -221,7 +231,7 @@ export function createStudioPageDriver(required: {
             const isCanvas = 'handle' in input.target && input.target.handle === WORKSPACE_CANVAS_HANDLE;
             const reader = canvas && !isCanvas ? createDomPageDriver({ root: canvas, pages: {} }) : driver;
             const result = await reader.waitFor!(input, options);
-            if (admitted({}).runId !== run.runId) throw new Error('No live run is bound to this page');
+            if (admitted({}).runId !== run.runId) throw new Error(studioToolFailureText.localRunUnavailable);
             return result;
         },
         async click(input) {

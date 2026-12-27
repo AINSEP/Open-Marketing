@@ -24,7 +24,15 @@ export { tools, parseTool, createTools, invokeMetaInstagram, metaInstagramComman
 export type { MetaInstagramRequest, MetaInstagramPost, MetaInstagramConfiguration, MetaInstagramGraphRequest, MetaInstagramDispatch, MetaInstagramWait, MetaInstagramResult, MetaInstagramPublishResult } from "./instagram.js";
 export { createMetaInstagramFetchDispatch } from "./instagram-fetch.js";
 export type { MetaInstagramFetchCredentials } from "./instagram-fetch.js";
-export { createCampaignActivationCapabilities, createCapabilities, createReadCapabilities } from "./read-capabilities.js";
+export { createCampaignActivationCapabilities, createReadCapabilities } from "./read-capabilities.js";
 export { metricMapping } from "./metrics.js";
 export { createOAuthExchange } from "./oauth-exchange.js";
 export { decodeActivationMutation } from "./campaign-activation-evidence.js";
+
+import type { PluginCapabilityDependencies } from "@open-marketing/contracts";
+import { createPageImagePublisher } from "./page-image-post.js";
+import { createCapabilities as advertisingCapabilities } from "./read-capabilities.js";
+
+export function createCapabilities(dependencies: PluginCapabilityDependencies) {
+  return { ...advertisingCapabilities(dependencies), "organic.publish-image.v1": createPageImagePublisher(dependencies) };
+}

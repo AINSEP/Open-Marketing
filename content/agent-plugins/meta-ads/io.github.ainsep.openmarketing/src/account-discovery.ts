@@ -2,9 +2,11 @@ import { z } from 'zod';
 import type { Outcome } from '@open-marketing/contracts';
 import { vendorIdSchema } from './commands.js';
 import { decodeInstagramResponse } from './instagram-publish.js';
+import { discoverPageAccounts, pageAccountSchema, type PageAccounts } from './page-accounts.js';
 import type { InstagramGraphCall } from './instagram-post.js';
 
-export const accountDiscoveryInput = z.strictObject({ accountId: vendorIdSchema.optional() });
+export const accountDiscoveryInput = z.strictObject({ accountId: vendorIdSchema.or(pageAccountSchema).optional().describe('An ad account number or a Page account ID starting with page-.'),
+  accountKind: z.literal('page').optional().describe('Set to page to list social Pages. Omit for advertising accounts.') });
 const accountSchema = z.object({ account_id: vendorIdSchema, name: z.string().min(1).max(256),
   currency: z.string().regex(/^[A-Z]{3}$/), timezone_name: z.string().min(1).max(128) });
 const listSchema = z.object({ data: z.array(accountSchema).max(100), paging: z.object({ next: z.string().max(8192).optional() }).optional() });
@@ -19,8 +21,11 @@ export type AccountDiscoveryResult = z.infer<typeof resultSchema>;
  * Missing currency/timezone fails closed; tokens and pagination links never leave this boundary.
  * @complexity One bounded GET plus O(n) mapping, n<=100.
  */
-export async function discoverAccounts(required: { call: InstagramGraphCall; command: z.infer<typeof accountDiscoveryInput> }): Promise<Outcome<AccountDiscoveryResult>> {
-  const accountId = required.command.accountId;
+export async function discoverAccounts(required: { call: InstagramGraphCall; command: z.infer<typeof accountDiscoveryInput> }): Promise<Outcome<AccountDiscoveryResult | PageAccounts>> {
+  const { accountId, accountKind } = required.command;
+  const pageAccount = pageAccountSchema.safeParse(accountId).data;
+  // The prefix lets the existing account binding verify the same Page without an ad-account lookup.
+  if (pageAccount || accountKind === 'page') return discoverPageAccounts({ call: required.call, selected: accountId });
   const response = await required.call({ method: 'GET', path: accountId ? `act_${accountId}` : 'me/adaccounts',
     parameters: { fields: 'account_id,name,currency,timezone_name', limit: '100' } });
   if (!response.ok) return response;

@@ -62,8 +62,8 @@ it('saves the loaded expectedRevision and preserves colours, fonts and asset ref
   expect(await page.driver.findElements({})).toEqual(expect.arrayContaining([expect.objectContaining({ handle: 'brand-business-name', label: 'Business name' }), expect.objectContaining({ handle: 'brand-offers' })]));
   await page.driver.highlight({ handle: 'brand-business-name', durationMs: 50 }); await page.driver.scrollTo({ handle: 'brand-offers' });
   expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: screen.getByRole('group', { name: 'Offers / products and services' }) }));
-  await expect(page.driver.fill({ handle: 'brand-business-name', text: 'Denied' })).rejects.toThrow('OM catalog');
-  for (const handle of ['brand-add-offer', 'brand-offer-0-remove']) await expect(page.driver.click({ handle })).rejects.toThrow('OM catalog');
+  await expect(page.driver.fill({ handle: 'brand-business-name', text: 'Denied' })).rejects.toThrow('Use the tool catalog for this business action');
+  for (const handle of ['brand-add-offer', 'brand-offer-0-remove']) await expect(page.driver.click({ handle })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.');
   await user.click(screen.getByRole('button', { name: 'Add offer' }));
   const second = screen.getAllByRole('textbox', { name: 'Offer name' })[1]; const handle = second.getAttribute('data-agent-element');
   fireEvent.change(second, { target: { value: 'Workshop' } });
