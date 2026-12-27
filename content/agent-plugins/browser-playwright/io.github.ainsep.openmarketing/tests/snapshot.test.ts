@@ -31,10 +31,14 @@ it("reads form purpose and the dialog name without copying entered field values"
   const elements = { "aria-ref=e1": window.document.querySelector("form button"), "aria-ref=e2": window.document.querySelector("dialog button"),
     "aria-ref=e3": window.document.querySelector("form input") };
   tab.page.ariaSnapshot = async () => '- button "Submit" [ref=e1]\n- button "Confirm" [ref=e2]\n- textbox "Subject" [ref=e3]';
-  tab.page.locator = selector => ({
-    async count() { return 1; },
-    async evaluate(read: (element: Element) => unknown) { return read(elements[selector as keyof typeof elements]!); },
-  }) as unknown as Locator;
+  tab.page.locator = selector => {
+    const evaluate: Locator["evaluate"] = async (read, arg) => {
+      if (typeof read !== "function") throw new Error("Expected a Playwright evaluate callback");
+      const element = elements[selector as keyof typeof elements] as HTMLElement;
+      return read(element, arg as never);
+    };
+    return { count: async () => 1, evaluate } as unknown as Locator;
+  };
   try {
     const form = await readElement({ tab, ref: "1.e1", live: true });
     expect(form).toMatchObject({ value: { submitsForm: true, formContext: "Contact us subject" } });
