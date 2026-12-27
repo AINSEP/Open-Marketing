@@ -390,15 +390,15 @@ async function handleAuthenticatedBootRequest(required: BootRequestInput & { ori
         : crossSiteSignInLanding(required) ?? ownerSignInRequired({ request: required.request, message: authenticated.error.message });
     if (matchesRoute({ request: required.request, route: 'GET ' + localAccessPath })
         || matchesRoute({ request: required.request, route: 'POST ' + localAccessPath })) return handleLocalAccessRequest(required);
-    if (bearerOnly) return handleExternalMcp({ ...required, authenticatedOwner: required.auth.verify({ request: required.request, origin, bearerOnly, requireCredentials: true }).ok });
+    if (bearerOnly) return handleExternalMcp(required);
     if (!required.request.path.startsWith('/api/')) return configuredStudioAsset(required);
     const context = ownerContext({ request: required.request, context: required.context, ids: required.ids });
     return required.connectorRoutes.action({ request: required.request, context, tools: required.services.tools })
         ?? handleOwnerApi({ request: required.request, context, services: required.services, integrations: required.integrations, providerSettings: required.providerSettings,
-            authenticatedOwner: required.auth.verify({ request: required.request, origin, requireCredentials: true }).ok });
+            authenticatedOwner: required.auth.verifyStudio({ request: required.request, origin }) });
 }
 
-function handleExternalMcp(required: Pick<BootRequestInput, 'request' | 'services' | 'context' | 'ids'> & { authenticatedOwner: boolean }): Promise<HttpResponse> {
+function handleExternalMcp(required: Pick<BootRequestInput, 'request' | 'services' | 'context' | 'ids'>): Promise<HttpResponse> {
     if (matchesRoute({ request: required.request, route: 'POST /api/mcp' }) && required.services.tools) {
         const context = ownerContext(required);
         return handleMcpRequest({ ...required, context, tools: required.services.tools });

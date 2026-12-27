@@ -18,7 +18,7 @@ export interface WebReader {
 }
 type GuardPorts = ReturnType<typeof createNodeGuardedHttpPorts>;
 
-/** Public web search and anonymous page reading use Jini's guarded client. An exact owner request
+/** Public web search and anonymous page reading use Jini's guarded client. A signed-in owner chat
  * can read a local origin; private redirects must keep the original origin and pinned peer.
  * No credentials, cookies or browser are used.
  * @example const web = createWebReader({ loadSearch: () => load({ moduleUrl }) });

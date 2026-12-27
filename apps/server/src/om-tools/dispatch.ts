@@ -117,8 +117,7 @@ export function createOmTools(required: Dependencies): OmTools {
             return selected;
         }
         const definition = selected.value;
-        const ownerOnly = definition.authenticatedOwnerOnly;
-        if ((ownerOnly === true || ownerOnly?.({ input: parsed.value.input })) && !hasAuthenticatedOwnerAuthority(input))
+        if (definition.authenticatedOwnerOnly && !hasAuthenticatedOwnerAuthority(input))
             return localFailure({ code: 'forbidden', message: 'This action requires a signed-in owner or their active chat run.' });
         await releaseRevokedRuns();
         const digest = reviewedCallDigest({ ...input, call: parsed.value, operations: operations.values(), now: required.clock.now({}) });

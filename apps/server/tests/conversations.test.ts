@@ -54,16 +54,17 @@ it.each<{ label: string; change: Partial<AssistantSettings> }>([
  const settings = { ...value({ result: await f.conversations.settings({ context }) }).settings, ...change };
  const name = 'om_assistant_settings_set';
  const isAuthenticatedOwnerRun = ({ context: caller }: { context: CallContext }) => caller.runId === 'owner-chat' || caller.runId === 'scheduled';
- const services = { conversations: f.conversations } as OwnerServices;
+ const services = { conversations: f.conversations, isAuthenticatedOwnerRun } as OwnerServices;
  const definition = ownerSettingsDefinition({ services });
- const tools = createOmTools({ clock, observer, confirmations, isAuthenticatedOwnerRun, isScheduledRun: ({ runId }) => runId === 'scheduled', definitions: async () => ({ ok: true, value: [definition] }), authorize: () => ({ ok: true, value: undefined }) });
+ const tools = createOmTools({ clock, observer, confirmations, isScheduledRun: ({ runId }) => runId === 'scheduled', definitions: async () => ({ ok: true, value: [definition] }), authorize: () => ({ ok: true, value: undefined }) });
  const call = { name, input: settings, operationId: 'change' };
  try {
   for (const caller of [agent({ runId: 'delegated' }), agent({ runId: 'scheduled' }), agent({ runId: 'open-mode' }),
    { ...context, principal: { kind: 'service' as const, serviceId: 'inbound' } }]) {
-   expect(await tools.dispatch({ context: caller, call })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+   expect(await tools.dispatch({ context: caller, call: { ...call, operationId: caller.runId ?? 'inbound' } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
   }
-  expect(await tools.dispatch({ context, call, authenticatedOwner: false })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(await tools.dispatch({ context, authenticatedOwner: false, call: { ...call, operationId: 'legacy-owner-settings' } }))
+   .toMatchObject({ ok: true, value: { status: 'completed' } });
   expect(await tools.dispatch({ context: agent({ runId: 'owner-chat' }), call: { ...call, operationId: 'authorized' } }))
    .toMatchObject({ ok: true, value: { status: 'completed' } });
   expect(value({ result: await f.conversations.settings({ context }) }).settings).toMatchObject(change);

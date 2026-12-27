@@ -1151,6 +1151,15 @@ it('checks guide references and composed catalog coverage in both directions', a
         expect(unauthenticated.status).toBe(403);
         const signed = await fetch(origin + '/api/tools/call', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(grantCall) });
         expect(await signed.json()).toMatchObject({ ok: true, value: { status: 'completed', output: [] } });
+        const lock = await fetch(origin + '/api/settings/local-access', { method: 'POST',
+            headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ localAccess: 'locked' }) });
+        const { value: { mcpToken } } = await lock.json();
+        const remote = await fetch(origin + '/api/mcp', { method: 'POST',
+            headers: { authorization: 'Bearer ' + mcpToken, 'content-type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 'external-grant-list', method: 'tools/call',
+                params: { name: META_TOOLS.executeReadonly, arguments: scriptedCall(grantCall.name, {}).input } }) });
+        expect(await remote.json()).toMatchObject({ result: { isError: true } });
+
         const names = new Set<string>(Object.values(META_TOOLS));
         for (let cursor: string | null = ''; cursor !== null;) {
             const params = new URLSearchParams({ limit: '100', ...(cursor ? { cursor } : {}) });

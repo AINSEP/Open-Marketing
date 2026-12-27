@@ -12,7 +12,7 @@ import { omInputExamples } from '../om-tools/input-examples.js';
 import type { OmToolDefinition, OmTools } from '../om-tool-types.js';
 import { createResultPages } from './om-result-pages.js';
 
-type Caller = { callContext: CallContext; operationId: string; authenticatedOwner?: boolean; dispatched?: boolean };
+type Caller = { callContext: CallContext; operationId: string; dispatched?: boolean };
 type Request = Parameters<OmTools['model']['call']>[0];
 export type SurfaceCommand = Parameters<CommandSurfaceHost<Caller>['dispatch']>[0]['command'];
 type Dependencies = Pick<OmTools, 'dispatch'> & {
@@ -107,7 +107,7 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
     });
     const empty = bind({ commands: [] });
     const catalogs = new Map([['[]', empty]]);
-    return { tools: empty.tools, async call({ callContext, operationId, authenticatedOwner, ...request }: Request) {
+    return { tools: empty.tools, async call({ callContext, operationId, ...request }: Request) {
         const found = await required.catalog({ context: callContext, name: catalogToolName({ request }), signal: request.signal });
         if (!found.ok) return catalogRefusal({ required, request, context: callContext, error: found.error, tools: empty.tools });
         const owner = pages.owner(callContext);
@@ -118,7 +118,7 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
         catalogs.set(key, entry);
         const oldest = catalogs.keys().next().value;
         if (catalogs.size > 8 && oldest !== undefined) catalogs.delete(oldest);
-        const caller: Caller = { callContext, operationId, authenticatedOwner };
+        const caller: Caller = { callContext, operationId };
         const response = await entry.call(request, { context: caller });
         const reply = caller.dispatched ? response : publicCatalogMiss({ request, reply: response });
         if (reply.isError && !caller.dispatched) recordSurfaceRefusal({ required, request, reply, context: callContext, commands, tools: entry.tools });
@@ -261,7 +261,7 @@ async function dispatchCommand(required: Pick<Dependencies, 'dispatch'> & {
     const checked = boundedJsonSchema.safeParse(input);
     if (!checked.success) throw new CommandRefusal({ code: 'invalid_input', message: 'The command input exceeds Open Marketing’s limits.' });
     context.dispatched = true;
-    const result = await required.dispatch({ context: context.callContext, signal: call.signal, requireReadOnly: call.requireReadOnly, authenticatedOwner: context.authenticatedOwner,
+    const result = await required.dispatch({ context: context.callContext, signal: call.signal, requireReadOnly: call.requireReadOnly,
         call: { name: call.toolId, input: checked.data, operationId: context.operationId },
         onReceipt(value) { receipt = value; } });
     if (!result.ok) {

@@ -81,9 +81,9 @@ export function ownerSettingsDefinition(required: { services: OwnerServices }): 
         behaviorOnly: z.boolean().optional().describe('Apply only chatBehavior and preserve the latest saved selection.'),
         ifUnset: z.boolean().optional().describe('Save only if the workspace has no previous selection.'),
     });
-    const changesPermissions = ({ input }: { input: unknown }) => {
+    const ownerAssistantWrite = ({ context, input }: { context: CallContext; input: unknown }) => {
         const parsed = schema.safeParse(input);
-        return parsed.success && changesCliPermissions(parsed.data);
+        return parsed.success && changesCliPermissions(parsed.data) && required.services.isAuthenticatedOwnerRun?.({ context }) === true;
     };
     return { ...serviceDefinition({ name, capability: `Save assistant selection and chat behavior for the workspace.
 Use when: The owner asks to change the assistant selection or a chat behavior preference.
@@ -98,7 +98,7 @@ Fails when: The selection is invalid (invalid_input) or a non-owner attempts to 
         outputSchema: routes.setAssistantSettings.schema.transform(value => fitsToolOutput({ value }) ? value
             : { settings: value.settings, ready: value.ready, status: value.status }),
         invoke: async ({ context, value: { ifUnset, behaviorOnly, ...settings } }) => required.services.conversations?.setSettings({ context, settings, ifUnset, behaviorOnly }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
-        authenticatedOwnerOnly: changesPermissions, ownerAssistantWrite: changesPermissions,
+        ownerAssistantWrite,
         search: { keywords: ['switch assistant', 'choose model', 'assistant preferences', 'model selection'],
             queries: ['Can you change my assistant selection?', 'Use this assistant for my next chat.', 'Show contact email addresses in the audience table.'] } };
 }

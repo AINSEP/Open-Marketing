@@ -25,11 +25,11 @@ export interface OmTools {
     list(required: { context: CallContext; query?: string; limit: number; cursor?: string; names?: readonly string[] }): Promise<Outcome<ToolPage>>;
     model: {
         readonly tools: CommandSurface['tools'];
-        call(required: CommandSurfaceRequest & { callContext: CallContext; operationId: string; authenticatedOwner?: boolean }): ReturnType<CommandSurface['call']>;
+        call(required: CommandSurfaceRequest & { callContext: CallContext; operationId: string }): ReturnType<CommandSurface['call']>;
     };
     describe(required: { context: CallContext; name: string }): Promise<Outcome<ToolDescriptor>>;
     dispatch(required: { context: CallContext; call: ToolCall; signal?: AbortSignal; requireReadOnly?: true;
-        /** Verified ingress evidence. Open local mode can admit ordinary calls without a credential. */
+        /** Verified Studio session. Open local mode can admit ordinary calls without a credential. */
         authenticatedOwner?: boolean;
         onReceipt?(receipt: DelegatedOperationReceipt): void;
         /** Server-only, never parsed from a request: the owner already approved this exact write. */
@@ -119,7 +119,7 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly typedCapability?: string;
     readonly ownerOnly?: true;
     /** New capabilities reserved for the signed-in owner or their attended assistant run. */
-    authenticatedOwnerOnly?: true | ((input: { input: unknown }) => boolean);
+    readonly authenticatedOwnerOnly?: true;
     /** A non-owner must obtain an exact owner continuation before invoking this write. */
     readonly delegatedOwnerApproval?: true;
     /** An attended, authenticated owner-assistant run can make this ordinary write without a card. */

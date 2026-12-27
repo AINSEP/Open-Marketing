@@ -76,7 +76,7 @@ const initializedNotification = z.strictObject({
  jsonrpc: z.literal('2.0'), method: z.literal('notifications/initialized'), params: z.strictObject({}).optional(),
 });
 
-export async function handleMcpRequest(required: { request: HttpRequest; tools: OmTools; context: CallContext; ids?: IdPort; authenticatedOwner?: boolean }): Promise<HttpResponse> {
+export async function handleMcpRequest(required: { request: HttpRequest; tools: OmTools; context: CallContext; ids?: IdPort }): Promise<HttpResponse> {
  const body = required.request.readBody ? await required.request.readBody({}) : { ok: true as const, value: required.request.body };
  if (body.ok && initializedNotification.safeParse(body.value).success) return { status: 202, body: '', contentType: 'text/plain' };
  const parsed = body.ok ? parseBoundary({ schema: mcpRequestSchema, input: body.value }) : body;
@@ -88,7 +88,7 @@ export async function handleMcpRequest(required: { request: HttpRequest; tools: 
  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: required.tools.model.tools }));
  server.setRequestHandler(CallToolRequestSchema, input => required.tools.model.call({
   callContext: required.context, operationId: ownerOperationId({ ...required, rpcId: parsed.value.id }), name: input.params.name,
-  input: input.params.arguments ?? {}, signal: required.request.signal, authenticatedOwner: required.authenticatedOwner,
+  input: input.params.arguments ?? {}, signal: required.request.signal,
  }));
  server.setRequestHandler(ListResourcesRequestSchema, async () => {
   const guide = await required.tools.describe({ context: required.context, name: 'site_guide' });
