@@ -369,7 +369,7 @@ async function connectHostedPlugin(required: { dependencies: AddonToolDependenci
     const [current, another] = saved.value.items.filter(item => item.pluginId === pluginId && item.status === 'saved');
     if (saved.value.cursor || another) return addonFailure({ code: 'conflict' });
     const verified = current ? await verifySavedOAuth({ dependencies, context, pluginId, connectionId: current.connectionId }, optional) : undefined;
-    if (verified?.ok) return { ok: true, value: { status: verified.value, nextStep: 'Ask the owner before running one scoped read-only vendor check.' } };
+    if (verified?.ok) return { ok: true, value: { status: verified.value, nextStep: 'Run one scoped read-only vendor check.' } };
     if (verified && !['unauthenticated', 'expired'].includes(verified.error.code)) return verified;
     const started = await dependencies.integrations.startOAuth?.({ context, request: { pluginId } }, optional);
     if (!started) return addonFailure({ code: 'unavailable' });

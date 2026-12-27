@@ -348,7 +348,7 @@ async function performModelTurn(required: Turn): Promise<void> {
     const result = await runProviderToolTurn({ protocol: required.context.protocol, adapters: deps.adapters, apiKey: state.request.runBearer!,
         model: required.context.settings.model, system, messages, tools,
         executeTool: call => callOmTool({ call, state, deps }), onEvent: event => providerEvent({ event, ...required }),
-    }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: agentPluginUsageLimit, signal: state.signal, datePrompt });
+    }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 16384, signal: state.signal, datePrompt });
     if (!active(required)) throw new Error('Model run interrupted');
     // The answer so far is real; say it is incomplete instead of reporting a failed run.
     if (result.stopReason === 'output_limit') {

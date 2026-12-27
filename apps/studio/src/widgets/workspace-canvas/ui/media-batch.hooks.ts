@@ -7,9 +7,9 @@ import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js'
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { listMediaStatus, type OwnerMediaApi } from './media-admin-port.js';
 
-const failed = z.array(z.strictObject({ id: idSchema, name: z.string(), error: appErrorSchema.pick({ code: true, message: true }) })).max(25);
-const moveReceipt = z.strictObject({ moved: z.array(idSchema).max(25), failed });
-const emptyReceipt = z.strictObject({ removed: z.array(idSchema).max(25), failed });
+const failed = z.array(z.strictObject({ id: idSchema, name: z.string(), error: appErrorSchema.pick({ code: true, message: true }) })).max(100);
+const moveReceipt = z.strictObject({ moved: z.array(idSchema).max(100), failed });
+const emptyReceipt = z.strictObject({ removed: z.array(idSchema).max(100), failed });
 
 export function useMediaBatch({ api, runtime }: { api: StudioApiPort & { media: OwnerMediaApi }; runtime: StudioRuntime }) {
   const t = useT();
@@ -27,7 +27,7 @@ export function useMediaBatch({ api, runtime }: { api: StudioApiPort & { media: 
   const document = selection[0]?.contentType === 'application/pdf';
   const choices = rows.map(item => ({
     id: item.id, label: item.title || item.filename || t('Untitled media'), checked: ids.includes(item.id),
-    disabled: operation.waiting || (!ids.includes(item.id) && (ids.length >= 25 || (ids.length > 0 && (item.contentType === 'application/pdf') !== document))),
+    disabled: operation.waiting || (!ids.includes(item.id) && (ids.length >= 100 || (ids.length > 0 && (item.contentType === 'application/pdf') !== document))),
     onCheckedChange: ({ checked }: { checked: boolean }) => setIds(old => checked ? [...old, item.id] : old.filter(id => id !== item.id)),
   }));
 

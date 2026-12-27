@@ -171,10 +171,10 @@ function conversationNavigation({ conversationId }: { conversationId: string }) 
 const run = z.strictObject({ runId: idSchema.describe('Assistant run ID, distinct from the conversation ID.') });
 export const runCancelToolName = 'om_runs_cancel';
 
-/** A standalone owner may stop a scoped run immediately. Run-bound callers use write approval. */
+/** Stopping a run is not spend, post, send or delete, so no caller needs an approval card. */
 export function runCancelDefinition({ services, context }: { services: OwnerServices; context: CallContext }): OmToolDefinition {
     const directOwner = context.principal.kind === 'owner' && context.runId === undefined;
-    const definition = { ...serviceDefinition({ name: runCancelToolName, sideEffects: 'local', capability: `Stop one assistant run.
+    return { ...serviceDefinition({ name: runCancelToolName, sideEffects: 'local', capability: `Stop one assistant run.
 Use when: An assistant response is still in progress and you want to end that turn.
 Don't use when: You want to remove work from the background job queue — use om_jobs_cancel instead.
 Arguments: Use the live run ID. Cancelling the current run may interrupt delivery of its receipt.
@@ -188,7 +188,6 @@ Fails when: The run is outside the caller's scope (forbidden) or the cancellatio
         } }),
         search: { keywords: ['stop working', 'cancel reply', 'end turn'],
             queries: ['Can you stop the assistant\'s current run?', 'Cancel the response that\'s still running.'] } };
-    return directOwner ? definition : { ...definition, exactApproval: true };
 }
 
 export function runDefinitions(required: { services: OwnerServices; context: CallContext }) {

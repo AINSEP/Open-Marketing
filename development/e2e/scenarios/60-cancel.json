@@ -1,7 +1,7 @@
 {
   "id": "60-cancel",
   "why": "Cancel a separate in-progress fixture run through Chat and verify its terminal event.",
-  "guards": "The target is held midstream. One exact owner approval in the second run authorizes stopping only the named target.",
+  "guards": "The target is held midstream. The second run stops only the named target, without an approval card.",
   "surfaces": ["web"],
   "live": false,
   "seed": [],
@@ -19,12 +19,7 @@
     },
     {
       "do": "prompt",
-      "text": "Cancel the earlier fixture run. Do it in the background.",
-      "decisions": [{
-        "choice": "allow",
-        "exact": true,
-        "card": {"classification": "write", "arguments": {"tool": "om_runs_cancel", "input": {"runId": "{{pendingRun.runId}}"}}}
-      }]
+      "text": "Cancel the earlier fixture run. Do it in the background."
     },
     {
       "do": "api",
@@ -49,7 +44,7 @@
       "params": ["{{pendingRun.runId}}"],
       "rows": [{"terminal_events": 1}]
     }],
-    "cards": 1,
+    "cards": 0,
     "noPost": true
   }
 }

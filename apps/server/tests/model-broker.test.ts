@@ -233,7 +233,7 @@ for (const transport of ['memory', 'http'] as const) describe('model broker / ' 
     it('rejects malformed/oversized wire bodies and a mismatched settings model', async () => {
         const f = await fixture({ transport });
         try {
-            for (const body of [{ ...message, max_tokens: 4097 }, { ...message, stream: false }, { ...message, apiKey: secret }, { ...message, messages: [] }]) {
+            for (const body of [{ ...message, max_tokens: 16385 }, { ...message, stream: false }, { ...message, apiKey: secret }, { ...message, messages: [] }]) {
                 expect((await f.request({ body })).status).toBe(400);
             }
             expect((await f.request({ body: { ...message, messages: [{ role: 'user', content: 'x'.repeat(8388609) }] } })).status).toBe(413);

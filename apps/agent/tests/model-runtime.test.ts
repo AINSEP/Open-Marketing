@@ -135,7 +135,7 @@ for (const transport of ['memory', 'http'] as const) describe('model runtime / '
             expect(f.agentRequests.every(request => request.apiKey === bearer && request.url.endsWith('/api/agent/v1/model/acme-models/v1/messages'))).toBe(true);
             const second = JSON.parse(f.upstreamRequests[1].body);
             expect(second.messages.at(-1)).toEqual({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'provider-call', content: '{"campaignId":"campaign","state":"paused"}' }] });
-            expect(second.model).toBe('claude-sonnet-5-5'); expect(second.max_tokens).toBe(4096);
+            expect(second.model).toBe('claude-sonnet-5-5'); expect(second.max_tokens).toBe(16384);
             expect(f.executions).toHaveLength(1);
             expect(f.published.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'tool_requested', 'tool_result', 'delta', 'ended']);
             expect(f.published.map(event => event.sequence)).toEqual([1, 2, 3, 4, 5, 6, 7]);
@@ -670,12 +670,12 @@ it.each(['openai', 'google'] as const)('runs the real Jini %s adapter with inlin
         expect(seen.map(request => request.headers.get(authentication))).toEqual(Array(2).fill(provider === 'openai' ? 'Bearer ' + bearer : bearer));
         const first = JSON.parse(seen[0].body); const second = JSON.parse(seen[1].body);
         if (provider === 'openai') {
-            expect(first).toMatchObject({ model: 'gpt-5.2', max_completion_tokens: 4096, stream: true, stream_options: { include_usage: true } });
+            expect(first).toMatchObject({ model: 'gpt-5.2', max_completion_tokens: 16384, stream: true, stream_options: { include_usage: true } });
             expect(first.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining(marker) });
             expect(second.messages.at(-1)).toEqual({ role: 'tool', tool_call_id: 'provider-call', content: '{"campaignId":"campaign","state":"paused"}' });
         }
         if (provider === 'google') {
-            expect(first.generationConfig).toEqual({ maxOutputTokens: 4096 });
+            expect(first.generationConfig).toEqual({ maxOutputTokens: 16384 });
             expect(first.contents.at(-1)).toMatchObject({ role: 'user', parts: [{ text: expect.stringContaining(marker) }] });
             expect(second.contents.at(-1)).toEqual({ role: 'user', parts: [{ functionResponse: { id: 'provider-call', name: 'om_campaigns_get', response: { content: '{"campaignId":"campaign","state":"paused"}', isError: false } } }] });
         }

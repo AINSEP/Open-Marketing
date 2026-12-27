@@ -798,7 +798,7 @@ it('rolls back a terminal event when usage storage fails and permits the same ev
  } finally { f.eventReads.usageEvidence = usageEvidence; f.close(); }
 });
 
-it('caps durable request intents at 25 and leaves interrupted outcomes unavailable', async () => {
+it('bounds durable request intents at one more than Jini\'s 100 tool turns and leaves interrupted outcomes unavailable', async () => {
  const f = await fixture({ integrations: { async list() { return { ok: true, value: { items: [{ pluginId: 'anthropic', connectionId: 'key', status: 'saved' }], cursor: null } }; } } });
  try {
   value({ result: await f.conversations.setSettings({ context, settings: { mode: 'model', model: 'claude-sonnet-5-5', connectionId: 'key' } }) });
@@ -806,8 +806,8 @@ it('caps durable request intents at 25 and leaves interrupted outcomes unavailab
   const grant: RunGrantMetadata = { protocolVersion: 1, grantId: 'g', agentInstanceId: 'a', runId: acceptedRun.runId, conversationId: acceptedRun.conversationId!, scope: context.scope, capabilities: ['model'], expiresAt: 99999, revoked: false, authenticationEpoch: 1 };
   const { appendUsage } = await import('../src/model-usage.js');
   const base = { db: f.sql, grant, provider: 'anthropic' as const, model: 'claude-sonnet-5-5', kind: 'intent' as const, now: 1000 };
-  for (let n = 0; n < 25; n++) await appendUsage({ ...base, requestId: String(n) });
-  await expect(appendUsage({ ...base, requestId: '26' })).rejects.toThrow('Model request limit reached');
+  for (let n = 0; n <= 100; n++) await appendUsage({ ...base, requestId: String(n) });
+  await expect(appendUsage({ ...base, requestId: '101' })).rejects.toThrow('Model request limit reached');
   const unfinished = value({ result: await f.conversations.usage({ context, runId: acceptedRun.runId }) });
   expect(unfinished.inputTokens).toBeUndefined(); expect(unfinished.outputTokens).toBeUndefined();
  } finally { f.close(); }
