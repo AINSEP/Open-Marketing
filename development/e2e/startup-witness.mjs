@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { runtimeMenuOption } from './cli-menu.mjs';
 import { cliSelection } from './cli-runtimes.mjs';
 import { until } from './environment.mjs';
-import { openChat } from './chat.mjs';
+import { openChat, prompt } from './chat.mjs';
 import { keysOpener, showSettings } from './journeys.mjs';
 import { assertTimingBudget, firstPaint } from './startup-timing.mjs';
 
@@ -19,6 +19,11 @@ export async function startupWitness({ ctx }) {
     await timing.milestone({ name: 'settings loaded', budgetMs: ciBudget, ready: () => settingsLoaded({ page }) });
     await timing.milestone({ name: 'model catalog listed', budgetMs: ciBudget, ready: () => modelsListed({ page }) });
     await timing.milestone({ name: 'add-ons listed', budgetMs: ciBudget, ready: () => addonsListed({ page }) });
+    // Fixture setup reloads the page. Time the first turn separately from cold navigation.
+    await ctx.configureModel();
+    await timing.milestone({ name: 'first chat reply', budgetMs: ciBudget, ready: async () => {
+      await prompt({ ctx, step: { text: 'Say hello.', reply: 'Hello from the fixture.' } });
+    } });
     await until({ label: 'measured startup requests complete', timeout: ciBudget, check: () => timing.pending() === 0 });
   } finally {
     const report = timing.report();

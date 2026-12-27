@@ -327,7 +327,10 @@ async function startBackgroundPrompt({ ctx, step }) {
 
 export async function executeScenario({ ctx }) {
   for (const [index, step] of ctx.scenario.seed.entries()) await labelled({ label: 'seed ' + (index + 1) + ' (' + step.do + ')', work: () => perform({ ctx, step }) });
-  await labelled({ label: 'model setup', work: () => ctx.configureModel() });
+  // The startup witness must observe first navigation before configuring a model, which reloads the page.
+  if (ctx.scenario.steps[0]?.do !== 'startupTiming') {
+    await labelled({ label: 'model setup', work: () => ctx.configureModel() });
+  }
   for (const [index, step] of ctx.scenario.steps.entries()) await labelled({ label: 'step ' + (index + 1) + ' (' + step.do + ')', work: () => perform({ ctx, step }) });
   await labelled({ label: 'expectations', work: () => verify({ ctx }) });
 }

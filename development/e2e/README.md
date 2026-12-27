@@ -245,8 +245,8 @@ server. Store `report()` in an artifact even on failure, print `slowest`,
 and call `assertTimingBudget`. URLs are recorded without queries.
 
 In OM, case 59 wires this to the fresh web fixture, with budgets of 60 s
-for server readiness and 30 s per request and UI milestone. Timing output
-is in `59-web/1/startup-timing.json` in the cloud web artifact.
+for server readiness and 30 s per request and UI milestone. The first
+scripted chat reply is timed separately after local model setup. Timing output is in `59-web/1/startup-timing.json` in the cloud web artifact.
 
 ## Tool behavior coverage
 
