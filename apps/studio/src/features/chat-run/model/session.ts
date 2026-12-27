@@ -89,7 +89,8 @@ type RuntimeSelection = ProviderSelection
   | { provider?: never; model?: never; effort: string }
   | { provider?: never; model?: never; cliPermissions: Pick<AssistantSettings, 'fullCliAccess' | 'cliCapabilities'> }
   | { provider?: never; model?: never; chatBehavior: NonNullable<AssistantSettings['chatBehavior']> }
-  | { provider?: never; model?: never; nativeBrowserExtension: { runtimeId: string; enabled: boolean } };
+  | { provider?: never; model?: never; nativeBrowserExtension: { runtimeId: string; enabled: boolean } }
+  | { provider?: never; model?: never; cliProviderKey: { runtimeId: string; provider: string; shared: boolean } };
 export function runtimeSelectionSettings({ status, selection }: { status: AssistantSettingsStatus; selection: RuntimeSelection }): AssistantSettings | null {
   const current = status.settings;
   if ('chatBehavior' in selection) return { ...current, chatBehavior: selection.chatBehavior };
@@ -98,8 +99,15 @@ export function runtimeSelectionSettings({ status, selection }: { status: Assist
     const { runtimeId, enabled } = selection.nativeBrowserExtension;
     return { ...current, nativeBrowserExtensions: { [runtimeId]: enabled } };
   }
+  if ('cliProviderKey' in selection) return { ...current, cliProviderKeys: toggledProviderKeys({ current, ...selection.cliProviderKey }) };
   const provider = selection.provider ?? (current.mode === 'cli' ? 'cli:' + current.runtimeId : current.provider);
   return provider ? runtimeSettings({ status, provider, model: selection.model ?? current.model, effort: selection.effort }) : null;
+}
+
+/** Only the edited runtime is sent; the server merges per runtime, and an empty list clears it. */
+function toggledProviderKeys({ current, runtimeId, provider, shared }: { current: AssistantSettings; runtimeId: string; provider: string; shared: boolean }) {
+  const others = (current.cliProviderKeys?.[runtimeId] ?? []).filter(item => item !== provider);
+  return { [runtimeId]: shared ? [...others, provider] : others };
 }
 
 function discoveredSelection({ selection, runtime }: { selection: ProviderSelection; runtime: NonNullable<AssistantSettingsStatus['runtimes']>[number] }): ProviderSelection {

@@ -2,7 +2,7 @@ import { oauthClientStatusSchema, pluginSecretStatusSchema, parseBoundary, toolD
 import { z } from 'zod';
 import type { AddonDiscovery } from '@open-marketing/plugins';
 import { preflightPackage, addonGuidanceInput, addonManagementTools, addonToolSchemas, integrationOAuthTools, loadAddonToolSources, invokeAddonManagementTool, invokeAddonTool, type AddonToolDependencies } from '../addon-tools.js';
-import { toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
+import { isOwnerClick, toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
 import { redactAddonOutcome } from './addon-errors.js';
 import { readMailProviderSummary, putMailProviderSettings, type ProviderReaders } from '../alerts/provider-settings.js';
 import { serviceDefinition } from './service-definition.js';
@@ -71,6 +71,7 @@ function bindAddonDefinition(required: { dependencies: AddonToolDependencies; to
         sideEffects: name === 'addons_set_enabled' ? 'local-preference' : undefined,
         ownerOnly: name === 'integrations_plugin_secret_clear' || name === 'integrations_oauth_client_clear' ? true : undefined,
         preflight: name === 'addons_install' ? input => preflightPackage({ ...input, dependencies }) : undefined,
+        ...(name === 'addons_install' ? installApproval : {}),
         parse: input => parseBoundary({ schema, input: input.input }),
         invoke: async input => {
             // Dispatcher verified current caller authority. Only this secret-free summary read
@@ -81,6 +82,14 @@ function bindAddonDefinition(required: { dependencies: AddonToolDependencies; to
             return addonPublicResult({ name, outcome });
         } };
 }
+
+/** A package can run code, so only the owner's own click installs without a card. Chat text is not
+ * read for intent: negations, questions and pasted text cannot be told apart from a request, and a
+ * package chooses its own name. */
+const installApproval: Pick<OmToolDefinition, 'requiresOwnerCard' | 'review'> = {
+    requiresOwnerCard: input => !isOwnerClick(input),
+    review: 'Installing this add-on can run code from its package.',
+};
 
 function addonPublicResult(required: { name: keyof typeof addonToolSchemas; outcome: Outcome<unknown> }): Outcome<unknown> {
     const { name, outcome } = required;

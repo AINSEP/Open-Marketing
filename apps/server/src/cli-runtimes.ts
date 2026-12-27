@@ -66,7 +66,7 @@ function missingKeyReason({ names }: { names: readonly string[] }): string | und
  return ('Provider key not set: ' + names.join(', ') + '. Add it to your shell profile, then Rescan.').slice(0, 200);
 }
 /** CLI ids occupy their own picker namespace; the saved provider remains the owning plugin id. */
-function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime }): Runtime {
+function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime; settings?: AssistantSettings }): Runtime {
  const { declared, runtime } = required;
  const discoveryPending = runtime?.discoveryPending === true;
  const reason = unavailableReason({ ...required, discoveryPending });
@@ -77,7 +77,15 @@ function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime }
   name: declared.declaration.label ?? runtime?.name ?? declared.declaration.runtimeId, discoveryPending, supportsSubagents: runtime?.supportsSubagents === true, available: reason === undefined,
   ...(runtime ? { installed: runtime.installed } : {}), authStatus: runtime?.authStatus ?? 'unknown', modelsSource: runtime?.modelsSource ?? 'unknown',
   ...launchableChoices({ declaration: declared.declaration, runtime }), fullAccessOnly: runtime?.fullAccessOnly === true || declared.declaration.fullAccessOnly === true || runtime?.supportsNativeToolAccess === false,
-  ...((runtime?.notice ?? declared.declaration.notice) ? { notice: runtime?.notice ?? declared.declaration.notice } : {}), ...(diagnostic ? { diagnostic } : {}) };
+  ...((runtime?.notice ?? declared.declaration.notice) ? { notice: runtime?.notice ?? declared.declaration.notice } : {}), ...(diagnostic ? { diagnostic } : {}),
+  ...providerKeyStatus({ declaration: declared.declaration, settings: required.settings }) };
+}
+/** Every key the declaration accepts, by name, with the owner's saved choice; omitted when it accepts none. */
+function providerKeyStatus(required: { declaration: CliDeclaration; settings?: AssistantSettings }): Pick<Runtime, 'providerKeys'> {
+ const { declaration, settings } = required;
+ if (!declaration.providerKeys?.length) return {};
+ const shared = settings ? selectedProviderEnv({ settings, declaration }) : [];
+ return { providerKeys: declaration.providerKeys.map(({ provider, env }) => ({ provider, env, shared: shared.includes(env) })) };
 }
 /** Without an effort carrier the plugin cannot launch a chosen effort, so only the CLI default stays selectable. */
 function launchableChoices(required: { declaration: CliDeclaration; runtime?: CliRuntime }): Pick<Runtime, 'models' | 'reasoningOptions'> {
@@ -97,14 +105,14 @@ function conflictDiagnostic(required: { owners: Declared[] }): string {
  return plugins.length > 1 ? 'Plugins ' + plugins.join(', ') + ' all declare this CLI. Turn off all but one.' : 'The ' + plugins[0] + ' plugin declares this CLI more than once. Update the plugin.';
 }
 /** A runtime with no accepted owner came only from rejected entries, so the first rejection explains it. */
-function entryRow(required: { rejected?: Rejected; owners: Declared[]; detected: CliRuntime[] }): Runtime {
+function entryRow(required: { rejected?: Rejected; owners: Declared[]; detected: CliRuntime[]; settings?: AssistantSettings }): Runtime {
  const [first] = required.owners;
  if (required.owners.length > 1) return issueRow({ pluginId: first.id, runtimeId: first.declaration.runtimeId, diagnostic: conflictDiagnostic(required) });
- if (first) return projectedRuntime({ declared: first, runtime: required.detected.find(agent => agent.runtimeId === first.declaration.runtimeId) });
+ if (first) return projectedRuntime({ declared: first, runtime: required.detected.find(agent => agent.runtimeId === first.declaration.runtimeId), settings: required.settings });
  const rejected = required.rejected!;
  return issueRow({ pluginId: rejected.id, runtimeId: rejected.runtimeId, diagnostic: rejected.diagnostic });
 }
-function catalogFrom(required: { entries: Entry[]; detected: CliRuntime[] }): CliCatalog {
+function catalogFrom(required: { entries: Entry[]; detected: CliRuntime[]; settings?: AssistantSettings }): CliCatalog {
  const accepted = required.entries.filter((entry): entry is Declared => 'declaration' in entry);
  const owners = ({ runtimeId }: { runtimeId: string }) => accepted.filter(item => item.declaration.runtimeId === runtimeId);
  const seen = new Set<string>(); const runtimes: Runtime[] = [];
@@ -112,7 +120,7 @@ function catalogFrom(required: { entries: Entry[]; detected: CliRuntime[] }): Cl
   const rejected = 'declaration' in entry ? undefined : entry;
   const runtimeId = rejected?.runtimeId ?? (entry as Declared).declaration.runtimeId;
   if (seen.has(runtimeId)) continue;
-  seen.add(runtimeId); runtimes.push(entryRow({ rejected, owners: owners({ runtimeId }), detected: required.detected }));
+  seen.add(runtimeId); runtimes.push(entryRow({ rejected, owners: owners({ runtimeId }), detected: required.detected, settings: required.settings }));
  }
  return { declarations: accepted.filter(item => owners({ runtimeId: item.declaration.runtimeId }).length === 1), runtimes };
 }
@@ -128,7 +136,7 @@ export async function readCliRuntimes(required: { context: CallContext; addons?:
  const found = await required.inventory?.(asked).catch(() => undefined);
  const parsed = found?.ok ? cliInventorySchema.safeParse(found.value) : undefined;
  const detected = parsed?.success ? parsed.data.runtimes : [];
- return catalogFrom({ entries: declared, detected });
+ return catalogFrom({ entries: declared, detected, settings: required.settings });
 }
 /** Owner-selected env NAMES for one runtime: saved selection intersected with what its declaration lists. Stale or unknown entries drop silently.
  * Explicit owner opt-in; forwarding an ambient secret into a third-party CLI is the documented exception to OM's defaults-on policy.

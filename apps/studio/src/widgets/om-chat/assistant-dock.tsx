@@ -82,7 +82,12 @@ function StudioPane(bound: KitChatPaneProps) {
     deliverTypedAnswer={undefined} deliverMidRunMessage={undefined} subscribeToSurfaces={undefined}
     renderMessageActions={renderSaveReply({ api, runtime })}
     runtimeAccess={undefined} uploadAttachments={pane.uploadAttachments ? bound.uploadAttachments : undefined}
-    redactUserText={redactChatText} useChatPaneHook={useStudioChatPane} agentHandle="chat" footer={<StudioStatus />} />;
+    redactUserText={redactChatText} useChatPaneHook={useStudioChatPane} agentHandle="chat" footer={<StudioStatus />}
+    runtimeModelMenuFooter={chat.runtime.providerKeys?.map(providerKeySwitch)} />;
+}
+
+function providerKeySwitch(props: ComponentProps<typeof Switch>) {
+  return <Switch key={props.label} {...props} />;
 }
 
 /** Jini owns the header and its menus. The history slot supplies server-side search and busy state. */

@@ -49,7 +49,7 @@ export function unknownState(required: { operation: Operation; error: Pick<AppEr
         error: { code: required.error.code, message: required.error.message, retryable: false } };
 }
 
-export function freezeOperation(required: { context: CallContext; call: ToolCall; definition: OmToolDefinition; policy: OmToolPolicy; digest: string; clock: ClockPort }): Operation {
+export function freezeOperation(required: { context: CallContext; call: ToolCall; definition: OmToolDefinition; policy: OmToolPolicy; digest: string; clock: ClockPort; ownerCard?: boolean }): Operation {
     const argumentsValue = { tool: required.call.name, input: structuredClone(required.call.input),
         ...(required.definition.review ? { review: required.definition.review } : {}) };
     const argumentsDigest = checkedDigest({ value: argumentsValue });
@@ -60,7 +60,7 @@ export function freezeOperation(required: { context: CallContext; call: ToolCall
         state: { status: 'pending', operationId: required.call.operationId }, executing: false,
         request: { arguments: argumentsValue, pluginDigest: checkedDigest({ value: required.definition.revision }),
             // Grant reuse remains bounded by the exact card expiry.
-            ...(requiresExactReview(required) ? {} : { operationScope: required.definition.name }), schemaFingerprint: checkedDigest({ value: required.definition.inputSchema }),
+            ...(required.ownerCard || requiresExactReview(required) ? {} : { operationScope: required.definition.name }), schemaFingerprint: checkedDigest({ value: required.definition.inputSchema }),
             envelope: { operationId: required.call.operationId, connectionId: required.definition.name, accountId: null,
                 effects: addonToolEffectsSchema.parse(required.definition.effects), argumentsDigest, moneyExposure: null, requiredLimit: null } } };
 }

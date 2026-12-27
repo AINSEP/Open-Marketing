@@ -40,6 +40,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   const choice = runtimeChoice({ selection, runtimes });
   const selected = runtimes.find(runtime => runtime.id === choice?.provider);
   const nativeBrowser = browserSwitch({ selected, ...required });
+  const providerKeys = providerKeySwitches({ selected, t, ...required });
   const executionMode = !required.sample && required.state.settings?.settings.mode === 'model' ? 'api' as const : 'local' as const;
   const choices = serverModelChoices({ runtimes });
   const byok = choices.find(item => item.provider === choice?.provider && item.model === choice?.model) ?? choices[0];
@@ -72,7 +73,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     lastPrompt: required.state.messages.findLast(message => message.role === 'user')?.text,
     retry: ({ choice, text }) => { void retryWithAnotherRuntime({ session: required.session, choice, text }); } });
   const dismissRecovery = () => setDismissedOutcome(required.state.turnOutcome);
-  return { recovery: dismissedOutcome === required.state.turnOutcome ? undefined : recovery, dismissRecovery, nativeBrowser, subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection, t, sample: required.sample }), selection, change,
+  return { recovery: dismissedOutcome === required.state.turnOutcome ? undefined : recovery, dismissRecovery, nativeBrowser, providerKeys, subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection, t, sample: required.sample }), selection, change,
     executionMode, changeMode, apiModeAvailable: choices.length > 0, byokChange,
     byokRuntime: { providerLabel: selected?.mode === 'cli' ? t('Server models') : selected?.name, model: byok?.id, models: choices,
       reasoning: { value: choice?.effort ?? required.state.settings?.settings.effort, options: effortOptions.map(option => ({ id: option.id, label: t(option.label) })) } },
@@ -113,4 +114,15 @@ function browserSwitch({ selected, state, session, busy }: { selected?: ReturnTy
   return { label, checked: state.settings.settings.nativeBrowserExtensions?.[runtimeId] !== false,
     disabled: busy || state.settingsPending,
     onCheckedChange: ({ checked }: { checked: boolean }) => { void session.selectRuntime({ nativeBrowserExtension: { runtimeId, enabled: checked } }); } };
+}
+
+/** One switch per provider key the saved local runtime accepts, off until the owner shares it. */
+function providerKeySwitches({ selected, state, session, busy, t }: { selected?: ReturnType<typeof runtimeInventory>[number]; state: ChatState; session: ChatSession; busy: boolean; t: ReturnType<typeof useT> }) {
+  const { providerKeys, runtimeId } = selected ?? {};
+  const settings = state.settings?.settings;
+  if (!providerKeys || !runtimeId || settings?.runtimeId !== runtimeId) return undefined;
+  return providerKeys.map(({ provider, env }) => ({ label: t('Share {key} with this CLI', { key: env }),
+    checked: settings.cliProviderKeys?.[runtimeId]?.includes(provider) === true,
+    disabled: busy || state.settingsPending,
+    onCheckedChange: ({ checked }: { checked: boolean }) => { void session.selectRuntime({ cliProviderKey: { runtimeId, provider, shared: checked } }); } }));
 }
