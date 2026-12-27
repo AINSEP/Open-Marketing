@@ -317,6 +317,7 @@ it('a refused OM tool retains one terminal result and the model turn continues',
 });
 
 it.each([
+    { code: 'invalid_input' as const, message: 'This control cannot be clicked by the assistant. Use the tool catalog for business actions.' },
     { code: 'invalid_input' as const, message: 'Invalid query.tab. Use navigation.open with a tab.' },
     { code: 'invalid_input' as const, message: 'Invalid components[0].props. Put fields directly beside id and component.' },
     { code: 'unavailable' as const, message: 'The chart could not be rendered. Studio displays its data as a table fallback.' },

@@ -14,7 +14,7 @@ afterEach(cleanup);
 
 const noRun = 'No live run is bound to this page';
 const unavailable = 'Control is unavailable to the page driver';
-const catalog = 'Use the OM catalog for this business action';
+const catalog = 'Use the tool catalog for this business action';
 const foreign = { ok: false, reason: 'Frontend frame belongs to another run/session' };
 const publicPage = '<section data-agent-page="preferences">'
   + '<label for="draft">Local draft</label><input id="draft" value="original" data-agent-element="draft" data-agent-role="field" data-agent-label="Local draft">'
