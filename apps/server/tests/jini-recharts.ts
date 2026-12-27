@@ -13,6 +13,8 @@ export async function writeLegacyRecharts({ root }: { root: string }): Promise<s
     const dir = join(root, 'content/plugins/charts-recharts/0.1.0');
     await cp(jiniRecharts.dir, dir, { recursive: true });
     const manifest = JSON.parse(await readFile(join(dir, 'jini.plugin.json'), 'utf8')) as Record<string, unknown>;
-    await writeFile(join(dir, 'jini.plugin.json'), JSON.stringify({ ...manifest, version: '0.1.0', description: 'Draws charts with Recharts.' }));
+    // The shipped copy named OM as its publisher; Jini refuses to change a declared publisher on upgrade.
+    await writeFile(join(dir, 'jini.plugin.json'), JSON.stringify({ ...manifest, version: '0.1.0', description: 'Draws charts with Recharts.',
+        extensions: { 'io.github.ainsep.openmarketing': { id: 'openmarketing/charts-recharts' } } }));
     return dir;
 }

@@ -86,10 +86,13 @@ type DeclarationPackage = PackageFiles & { raw: string };
 // An upload cannot replace an installed package under this version, so different bytes are an older shipped build.
 const bundledChartVersion = '0.1.0';
 /** A bundled chart plugin is OM's own build in `<id>/0.1.0/`, or one that a registry package publishes,
- * named by `<id>/package-source.json`. The description applies while that manifest declares none. */
-const chartDeclarationSchema = z.object({ registryPackage: z.string(), description: z.string() });
+ * named by `<id>/package-source.json`. Its `manifest` fields fill what the published manifest lacks: the
+ * card description, and the publisher id installed copies already carry, which an upgrade cannot change. */
+const chartOverlaySchema = z.object({ description: z.string(), extensions: z.record(z.string(), z.unknown()) });
+const chartDeclarationSchema = z.object({ registryPackage: z.string(), manifest: chartOverlaySchema });
 const chartCatalogSchema = z.array(z.object({ id: z.string(), version: z.string(), path: z.string() }));
-const chartManifestSchema = z.looseObject({ version: z.string(), description: z.string().optional(), integrity: z.record(z.string(), z.string()) });
+const chartManifestSchema = z.looseObject({ version: z.string(), description: z.string().optional(),
+    extensions: z.record(z.string(), z.unknown()).optional(), integrity: z.record(z.string(), z.string()) });
 
 /** One binding per authenticated owner/workspace. The hash binds both identity fields into paths.
  * No filesystem/network work at construction. start seeds bundled packages with declared activation
@@ -1278,13 +1281,15 @@ async function readChartBundle(required: { effects: AddonEffects; lifecycle: Age
     const sourceDir = await required.effects.filesystem.realpath(source.dir);
     const manifest = chartManifestSchema.parse(JSON.parse(await required.effects.filesystem.readFile(join(sourceDir, 'jini.plugin.json'), 'utf8')));
     const upload = await readBundledUpload({ ...required, sourceDir, paths: ['jini.plugin.json', ...Object.keys(manifest.integrity)] });
-    if (source.description === undefined || manifest.description !== undefined) return { version: manifest.version, upload };
-    const described = Buffer.from(JSON.stringify({ ...manifest, description: source.description })).toString('base64');
+    const overlay = source.overlay;
+    if (!overlay) return { version: manifest.version, upload };
+    const merged = { ...manifest, description: manifest.description ?? overlay.description, extensions: { ...manifest.extensions, ...overlay.extensions } };
+    const base64 = Buffer.from(JSON.stringify(merged)).toString('base64');
     return { version: manifest.version, upload: { ...upload,
-        files: upload.files.map(file => file.path === 'jini.plugin.json' ? { ...file, base64: described } : file) } };
+        files: upload.files.map(file => file.path === 'jini.plugin.json' ? { ...file, base64 } : file) } };
 }
 
-async function chartSource(required: { effects: AddonEffects; pluginDir: string; id: string }): Promise<{ dir: string; description?: string }> {
+async function chartSource(required: { effects: AddonEffects; pluginDir: string; id: string }): Promise<{ dir: string; overlay?: z.infer<typeof chartOverlaySchema> }> {
     const entries = await bundledSourceEntries({ effects: required.effects, path: required.pluginDir });
     if (!entries.some(entry => entry.name === 'package-source.json')) return { dir: join(required.pluginDir, bundledChartVersion) };
     const declaration = chartDeclarationSchema.parse(JSON.parse(await required.effects.filesystem.readFile(join(required.pluginDir, 'package-source.json'), 'utf8')));
@@ -1292,7 +1297,7 @@ async function chartSource(required: { effects: AddonEffects; pluginDir: string;
     const catalog = chartCatalogSchema.parse(JSON.parse(await required.effects.filesystem.readFile(catalogPath, 'utf8')));
     const published = catalog.find(entry => entry.id === required.id);
     if (!published) throw new Error('Bundled chart plugin is not in its package catalog');
-    return { dir: join(dirname(catalogPath), published.path), description: declaration.description };
+    return { dir: join(dirname(catalogPath), published.path), overlay: declaration.manifest };
 }
 
 /** No bundled directory is a legitimate build; other read failures remain explicit boot failures. */

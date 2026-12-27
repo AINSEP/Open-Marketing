@@ -1,1 +1,7 @@
-{ "registryPackage": "@jini-ai/provider-plugins", "description": "Draws charts with Recharts." }
+{
+  "registryPackage": "@jini-ai/provider-plugins",
+  "manifest": {
+    "description": "Draws charts with Recharts.",
+    "extensions": { "io.github.ainsep.openmarketing": { "id": "openmarketing/charts-recharts" } }
+  }
+}
