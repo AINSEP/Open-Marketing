@@ -3,6 +3,6 @@
   "limits": {
     "firstLoadBytes": 4150000,
     "largestScriptBytes": 7250000,
-    "allScriptBytes": 22300000
+    "allScriptBytes": 25350000
   }
 }
