@@ -1,4 +1,10 @@
 .om-automations { display: grid; gap: var(--jini-space-4, 16px) }
+/* The plugin keeps each schedule on one row, which on a phone or beside the open chat left a name two letters wide. */
+.om-automations__plugin { container-type: inline-size }
+@container (max-width: 34rem) {
+  .om-automations__plugin .jini-scheduler [data-list] > li { flex-wrap: wrap }
+  .om-automations__plugin .jini-scheduler [data-list] > li > strong { flex-basis: 100% }
+}
 /* The page title already names this page, and the plugin's section pads itself. */
 .om-automations__plugin .jini-scheduler { max-width: none; margin: 0; padding: 0; color: var(--jini-text) }
 .om-automations__plugin .jini-scheduler > header h2 { visibility: hidden }
