@@ -22,4 +22,4 @@ Node 24.2.0, Vitest 4.1.12 and StrykerJS 10.2.0 ran on a single mutation worker.
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 90 | 87 | 0 | 0 | 0 | 0 | 3 |
 
-The runtime errors came from mutations to the exported denial fixtures during initialization. They are recorded separately from assertion kills. The workflow retains the baseline case report, raw mutation report and mutation log when it runs on main or an eligible ready pull request. Additional mutation targets in authority and jobs remain outside this pilot.
+All three runtime errors occurred while initializing the action schema. One mutant changed its discriminator key, and two emptied a discriminated variant. They are recorded separately from assertion kills. The workflow retains the baseline case report, raw mutation report and mutation log when it runs on main or an eligible ready pull request. Additional mutation targets in authority and jobs remain outside this pilot.
