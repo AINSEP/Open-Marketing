@@ -620,7 +620,7 @@ function statusWithHost(required: { url: string; host: string }): Promise<number
     });
 }
 
-it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card before vendor writes (owner chooses %s)', async choice => {
+it.each(['allow', 'cancel'] as const)('requires one exact owner HTTP paused deployment card before vendor writes (owner chooses %s)', async choice => {
     const f = await createFixture({});
     const vendor = vi.fn<typeof fetch>(async () => Response.json({ id: 'fixture-campaign' }));
     const plan = { label: 'fixture-plan', mediaId: 'fixture-creative' };
@@ -653,7 +653,7 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
         const native = f.handles[0];
         const descriptor = await (await fetch(origin + '/api/tools/describe/om_campaign_deploy_paused', { headers })).json();
         expect(descriptor).toMatchObject({ ok: true, value: { name: 'om_campaign_deploy_paused', effects: ['write'],
-            description: expect.stringMatching(/explicitly asks.*“Save it paused” means save locally, not send.*cannot start ads or spend.*separate exact approval/) } });
+            description: expect.stringMatching(/explicitly asks.*“Save it paused” means save locally, not send.*leaves ads off and incurs no ad spend.*separate exact approval/) } });
         expect((await fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers,
             body: JSON.stringify({ kind: 'agent-plugin', id: 'meta-ads', enabled: true }) })).status).toBe(200);
         native.prepare('INSERT INTO workspace_connection_scope (owner_id,workspace_id,connection_id) VALUES (?,?,?)').run(ownerId, workspaceId, 'fixture-connection');

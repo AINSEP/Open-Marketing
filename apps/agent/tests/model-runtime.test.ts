@@ -447,6 +447,22 @@ it.each(['failed', 'unknown'] as const)('approval polling keeps %s distinct in r
     } finally { await f.dispose(); }
 });
 
+it('keeps an unconfirmed direct tool outcome unknown and ends the turn without another model call', async () => {
+    const f = await fixture({ transport: 'memory' });
+    f.client.executeTool = async () => ({ ok: false, unknownOutcome: true,
+        error: { code: 'unavailable', message: 'The provider reply was lost', retryable: false } });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('error'));
+        const events = await f.events();
+        const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
+        const results = events.filter(event => event.kind === 'tool_result').map(event => toolResultPayloadSchema.parse(event.payload));
+        expect(results).toEqual([{ type: 'tool_result', operationId: request.call.operationId,
+            result: { status: 'unknown', error: { code: 'unavailable', message: 'OM could not verify the outcome. Reconcile before retrying.' } } }]);
+        expect(f.upstreamRequests).toHaveLength(1);
+    } finally { await f.dispose(); }
+});
+
 it('run cancellation interrupts an approval wait and refuses a late completed result', async () => {
     const f = await fixture({ transport: 'memory', pending: true });
     const waiting = Promise.withResolvers<void>();

@@ -53,8 +53,19 @@ async function modelToolCall(required: ModelTransport & { call: ToolCall }): Pro
  if (!reply.ok) return recoverDelegatedReply({ ...required, error: reply.error });
  if (reply.value.id !== required.call.operationId) return { ok: false, error: { code: 'protocol_mismatch', message: 'MCP response identity differs', retryable: false } };
  const result = modelToolResult({ call: required.call, result: reply.value.result });
+ if (!result.ok) return preservePausedDeploymentOutcome({ ...required, result });
  const toolPlugin = reply.value.result._meta?.['io.github.ainsep.openmarketing/toolPlugin'];
- return result.ok && toolPlugin ? { ...result, toolPlugin } : result;
+ return toolPlugin ? { ...result, toolPlugin } : result;
+}
+
+/** A cardless paused deployment can commit before its vendor reply is lost. Read its own operation once. */
+async function preservePausedDeploymentOutcome(required: ModelTransport & { call: ToolCall; result: ModelToolReply }): Promise<ModelToolReply> {
+ const { call, result, signal } = required;
+ const pausedDeployment = z.object({ toolId: z.literal('om_campaign_deploy_paused') });
+ if (call.name !== META_TOOLS.execute || signal.aborted || !pausedDeployment.safeParse(call.input).success) return result;
+ const operation = await modelRequest({ ...required, operation: 'operations', operationId: call.operationId, schema: toolOperationSchema });
+ if (!operation.ok || operation.value.operationId !== call.operationId || operation.value.status !== 'unknown') return result;
+ return { ok: false, error: operation.value.error, unknownOutcome: true };
 }
 
 function modelToolResult({ call, result }: { call: ToolCall; result: z.infer<typeof rpcCallSchema>['result'] }): ModelToolReply {

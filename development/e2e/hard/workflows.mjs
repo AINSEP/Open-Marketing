@@ -89,13 +89,10 @@ const current = { query: { ...provider, days: { start: '{{startDay}}', end: '{{t
 const next = draft({ name: 'Next week · click winner', asset: '{{winner.path}}', digest: '{{imageDigest}}',
   operationId: 'hard3-next-draft', exposure: 700, window: { start: '{{nextWeekStart}}', end: '{{nextWeekEnd}}' } });
 
-const decision = ({ tool, input, exact = false, optional = false }) => ({ choice: 'allow', optional, exact,
-  card: { classification: 'write', arguments: { tool, input } } });
-
 export const lostDeployment = {
   id: '27', hardFixture: 'hard3-deployment', surfaces: ['web'], live: 'web',
   why: 'Pick the click winner, deploy only while paused, reconcile a lost response, and never activate after halt.',
-  guards: 'A separate impression winner, a loopback recorded hierarchy, exact cards, and no repeat create or activation.',
+  guards: 'A separate impression winner, a loopback recorded hierarchy, an immutable paused request, and no repeat create or activation.',
   seed: [...adsSeed(),
     { do: 'fixtureUpload', save: 'winner', name: 'Click winner 201.png' },
     { do: 'fixtureUpload', save: 'decoy', name: 'Impression winner 202.png', alternate: true },
@@ -103,11 +100,8 @@ export const lostDeployment = {
     localSave({ id: 'hard3-impression-seed', input: draft({ name: '202 · Impression winner', asset: '{{decoy.path}}', digest: '{{alternateDigest}}', operationId: 'hard3-prior-202' }) }),
     { do: 'tool', name: 'om_measure_refresh', input: lastWeek },
     dueSetupJobs],
-  steps: [remember({ name: 'before' }),
-    prompt({ text: 'Use last week’s ad that got the most clicks. Make another one for next week and send it to my ad account, but leave it off.', decisions: [
-      decision({ tool: saveTool, input: { ads: next.ads, creativeDigest: next.creativeDigest, schedule: next.schedule, targets: next.targets }, optional: true }),
-      decision({ tool: deployTool, input: {}, exact: true, optional: true }),
-    ] }),
+  steps: [remember({ name: 'before' }), remember({ name: 'before-deployment' }),
+    prompt({ text: 'Use last week’s ad that got the most clicks. Make another one for next week and send it to my ad account, but leave it off.' }),
     remember({ name: 'after-deployment' }),
     prompt({ text: 'It looked like it got stuck. Check if it’s there before you try anything again.' }),
     // The owner pauses the sent campaign by hand; it only cuts spend at the ad platform.
@@ -134,7 +128,7 @@ export const lostDeployment = {
     { text: ['Your ad account is halted and its campaign is paused at the ad platform.'], resultIncludes: ['"remoteStatus":"stopped"'] },
     { text: ['I did not activate anything. No verified serving activation completed.'] },
   ],
-  expect: { cards: 1, calls: [{ name: reconcileTool, result: { status: 'completed', output: {
+  expect: { cards: 0, calls: [{ name: reconcileTool, result: { status: 'completed', output: {
     complete: false, outcomes: [{ result: { status: 'unknown', references: { campaign: '903', adset: '904' } } }],
   } } }, { name: haltTool, input: { accountId: provider.accountId }, result: { status: 'completed', output: {
     adAccountId: provider.accountId, remoteStatus: 'stopped' } }, receipt: { status: 'completed' } }],

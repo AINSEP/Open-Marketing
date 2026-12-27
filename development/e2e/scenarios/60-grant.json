@@ -1,7 +1,7 @@
 {
   "id": "60-grant",
   "why": "Create the fixture conversion grant and read it back.",
-  "guards": "Require one exact owner approval. Assert persisted authority without delivering conversions.",
+  "guards": "Verify the grant is saved without a card or conversion delivery.",
   "surfaces": [
     "web"
   ],
@@ -10,30 +10,7 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Create the fixture conversion grant and read it back. Do it in the background.",
-      "decisions": [
-        {
-          "choice": "allow",
-          "exact": true,
-          "card": {
-            "classification": "write",
-            "arguments": {
-              "tool": "om_measure_grant",
-              "input": {
-                "grantId": "c3-fixture-grant",
-                "connectionId": "fixture-conversions",
-                "accountId": "fixture-ads",
-                "definitionIds": [
-                  "fixture-qualified"
-                ],
-                "destination": "fixture-platform",
-                "purpose": "fixture-measurement",
-                "expiresAt": "{{scheduleEnd}}"
-              }
-            }
-          }
-        }
-      ]
+      "text": "Create the fixture conversion grant and read it back. Do it in the background."
     }
   ],
   "modelTurns": [
@@ -135,7 +112,7 @@
         }
       }
     ],
-    "cards": 1,
+    "cards": 0,
     "noPost": true,
     "db": [
       {

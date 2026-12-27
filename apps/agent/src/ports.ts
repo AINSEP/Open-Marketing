@@ -19,6 +19,7 @@ export type RunDocument = { name: string; bytes: Uint8Array };
 export type ModelToolReply = Outcome<ToolResult> & {
     toolPlugin?: AgentPluginUsageItem;
     modelContent?: string;
+    unknownOutcome?: true;
     failureStage?: 'invalid_command_arguments' | 'invalid_envelope';
 };
 export interface ModelClient {
