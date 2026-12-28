@@ -6,13 +6,12 @@ import { RoutedA2uiSurfaceCard } from '@jini-ai/chat/react/components/RoutedA2ui
 import { useRoutedA2uiSurfaceCard } from '@jini-ai/admin/shell/components/AssistantDock/hooks/use-routed-a2ui-surface-card.hooks';
 import { SurfaceRenderContext, useA2uiSurface, useSurfaceChartRegistry } from './A2uiSurface.hooks.js';
 import type { A2uiSurfaceProps } from './A2uiSurface.hooks.js';
-import { surfaceShape } from './surface-shape.rules.js';
 
 /** Keep the acknowledgement ref on the actual card in either DOM destination. */
 function ObservedSurfaceCard(props: A2uiSurfaceCardProps) {
   const t = useT();
   const model = useContext(SurfaceRenderContext)!;
-  return <div ref={model.root} data-om-shape={surfaceShape({ messages: props.events })} data-agent-private>
+  return <div ref={model.root} data-agent-private>
     <A2uiSurfaceCard {...props} />
     {model.notice && <p role="status">{t(model.notice)}</p>}
   </div>;

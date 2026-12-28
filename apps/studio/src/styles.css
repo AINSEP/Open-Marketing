@@ -11,6 +11,7 @@
 @import "./shared/ui/native-dialog.css";
 @import "./shared/ui/icon-button.css";
 @import "./shared/ui/data-table.css";
+@import "./pages/playground/playground-table.css";
 @import "./shared/ui/spinner.css";
 @import "@jini-ai/ui/load-failure.css";
 @import "@jini-ai/ui/interactive-ui.css" layer(jini-plugin.vendor);
