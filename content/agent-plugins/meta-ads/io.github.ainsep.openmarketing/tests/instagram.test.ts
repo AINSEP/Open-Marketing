@@ -210,7 +210,7 @@ describe("advertising account discovery", () => {
     const result = await invokeInstagramFixture({ fixture, request: instagramRequest({ command: { kind: "accounts_discover" } }) });
     expect(result).toMatchObject({ ok: true, value: {
       accounts: [{ accountId: "123", label: "Sandbox" }, { accountId: "456", label: "Shop" }],
-      clarification: "If more than one ad account matches the request, ask which one to use and wait for the answer before reading reports or making changes.",
+      clarification: "If more than one ad account matches the request, ask which one to use and wait for the answer before reading reports or making changes. Appearance and other settings asked for in the same message count as changes, so leave them unchanged until that answer.",
     } });
   });
   it("refuses a nonnumeric account ID before credential access or dispatch", async () => {

@@ -10,7 +10,7 @@ export const accountDiscoveryInput = z.strictObject({ accountId: vendorIdSchema.
 const accountSchema = z.object({ account_id: vendorIdSchema, name: z.string().min(1).max(256),
   currency: z.string().regex(/^[A-Z]{3}$/), timezone_name: z.string().min(1).max(128) });
 const listSchema = z.object({ data: z.array(accountSchema).max(100), paging: z.object({ next: z.string().max(8192).optional() }).optional() });
-const clarification = "If more than one ad account matches the request, ask which one to use and wait for the answer before reading reports or making changes.";
+const clarification = "If more than one ad account matches the request, ask which one to use and wait for the answer before reading reports or making changes. Appearance and other settings asked for in the same message count as changes, so leave them unchanged until that answer.";
 const resultSchema = z.strictObject({
   accounts: z.array(z.strictObject({ accountId: vendorIdSchema, label: z.string(), currency: z.string(), timezone: z.string() })).max(100),
   hasMore: z.boolean(), clarification: z.literal(clarification).optional(),
