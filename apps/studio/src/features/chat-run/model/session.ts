@@ -217,7 +217,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   };
   // Without this the reply's failure card says no cause was reported, however much the run said.
   const sayFailureOnReply = ({ handlers }: { handlers: RunHandlers }): void => {
-    if (!state.notice.includes(failureDetailSeparator)) return;
+    if (!state.notice.includes(failureDetailSeparator) || !readableFailure({ notice: state.notice })) return;
     const said = failureReplyEvent({ notice: state.notice });
     update({ transcriptNotice: state.notice });
     if (displayEvents.some(event => event.kind === 'status' && event.label === said.label)) return;
@@ -1173,6 +1173,13 @@ export function safeFailureCode(required: { error: unknown }): string {
  const reactError = /React error #(\d+)/.exec(required.error.message)?.[1];
  if (reactError) return 'react_error_' + reactError;
  return /^[A-Za-z]{1,40}$/.test(required.error.name) ? required.error.name : 'error';
+}
+
+const redactionMarker = /\[REDACTED(?::[a-z_]+)?\]/giu;
+/** A detail that redaction removed entirely says less than the card's own plain sentence. */
+export function readableFailure({ notice }: { notice: string }): boolean {
+  const at = notice.indexOf(failureDetailSeparator);
+  return at < 0 || /[\p{L}\p{N}]/u.test(notice.slice(at + failureDetailSeparator.length).replace(redactionMarker, ''));
 }
 
 /** Jini reads an `agent_error` status on a failed reply as its cause. */

@@ -9,7 +9,7 @@ import { AGENT_FAILURE_EVENT, projectAgentFailureMessage } from '@jini-ai/admin/
 import { formatUserFacingError } from '@jini-ai/core';
 import { agentPluginsPayloadSchema, browserHandoffStateSchema, type ConfirmationCard } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
-import { failureNotice, failureReplyEvent, localizeChatRunNotice, a2uiSlotId, a2uiSlotName, omittedChartsSlotName, surfaceSlotData, addonInstallSlot, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
+import { failureNotice, failureReplyEvent, readableFailure, localizeChatRunNotice, a2uiSlotId, a2uiSlotName, omittedChartsSlotName, surfaceSlotData, addonInstallSlot, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { ResolveAddonName } from '../../shared/api/addon-display-name.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import type { ChartProviderRegistry } from '../../features/chart-providers/index.js';
@@ -159,6 +159,7 @@ function savedMessageEvents({ message, sample }: { message: ChatState['messages'
 function withSavedFailure({ message, events }: { message: ChatState['messages'][number]; events?: AgentEvent[] }, { t }: { t?: Parameters<typeof localizeChatRunNotice>[0]['t'] }): AgentEvent[] | undefined {
   if (!message.failure) return events;
   const notice = failureNotice({ payload: { code: 'unavailable', ...message.failure } });
+  if (!readableFailure({ notice })) return events;
   return [...(events ?? [{ kind: 'text', text: message.text }]), failureReplyEvent({ notice: t ? localizeChatRunNotice({ message: notice, t }) : notice })];
 }
 /** Sample presentation evidence is confined to sample mode; it never enters a server request. */

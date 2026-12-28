@@ -51,3 +51,23 @@ it('keeps the provider reason on a failed reply reopened from saved history', ()
     expect(card).not.toContain('without reporting a cause');
   } finally { host.dispose(); }
 });
+
+// A reason that redaction removed entirely would replace the plain sentence with a marker (e2e case 58).
+it('leaves the plain failure card alone when redaction removed the whole reason', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  api.start = async () => ({ ok: true, value: { runId, status: 'pending', expiresAt: 61000, mode: 'model' } });
+  api.events = async function* () { yield { ok: true, value: { ...failedEvent(), payload: { code: 'unavailable', detail: '[REDACTED:opaque_token]' } } }; };
+  const checkpoints: JiniMessage[] = [];
+  const onDone = vi.fn();
+  try {
+    await session.transport.startRun({ history: [{ id: 'draft', role: 'user', content: 'Say hello' }], signal: new AbortController().signal },
+      { onEvent() {}, onDone, onError() {}, onCheckpoint: message => { checkpoints.push(message); } } as RunHandlers);
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(shownFailure({ message: checkpoints.at(-1)! })).toContain('The assistant could not continue this answer.');
+    expect(statusNotice({ state: session.getSnapshot() })).toContain('[REDACTED:opaque_token]');
+    const [reopened] = savedMessages({ state: { ...session.getSnapshot(), messages: [{ id: runId + '-reply', role: 'assistant', text: '', runId,
+      runStatus: 'failed', failure: { detail: '[REDACTED:opaque_token]' } }] } });
+    expect(shownFailure({ message: reopened! })).toContain('The assistant could not continue this answer.');
+  } finally { host.dispose(); }
+});
