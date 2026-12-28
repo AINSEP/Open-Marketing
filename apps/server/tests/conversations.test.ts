@@ -389,6 +389,31 @@ it('returns the saved chart on conversation read and scopes the source events', 
   ] })]);
  } finally { f.close(); }
 });
+it('returns headline cards and data tables with the charts, in the order they were drawn', async () => {
+ const f = await fixture();
+ try {
+  const { runId, conversationId } = await accepted({ f });
+  const card = [{ id: 'root', component: 'shadcn.card', title: '$1,240', description: 'Spend this week', content: 'Up on last week.' }];
+  const chart = [{ id: 'root', component: 'chart.spec', spec: { kind: 'bar', categoryKey: 'channel', data: [{ channel: 'Search', clicks: 23 }], series: [{ key: 'clicks' }] } }];
+  const table = [{ id: 'root', component: 'shadcn.data-table', columns: [{ key: 'campaign', label: 'Campaign' }], rows: [{ campaign: 'Launch' }] }];
+  const renders = [{ components: card }, { components: chart, charts: [{ renderer: 'fixture' }] }, { components: table, charts: [] }];
+  for (const [index, { components, charts }] of renders.entries()) {
+   const operationId = 'render-' + index;
+   value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: index * 2 + 1, kind: 'tool_requested' }),
+    payload: { type: 'tool_requested', call: { operationId, name: 'assistant_render_ui', input: { components } } } } }) });
+   value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: index * 2 + 2, kind: 'tool_result' }),
+    payload: { type: 'tool_result', operationId, result: { status: 'completed', output: { surfaceId: 'surface-' + index, runId, invocationId: 'invocation-' + index,
+     frontendSessionId: 'frontend', status: 'rendered', placement: 'playground', ...(charts ? { charts } : {}) } } } } }) });
+  }
+  value({ result: await f.runs.record({ context, event: event({ runId, sequence: 7, kind: 'ended' }) }) });
+  const history = value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 100 } }) });
+  expect(history.surfaces).toEqual(renders.map(({ components }, index) => expect.objectContaining({ surfaceId: 'surface-' + index, runId, messages: [
+   expect.objectContaining({ createSurface: expect.objectContaining({ surfaceId: 'surface-' + index }) }),
+   { version: 'v1.0', updateComponents: { surfaceId: 'surface-' + index, components } },
+  ] })));
+  expect(history.omittedChartRunIds).toBeUndefined();
+ } finally { f.close(); }
+});
 it('still opens a saved chat and replays its chart after engine records are removed', async () => {
  const f = await fixture();
  try {

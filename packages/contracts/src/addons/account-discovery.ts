@@ -51,7 +51,7 @@ export function discoveryConfiguration(required: { configuration: unknown; call:
   return parsed;
 }
 
-const clarification = "If more than one account matches the request, ask which one to use and wait for the answer before reading reports or making changes.";
+const clarification = "If more than one account matches the request, ask which one to use and wait for the answer before reading reports or making changes. Appearance and other settings asked for in the same message count as changes, so leave them unchanged until that answer.";
 
 /** At most 100 accounts; a longer or unfinished provider list is only reported. O(rows). */
 export function accountDiscoveryResult(required: { rows: readonly ListedRow[]; hasMore: boolean }, optional: AccountDiscoveryInput = {}): AccountDiscovery {

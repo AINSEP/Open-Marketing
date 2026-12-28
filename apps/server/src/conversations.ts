@@ -12,7 +12,7 @@ import { readModelProviders, readProvider, selectedModel } from './model-provide
 import { readCliRuntimes, selectedCli, type CliInventoryReader, type CliCatalog } from './cli-runtimes.js';
 import { discoverAgentPlugins, type AgentPluginDiscovery } from './agent-plugin-discovery.js';
 import type { AssistantEventReads } from './assistant-event-reads.js';
-import { createLiveChartSurfaces } from './chart-surfaces.js';
+import { restoredDisplays } from './chart-surfaces.js';
 import { prepareUiSurface } from './ui-tools.js';
 import { readUsage } from './model-usage.js';
 import { readOwnerLanguage } from './owner-language.js';
@@ -45,16 +45,15 @@ interface Dependencies {
  closeLiveChat?(required: { context: CallContext; conversationId: string }): Promise<Outcome<void>>;
  storedCharts?: Pick<AssistantEventReads, 'chartOperations'> & { clock: ClockPort; ids: IdPort };
  eventReads: Pick<AssistantEventReads, 'usageEvidence' | 'approvalCardRefs' | 'toolSteps'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
-/** Restore the newest charts that fit the browser's response limit, and name the runs whose charts did not.
- * @complexity O(saved chart operations), at most 100 restored charts. */
+/** Restore the newest displays (charts, cards, tables) that fit the browser's response limit, and name the
+ * runs whose displays did not.
+ * @complexity O(saved render operations), at most 100 restored displays. */
 async function conversationSurfaces({ storedCharts, context, conversationId, maxBytes }: {
  storedCharts: Dependencies['storedCharts']; context: CallContext; conversationId: string; maxBytes: number;
 }): Promise<Pick<Conversation, 'surfaces' | 'omittedChartRunIds'>> {
  if (!storedCharts || maxBytes <= 0) return {};
  const operations = await storedCharts.chartOperations({ ...context.scope, conversationId });
- const charts = createLiveChartSurfaces({ limit: operations.length });
- charts.restore({ conversationId, operations });
- const saved = charts.snapshots({ conversationId }).reverse();
+ const saved = restoredDisplays({ conversationId, operations }).reverse();
  const runIds = [...new Set(saved.map(({ origin }) => origin.runId))].slice(0, 100);
  let remaining = maxBytes - Buffer.byteLength(JSON.stringify(runIds));
  if (remaining <= 0) return {};
@@ -86,7 +85,7 @@ function withToolSteps<Message extends { role: string; runId?: string }>({ messa
  return { messages: result.reverse(), remaining };
 }
 function restoredSurface({ storedCharts, origin, components }: { storedCharts: NonNullable<Dependencies['storedCharts']> }
- & ReturnType<ReturnType<typeof createLiveChartSurfaces>['snapshots']>[number]): A2uiSurfacePayload | undefined {
+ & ReturnType<typeof restoredDisplays>[number]): A2uiSurfacePayload | undefined {
  const { surfaceId, invocationId, runId, frontendSessionId } = origin;
  const messages = prepareUiSurface({ clock: storedCharts.clock, ids: storedCharts.ids, surfaceId, input: { components } });
  if (!messages.ok) return;

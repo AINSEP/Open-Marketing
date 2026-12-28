@@ -86,3 +86,43 @@ it('shows the remove control as an icon in the card corner, not a boxed button a
   expect(dismiss).not.toMatch(/border:\s*var/);
   expect(rule({ selector: '.playground-drawn-surface' })).toMatch(/position:\s*relative/);
 });
+
+// bug: a wide table pushed the whole page sideways, because the surface's grid column grew to fit the table.
+it('keeps a wide table inside the board, scrolling in its own frame', () => {
+  expect(rule({ selector: '.playground-drawn-surface' })).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+});
+
+// bug: a chart squeezed to half the board lost legend entries ("1/2") and turned a funnel into a stick.
+it('stacks every drawn surface at the full width of the board', () => {
+  expect(rule({ selector: '.playground-render-target' })).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  expect(rule({ selector: '.playground-drawn-surface' })).not.toMatch(/flex-basis|grid-column/);
+});
+
+// bug: Jini's cells never wrap, so the board hid every column after the sixth with no sign of more. Its table styles are
+// injected unlayered, so the override did nothing while it sat in the layered page stylesheet.
+it('wraps table headings and text from an unlayered sheet, and marks a table that still has to scroll', () => {
+  const table = readFileSync(new URL('../src/pages/playground/playground-table.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const tableRules = [...table.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
+  const tableRule = ({ selector }: { selector: string }) => tableRules.find(entry => entry.selector === selector)?.body ?? '';
+  expect(tableRule({ selector: '.playground-drawn-surface .jini-ui-data-table :is(th, td)' })).toMatch(/white-space:\s*normal/);
+  expect(tableRule({ selector: '.playground-drawn-surface .jini-ui-data-table-cell-text' })).toMatch(/white-space:\s*normal/);
+  expect(tableRule({ selector: '.playground-drawn-surface .jini-ui-data-table td:first-child .jini-ui-data-table-cell-text' })).toMatch(/min-width:\s*10rem/);
+  expect(tableRule({ selector: '.playground-drawn-surface .jini-ui-data-table-frame [class~="overflow-x-auto"]' })).toMatch(/linear-gradient/);
+  expect(table).not.toContain('@layer');
+  expect(readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8')).toContain('@import "./pages/playground/playground-table.css";\n');
+});
+
+// The row's own display comes inline from Jini, so headline cards are sized through their flex basis.
+it('fits three headline cards beside an open chat, with the number leading', () => {
+  expect(rule({ selector: '.playground-render-target .a2ui-surface-card .a2ui-row > [class~="bg-card"]' })).toMatch(/flex-basis:\s*11rem/);
+  expect(rule({ selector: '.playground-render-target .a2ui-row > [class~="bg-card"] [class~="tracking-tight"]' })).toMatch(/font-size:\s*var\(--jini-font-size-xl\)/);
+});
+
+it('reads a leading line as the surface heading and a line after a chart or table as its caption', () => {
+  const heading = rule({ selector: '.playground-drawn-surface .a2ui-column > .a2ui-text:first-child:not(:only-child)' });
+  expect(heading).toMatch(/font-weight:\s*var\(--jini-font-weight-heading\)/);
+  const caption = rule({ selector: '.playground-drawn-surface .a2ui-column > :is(.om-report, .jini-ui-data-table-frame) ~ .a2ui-text' });
+  expect(caption).toMatch(/color:\s*var\(--jini-muted\)/);
+  // Lined up with the heading and the cards above it.
+  expect(caption).not.toMatch(/padding-inline/);
+});

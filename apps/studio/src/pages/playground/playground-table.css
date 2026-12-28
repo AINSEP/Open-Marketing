@@ -1,0 +1,24 @@
+/* Table rules for the Playground board. Imported without a layer: Jini injects its table stylesheet unlayered, which
+   beats every layered rule whatever its specificity. */
+/* Jini's table never wraps, which hides columns on a board beside the chat. Let headings and text wrap: cell text sits
+   in Jini's own truncating span, so both need it. */
+.playground-drawn-surface .jini-ui-data-table :is(th, td) { white-space: normal; padding-inline: var(--jini-space-2) }
+.playground-drawn-surface .jini-ui-data-table-cell-text { white-space: normal }
+/* The table is a card like the charts above it, so it takes the card colour, not the page's (they differ in dark). */
+.playground-drawn-surface .jini-ui-data-table-frame { --jini-ui-table-bg: var(--jini-panel-bg) }
+/* The first column names the row. Keep it readable, or each name breaks into a tall stack of single words. */
+.playground-drawn-surface .jini-ui-data-table td:first-child .jini-ui-data-table-cell-text { min-width: 10rem }
+
+/* Where it still cannot fit, a shadow and a lasting scrollbar at the cut edge say there is more. The table-coloured
+   layers scroll with the table and cover each shadow once that end is reached. */
+.playground-drawn-surface .jini-ui-data-table-frame [class~="overflow-x-auto"] {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+  background:
+    linear-gradient(to right, var(--jini-panel-bg) 40%, transparent) left / var(--jini-space-6) 100% no-repeat local,
+    linear-gradient(to left, var(--jini-panel-bg) 40%, transparent) right / var(--jini-space-6) 100% no-repeat local,
+    linear-gradient(to right, color-mix(in srgb, var(--jini-text) 18%, transparent), transparent) left / var(--jini-space-4) 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in srgb, var(--jini-text) 18%, transparent), transparent) right / var(--jini-space-4) 100% no-repeat scroll;
+}
+.playground-drawn-surface .jini-ui-data-table-frame [class~="overflow-x-auto"]::-webkit-scrollbar { height: var(--jini-space-2) }
+.playground-drawn-surface .jini-ui-data-table-frame [class~="overflow-x-auto"]::-webkit-scrollbar-thumb { background: var(--jini-muted); border-radius: var(--jini-radius-sm) }

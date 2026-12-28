@@ -23,6 +23,7 @@ export type ChartSurfaceInput = z.infer<typeof chartSurfaceInputSchema>;
 type ChartEdit = Exclude<ChartSurfaceInput, { action: 'read' }>;
 type Rendered = Extract<SurfaceAcknowledgement, { status: 'rendered' }>;
 type ChartReadback = { surfaceId: string; revision: number; placement: NonNullable<Rendered['placement']>; charts: NonNullable<Rendered['charts']> };
+type DrawnSurface = { origin: Rendered; components: WireComponent[] };
 type Chart = { conversationId: string; receipt: ChartReadback; components: WireComponent[]; previous?: WireComponent[]; origin: Rendered; editing: boolean };
 const chartTypes = new Set(assistantUiManifests.filter(manifest => manifest.capabilities.includes('chart')).map(manifest => manifest.id));
 
@@ -82,19 +83,13 @@ export function createLiveChartSurfaces({ limit = 100 }: { limit?: number } = {}
 
     function restore({ conversationId, operations }: { conversationId: string; operations: readonly unknown[] }) {
         for (const operation of operations) {
-            const saved = savedChartOperation.safeParse(operation).data;
+            const saved = savedSurfaceOperation({ operation });
             if (saved) replay({ conversationId, saved });
         }
     }
 
-    function replay({ conversationId, saved }: { conversationId: string; saved: z.output<typeof savedChartOperation> }) {
-        const { call, result } = saved;
-        if (result.status !== 'completed') return;
-        const acknowledgement = savedAcknowledgement({ output: result.output });
-        if (!acknowledgement) return;
-        const { ack, revision } = acknowledgement;
-        const input = chartOperationInput({ call, surfaceId: ack.surfaceId });
-        if (!input) return;
+    function replay({ conversationId, saved }: { conversationId: string; saved: SavedSurfaceOperation }) {
+        const { ack, revision, input } = saved;
         if (input.action === 'create') {
             if (!byId.has(ack.surfaceId)) rememberComponents({ conversationId, result: ack, components: input.components });
             return;
@@ -150,7 +145,35 @@ function savedAcknowledgement({ output }: { output: unknown }) {
     if (ack?.status === 'rendered') return { ack, revision };
 }
 
+type SavedSurfaceOperation = NonNullable<ReturnType<typeof savedSurfaceOperation>>;
 type SavedEdit = Omit<Extract<ChartEdit, { action: 'replace' }>, 'revision'> & { revision?: number } | ChartEdit;
+
+/** A completed, browser-confirmed render or edit read back from the saved chat. */
+function savedSurfaceOperation({ operation }: { operation: unknown }) {
+    const saved = savedChartOperation.safeParse(operation).data;
+    if (saved?.result.status !== 'completed') return;
+    const acknowledgement = savedAcknowledgement({ output: saved.result.output });
+    if (!acknowledgement) return;
+    const input = chartOperationInput({ call: saved.call, surfaceId: acknowledgement.ack.surfaceId });
+    if (input) return { ...acknowledgement, input };
+}
+
+/** Everything a reopened conversation shows again, in the order first drawn: charts at their latest
+ * edit, and other displays (headline cards, tables) as drawn. Only charts take part in live read and edit.
+ * @complexity O(saved operations).
+ */
+export function restoredDisplays({ conversationId, operations }: { conversationId: string; operations: readonly unknown[] }): DrawnSurface[] {
+    const charts = createLiveChartSurfaces({ limit: operations.length });
+    charts.restore({ conversationId, operations });
+    const settled = new Map(charts.snapshots({ conversationId }).map(chart => [chart.origin.surfaceId, chart]));
+    const drawn = new Map<string, DrawnSurface>();
+    for (const operation of operations) {
+        const saved = savedSurfaceOperation({ operation });
+        if (saved?.input.action !== 'create' || drawn.has(saved.ack.surfaceId)) continue;
+        drawn.set(saved.ack.surfaceId, settled.get(saved.ack.surfaceId) ?? { origin: saved.ack, components: saved.input.components });
+    }
+    return [...drawn.values()];
+}
 
 function replayEdit({ chart, conversationId, ack, revision, input }: {
     chart?: Chart; conversationId: string; ack: Rendered; revision?: number; input: SavedEdit;

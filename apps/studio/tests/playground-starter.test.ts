@@ -25,3 +25,13 @@ it('offers to connect an AI when none is connected, keeping the starter', () => 
   expect(screen.getByRole('link', { name: 'Set up AI' }).getAttribute('href')).toBe('#workspaces?setup=ai');
   expect(screen.getByRole('button', { name: 'Ask for a chart' })).toBeTruthy();
 });
+
+it('keeps the board actions to two named icon controls', () => {
+  const onOpenAssistant = vi.fn();
+  render(createElement(Playground, { onOpenAssistant, onPrompt: vi.fn() }));
+  const ask = screen.getByRole('button', { name: 'Ask the assistant' });
+  expect(ask.textContent).toBe('');
+  expect(screen.getByRole('button', { name: 'Clear canvas' }).textContent).toBe('');
+  fireEvent.click(ask);
+  expect(onOpenAssistant).toHaveBeenCalledOnce();
+});

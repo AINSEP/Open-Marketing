@@ -5,9 +5,10 @@
 .workspace-main[data-agent-page="playground"] .canvas-content { display: flex; flex: 1; flex-direction: column; width: 100% }
 
 /* The canvas is the page itself: no outer frame, so cards keep one border. */
-.playground-canvas { display: flex; flex: 1; flex-direction: column; gap: var(--jini-space-3); min-width: 0 }
+.playground-canvas { position: relative; display: flex; flex: 1; flex-direction: column; gap: var(--jini-space-3); min-width: 0 }
 
-.playground-toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--jini-space-2) }
+/* The board actions sit in the space under the page heading, so two small icons take no row of their own. */
+.playground-toolbar { position: absolute; inset-block-end: 100%; inset-inline-end: 0; display: flex; gap: var(--jini-space-2) }
 
 /* An empty board has nothing to clear: its empty-state starter is the one action until something is drawn. */
 .playground-canvas:has(.playground-render-target:empty) .playground-toolbar { display: none }
@@ -24,9 +25,11 @@
 
 .playground-render-target, .playground-empty-state { grid-area: 1 / 1 }
 
+/* One column: every drawn surface gets the board's full width, so chart labels and legends have room. */
 .playground-render-target {
   display: grid;
   align-content: start;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jini-space-4);
   min-width: 0;
 }
@@ -82,7 +85,29 @@
 .playground-render-target :is(h3, h4, h5, h6) { font-size: var(--jini-font-size-lg) }
 .playground-render-target :is(small, caption, [class~="text-muted-foreground"], [class~="text-muted"]) { color: var(--jini-muted) }
 
-.playground-drawn-surface { position: relative; display: grid; min-width: 0 }
+.playground-drawn-surface {
+  position: relative;
+  display: grid;
+  /* Without a zero floor the column grows to fit a wide table and the whole page scrolls sideways. */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+/* Headline-number cards: three still fit beside an open chat, and the number leads. */
+.playground-render-target .a2ui-surface-card .a2ui-row > [class~="bg-card"] { flex-basis: 11rem }
+.playground-render-target .a2ui-row > [class~="bg-card"] [class~="tracking-tight"] { font-size: var(--jini-font-size-xl) }
+
+/* A2UI text has only body and caption: a leading line is the surface's heading, a later one explains the chart or table above it. */
+.playground-drawn-surface .a2ui-column > .a2ui-text { display: block; min-width: 0 }
+.playground-drawn-surface .a2ui-column > .a2ui-text:first-child:not(:only-child) {
+  padding-block: var(--jini-space-1);
+  font-size: var(--jini-font-size-lg);
+  font-weight: var(--jini-font-weight-heading);
+}
+.playground-drawn-surface .a2ui-column > :is(.om-report, .jini-ui-data-table-frame) ~ .a2ui-text {
+  color: var(--jini-muted);
+  font-size: var(--jini-font-size-sm);
+}
 
 /* Jini draws a text "x"; show it as a quiet icon inside the card corner instead of a boxed button above it. */
 .playground-drawn-surface-dismiss {
