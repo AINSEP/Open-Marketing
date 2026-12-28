@@ -10,7 +10,7 @@ export const jiniRecharts = { version: entry.version, dir: join(dirname(catalogP
 
 /** Places the legacy manifest in the test host’s bundled chart directory. */
 export async function writeLegacyRecharts({ root }: { root: string }): Promise<string> {
-    const dir = join(root, 'content/plugins/charts-recharts/0.1.1');
+    const dir = join(root, 'content/plugins/charts-recharts/0.1.2');
     await cp(jiniRecharts.dir, dir, { recursive: true });
     const manifest = JSON.parse(await readFile(join(dir, 'jini.plugin.json'), 'utf8')) as Record<string, unknown>;
     // The shipped copy named OM as its publisher; Jini refuses to change a declared publisher on upgrade.
