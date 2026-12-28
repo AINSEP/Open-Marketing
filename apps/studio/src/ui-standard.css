@@ -206,3 +206,7 @@
 :root .workspace-main th, :root .workspace-main thead { background:var(--jini-bg) }
 /* Sidebar section names use the one secondary grey; a paler third grey was hard to read. */
 :root #studio-sidebar .group-toggle { color:var(--jini-muted) }
+/* One control height and corner: fields, dropdowns and search boxes match the buttons beside them. */
+:root .shell { --jini-control-h:36px; --jini-ui-kit-control-h:36px; --jini-observability-radius:var(--jini-radius-sm) }
+:root .workspace-main :is(input.jini-input, input[type=search], select:not([multiple]):not([size])) { box-sizing:border-box; height:36px; min-height:36px; border-radius:var(--jini-radius-sm) }
+:root .workspace-main .jini-findbar { box-sizing:border-box; height:36px; min-height:36px; border-radius:var(--jini-radius-sm) }
