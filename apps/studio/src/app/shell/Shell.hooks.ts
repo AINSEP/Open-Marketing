@@ -164,11 +164,16 @@ function useChatRoute({ target, navigation }: { target: StudioNavigationTarget; 
   const [focusRequest, requestFocus] = useState(0);
   const [sampleSelection, setSampleSelection] = useState(() => pickerSelection({ settings: null, runtimes: runtimeInventory({ sample: true, settings: null }) }));
   const focusChat = useCallback(() => { requestFocus(current => current + 1); }, []);
+  // Entering /chat leaves the dock open behind it. No other page opens a closed assistant: the person closed it,
+  // and Playground has its own button for it. Adjusted during render, so there is no extra effect pass.
+  const [wasFullPageChat, setWasFullPageChat] = useState(false);
+  if (wasFullPageChat !== fullPageChat) {
+    setWasFullPageChat(fullPageChat);
+    if (fullPageChat) setChatOpen(true);
+  }
   useEffect(() => {
     if (fullPageChat) focusChat();
-    // No page opens a closed assistant: the person closed it, and Playground has its own button for it.
-    if (fullPageChat) setChatOpen(true);
-  }, [target, fullPageChat, focusChat]);
+  }, [fullPageChat, focusChat]);
   const openChat = ({ sampleSelection }: { sampleSelection?: ChatPaneAgentSelection }): void => {
     if (sampleSelection) setSampleSelection(sampleSelection);
     navigation.select({ target: '/chat' });
