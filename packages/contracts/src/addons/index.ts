@@ -10,7 +10,7 @@ import type { CallContext, CallOptions, Outcome } from "../values/index.js";
 export const addonKindSchema = z.enum(["plugin", "agent-plugin", "skill"]);
 export type AddonKind = z.infer<typeof addonKindSchema>;
 /** Activation is operator-owned. Installation alone never implies enabled. */
-export const addonSummarySchema = z.strictObject({ id: idSchema, kind: addonKindSchema, name: z.string().min(1).max(200), description: z.string().max(4096), version: idSchema, enabled: z.boolean(), revision: idSchema, builtIn: z.boolean().optional(), admitted: z.boolean().optional(), catalogFailed: z.literal(true).optional(), catalogFailure: z.enum(['package', 'tools', 'connection']).optional(), hasCredentialCards: z.boolean().optional(), accountKinds: z.enum(['ad', 'social']).array().max(2).optional(), skills: z.string().min(1).max(200).array().max(100).optional(), skillDescriptions: z.record(z.string(), z.string().max(4096)).optional() });
+export const addonSummarySchema = z.strictObject({ id: idSchema, kind: addonKindSchema, name: z.string().min(1).max(200), description: z.string().max(4096), version: idSchema, enabled: z.boolean(), revision: idSchema, builtIn: z.boolean().optional(), admitted: z.boolean().optional(), catalogFailed: z.literal(true).optional(), catalogFailure: z.enum(['package', 'tools', 'connection']).optional(), hasCredentialCards: z.boolean().optional(), accountKinds: z.enum(['ad', 'social']).array().max(2).optional(), provides: z.string().min(1).max(128).array().max(8).optional(), skills: z.string().min(1).max(200).array().max(100).optional(), skillDescriptions: z.record(z.string(), z.string().max(4096)).optional() });
 export type AddonSummary = z.infer<typeof addonSummarySchema>;
 export const addonListRequestSchema = pageQuerySchema.extend({ kind: addonKindSchema.optional().describe('Filter to one add-on package kind.') });
 export type AddonListRequest = z.infer<typeof addonListRequestSchema>;
@@ -137,7 +137,10 @@ const modelOrigin = urlWithProtocol({ allowed: ({ url }) => url.protocol === 'ht
  .refine(value => URL.canParse(value) && new URL(value).origin === value);
 const assetPath = z.string().max(240).regex(/^io\.github\.ainsep\.openmarketing\/assets\/[A-Za-z0-9_-]+\.(svg|png|html|json)$/);
 const field = z.object({ name, label: text, hint: text.optional(), required: z.boolean().optional(), type: z.enum(['string', 'integer']).default('string') });
-const secretField = field.omit({ type: true });
+/** An optional whole-value pattern, for a key whose SDK would otherwise print a mistyped one. */
+const secretField = field.omit({ type: true }).extend({ pattern: z.string().min(3).max(512).refine(value => {
+ try { return value.startsWith('^') && value.endsWith('$') && Boolean(new RegExp(value)); } catch { return false; }
+}, 'Invalid field pattern').optional() });
 // Zod's scalar refinement ABI reuses exact nonnegative money validation; no price arithmetic here.
 const modelPrice = z.string().max(32).refine(value => decimalToMicros({ value, rounding: 'reject' }).ok);
 /** Data-only provider declaration. Request fragments are bounded JSON objects, not execution authority.

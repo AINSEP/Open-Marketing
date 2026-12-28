@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { assertTraceDestination, sameDatabaseFile, traceOpener, type OpenSqlite } from '../storage/trace-database.js';
 import { z } from 'zod';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
-import type { AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
+import { createFanOutAiTraceSink, type AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { PluginSdk } from '@jini-ai/core/contracts/plugin-sdk';
 import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
@@ -133,6 +133,8 @@ type TraceBinding = {
     env: Readonly<Record<string, string | undefined>>; ownerToken: string; sessionTokens: readonly string[];
     /** Further sinks that receive the same spans as the local store. */
     fanOut?: readonly ObservabilityPort[];
+    /** A further AI trace destination, which gets no text unless it asks for full capture. */
+    aiSink?: AiTraceSink;
 };
 
 /** A failing sink is skipped; the others and the request carry on. */
@@ -198,7 +200,8 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
         obs = await providerHost.initialize({ contract: 'observability', id: providerId, input },
             { factoryOptions: { ...factoryOptions, ...overrides.factoryOptions } });
         if (!ai || !obs) throw new Error('SQLite trace provider leases unavailable');
-        const sink = ai.port as AiTraceSink;
+        const sink = required.aiSink ? createFanOutAiTraceSink({ sinks: [ai.port as AiTraceSink, required.aiSink] },
+            { onSinkError: error => onFailure({ error }) }) : ai.port as AiTraceSink;
         const provider = obs.port as ObservabilityPort;
         const local = maskedErrors({ port: forLocalStore({ port: provider }) }, { exactSecrets });
         const observability = fanOut({ local, others: required.fanOut });

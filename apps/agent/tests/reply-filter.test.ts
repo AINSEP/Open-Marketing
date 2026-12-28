@@ -68,3 +68,38 @@ it('drops a directive wrapped in private-use characters and stops an unclosed on
   expect(result).toBe('Drawing it.  Done.\n\nNext line.');
  }
 });
+
+it('turns a link to a file on this computer into its label at every stream boundary', () => {
+ const localHome = '/home/fixture';
+ for (const [text, expected] of [
+  ['See [the graphic](/home/fixture/graphics/post.png) now', 'See the graphic now'],
+  ['![the post](/home/fixture/My Art/post (1).png) ready', 'the post ready'],
+  ['[the post](</home/fixture/My Art/post.png>)', 'the post'],
+  ['[the post](file:///home/fixture/post.png)', 'the post'],
+  ['[the post](~/Art/post.png)', 'the post'],
+  ['[the post](/tmp/out/post.png)', 'the post'],
+  ['[the post](sandbox:/mnt/data/post.png)', 'the post'],
+  ['[the post](graphics/post.png "Post")', 'the post'],
+  ['Done: [/home/fixture/post.png](/home/fixture/post.png).', 'Done: .'],
+ ]) {
+  for (let index = 0; index <= text.length; index++) {
+   const filter = createReplyFilter({ tools: [], localHome });
+   const result = filter.push({ text: text.slice(0, index) }) + filter.push({ text: text.slice(index) }) + filter.flush();
+   expect(result).toBe(expected);
+  }
+ }
+});
+
+it('keeps Media, web and Studio links, brackets and exclamations', () => {
+ const text = 'Ready! [a](/api/media/item/content) ![b](/api/media/item/content) [c](https://example.com/a.png) [d](/media) [1] and [e](/home/pricing) [f](#top)!';
+ for (let index = 0; index <= text.length; index++) {
+  const filter = createReplyFilter({ tools: [], localHome: '/home/fixture' });
+  expect(filter.push({ text: text.slice(0, index) }) + filter.push({ text: text.slice(index) }) + filter.flush()).toBe(text);
+ }
+});
+
+it('leaves a link example inside a fence alone', () => {
+ const text = '```md\n[a](graphics/post.png)\n```';
+ const filter = createReplyFilter({ tools: [], localHome: '/home/fixture' });
+ expect(filter.push({ text }) + filter.flush()).toBe(text);
+});

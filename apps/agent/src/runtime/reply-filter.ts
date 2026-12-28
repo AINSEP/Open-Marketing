@@ -5,6 +5,14 @@ const toolNamespaces = ['om_', 'vendor_', 'mcp_', 'media_', 'page.', 'navigation
 const localStarts = ['file://', '/Users/', '~/'];
 const pathStart = String.raw`(?:file:\/\/|\/Users\/|~\/|[A-Za-z]?:[\\/]Users[\\/])`;
 const fenceStart = '`{3,}|~{3,}';
+// A link to a file opens nothing in Studio and can name the owner's folders, so only its label is kept.
+const fileExtensions = 'png|jpe?g|gif|webp|avif|svg|pdf|mp4|mov|webm|html?|md|csv|tsv|xlsx?|docx?|pptx?|txt|json';
+const linkDestination = [String.raw`(?:sandbox:|\/tmp\/|\/private\/|\/var\/folders\/|\/mnt\/data\/|[A-Za-z]:[\\/])`,
+  // A relative file name: no scheme, and not a Studio route, anchor or query.
+  String.raw`(?![A-Za-z][\w+.-]*:|[\/#?])[^()\n<>"?#]*\.(?:${fileExtensions})(?=[>)\s])`];
+const linkBody = String.raw`(?:[^()\n]|\([^()\n]*\))*`;
+// Longer than this is released as ordinary text, where the path filter still applies.
+const unfinishedLink = /!(?=$)|!?\[[^[\]\n]{0,200}(?:\](?:\((?:[^()\n]|\([^()\n]{0,100}\)?){0,600})?)?$/u;
 // Some models wrap a renderer directive in private-use characters. Studio cannot draw it.
 const directiveStart = '\uE200';
 const directiveStop = /[\uE201\n]/u;
@@ -57,6 +65,11 @@ function pendingHome({ text, roots }: { text: string; roots: readonly string[] }
  return held;
 }
 
+function localLink({ paths }: { paths: string }): string {
+  const destinations = [paths, ...linkDestination].join('|');
+  return String.raw`!?\[([^[\]\n]{0,200})\]\(\s*<?(?:${destinations})${linkBody}\)`;
+}
+
 export function createReplyFilter({ tools, localHome }: { tools: readonly string[]; localHome?: string }) {
  const { roots, pattern } = homeMarkers({ localHome });
  const paths = pattern ? '(?:' + pattern + '|' + pathStart + ')' : pathStart;
@@ -66,7 +79,8 @@ export function createReplyFilter({ tools, localHome }: { tools: readonly string
  const explicitNames = names.map(name => name.replaceAll('.', '\\.'));
  const delegatedNames = toolNamespaces.map(prefix => prefix.replaceAll('.', '\\.') + '[\\w.-]+');
  const calls = [...explicitNames, ...delegatedNames].join('|');
- const marker = new RegExp(`(${fenceStart})|(?<![\\w/:])(${paths})|${directiveStart}|(?<![\\w.-])(?:${calls})\\{`);
+ const marker = new RegExp(`(${fenceStart})|(?<![\\w/:])(${paths})|${directiveStart}|(?<![\\w.-])(?:${calls})\\{|${localLink({ paths })}`);
+ const pathLabel = new RegExp(`^(?:${paths})`);
  const prefixes = [...names, ...toolNamespaces, ...localStarts, ':\\users\\', ':/users/'].map(value => value.toLowerCase());
  let pending = '';
  let fence = '';
@@ -127,9 +141,19 @@ export function createReplyFilter({ tools, localHome }: { tools: readonly string
   return match.index + match[0].length === rest.length && (Boolean(match[1]) || roots.includes(match[0]));
  }
 
+ // A link's label goes back through the filter, unless the label is itself the file's path.
+ function consume({ match, parts, rest }: { match: RegExpExecArray; parts: string[]; rest: string }): string {
+  if (match[3] !== undefined) return (pathLabel.test(match[3]) ? '' : match[3]) + rest;
+  if (keepMarker({ match })) parts.push(match[0]);
+  return rest;
+ }
+
  function scan({ text, finish }: { text: string; finish: boolean }): string {
   let rest = pending + text;
   pending = '';
+  // A link is judged whole, so an open one waits for its closing bracket.
+  const open = finish ? '' : unfinishedLink.exec(rest)?.[0] ?? '';
+  rest = rest.slice(0, rest.length - open.length);
   const parts: string[] = [];
   while (rest) {
    openAdjoining({ text: rest });
@@ -140,9 +164,9 @@ export function createReplyFilter({ tools, localHome }: { tools: readonly string
     break;
    }
    parts.push(rest.slice(0, match.index));
-   rest = rest.slice(match.index + match[0].length);
-   if (keepMarker({ match })) parts.push(match[0]);
+   rest = consume({ match, parts, rest: rest.slice(match.index + match[0].length) });
   }
+  pending += open;
   return parts.join('');
  }
 

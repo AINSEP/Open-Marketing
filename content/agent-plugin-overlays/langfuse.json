@@ -1,0 +1,27 @@
+{
+  "hostedMcp": true,
+  "capabilities": [],
+  "toolEffects": {},
+  "cardDefaults": {},
+  "addedCards": [{
+    "target": "langfuse",
+    "title": "Connect Langfuse",
+    "label": "Langfuse",
+    "category": "ops",
+    "intro": "Send timing and token counts of assistant work to your Langfuse project.",
+    "usedFor": ["Sends model names, tool names, timing and token counts, never prompts or replies"],
+    "keyHint": "In Langfuse open Project settings, API keys.",
+    "baseUrl": "https://cloud.langfuse.com",
+    "helpUrl": "https://langfuse.com/docs",
+    "helpLabel": "Find your API keys",
+    "saveKind": "app-credentials",
+    "saveTarget": "langfuse",
+    "fields": [
+      { "name": "publicKey", "label": "Public key", "required": true, "type": "string" },
+      { "name": "baseUrl", "label": "Langfuse address", "hint": "Leave empty for EU Cloud. US Cloud is https://us.cloud.langfuse.com", "required": false, "type": "string" }
+    ],
+    "secretFields": [{ "name": "secretKey", "label": "Secret key", "required": true }]
+  }],
+  "toolUnavailable": {},
+  "guidance": "In Open Marketing, open Settings, Diagnostic export, and set up Langfuse. Once both keys are saved, assistant work is traced without prompts or replies. Local tracing must be on. There is no site to choose and no restart. Disconnect to stop."
+}

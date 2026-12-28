@@ -3,18 +3,18 @@ import type { ProductAnalyticsPort } from '@jini-ai/core/contracts/observability
 
 /** One connected provider plugin and its saved fields. */
 export type AnalyticsConnection = { providerPlugin: string; values: Readonly<Record<string, string>> };
-export type AnalyticsDestination = { port: ProductAnalyticsPort; dispose(): Promise<void> };
-type Dependencies = {
+export type AnalyticsDestination<Port = ProductAnalyticsPort> = { port: Port; dispose(): Promise<void> };
+type Dependencies<Port> = {
     find(required: Record<string, never>): Promise<readonly AnalyticsConnection[]>;
-    load(required: AnalyticsConnection): Promise<AnalyticsDestination>;
-    bind(required: { ports: readonly ProductAnalyticsPort[] }): void;
+    load(required: AnalyticsConnection): Promise<AnalyticsDestination<Port>>;
+    bind(required: { ports: readonly Port[] }): void;
 };
 
 /** Refreshes run one at a time, and an unchanged set of connections keeps the loaded providers.
  * @complexity O(p) connected providers per refresh. */
-export function createDestinations(required: Dependencies, optional: { onFailure?: () => void } = {}) {
-    const state = { applied: '[]', loaded: [] as AnalyticsDestination[], queue: Promise.resolve(), waiting: false, closed: false };
-    const release = async ({ destinations }: { destinations: readonly AnalyticsDestination[] }) => {
+export function createDestinations<Port = ProductAnalyticsPort>(required: Dependencies<Port>, optional: { onFailure?: () => void } = {}) {
+    const state = { applied: '[]', loaded: [] as AnalyticsDestination<Port>[], queue: Promise.resolve(), waiting: false, closed: false };
+    const release = async ({ destinations }: { destinations: readonly AnalyticsDestination<Port>[] }) => {
         await Promise.allSettled(destinations.map(destination => destination.dispose()));
     };
     const apply = async ({ connections }: { connections: readonly AnalyticsConnection[] }) => {
