@@ -246,3 +246,10 @@
 
 /* Every field label reads the same: ordinary text, one size. */
 :root .workspace-main .jini-field-label { font-size:var(--jini-font-size-sm); font-weight:400; color:var(--jini-text) }
+/* Labels beside and above controls are ordinary text; only explanations are muted. */
+:root .workspace-main .settings-card label { color:var(--jini-text) }
+/* Settings sections: space under the heading, explanations one size, and space between one setting and the next. */
+:root .workspace-main .settings-card > h2 + label { margin-block-start:var(--jini-space-3) }
+:root .workspace-main .settings-card.budget-alerts > p { font-size:var(--jini-font-size-sm) }
+:root .workspace-main .settings-card.budget-alerts > .credential-field { margin-block-start:var(--jini-space-5, 1.5rem) }
+:root .workspace-main .settings-card.budget-alerts > .credential-field + .jini-btn { margin-block-start:var(--jini-space-3) }
