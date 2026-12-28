@@ -74,8 +74,9 @@ jobs:
 
   # Six round-robin slices of the scripted web lane; the slowest slice sets how long a full run takes.
   web:
-    if: github.event_name != 'workflow_dispatch'
+    # `changes` is skipped on main, so the status must be spelled out or this job is skipped with it.
     needs: build
+    if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -189,8 +190,8 @@ jobs:
           retention-days: 7
 
   live:
-    if: github.event_name == 'workflow_dispatch' && !inputs.photos && !inputs.speed
     needs: build
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && !inputs.photos && !inputs.speed && needs.build.result == 'success' }}
     environment: e2e-live
     runs-on: ubuntu-latest
     # The OpenCode lane is hard-capped at 60 minutes; run.mjs also caps 25 turns and 15 minutes per scenario.
