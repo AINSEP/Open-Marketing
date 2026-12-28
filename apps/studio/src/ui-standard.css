@@ -229,3 +229,8 @@
 :root .workspace-main :is(li.package-row, .overview-tile, button.jini-btn.overview-tile, ul.overview-campaigns, .jini-calendar__grid, a.jini-office-slide-tile, ul.jini-office-pdfs-rows) { border-color:color-mix(in srgb, var(--jini-accent) 55%, var(--jini-bg-panel)) }
 /* New deck is the page's main action, as "New" is on Docs. */
 :root .workspace-main .jini-office-slide-toolbar > button.jini-office-default-icon-button:last-child { flex:0 0 36px; width:36px; height:36px; background:var(--om-action-fill); color:var(--om-action-ink); border-radius:var(--jini-radius-sm) }
+/* The package viewer's full-screen button sits inside the file pane's corner; its inline position must be overridden. */
+:root .package-files-modal [data-preview-modal-stage-actions] { position:relative; height:0; z-index:1 }
+:root .package-files-modal button[data-preview-modal-stage-fullscreen] { position:absolute !important; top:var(--jini-space-2); right:var(--jini-space-4); width:32px; height:32px; min-block-size:32px !important; min-inline-size:32px !important; padding:0; background:var(--jini-bg) }
+/* The browser's own file buttons look like the other plain buttons. */
+:root .workspace-main input[type=file]::file-selector-button { background:var(--jini-bg); color:var(--jini-text); border:1px solid var(--jini-control-border); border-radius:var(--jini-radius-sm); padding:var(--jini-space-1) var(--jini-space-3); margin-inline-end:var(--jini-space-3); font:inherit; cursor:pointer }
