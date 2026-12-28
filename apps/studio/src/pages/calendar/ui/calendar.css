@@ -49,3 +49,12 @@
 .om-calendar__plugin aside.jini-calendar__panel > h3 { grid-row: 1 }
 .om-calendar__plugin aside.jini-calendar__panel { grid-template-columns: minmax(0, 1fr) auto }
 .om-calendar__plugin aside.jini-calendar__panel > :not(h3, button[data-action="cancel"]) { grid-column: 1 / -1 }
+/* The new-event form and the event detail float over the page as a drawer: beside the grid they
+   squeezed event names to two letters, and below it they were out of sight. */
+.om-calendar__plugin :is(form, aside).jini-calendar__panel {
+  position: fixed; z-index: 6; inset-block-start: 5.5rem;
+  inset-inline-end: calc(var(--jini-dock-width, 0px) + var(--jini-space-4, 1rem));
+  box-sizing: border-box; inline-size: min(22rem, calc(100vw - 2rem)); max-block-size: calc(100vh - 6.5rem);
+  overflow: auto; background: var(--jini-bg); box-shadow: 0 12px 32px rgb(0 0 0 / .18);
+}
+.om-calendar__plugin .jini-calendar__panel input[type="checkbox"] { accent-color: var(--jini-accent-strong) }

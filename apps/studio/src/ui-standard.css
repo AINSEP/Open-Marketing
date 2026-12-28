@@ -130,7 +130,7 @@
 .settings-card > button.jini-btn + button.jini-btn { margin-inline-start:var(--jini-space-2) }
 
 /* A button under a field or a status line keeps a gap. */
-.settings-card fieldset > label + button { margin-block-start:var(--jini-space-3) }
+:is(.settings-card, .campaign-detail) fieldset > :not(button) + button { margin-block-start:var(--jini-space-3) }
 .settings-card > :is(.jini-field, div:has(> p)) + button { margin-block-start:var(--jini-space-2) }
 
 /* A dropdown looks like the text fields beside it, not a grey slab. */
