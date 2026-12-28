@@ -42,9 +42,12 @@ export function spanKey(required: { kind: string; name: string; attributes: Trac
     const { kind, name, attributes } = required;
     // A folded row keeps its name and `http.route`, not OM's own label or the host's attribute.
     const label = String(attributes['om.label'] ?? attributes['http.route'] ?? '');
+    // The store keeps a request's method and route pattern only, also on a row it folded repeats into.
+    if (kind === 'http.request') return { name: 'http', label: `${String(attributes['http.method'] ?? '')} ${String(attributes['http.route'] ?? 'unmatched')}` };
+    // Rows saved by earlier versions, until retention removes them.
     if (name.startsWith('http ')) return { name: 'http', label: label || name.slice('http '.length) };
     if (kind === 'http.outbound') return { name: 'outbound.call', label: String(attributes['server.address'] ?? name.split(' ')[1] ?? '') };
-    if (kind === 'db.query') return { name: 'db.query', label: String(attributes['db.operation'] ?? '') };
+    if (kind === 'db.query') return { name: 'db.query', label: [attributes['db.operation'], attributes['db.table']].filter(Boolean).join(' ') };
     if (kind === 'agent.run') return { name: 'agent.run', label };
     return { name: name.slice(0, 128), label: label.slice(0, 256) };
 }

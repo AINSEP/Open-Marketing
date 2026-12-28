@@ -247,7 +247,7 @@ describe('boot steps', () => {
         await expect(phases.step({ name: 'add-on copy: fixture', run: async () => { throw new Error('no'); } })).rejects.toThrow('no');
         expect(phases.steps()).toEqual([
             { name: 'add-ons: charts', startedAt: 1, endedAt: 2, counts: { 'om.addons.revisions': 2 } },
-            { name: 'add-on copy: fixture', startedAt: 3, endedAt: 4 },
+            { name: 'add-on copy: fixture', startedAt: 3, endedAt: 4, failed: true },
         ]);
     });
 });
