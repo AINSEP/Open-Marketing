@@ -51,7 +51,7 @@ function writeFixture({ root }) {
 
 const commit = '1234567890abcdef1234567890abcdef12345678';
 
-it.each(['missing', 'download failed', 'dirty'])('avoids pnpm and tsc when the cloud build is unusable (%s)', scenario => {
+it.each(['missing', 'download failed', 'dirty'])('avoids pnpm and a compiler when the cloud build is unusable (%s)', scenario => {
  const root = mkdtempSync(join(tmpdir(), 'om-desktop-cloud-'));
  try {
   const launcher = resolve(import.meta.dirname, '../scripts/desktop.mjs');
@@ -71,6 +71,7 @@ it.each(['missing', 'download failed', 'dirty'])('avoids pnpm and tsc when the c
    esac`,
    pnpm: trapBuild,
    tsc: trapBuild,
+   tsrs: trapBuild,
   };
   for (const [command, script] of Object.entries(commands)) {
    writeFileSync(join(root, command), '#!/bin/sh\n' + script, { mode: 0o700 });
@@ -79,7 +80,7 @@ it.each(['missing', 'download failed', 'dirty'])('avoids pnpm and tsc when the c
    cwd: root, env: { ...process.env, PATH: root + ':' + process.env.PATH, OM_CLOUD_SCENARIO: scenario, OM_BUILD_SPAWNED: buildSpawned },
    encoding: 'utf8', timeout: 6000,
   });
-  expect(existsSync(buildSpawned), 'pnpm or tsc was spawned').toBe(false);
+  expect(existsSync(buildSpawned), 'pnpm or a compiler was spawned').toBe(false);
   expect(result.status).toBe(1);
   expect(result.stdout).toBe('');
   expect(result.stderr.trim()).toMatch(new RegExp(`^[^\\n]*${commit}[^\\n]*gh run download[^\\n]*--no-build[^\\n]*$`));

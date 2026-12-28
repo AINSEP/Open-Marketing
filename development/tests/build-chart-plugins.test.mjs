@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
+import { lockfileErrors } from '../scripts/repo-gates.mjs';
 import workspace from '../../package.json' with { type: 'json' };
 import server from '../../apps/server/package.json' with { type: 'json' };
 import chartjs from '../../content/plugins/charts-chartjs/package.json' with { type: 'json' };
@@ -34,7 +35,8 @@ it.each([
  { directory: 'charts-echarts', manifest: echarts },
 ])('keeps the $directory standalone lockfile in sync', ({ directory, manifest }) => {
  const lockfile = new URL(`../../content/plugins/${directory}/pnpm-lock.yaml`, import.meta.url);
- const { importers } = parse(readFileSync(lockfile, 'utf8'));
+ const text = readFileSync(lockfile, 'utf8');
+ const { importers } = parse(text);
  const importer = importers['.'];
 
  for (const section of ['dependencies', 'devDependencies']) {
@@ -48,4 +50,6 @@ it.each([
    if (/^\d+\.\d+\.\d+/.test(specifier)) expect(locked[name].version.split('(', 1)[0], `${name} locked version`).toBe(specifier);
   }
  }
+ // The chart typecheck installs from this lockfile alone, so it needs the same tsrs binaries as the root one.
+ expect(lockfileErrors({ lockfile: text, version: workspace.devDependencies.tsrs })).toEqual([]);
 });
