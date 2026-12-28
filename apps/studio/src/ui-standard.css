@@ -121,13 +121,20 @@
 .canvas-content details[open] > summary:where(:not([class^="jini-"]))::before { transform:translateY(-.2em) rotate(45deg) }
 
 /* A button or note that follows a paragraph starts below it, never against it. */
-.settings-card > p + :is(button, a.jini-btn, .jini-notice), .settings-card > .jini-notice + p { margin-block-start:var(--jini-space-3) }
+.settings-card > p + :is(button, a.jini-btn, .jini-field, .jini-notice), .settings-card > .jini-notice + p { margin-block-start:var(--jini-space-3) }
 
 /* Headings, checkboxes and buttons stacked in a card keep their distance. */
 .settings-card > .jini-btn + h2 { margin-block-start:var(--jini-space-4) }
 .settings-card .jini-field + .jini-checkbox-field { margin-block-start:var(--jini-space-2) }
 .settings-card > fieldset ~ button.jini-btn { margin-block-start:var(--jini-space-3) }
 .settings-card > button.jini-btn + button.jini-btn { margin-inline-start:var(--jini-space-2) }
+
+/* A button under a field or a status line keeps a gap. */
+.settings-card fieldset > label + button { margin-block-start:var(--jini-space-3) }
+.settings-card > :is(.jini-field, div:has(> p)) + button { margin-block-start:var(--jini-space-2) }
+
+:root .jini-settings-language-tile { background:var(--jini-bg); border-color:color-mix(in srgb, var(--jini-accent) 55%, var(--jini-bg-panel)) }
+:root .jini-settings-language-tile:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], .is-active, .is-selected) { background:color-mix(in srgb, var(--jini-accent) 12%, var(--jini-bg)); border-color:var(--jini-accent-strong) }
 
 /* Jini's export and service settings: one left-aligned column, a plain list, real fields in the dialog. */
 :root .settings-card form.jini-obs-form { flex-direction:column; flex-wrap:nowrap; align-items:flex-start; padding-inline:0 }
