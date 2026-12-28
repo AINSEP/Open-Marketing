@@ -9,7 +9,7 @@ import { AGENT_FAILURE_EVENT, projectAgentFailureMessage } from '@jini-ai/admin/
 import { formatUserFacingError } from '@jini-ai/core';
 import { agentPluginsPayloadSchema, browserHandoffStateSchema, type ConfirmationCard } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
-import { a2uiSlotId, a2uiSlotName, omittedChartsSlotName, surfaceSlotData, addonInstallSlot, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
+import { failureNotice, failureReplyEvent, readableFailure, localizeChatRunNotice, a2uiSlotId, a2uiSlotName, omittedChartsSlotName, surfaceSlotData, addonInstallSlot, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { ResolveAddonName } from '../../shared/api/addon-display-name.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import type { ChartProviderRegistry } from '../../features/chart-providers/index.js';
@@ -123,10 +123,10 @@ export function useDockRegistry(required: TranscriptHost & { providers?: ChartPr
  * @example savedMessages({ state, sample: false })
  * @complexity O(messages + cards + surfaces) time/space; messages and cards are bounded to 200/50 retained items.
  */
-export function savedMessages(required: { state: ChatState; sample?: boolean }): JiniMessage[] {
+export function savedMessages(required: { state: ChatState; sample?: boolean }, optional: { t?: Parameters<typeof localizeChatRunNotice>[0]['t'] } = {}): JiniMessage[] {
   const messages = required.state.messages.map<JiniMessage>(message => ({ id: message.id, role: message.role, content: message.text, attachments: message.attachments,
     createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt, runId: message.runId, runStatus: message.runStatus,
-    events: savedMessageEvents({ message, sample: required.sample }) }));
+    events: withSavedFailure({ message, events: savedMessageEvents({ message, sample: required.sample }) }, optional) }));
   const slots: AgentEvent[] = [...(required.state.mcpSurfaces ?? []).map(surface => ({ kind: 'ext' as const, name: 'mcp-ui', data: surface.resource })),...required.state.cards.map(card => ({ kind: 'ext' as const, name: 'om.approval', data: { id: card.cardId } })),
     ];
   const byRun = new Map(messages.filter(message => message.role === 'assistant' && message.runId).map(message => [message.runId, message]));
@@ -154,6 +154,13 @@ function savedMessageEvents({ message, sample }: { message: ChatState['messages'
     : { kind: 'tool_result', toolUseId: step.operationId, content: '', isError: step.status !== 'completed' }) ?? [];
   if (!message.usage && !approvals.length && !tools.length) return;
   return [...tools, { kind: 'text', text: message.text }, ...(message.usage ? usageEvents({ usage: message.usage }) : []), ...approvals];
+}
+/** A reopened failed reply names the cause the live run named. */
+function withSavedFailure({ message, events }: { message: ChatState['messages'][number]; events?: AgentEvent[] }, { t }: { t?: Parameters<typeof localizeChatRunNotice>[0]['t'] }): AgentEvent[] | undefined {
+  if (!message.failure) return events;
+  const notice = failureNotice({ payload: { code: 'unavailable', ...message.failure } });
+  if (!readableFailure({ notice })) return events;
+  return [...(events ?? [{ kind: 'text', text: message.text }]), failureReplyEvent({ notice: t ? localizeChatRunNotice({ message: notice, t }) : notice })];
 }
 /** Sample presentation evidence is confined to sample mode; it never enters a server request. */
 function sampleUsage(required: { sample?: boolean; message: { role: string; text: string } }): AgentEvent[] | undefined {

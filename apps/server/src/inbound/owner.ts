@@ -696,9 +696,9 @@ export async function handleAudienceEmails(required: OwnerInput): Promise<HttpRe
 }
 
 async function assistantSettings(required: OwnerInput): Promise<HttpResponse> {
- const query = parseBoundary({ schema: z.strictObject({ refresh: z.enum(['true', 'false']).optional() }), input: required.request.query ?? {} });
+ const query = parseBoundary({ schema: z.strictObject({ refresh: z.enum(['true', 'false']).optional(), prefer: idSchema.optional() }), input: required.request.query ?? {} });
  if (!query.ok) return respond({ outcome: query, schema: routes.assistantSettings.schema });
- const outcome = required.services.conversations ? await required.services.conversations.settings({ context: required.context, refresh: query.value.refresh === 'true' }) : localFailure({ message: 'Assistant settings unavailable' });
+ const outcome = required.services.conversations ? await required.services.conversations.settings({ context: required.context, refresh: query.value.refresh === 'true', prefer: query.value.prefer }) : localFailure({ message: 'Assistant settings unavailable' });
  return respond({ outcome, schema: routes.assistantSettings.schema });
 }
 async function assistantSettingsWrite(required: OwnerInput): Promise<HttpResponse> {

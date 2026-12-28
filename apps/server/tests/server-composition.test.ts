@@ -163,8 +163,9 @@ it('injects same-origin Studio configuration for buffer and string assets and re
             clock: { now: () => 1000 }, observer: { observe } });
         if (!result.ok) throw new Error(result.error.message);
         try {
-            expect(fixture.fetchAgent.mock.calls.map(([url]) => String(url)))
-                .toStrictEqual(['http://127.0.0.1:31000/internal/v1/health']);
+            // Boot also asks for the CLI inventory, without waiting for it, so the first picker is not the first to probe.
+            await vi.waitFor(() => expect(fixture.fetchAgent.mock.calls.map(([url]) => String(url)))
+                .toStrictEqual(['http://127.0.0.1:31000/internal/v1/health', 'http://127.0.0.1:31000/internal/v1/cli-runtimes']));
             const origin = new URL(result.value.studioUrl).origin;
             const owner = await readLocalOwner({ fs, stateRoot });
             if (!owner.ok) throw new Error(owner.error.message);

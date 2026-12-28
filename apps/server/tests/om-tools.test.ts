@@ -2178,6 +2178,16 @@ it('removes queued page invocations when a run is cancelled before the browser p
     } finally { await f.dispose(); }
 });
 
+// The voided frame reaches the browser ahead of the polled error event, so it says why the run failed.
+it('tells the browser why a run failed in the frame that ends it', async () => {
+    const f = await frontendFixture({ throughHttp: true });
+    try {
+        const failure = { category: 'AGENT_AUTH_REQUIRED', detail: 'Incorrect API key provided.' };
+        await f.relay.endRun({ context: owner, runId: 'run', status: 'interrupted', failure });
+        expect(await f.next()).toMatchObject({ type: 'voided', runId: 'run', status: 'interrupted', failure });
+    } finally { await f.dispose(); }
+});
+
 /** Fixture parser handles split/coalesced SSE packets and ignores heartbeat comments. */
 async function readFrontendSseFrame(required: { reader: ReadableStreamDefaultReader<Uint8Array>; buffered: { text: string } }): Promise<unknown> {
     while (true) {

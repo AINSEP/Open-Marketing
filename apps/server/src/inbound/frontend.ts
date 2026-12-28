@@ -3,7 +3,7 @@ import { matchesRoute } from './route-match.js';
 import { z } from 'zod';
 import type { SurfaceEmission, SurfaceExchangeStore } from '@jini-ai/core';
 import { mcpUiSurfaceFrameSchema, watchCapability, studioPageToolIds, studioToolFailureText, watchMessageSchema, type WatchMessage } from '@open-marketing/contracts';
-import { a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, parseBoundary, surfaceAcknowledgementSchema } from '@open-marketing/contracts';
+import { a2uiSurfacePayloadSchema, boundedJsonSchema, type ChatFailure, idSchema, parseBoundary, surfaceAcknowledgementSchema } from '@open-marketing/contracts';
 import type { AssistantRunRequest, CallContext, ClockPort, IdPort, ObserverPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import { prepareUiSurface, type UiFrontendPort } from '../ui-tools.js';
@@ -46,7 +46,7 @@ export interface FrontendSessions {
     bindRun(required: { context: CallContext; runId: string; expiresAt: number; conversationId?: string } & Pick<AssistantRunRequest, 'frontendSessionId' | 'frontendBindToken' | 'watch'>): Outcome<void>;
     watch(required: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
     actionContext(required: { context: CallContext; runId: string; frontendSessionId: string; watchToken?: string }): Outcome<CallContext>;
-    endRun(required: { context: CallContext; runId: string; status: 'completed' | 'cancelled' | 'interrupted' }): Promise<void>;
+    endRun(required: { context: CallContext; runId: string; status: 'completed' | 'cancelled' | 'interrupted'; failure?: ChatFailure }): Promise<void>;
     dispose(required: Record<string, never>): Promise<void>;
 }
 function sameOwner(required: { left: CallContext; right: CallContext }): boolean {
@@ -108,13 +108,15 @@ export function createFrontendSessions(required: {
         for (const entry of pending.values()) if (entry.binding === input.binding)
             entry.finish(localFailure({ code: 'cancelled', message: 'Frontend invocation voided; browser effects remain unconfirmed' }));
     }
-    function removeBinding(input: { runId: string; binding: Binding; status?: 'cancelled' | 'interrupted' }): void {
+    function removeBinding(input: { runId: string; binding: Binding; status?: 'cancelled' | 'interrupted'; failure?: ChatFailure }): void {
         bindings.delete(input.runId);
         voidPending(input);
         if (!input.binding.completed || input.status) discardDeliveries({ binding: input.binding });
         disconnect({ context: input.binding.context, runId: input.runId });
         if (!input.binding.session.closed) enqueue({ session: input.binding.session, value: { type: 'voided', runId: input.runId,
-            frontendSessionId: input.binding.session.id, status: input.status ?? 'interrupted' } });
+            frontendSessionId: input.binding.session.id, status: input.status ?? 'interrupted',
+            // The browser ends its run on this frame, ahead of the polled error event, so it says why.
+            ...(input.failure ? { failure: input.failure } : {}) } });
     }
     function discardDeliveries({ binding, session }: { binding?: Binding; session?: Session }): void {
         for (const [id, delivery] of deliveries)

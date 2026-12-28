@@ -7,6 +7,7 @@ import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool
 import type { Locale, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import { modelBrokerMaxBytes, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
 import { createModelRuntime, type ModelClient } from '../src/runtime/model.js';
+import type { ModelToolReply } from '../src/ports.js';
 import { createOmModelClient } from '../src/om-client/index.js';
 import { pluginToolCall, pluginToolClient, pluginToolDescriptor, toolPlugin } from './support/plugin-tool.js';
 
@@ -31,11 +32,11 @@ function frame(required: { data: Record<string, unknown> }): string {
 }
 
 /** Real Anthropic wire frames parsed by the published Jini adapter, never a mocked model loop. */
-function responseText(required: { tool: boolean; call?: { name: string; input: Record<string, unknown> } }): string {
+function responseText(required: { tool: boolean; reply?: string; call?: { name: string; input: Record<string, unknown> } }): string {
     const frames: Record<string, unknown>[] = [
         { type: 'message_start', message: { id: 'message', role: 'assistant', content: [], usage: { input_tokens: 1 } } },
         { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: required.tool ? 'Checking. ' : 'Campaign is paused.' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: required.tool ? 'Checking. ' : required.reply ?? 'Campaign is paused.' } },
         { type: 'content_block_stop', index: 0 },
     ];
     if (required.tool) frames.push(
@@ -77,7 +78,7 @@ async function gatewayRequest(required: { incoming: IncomingMessage; outgoing: S
 }
 
 /** Jini -> OM-shaped gateway fixture, with actual tool-result feedback and abort propagation. */
-async function fixture(required: { transport: 'memory' | 'http'; blocked?: boolean; pending?: boolean; locale?: Locale; calls?: { name: string; input: Record<string, unknown> }[] }) {
+async function fixture(required: { transport: 'memory' | 'http'; blocked?: boolean; pending?: boolean; locale?: Locale; reply?: string; calls?: { name: string; input: Record<string, unknown> }[] }) {
     const controller = new AbortController();
     const upstreamRequests: { url: string; headers: Readonly<Record<string, string>>; body: string; signal: AbortSignal }[] = [];
     const agentRequests: { url: string; apiKey: string; body: string }[] = [];
@@ -92,7 +93,7 @@ async function fixture(required: { transport: 'memory' | 'http'; blocked?: boole
         upstreamRequests.push(input);
         if (required.blocked) return new Promise<Response>((_resolve, reject) => input.signal.addEventListener('abort', () => reject(new Error('fixture interrupted')), { once: true }));
         const call = required.calls?.[upstreamRequests.length - 1];
-        return new Response(responseText({ tool: required.calls ? Boolean(call) : upstreamRequests.length === 1, call }), { headers: { 'content-type': 'text/event-stream' } });
+        return new Response(responseText({ tool: required.calls ? Boolean(call) : upstreamRequests.length === 1, call, reply: required.reply }), { headers: { 'content-type': 'text/event-stream' } });
     }
     const server = createServer((incoming, outgoing) => { void gatewayRequest({ incoming, outgoing, respond }); });
     if (required.transport === 'http') await new Promise<void>(resolveListening => server.listen(0, '127.0.0.1', resolveListening));
@@ -863,4 +864,43 @@ it('keeps the held text of a cancelled run ahead of its cancelled event', async 
         expect(savedReply({ events })).toBe('Press ' + bearer.slice(0, 3));
         expect(events.at(-1)?.kind).toBe('cancelled');
     } finally { release.resolve(); await runtime.dispose({}); await f.dispose(); }
+});
+
+const chartNotice = 'No chart was drawn in this reply.';
+async function chartTurn(required: { reply: string; renderer?: string; fails?: boolean; locale?: Locale }) {
+    const rendering = required.renderer !== undefined || required.fails;
+    const f = await fixture({ transport: 'memory', reply: required.reply, locale: required.locale,
+        calls: rendering ? [{ name: 'assistant_render_ui', input: { components: [] } }] : [] });
+    const execute = async (): Promise<ModelToolReply> => required.fails
+        ? { ok: false, error: { code: 'unavailable', message: 'The chart could not be rendered.', retryable: false } }
+        : { ok: true, value: { status: 'completed', output: { status: 'rendered', charts: [{ renderer: required.renderer ?? '' }] } } };
+    Object.assign(f.client, { executeTool: execute,
+        tools: [...f.client.tools, { name: 'assistant_render_ui', description: 'Draw', effects: ['write'], inputSchema: { type: 'object' } }] });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        return f.published.flatMap(event => event.kind === 'delta' ? [(event.payload as { text: string }).text] : []).join('');
+    } finally { await f.dispose(); }
+}
+
+it.each([
+    { label: 'no chart tool call', reply: 'Here is the chart of your spend.' },
+    { label: 'a failed render', reply: "I've drawn a bar chart.", fails: true },
+    { label: 'a table fallback', reply: 'The chart below shows spend.', renderer: 'table fallback' },
+])('tells the person when a reply claims a chart after $label', async scenario => {
+    const text = await chartTurn(scenario);
+    expect(text).toContain(scenario.reply);
+    expect(text.endsWith(chartNotice + ' Ask me to draw it again.')).toBe(true);
+});
+
+it.each([
+    { label: 'the chart was rendered', reply: "I've drawn a bar chart.", renderer: 'plugin.echarts' },
+    { label: 'charts are only mentioned', reply: 'I can draw a chart if you like.' },
+    { label: 'the reply says no chart was drawn', reply: 'I could not draw the chart.' },
+])('adds no chart warning when $label', async scenario => {
+    expect(await chartTurn(scenario)).not.toContain(chartNotice);
+});
+
+it('words the chart warning in the chosen language', async () => {
+    expect(await chartTurn({ reply: 'Here is the chart.', locale: 'es' })).toContain('En esta respuesta no se dibujó ningún gráfico.');
 });

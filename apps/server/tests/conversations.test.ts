@@ -22,7 +22,7 @@ import type { CliInventory, AssistantSettings, AssistantSettingsStatus } from '@
 import { emptyUsage } from '../src/model-protocols.js';
 import { readSqlContactEmails } from '@open-marketing/contacts';
 import { bindAudienceEmails } from '../src/composition/audience-emails.js';
-import { compactChatHistoryOnStartup, createConversations, nameConversation, readAudienceEmailVisibility } from '../src/conversations.js';
+import { compactChatHistoryOnStartup, createConversations, nameConversation, readAudienceEmailVisibility, warmCliDiscovery } from '../src/conversations.js';
 import { writeOwnerLanguage } from '../src/owner-language.js';
 import type { createAssistantRuns } from '../src/runs.js';
 import { assistantRunUsage } from '../src/product-usage/capture.js';
@@ -714,6 +714,16 @@ it('tells usage once how a failed and a stopped turn ended, with where each star
    [{ name: 'assistant_run_finished', properties: { outcome: 'failed', surface: 'chat_page' } }],
    [{ name: 'assistant_run_started', properties: { surface: 'automation' } }],
    [{ name: 'assistant_run_finished', properties: { outcome: 'stopped', surface: 'automation' } }]]);
+ } finally { f.close(); }
+});
+it('reopens a failed turn with the reason its error event gave', async () => {
+ const f = await fixture();
+ try {
+  const receipt = await accepted({ f });
+  const detail = 'error (AGENT_AUTH_REQUIRED): Incorrect API key provided.';
+  value({ result: await f.runs.record({ context, event: { ...event({ runId: receipt.runId, sequence: 1, kind: 'error' }), payload: { code: 'unavailable', category: 'AGENT_AUTH_REQUIRED', detail } } }) });
+  const page = value({ result: await f.conversations.read({ context, conversationId: receipt.conversationId!, query: { limit: 100 } }) });
+  expect(page.messages.at(-1)).toMatchObject({ role: 'assistant', runStatus: 'failed', failure: { category: 'AGENT_AUTH_REQUIRED', detail } });
  } finally { f.close(); }
 });
 it('cancellation is terminal and cannot be replaced by a late successful event', async () => {
@@ -1603,5 +1613,26 @@ it.each(['ended', 'cancelled'] as const)('saves all reply pieces when the run is
    .toEqual([{ text: 'A split wor' }, { text: 'd is intact.' }]);
   const saved = value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 10 } }) });
   expect(saved.messages.at(-1)?.text).toBe('A split word is intact.');
+ } finally { f.close(); }
+});
+
+it('probes CLIs at boot for the saved choice, unless provider keys would force a second scan', async () => {
+ const cliInventory = vi.fn(async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'none', retryable: true } }));
+ const warm = ({ settings }: { settings?: object }) => warmCliDiscovery({ context, cliInventory,
+  db: { query: async () => ({ rows: settings ? [{ settings_json: JSON.stringify(settings) }] : [] }) } as never });
+ await warm({});
+ await warm({ settings: { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'gpt-5.5', connectionId: null } });
+ expect(cliInventory.mock.calls).toEqual([[{}], [{ preferredRuntimeId: 'codex' }]]);
+ cliInventory.mockClear();
+ await warm({ settings: { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'm', connectionId: null, cliProviderKeys: { opencode: ['subq'] } } });
+ expect(cliInventory).not.toHaveBeenCalled();
+});
+
+it('passes a CLI the picker is waiting on to discovery, ahead of the saved one', async () => {
+ const cliInventory = vi.fn(async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'none', retryable: true } }));
+ const f = await fixture({ cliInventory });
+ try {
+  value({ result: await f.conversations.settings({ context, prefer: 'claude' }) });
+  expect(cliInventory).toHaveBeenLastCalledWith(expect.objectContaining({ preferredRuntimeId: 'claude' }));
  } finally { f.close(); }
 });

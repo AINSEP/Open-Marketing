@@ -137,8 +137,12 @@ export const chatToolStepSchema = z.discriminatedUnion('kind', [
  z.strictObject({ kind: z.literal('result'), operationId: idSchema, status: z.enum(['completed', 'failed', 'unknown']) }),
 ]);
 export type ChatToolStep = z.infer<typeof chatToolStepSchema>;
+/** Why a saved reply failed, so reopening the chat says what the live run said. */
+// The agent contract imports this module, so the run failure's category and detail bounds are restated here.
+export const chatFailureSchema = z.strictObject({ category: z.string().regex(/^[A-Za-z_]{1,40}$/).optional(), detail: z.string().min(1).max(500).optional() });
+export type ChatFailure = z.infer<typeof chatFailureSchema>;
 export const chatMessageSchema = z.strictObject({ id: idSchema, role: z.enum(["user", "assistant"]), text: z.string().max(65536), attachments: chatAttachmentsSchema.optional(), usage: assistantUsageSchema.optional(), createdAt: epochSchema.optional(), startedAt: epochSchema.optional(), endedAt: epochSchema.optional(),
- toolSteps: z.array(chatToolStepSchema).max(100).optional(), approvalCardIds: z.array(idSchema).max(50).optional(), runId: idSchema.optional(), runStatus: z.enum(['queued', 'running', 'succeeded', 'failed', 'canceled']).optional() });
+ toolSteps: z.array(chatToolStepSchema).max(100).optional(), approvalCardIds: z.array(idSchema).max(50).optional(), runId: idSchema.optional(), runStatus: z.enum(['queued', 'running', 'succeeded', 'failed', 'canceled']).optional(), failure: chatFailureSchema.optional() });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
 

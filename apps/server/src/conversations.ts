@@ -4,7 +4,7 @@ import type { KyselyKernel } from '@jini-ai/db/kernel';
 /** Owner-scoped Jini history; OM settings contain identifiers, never provider credentials. */
 import { buildForkSeed, deriveConversationTitle } from '@jini-ai/chat';
 import type { ChatHistoryStore, ChatStore, ChatOwnerScope, ChatConversation } from '@jini-ai/chat/store';
-import { a2uiSurfacePayloadSchema, assistantCliSelectionSchema, assistantContextSchema, assistantSettingsSchema, conversationListSchema, conversationSchema, idSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
+import { a2uiSurfacePayloadSchema, assistantCliSelectionSchema, assistantContextSchema, assistantSettingsSchema, chatFailureSchema, conversationListSchema, conversationSchema, idSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
 import type { A2uiSurfacePayload, ClockPort, ChatToolStep, AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, ConversationDisposition, ConversationMove, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { Integrations } from './integrations.js';
@@ -23,6 +23,18 @@ import { fitContext } from './context-history.js';
 type ConversationStore = ChatHistoryStore & Pick<ChatStore, 'pageConversations' | 'pageMessages'>;
 type RunConfiguration = Pick<AssistantContext, 'settings' | 'protocol' | 'cliLaunch'>;
 
+/** Marks the saved reply event that records why its run failed. */
+export const savedFailureLabel = 'om_run_failed';
+function savedFailure({ message }: { message: { events?: readonly unknown[] } }) {
+ const saved = z.object({ kind: z.literal('status'), label: z.literal(savedFailureLabel), detail: z.string() });
+ const event = message.events?.map(value => saved.safeParse(value).data).find(Boolean);
+ if (!event) return {};
+ let value: unknown;
+ try { value = JSON.parse(event.detail); } catch { return {}; }
+ const failure = chatFailureSchema.safeParse(value).data;
+ return failure ? { failure } : {};
+}
+
 /** Scoped history and assistant preferences shared by the owner routes and tool catalog. */
 export interface Conversations {
  usage(required: { context: CallContext; runId: string }): Promise<Outcome<AssistantUsage>>;
@@ -34,7 +46,8 @@ export interface Conversations {
  list(required: { context: CallContext; query: PageQuery & { query?: string; disposition?: ConversationDisposition } }): Promise<Outcome<ConversationList>>;
  read(required: { context: CallContext; conversationId: string; query: PageQuery }): Promise<Outcome<Conversation>>;
  cliLaunches?(required: { context: CallContext }): Promise<Outcome<import('@open-marketing/contracts').CliLaunchAudit[]>>;
- settings(required: { context: CallContext; refresh?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
+ /** `prefer` names a CLI the picker is waiting on, so discovery takes it next. */
+ settings(required: { context: CallContext; refresh?: boolean; prefer?: string }): Promise<Outcome<AssistantSettingsStatus>>;
  setSettings(required: { context: CallContext; settings: AssistantSettings; behaviorOnly?: boolean; ifUnset?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
  runConfiguration(required: { context: CallContext }): Promise<Outcome<RunConfiguration>>;
  modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }, options?: { configuration?: RunConfiguration; attachmentCount?: number }): Promise<Outcome<AssistantContext>>;
@@ -162,7 +175,7 @@ export async function conversationBoundary<T>(required: { context: CallContext; 
 export function createConversations(required: Dependencies): Conversations {
  const store = (input: { context: CallContext; disposition?: ConversationDisposition }): ConversationStore => required.stores({ scope: conversationScope(input) });
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
- function settings(input: { context: CallContext; refresh?: boolean }, options: { choices?: ReturnType<typeof readChoices>; discovery?: AgentPluginDiscovery } = {}): Promise<Outcome<AssistantSettingsStatus>> {
+ function settings(input: { context: CallContext; refresh?: boolean; prefer?: string }, options: { choices?: ReturnType<typeof readChoices>; discovery?: AgentPluginDiscovery } = {}): Promise<Outcome<AssistantSettingsStatus>> {
   return boundary({ ...input, operation: 'assistant.settings.read', work: async () => {
    const stored = await readStoredSettings({ ...input, db: required.db });
    if (!stored.ok) return stored;
@@ -173,7 +186,7 @@ export function createConversations(required: Dependencies): Conversations {
  function settingsDiscovery(input: { context: CallContext }): AgentPluginDiscovery {
   return discoverAgentPlugins({ context: input.context, readers: required.addons }, { metadataOnly: true });
  }
- function readChoices(input: { context: CallContext; refresh?: boolean; settings?: AssistantSettings }, options: { discovery?: AgentPluginDiscovery } = {}) {
+ function readChoices(input: { context: CallContext; refresh?: boolean; settings?: AssistantSettings; prefer?: string }, options: { discovery?: AgentPluginDiscovery } = {}) {
   const discovery = options.discovery ?? settingsDiscovery(input);
   return assistantChoices({ ...input, discovery, integrations: required.integrations, cliInventory: required.cliInventory });
  }
@@ -276,7 +289,7 @@ export function createConversations(required: Dependencies): Conversations {
    }
    const history = { conversation: summary({ conversation }),
     messages: await Promise.all(page.items.map(async message => ({ id: message.id, role: message.role, text: message.content, attachments: message.attachments, createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt,
-     runId: message.runId, runStatus: message.runStatus,
+     runId: message.runId, runStatus: message.runStatus, ...savedFailure({ message }),
      ...(message.runId && cardsByRun.has(message.runId) ? { approvalCardIds: cardsByRun.get(message.runId) } : {}),
      ...(message.role === 'assistant' && message.runId && message.events?.some(event => event.kind === 'usage') ? { usage: await readUsage({ eventReads: required.eventReads, runId: message.runId, ...input.context.scope }) } : {}) }))), cursor: page.nextCursor ?? null };
    const steps = await required.eventReads.toolSteps({ ...input.context.scope, conversationId: input.conversationId, runIds });
@@ -342,6 +355,16 @@ async function readStoredSettings(required: { context: CallContext; db: Campaign
  const { cliSelections, ...settings } = parsed.value;
  return { ok: true, value: { exists: value !== undefined, settings, cliSelections: cliSelections ?? cliSelectionEntry({ settings }) } };
 }
+/** Start CLI probing at boot, so the first picker is not the first to ask. The agent begins with no provider
+ * keys, and saved ones would force a second scan behind this one, so those wait for the settings read.
+ */
+export async function warmCliDiscovery({ cliInventory, ...required }: Parameters<typeof readStoredSettings>[0] & { cliInventory: CliInventoryReader }): Promise<void> {
+ const stored = await readStoredSettings(required);
+ if (!stored.ok) return;
+ const { mode, runtimeId, cliProviderKeys } = stored.value.settings;
+ if (Object.values(cliProviderKeys ?? {}).some(providers => providers?.length)) return;
+ await cliInventory(mode === 'cli' && runtimeId ? { preferredRuntimeId: runtimeId } : {});
+}
 /** Load the saved setting at startup without discovering CLI runtimes or checking integrations. */
 export async function compactChatHistoryOnStartup(required: Parameters<typeof readStoredSettings>[0]): Promise<Outcome<boolean>> {
  const settings = await readStoredSettings(required);
@@ -357,7 +380,7 @@ export async function readAudienceEmailVisibility(required: Parameters<typeof re
 export function changesCliPermissions({ fullCliAccess, cliCapabilities, cliProviderKeys }: AssistantSettings): boolean {
  return fullCliAccess !== undefined || cliCapabilities !== undefined || cliProviderKeys !== undefined;
 }
-async function assistantChoices(required: { context: CallContext; discovery: AgentPluginDiscovery; integrations: Pick<Integrations, 'list'>; cliInventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings }) {
+async function assistantChoices(required: { context: CallContext; discovery: AgentPluginDiscovery; integrations: Pick<Integrations, 'list'>; cliInventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings; prefer?: string }) {
  const [providers, listed, cli] = await Promise.all([
   readModelProviders(required),
   required.integrations.list({ context: required.context, query: { limit: 100 } }),

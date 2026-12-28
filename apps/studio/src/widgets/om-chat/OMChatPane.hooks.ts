@@ -235,7 +235,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     if (!event.defaultPrevented) tokenPaste.keyDown(event);
   }
   const pane = {
-    transport, initialMessages: savedMessages({ state, sample: required.sample }),
+    transport, initialMessages: savedMessages({ state, sample: required.sample }, { t }),
     initialDraft: draft.text, composerHandle: draft.handle,
     executionMode: runtime.executionMode, apiModeAvailable: runtime.apiModeAvailable, onExecutionModeChange: runtime.changeMode,
     byokRuntime: runtime.byokRuntime, onByokModelChange: runtime.byokChange, onRescanAgents: runtime.rescan, scanningAgents: runtime.scanning, daemonOnline: runtime.daemonOnline,

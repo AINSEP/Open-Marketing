@@ -51,6 +51,7 @@ function translatedEvent({ event, t }: { event: AgentEvent; t: Text }): AgentEve
   if (event.kind === 'tool_use' && event.name === 'assistant_render_ui') return { ...event, name: t('Report') };
   if (event.kind === 'tool_use' && event.name === 'assistant_chart_surface') return { ...event, name: t('Chart update') };
   if (event.kind === 'status' && event.code === 'run_terminal') return { ...event, label: t(event.label ?? '') };
+  if (event.kind === 'status' && event.code === 'agent_error') return { ...event, label: localizeChatRunNotice({ message: event.label ?? '', t }) };
   if (event.kind === 'tool_result' && event.isError && typeof event.content === 'string') return { ...event, content: translatedToolError({ content: event.content, t }) };
   return event;
 }

@@ -193,12 +193,17 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
  }
  function scan(input: { force?: boolean; prepared: Prepared }): CliDiscovery {
   const changed = input.prepared.print !== scanPrint;
-  if (detecting && !changed && (!input.force || forcing)) return detecting;
+  if (detecting && !changed && (!input.force || forcing)) {
+   if (preferredRuntimeId) detecting.prefer({ runtimeId: preferredRuntimeId });
+   return detecting;
+  }
   const force = changed ? true : input.force;
   // Jini queues its forced probes behind in-flight probes. Superseded snapshots must not win, but the
   // rows this probe fetched still belong to its caller. Each runtime settles on its own probe.
-  const pending = startCliDiscovery({ agentIds, preferredRuntimeId, detect: query => required.native.detectAgents(query,
-   { force, ...preferredProbe({ runtimeId: preferredRuntimeId }), ...configuredProbeEnv({ values: input.prepared.values }) }) });
+  const probe = (query: { agentIds: readonly string[] }, options: { force?: boolean }) => required.native.detectAgents(query,
+   { ...options, ...preferredProbe({ runtimeId: preferredRuntimeId }), ...configuredProbeEnv({ values: input.prepared.values }) });
+  // An unforced call joins the probe already queued; a forced one would wait behind the whole scan.
+  const pending = startCliDiscovery({ agentIds, preferredRuntimeId, detect: query => probe(query, { force }), boost: query => probe(query, {}) });
   pending.all.then(value => {
    if (detecting === pending) { detected = value; discoveryFailed = false; }
   }, () => {

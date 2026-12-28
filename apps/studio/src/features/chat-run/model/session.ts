@@ -8,7 +8,7 @@ import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contra
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import { a2uiSlotName, surfaceSlotData, updateChatSurface, type ChatSurface } from './a2ui-slot.js';
 import { excludedAgentPluginLimit, cliFailureSchema, modelFailureSchema, serviceFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
-import type { ChatAttachmentRef, AssistantSettings, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
+import type { ChatFailure, ChatAttachmentRef, AssistantSettings, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/api/index.js";
 import { parseStudioEvent, parseStudioSnapshot, isSafeUiValue } from "../../../shared/api/index.js";
 import { replyLengthSchema } from "@open-marketing/contracts";
@@ -60,7 +60,7 @@ export interface ChatSession {
   currentRun(): { runId: string; expiresAt: number; frontendSessionId?: string } | null;
   receiveSurface(required: { input: unknown }): void;
   receiveFrontendBinding(required: { runId: string; expiresAt: number; frontendSessionId: string }): void;
-  voidFrontendRun(required: { runId: string; status: 'cancelled' | 'interrupted' }): void;
+  voidFrontendRun(required: { runId: string; status: 'cancelled' | 'interrupted'; failure?: ChatFailure }): void;
   addSurfaceApproval(required: { runId: string; card: ConfirmationCard }): void;
   getSnapshot(): ChatState;
   subscribe(required: { listener: () => void }): () => void;
@@ -215,13 +215,23 @@ export function createChatSession(required: Dependencies): ChatSession {
     extensionIds.clear();
     for (const slot of extensionSlots()) extensionIds.add(slot.name + ':' + slot.data.id);
   };
+  // Without this the reply's failure card says no cause was reported, however much the run said.
+  const sayFailureOnReply = ({ handlers }: { handlers: RunHandlers }): void => {
+    if (!state.notice.includes(failureDetailSeparator) || !readableFailure({ notice: state.notice })) return;
+    const said = failureReplyEvent({ notice: state.notice });
+    update({ transcriptNotice: state.notice });
+    if (displayEvents.some(event => event.kind === 'status' && event.label === said.label)) return;
+    displayEvents.push(said);
+    handlers.onEvent(said);
+  };
   const finishDisplay = ({ footerOnly }: { footerOnly?: boolean } = {}): void => {
     releaseRender();
     const status = displayStatus({ status: state.status });
     if (!display || !lastRun || !status || status === 'running') return;
     const handlers = display.handlers; display.release();
+    if (status === 'failed' && !footerOnly) sayFailureOnReply({ handlers });
     handlers.onCheckpoint?.({ id: lastRun.receipt.runId + '-reply', role: 'assistant', content: '', runId: lastRun.receipt.runId, runStatus: status, events: displayEvents });
-    // Detailed failures use Studio's footer so they also appear on tool-only turns.
+    // A detailed failure is already on the reply, tool-only turns included. Jini's send error would repeat it without the detail.
     if (status === 'failed' && !footerOnly && !state.notice.includes(failureDetailSeparator)) {
       update({ transcriptNotice: state.notice === runInterruptedNotice ? undefined : state.notice });
       handlers.onError(new Error(state.notice));
@@ -534,10 +544,15 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!status) return false;
     update({ settings: status }); return true;
   }
-  async function fetchRuntimeSettings(input: { signal: AbortSignal; refresh?: boolean }): Promise<AssistantSettingsStatus | null> {
+  async function fetchRuntimeSettings(input: { signal: AbortSignal; refresh?: boolean; prefer?: string }): Promise<AssistantSettingsStatus | null> {
     const result = await required.api.settings?.(input);
     const parsed = result?.ok && assistantSettingsStatusSchema.safeParse(result.value);
     return parsed && parsed.success ? parsed.data : null;
+  }
+  /** Name the picked CLI on the settings read, so the server probes it next. */
+  function preferredRead({ selection }: { selection: ProviderSelection }): { prefer?: string } {
+    const prefer = state.settings?.runtimes?.find(item => item.id === selection.provider)?.runtimeId;
+    return prefer ? { prefer } : {};
   }
   /** Resolve a picker placeholder against current discovery before submitting a concrete model. */
   async function resolveDiscoveredRuntime({ selection, selectionRevision }: { selection: ProviderSelection; selectionRevision: number }): Promise<AssistantSettings | null> {
@@ -546,7 +561,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort(timeoutReason()) });
     try {
       while (!signal.aborted && selectionRevision === providerSelectionRevision) {
-        const status = await fetchRuntimeSettings({ signal });
+        const status = await fetchRuntimeSettings({ signal, ...preferredRead({ selection }) });
         const runtime = status?.runtimes?.find(item => item.id === selection.provider);
         if (!status || !runtime || signal.aborted) return null;
         if (!runtime.discoveryPending) return runtimeSettings({ status, ...discoveredSelection({ selection, runtime }) });
@@ -881,9 +896,9 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (input.runId !== (active?.receipt.runId ?? frontendRun?.runId)) return;
       // Cancellation displays in Jini's transcript. Interruption displays in Studio's footer.
       if (input.status === 'cancelled') emit({ kind: 'status', code: 'run_terminal', label: runStoppedNotice });
-      update({ ...clearLocalRun(), status: input.status === 'cancelled' ? 'cancelled' : 'unavailable',
-        notice: runStoppedNotice, secureNotice: undefined, turnOutcome: input.status === 'cancelled' ? undefined : { kind: 'failed' } });
-      finishDisplay({ footerOnly: input.status === 'interrupted' });
+      const ended = voidedRun(input);
+      update({ ...clearLocalRun(), ...ended.patch, secureNotice: undefined });
+      finishDisplay({ footerOnly: ended.footerOnly });
     },
     receiveSurface(input) {
       const mcp = mcpUiSurfaceFrameSchema.safeParse(input.input);
@@ -1032,6 +1047,20 @@ export function retainEvent(required: { event: import('@open-marketing/contracts
  required.run.seen.set(required.event.eventId, signature); required.run.sequence = required.event.sequence;
  return cursor;
 }
+/** How a run the server ended over the frontend connection reads. A failure with a readable reason goes on
+ * the reply; without one the footer alone says the run stopped. */
+function voidedRun({ status, failure }: { status: 'cancelled' | 'interrupted'; failure?: ChatFailure }): { patch: Partial<ChatState>; footerOnly: boolean } {
+  if (status === 'cancelled') return { patch: { status: 'cancelled', notice: runStoppedNotice, turnOutcome: undefined }, footerOnly: false };
+  if (!failure) return { patch: { status: 'unavailable', notice: runStoppedNotice, turnOutcome: { kind: 'failed' } }, footerOnly: true };
+  const payload = { code: 'unavailable' as const, ...failure };
+  const notice = failureNotice({ payload });
+  return { patch: { status: 'unavailable', notice, turnOutcome: failedOutcome({ payload }) },
+    footerOnly: !notice.includes(failureDetailSeparator) || !readableFailure({ notice }) };
+}
+function failedOutcome({ payload }: { payload: unknown }): NonNullable<ChatState['turnOutcome']> {
+  const service = serviceFailureSchema.safeParse(cliFailureSchema.safeParse(payload).data?.category).data;
+  return { kind: 'failed', ...(service ? { service } : {}) };
+}
 export function finishEvent(required: { kind: string; payload: import('@open-marketing/contracts').RunEvent['payload']; update: (patch: Partial<ChatState>) => void }): boolean {
   if (required.kind === "ended") { required.update({ status: "complete", notice: "Response complete. No action result is implied by an approval." }); return false; }
   if (required.kind === "cancelled") { required.update({ status: "cancelled", notice: "Server reported cancellation.", mcpSurfaces: [] }); return false; }
@@ -1158,6 +1187,18 @@ export function safeFailureCode(required: { error: unknown }): string {
  const reactError = /React error #(\d+)/.exec(required.error.message)?.[1];
  if (reactError) return 'react_error_' + reactError;
  return /^[A-Za-z]{1,40}$/.test(required.error.name) ? required.error.name : 'error';
+}
+
+const redactionMarker = /\[REDACTED(?::[a-z_]+)?\]/giu;
+/** A detail that redaction removed entirely says less than the card's own plain sentence. */
+export function readableFailure({ notice }: { notice: string }): boolean {
+  const at = notice.indexOf(failureDetailSeparator);
+  return at < 0 || /[\p{L}\p{N}]/u.test(notice.slice(at + failureDetailSeparator.length).replace(redactionMarker, ''));
+}
+
+/** Jini reads an `agent_error` status on a failed reply as its cause. */
+export function failureReplyEvent({ notice }: { notice: string }): Extract<AgentEvent, { kind: 'status' }> {
+  return { kind: 'status', code: 'agent_error', label: notice };
 }
 
 /** Keep the existing guidance and append the bounded diagnostic from the terminal event. */

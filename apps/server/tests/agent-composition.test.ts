@@ -101,7 +101,7 @@ function modelRuns(options: { beforeRecord?: (input: { event: RunEvent }) => Pro
 type Control = ReturnType<typeof createAgentControlClient>;
 const success = { ok: true, value: undefined } as const;
 
-function supervisorFixture(options: Parameters<typeof modelRuns>[0] = {}) {
+function supervisorFixture(options: Parameters<typeof modelRuns>[0] & Pick<Parameters<typeof createLocalAgent>[0], 'onRevoked'> = {}) {
     const child = childFixture({ pid: 42 });
     const spawnChild = vi.mocked(spawn);
     spawnChild.mockImplementationOnce(() => {
@@ -138,7 +138,7 @@ function supervisorFixture(options: Parameters<typeof modelRuns>[0] = {}) {
         if (event.operation === 'server.agent.start' && event.runId) dispatches.get(event.runId)?.resolve();
     } };
     const agent = createLocalAgent({ effects, clock: { now: () => 1000 }, ids, observer, randomToken: () => 'a'.repeat(64),
-        persistence, control: bindControl });
+        persistence, control: bindControl, onRevoked: options.onRevoked });
     return { agent, child, kill, termSent, killSent, batches, start, events, cancel, bindControl, dispatches, deadlines, saved, spawnChild, effects, observer };
 }
 
@@ -342,4 +342,31 @@ it('projects only the selected provider credentials, trimmed and without blanks,
         .toStrictEqual({ SUBQ_API_KEY: 'secret' });
     expect(agentProviderEnvironment({ env: { OM_CLI_PROVIDER_ENV: 'SUBQ_API_KEY' } })).toStrictEqual({});
     expect(agentProviderEnvironment({ env: {} })).toStrictEqual({});
+});
+
+it('passes on why the agent\'s own error event ended a run', async () => {
+    const onRevoked = vi.fn(async () => {});
+    const f = supervisorFixture({ onRevoked });
+    try {
+        expect(await f.agent.start({ serverUrl: 'http://127.0.0.1:32000' })).toStrictEqual(success);
+        const run = await startRun({ fixture: f, index: 0 });
+        const record = (event: RunEvent) => f.agent.callbacks.record({ grant: run.grant, event });
+        await record(eventFor({ run, kind: 'started', sequence: 1 }));
+        expect(await record({ ...eventFor({ run, kind: 'error', sequence: 2 }), payload: { code: 'unavailable', category: 'cli_failed', detail: 'No credit.' } })).toStrictEqual({ ok: true, value: { recorded: true } });
+        expect(onRevoked).toHaveBeenCalledWith(expect.objectContaining({ runId: run.runId, status: 'interrupted', failure: { category: 'cli_failed', detail: 'No credit.' } }));
+    } finally { await exitSupervisor({ fixture: f }); }
+});
+
+// An interrupted model stream has no category; the chat keeps its plain "could not continue" card (e2e case 58).
+it('sends the browser no failure for an error event that names no category', async () => {
+    const onRevoked = vi.fn(async () => {});
+    const f = supervisorFixture({ onRevoked });
+    try {
+        expect(await f.agent.start({ serverUrl: 'http://127.0.0.1:32000' })).toStrictEqual(success);
+        const run = await startRun({ fixture: f, index: 0 });
+        const record = (event: RunEvent) => f.agent.callbacks.record({ grant: run.grant, event });
+        await record(eventFor({ run, kind: 'started', sequence: 1 }));
+        await record({ ...eventFor({ run, kind: 'error', sequence: 2 }), payload: { code: 'unavailable', detail: 'OpenAI stream interrupted: aborted' } });
+        expect(onRevoked).toHaveBeenCalledWith(expect.not.objectContaining({ failure: expect.anything() }));
+    } finally { await exitSupervisor({ fixture: f }); }
 });

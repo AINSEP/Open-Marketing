@@ -271,7 +271,7 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
     const action = <T>(input: { name: string; input: unknown; schema: z.ZodType<T>; target?: string; signal?: AbortSignal; trace?: StudioTrace }) =>
         toolOperations.run({ ...input, api, runtime: required.runtime });
     const readSettings: NonNullable<StudioApiPort['settings']> = input => request({ dependencies: required, origin,
-        path: '/api/assistant/settings' + (input.refresh ? '?refresh=true' : ''), method: 'GET', signal: input.signal, trace: input.trace,
+        path: '/api/assistant/settings' + settingsQuery(input), method: 'GET', signal: input.signal, trace: input.trace,
         parse: value => parseBoundary({ schema: assistantSettingsStatusSchema, input: value.input }) });
     const api: StudioApiPort = {
         toolOperations, sharedReads,
@@ -523,6 +523,11 @@ function browserAction({ command }: { command: BrowserCommand }): { name: 'om_br
     }
 }
 
+/** `prefer` asks the server to probe a CLI the picker is waiting on. */
+function settingsQuery({ refresh, prefer }: { refresh?: boolean; prefer?: string }): string {
+ const query = new URLSearchParams({ ...(refresh ? { refresh: 'true' } : {}), ...(prefer ? { prefer } : {}) }).toString();
+ return query && '?' + query;
+}
 const runReceiptSchema = z.strictObject({ runId: idSchema, status: z.enum(['requested', 'pending']), expiresAt: epochSchema,
  conversationId: idSchema.optional(), mode: z.enum(['sandbox', 'model', 'cli']).optional() });
 const cancellationSchema = z.strictObject({ runId: idSchema, status: z.enum(['requested', 'cancelled']) });

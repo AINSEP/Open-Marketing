@@ -128,10 +128,10 @@ function catalogFrom(required: { entries: Entry[]; detected: CliRuntime[]; setti
  * @example await readCliRuntimes({ context, addons, inventory });
  * @complexity <=32 declarations and <=64 detected entries, no secret reads or inference.
  */
-export async function readCliRuntimes(required: { context: CallContext; addons?: AgentPluginReaders; discovery?: AgentPluginDiscovery; inventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings }): Promise<CliCatalog> {
+export async function readCliRuntimes(required: { context: CallContext; addons?: AgentPluginReaders; discovery?: AgentPluginDiscovery; inventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings; prefer?: string }): Promise<CliCatalog> {
  const declared = await declarations(required);
  const providerEnv = required.settings ? selectedProviderEnvByRuntime({ settings: required.settings, entries: declared }) : undefined;
- const preferredRuntimeId = required.settings?.mode === 'cli' ? required.settings.runtimeId : undefined;
+ const preferredRuntimeId = required.prefer ?? (required.settings?.mode === 'cli' ? required.settings.runtimeId : undefined);
  const asked = { refresh: required.refresh, ...(providerEnv ? { providerEnv } : {}), ...(preferredRuntimeId ? { preferredRuntimeId } : {}) };
  const found = await required.inventory?.(asked).catch(() => undefined);
  const parsed = found?.ok ? cliInventorySchema.safeParse(found.value) : undefined;

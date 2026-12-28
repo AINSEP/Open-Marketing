@@ -4,13 +4,15 @@ import { runProviderToolTurn } from '@jini-ai/agent-runtime/providers/tool-turn'
 import { createStreamingRedactor, type StreamingRedactor } from '@jini-ai/core/redaction';
 import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { agentPluginUsageLimit, assistantFailureDetailMaxChars, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
-import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliRunReport, CliSession, ClockPort, IdPort, ReportedUsage, ServiceFailure, Outcome, RunEvent, StartRunRequest, ToolDescriptor, ToolResultPayload } from '@open-marketing/contracts';
+import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliRunReport, CliSession, ClockPort, IdPort, Locale, ReportedUsage, ServiceFailure, Outcome, RunEvent, StartRunRequest, ToolDescriptor, ToolResultPayload } from '@open-marketing/contracts';
+import { z } from 'zod';
 import { executeOmTool } from './om-tools.js';
 import { errorEventDetail, errorEventFailure, redactCliDetail } from './cli-failure.js';
 import { replyGuidance } from './reply-language.js';
 import { savedToolRequest, savedToolResult } from './saved-tool-result.js';
 import { createReplyFilter } from './reply-filter.js';
 import { createReplyLimit, outputLimitNotice } from './reply-limit.js';
+import { missingChartNotice, toolDrewChart } from './chart-claim.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
 
 export type { ModelClient } from '../ports.js';
@@ -25,6 +27,7 @@ interface ModelRun {
     usage?: ReportedUsage;
     cliRun?: CliRunReport;
     replaceableEvents: Set<number>;
+    toolCalls: Map<string, { name: string; input?: unknown }>; drewChart: boolean;
     terminal: boolean; settled: boolean; bytes: number; savedToolBytes: number; savedInputBytes: number; limitReached?: string; callbackDetail?: string; serviceDetail?: string; serviceFailure?: ServiceFailure; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }
 /** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
@@ -257,7 +260,25 @@ async function performTurn(required: { state: ModelRun; deps: ModelDependencies 
     // Stop may land while the final delta is still publishing; it already owns the terminal slot.
     if (!active(required)) throw new Error('Model run interrupted');
     flushReply(required);
+    noteMissingChart({ ...required, locale: parsed.value.locale });
     await finishReply({ ...required, cliSession: cliSession || undefined });
+}
+
+function noteMissingChart(required: { state: ModelRun; deps: ModelDependencies; locale?: Locale }): void {
+    const { state, locale } = required;
+    const text = state.events.map(event => event.kind === 'delta' ? deltaPayload.safeParse(event.payload).data?.text ?? '' : '').join('');
+    const notice = missingChartNotice({ text, drew: state.drewChart, locale });
+    if (notice) publishReplyText({ ...required, text: notice });
+}
+const deltaPayload = z.object({ text: z.string() });
+
+/** Remember each requested call, so its completed result can be read for a drawn chart. */
+function noteChartTool({ state, payload }: { state: ModelRun; payload: unknown }): void {
+    const requested = toolRequestedPayloadSchema.safeParse(payload).data;
+    if (requested) { state.toolCalls.set(requested.call.operationId, requested.call); return; }
+    const done = toolResultPayloadSchema.safeParse(payload).data;
+    const call = done && state.toolCalls.get(done.operationId);
+    if (call && done.result.status === 'completed') state.drewChart ||= toolDrewChart({ name: call.name, input: call.input, output: done.result.output });
 }
 
 /** Grant mode must agree with the durable snapshot; never route a CLI through the broker. */
@@ -277,6 +298,7 @@ async function callOmTool(required: { call: ProviderToolCall; state: ModelRun; d
     appendText({ ...required, text: event.payload.text });
     return;
    }
+   noteChartTool({ state: required.state, payload: event.payload });
    const publication = append({ ...required, ...event });
    if (event.kind === 'tool_result') results.push(publication);
   },
@@ -509,7 +531,7 @@ export function createModelRuntime(required: ModelDependencies): JiniRuntimePort
             const deadline = required.client.deadline({ timeoutMs: deadlineAt - required.clock.now({}) });
             const controller = new AbortController();
             const state: ModelRun = { request: structuredClone(parsed.value), events: [], controller, signal: AbortSignal.any([controller.signal, deadline.signal]),
-                terminal: false, settled: false, bytes: 0, savedToolBytes: 0, savedInputBytes: 0, replaceableEvents: new Set(), tools: [], usedPlugins: new Map(), reply: { started: false, breakBeforeText: false }, publications: Promise.resolve(), releaseDeadline: deadline.dispose };
+                terminal: false, settled: false, bytes: 0, savedToolBytes: 0, savedInputBytes: 0, replaceableEvents: new Set(), tools: [], toolCalls: new Map(), drewChart: false, usedPlugins: new Map(), reply: { started: false, breakBeforeText: false }, publications: Promise.resolve(), releaseDeadline: deadline.dispose };
             runs.set(input.runId, state);
             state.work = executeRun({ state, deps: required });
             return { ok: true, value: { runId: input.runId, status: 'pending' } };
