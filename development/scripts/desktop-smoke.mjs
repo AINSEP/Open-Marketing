@@ -19,7 +19,7 @@ const installerKinds = { '.dmg': 'darwin', '.exe': 'win32' };
 const defaultPort = 43120;
 const defaultTimeoutMs = 120_000;
 const retryIntervalMs = 1000;
-// A silent NSIS install of the full app took over two minutes on a Windows runner; the default 120s killed it.
+// The Windows NSIS install and the Intel Mac app copy can both exceed the default command timeout.
 const installTimeoutMs = 600_000;
 
 /** CLI boundary: validate the installer path, health port, window title and deadline.
@@ -97,7 +97,7 @@ const installers = {
   const appPath = join(installDir, `${appName}.app`);
   try {
    runCommand({ command: 'hdiutil', args: ['attach', '-nobrowse', '-readonly', '-mountpoint', mountPoint, installer] });
-   runCommand({ command: 'ditto', args: [join(mountPoint, `${appName}.app`), appPath] });
+   runCommand({ command: 'ditto', args: [join(mountPoint, `${appName}.app`), appPath], timeoutMs: installTimeoutMs });
   } finally {
    runCommand({ command: 'hdiutil', args: ['detach', mountPoint], optional: true });
    rmSync(mountPoint, { recursive: true, force: true });

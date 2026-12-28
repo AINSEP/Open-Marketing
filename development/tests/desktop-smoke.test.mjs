@@ -1,9 +1,14 @@
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { resolve } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
  healthyBody, healthUrl, nativeEffects, parseSmokeOptions, retryUntil, smokeInstaller, windowTitleFromTargets,
 } from '../scripts/desktop-smoke.mjs';
+
+vi.mock(import('node:child_process'), { spy: true });
 
 describe('smoke options', () => {
  it('defaults the health port, window title and deadline', () => {
@@ -121,6 +126,20 @@ it('launches the Windows executable the installer reports', async () => {
  const { calls, effects } = fakeEffects({ executable: 'C:\\install\\Open Marketing.exe' });
  await smokeInstaller({ options: { ...options, installer: 'Open-Marketing-windows-x64.exe', kind: 'win32' }, effects });
  expect(calls).toContainEqual(['launch', 'C:\\install\\Open Marketing.exe', expect.any(String), 9222]);
+});
+
+it('gives the macOS app copy the installer timeout', () => {
+ const root = mkdtempSync(join(tmpdir(), 'om-smoke-copy-'));
+ const buffer = Buffer.alloc(0);
+ const command = vi.mocked(spawnSync).mockReturnValue({ pid: 0, status: 0, signal: null, output: [], stdout: buffer, stderr: buffer });
+ try {
+  nativeEffects({ platform: 'darwin' }).install({ installer: 'Open-Marketing-mac-x64.dmg', installDir: join(root, 'copy'), tempDir: () => join(root, 'mount') });
+  expect(command).toHaveBeenCalledWith('ditto', [join(root, 'mount', 'Open Marketing.app'), join(root, 'copy', 'Open Marketing.app')],
+   expect.objectContaining({ timeout: 600_000 }));
+ } finally {
+  command.mockRestore();
+  rmSync(root, { recursive: true, force: true });
+ }
 });
 
 it('always stops the app and removes the install when readiness never arrives', async () => {

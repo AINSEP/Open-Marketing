@@ -70,7 +70,7 @@ it('builds the desktop snapshot the way desktop-build.yml does, then packages an
  expect(commands).toContain('pnpm om:build-plugins');
  expect(commands.join('\n').includes('pnpm om:package -- --node-dir')).toBe(true);
  const smoke = build.steps.find(({ run }) => run?.includes('desktop-smoke.mjs'));
- expect(smoke['timeout-minutes']).toBe("${{ runner.os == 'Windows' && 20 || 10 }}");
+ expect(smoke['timeout-minutes']).toBe(20);
  expect(smoke.run).toContain('--installer');
 });
 

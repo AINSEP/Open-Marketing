@@ -174,10 +174,9 @@ jobs:
           codesign --verify --verbose=2 "$dmg"
           xcrun stapler validate "$dmg"
           spctl -a -vvv -t open --context context:primary-signature "$dmg"
-      # The silent NSIS install alone takes about 8 minutes on windows-2022, so 10 minutes killed the smoke test
-      # before it could print the app log.
+      # Allow up to ten minutes for the installer or DMG copy and time for both readiness probes.
       - name: Install and launch smoke test
-        timeout-minutes: ${{ runner.os == 'Windows' && 20 || 10 }}
+        timeout-minutes: 20
         env:
           ASSET: ${{ matrix.asset }}
         run: node development/scripts/desktop-smoke.mjs --installer "apps/desktop/release/$ASSET" --timeout 240000
