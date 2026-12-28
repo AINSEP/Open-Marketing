@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
-const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
-const shared = read('../src/ui-standard.css');
-const global = read('../src/styles.css');
+const read = ({ path }: { path: string }) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const shared = read({ path: '../src/ui-standard.css' });
+const global = read({ path: '../src/styles.css' });
 
 it('loads the shared standard after the global styles', () => {
-  expect(read('../src/main.ts')).toMatch(/import "\.\/styles\.css";\nimport "\.\/ui-standard\.css";/);
+  expect(read({ path: '../src/main.ts' })).toMatch(/import "\.\/styles\.css";\nimport "\.\/ui-standard\.css";/);
 });
 
 it('draws no grey bar or curved underline on any tab row', () => {
