@@ -4,7 +4,7 @@ import type { StudioApiPort, StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
 import type { ReactElement, ReactNode } from "react";
 import { CreativeMediaCanvas } from "./CreativeMediaCanvas.js";
-import { CampaignSafetyActions, CampaignSafetyCanvas, CampaignLaunchReview, CampaignStatus, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
+import { CampaignSafetyActions, CampaignSafetyCanvas, CampaignLaunchReview, CampaignStatus, GenerationAllowanceCard, campaignStatusLabel } from "./CampaignSafetyCanvas.js";
 import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 import { GenerationAllowanceLink } from "./GenerationLimit.js";
@@ -79,7 +79,7 @@ function recordedLabel({ target, mode, hasRows }: { target: NavigationTarget; mo
 
 function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly campaign?: boolean; readonly media?: StudioApiPort["media"] }) {
   const t = useT();
-  const { visible, filter } = useListFilter({ items: props.rows, fieldsOf: snapshotRowFields, element: props.campaign ? 'campaigns-search' : 'activity-search' });
+  const { visible, filter } = useListFilter({ items: props.rows, fieldsOf: snapshotRowFields, labelOf: campaignStatusLabel, element: props.campaign ? 'campaigns-search' : 'activity-search' });
   return props.rows.length === 0 ? null : <>
     {props.label && <div className="section-heading"><h2>{props.label}</h2></div>}
     <ListFilter filter={filter} />

@@ -8,10 +8,10 @@ export function PrivacySettings({ api, runtime, openPrompt }: { api: StudioApiPo
   const view = usePrivacySettings({ api, runtime });
   const open = requestErasurePrompt({ openPrompt, text: t('Help me find a contact and prepare a request to erase their personal data for my review.') });
   return <section className="settings-card" aria-label={t('Privacy')}>
-    <Button onPress={open}>{t('Request data erasure')}</Button>
+    <Button variant="danger" onPress={open}>{t('Request data erasure')}</Button>
     <p>{t('Find the contact in chat and review the erasure request before it starts.')}</p>
     <TextField label={t('Erasure request ID')} value={view.input} onValueChange={view.change} disabled={view.busy} />
-    <Button onPress={view.check} pending={view.busy} disabled={!view.valid}>{t('Check status')}</Button>
+    <Button variant="secondary" onPress={view.check} pending={view.busy} disabled={!view.valid}>{t('Check status')}</Button>
     {view.error && <p role="alert">{t('Erasure status unavailable. Check the request ID and try again.')}</p>}
     {view.request && <div role="status">
       <h3>{t(erasurePhase({ request: view.request }))}</h3>

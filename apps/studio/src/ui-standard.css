@@ -62,3 +62,77 @@
   color:var(--jini-accent-strong);
   text-decoration:underline
 }
+
+/* Text comes in four sizes: 12, 14, 16 and 20px. Stronger than the theme files, which set their own. */
+:root:root[data-admin-theme][data-color-scheme], :root:root:root {
+  --jini-font-size-xs:.75rem;
+  --jini-font-size-sm:.875rem;
+  --jini-font-size-base:.875rem;
+  --jini-font-size-md:1rem;
+  --jini-font-size-lg:1rem;
+  --jini-font-size-xl:1.25rem
+}
+
+/* One control height on pages and in dialogs, so fields and buttons in a row line up. */
+:root { --om-control-height:2.25rem }
+:root :where(.canvas-content, dialog) select:where(:not([multiple], [size])),
+:root :where(.canvas-content, dialog) input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="submit"], [type="button"], .jini-findbar__input)) {
+  box-sizing:border-box;
+  block-size:var(--om-control-height);
+  min-block-size:0;
+  padding-block:0
+}
+:root :where(.canvas-content, dialog) :where(button.jini-btn:not(.om-minor-action), .primary-button) { box-sizing:border-box; min-block-size:var(--om-control-height) }
+:root .list-filter-search .jini-findbar { box-sizing:border-box; block-size:var(--om-control-height); min-height:0 }
+:root .list-filter > .jini-field > select { min-height:0 }
+
+/* No browser-default boxes, file buttons or disclosure triangles. The lowest layer: any component rule wins. */
+@layer host-base {
+  :where(fieldset) { margin:0; padding:0; border:0; min-inline-size:0 }
+  :where(legend) { margin-block-end:var(--jini-space-2); padding:0; font-weight:var(--jini-font-weight-semibold) }
+  :where(:is(.settings-card, .campaign-detail) fieldset > * + :not(button, a)) { margin-block-start:var(--jini-space-3) }
+}
+:root input[type="file"]::file-selector-button {
+  box-sizing:border-box;
+  min-block-size:var(--om-control-height);
+  margin:0;
+  margin-inline-end:var(--jini-space-3);
+  padding:0 var(--jini-space-3);
+  border:1px solid var(--jini-control-border);
+  border-radius:var(--jini-radius-sm);
+  background:var(--jini-app-bg);
+  color:var(--jini-text);
+  cursor:pointer
+}
+.canvas-content details > summary:where(:not([class^="jini-"])) { list-style:none; cursor:pointer }
+.canvas-content details > summary:where(:not([class^="jini-"]))::-webkit-details-marker { display:none }
+.canvas-content details > summary:where(:not([class^="jini-"]))::before {
+  content:'';
+  display:inline-block;
+  flex:none;
+  inline-size:.4em;
+  block-size:.4em;
+  margin-inline-end:var(--jini-space-2);
+  border-inline-end:2px solid currentColor;
+  border-block-end:2px solid currentColor;
+  transform:translateY(-.1em) rotate(-45deg)
+}
+:root[dir="rtl"] .canvas-content details:not([open]) > summary::before { transform:translateY(-.1em) rotate(135deg) }
+.canvas-content details[open] > summary:where(:not([class^="jini-"]))::before { transform:translateY(-.2em) rotate(45deg) }
+
+/* Buttons that sit side by side never touch. */
+:where(.settings-card, .canvas-card-body) :where(p, li, div:not([class])) > :where(button, a.jini-btn) + :where(button, a.jini-btn) { margin-inline-start:var(--jini-space-2) }
+
+/* Jini's own main tab rows look like ours: flat, on the page, one 3px underline. */
+:root .jini-connectors-tabs { gap:0 var(--jini-space-5); padding:0; border:0; border-block-end:var(--jini-border-width) solid var(--jini-panel-border); border-radius:0; background:none; box-shadow:none }
+:root .jini-connectors-tabs > [role="tab"] { min-height:0; padding:var(--jini-space-2) var(--jini-space-1) var(--jini-space-3); border:0; border-block-end:3px solid transparent; border-radius:0; background:none; box-shadow:none; color:var(--jini-muted) }
+:root .jini-connectors-tabs > [role="tab"][aria-selected="true"] { border-block-end-color:var(--jini-accent-strong); background:none; color:var(--jini-accent-strong) }
+
+/* One card per topic stays readable; long record lists scroll inside their card. */
+.brand-profile, .campaign-detail { max-inline-size:40rem }
+.canvas-content dl { max-inline-size:40rem }
+.brand-profile fieldset > fieldset { border-block-start:var(--jini-border-width) solid var(--jini-panel-border) }
+.dev-events .dev-events-list { max-block-size:32rem; overflow:auto }
+
+/* The full-page chat keeps a readable line length however wide the window is. */
+.workspace-main[data-agent-page="/chat"] .om-jini-chat.chat-page { box-sizing:border-box; inline-size:100%; max-inline-size:56rem; margin-inline:auto }

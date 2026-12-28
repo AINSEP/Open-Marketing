@@ -8,7 +8,7 @@ export function LaunchSetup(props: LaunchSetupProps) {
   const panel = useSetupPanel({});
   if (!props.api.tool) return null;
   return <section aria-label={t('Launch setup')}>
-    <Button onPress={panel.toggle}>{t('Launch setup')}</Button>
+    <Button variant="secondary" onPress={panel.toggle}>{t('Launch setup')}</Button>
     {panel.open && <SetupChecklist {...props} />}
   </section>;
 }
@@ -17,7 +17,7 @@ function SetupChecklist(props: LaunchSetupProps) {
   const t = useT();
   const setup = useLaunchSetup(props);
   return <div className="launch-setup">
-    {setup.hasMore && <Button onPress={setup.more} disabled={setup.waiting}>{t('Load more')}</Button>}
+    {setup.hasMore && <Button variant="secondary" onPress={setup.more} disabled={setup.waiting}>{t('Load more')}</Button>}
     {setup.targets.length > 0 && <form onSubmit={setup.submit}>
       <label>{t('Ad account')} <select value={setup.selection} onChange={setup.select} disabled={setup.waiting}>
         {setup.targets.map(renderTarget)}

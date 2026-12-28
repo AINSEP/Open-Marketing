@@ -14,7 +14,7 @@ export function Events(props: { api: StudioApiPort; runtime: StudioRuntime; serv
       <button type="button" onClick={events.refresh} data-agent-element="events-refresh" data-agent-role="button">{t('Refresh')}</button>
     </header>
     <p role="status" className="muted">{events.status}</p>
-    <ol className="dev-events-list" aria-label={t('Recent events')}>{events.rows.map(renderEvent)}</ol>
+    <ol className="dev-events-list" tabIndex={0} aria-label={t('Recent events')}>{events.rows.map(renderEvent)}</ol>
   </section>;
 }
 /** Fixed Array.map callback ABI supplies the disposable snapshot row key. */

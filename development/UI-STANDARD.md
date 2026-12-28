@@ -21,14 +21,14 @@ Settings and form cards are no wider than about 640px; no extremely long cards.
 
 ## Fields
 Text inputs and selects at most about 420px (shorter for short values); textareas at most about 640px.
-All single-choice selects use the same chevron and the same height.
+All single-choice selects use the same chevron. Fields and buttons on a page or in a dialog are one height (`--om-control-height`).
 
 ## Tabs
 Main tabs: page background, flat solid 3px underline, no curve, no grey bar.
 Second-level tabs: boxed segmented control, active segment white.
 
 ## Text
-Few sizes and few greys. Red only for errors and destructive actions. Text contrast meets WCAG AA.
+Four sizes (12, 14, 16 and 20px, as the `--jini-font-size-*` tokens) and few greys. Red only for errors and destructive actions. Text contrast meets WCAG AA.
 A table or list row shows one short line; the full text goes in a tooltip or detail view.
 
 ## How

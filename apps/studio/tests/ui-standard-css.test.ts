@@ -25,3 +25,25 @@ it('caps form cards and fields', () => {
   expect(shared).toMatch(/select, \.jini-secret\) \{ max-width:min\(100%, 26\.25rem\) \}/);
   expect(shared).toMatch(/textarea \{ max-width:min\(100%, 40rem\) \}/);
 });
+
+it('gives fields and buttons on a page or dialog one height', () => {
+  expect(shared).toMatch(/--om-control-height:2\.25rem/);
+  expect(shared).toMatch(/block-size:var\(--om-control-height\)/);
+  expect(shared).toMatch(/\.list-filter-search \.jini-findbar \{[^}]*block-size:var\(--om-control-height\)/);
+});
+
+it('draws Jini connector tabs like our own main tabs', () => {
+  expect(shared).toMatch(/\.jini-connectors-tabs \{[^}]*background:none/);
+  expect(shared).toMatch(/\.jini-connectors-tabs > \[role="tab"\]\[aria-selected="true"\] \{[^}]*border-block-end-color:var\(--jini-accent-strong\)/);
+});
+
+it('keeps text to four sizes and removes browser-default form boxes', () => {
+  expect(shared).toMatch(/--jini-font-size-xs:\.75rem;\s*--jini-font-size-sm:\.875rem;/);
+  expect(shared).toMatch(/--jini-font-size-xl:1\.25rem/);
+  expect(shared).toMatch(/@layer host-base \{\s*:where\(fieldset\) \{[^}]*border:0/);
+  expect(shared).toMatch(/input\[type="file"\]::file-selector-button \{[^}]*border:1px solid var\(--jini-control-border\)/);
+});
+
+it('lines the pause and limit buttons up: the explanation sits above the controls', () => {
+  expect(global).toMatch(/\.account-controls > form > :is\(div, p\) \{ flex-basis:100%; order:-1 \}/);
+});

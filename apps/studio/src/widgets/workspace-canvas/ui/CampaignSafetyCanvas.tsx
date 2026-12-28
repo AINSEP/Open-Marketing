@@ -146,12 +146,19 @@ export function CampaignLaunchAction(props: CampaignActivationProps) {
 
 const statusTones: Readonly<Record<string, string>> = { active: "accent", partial: "warning", unknown: "warning", pending: "warning", denied: "danger", disapproved: "danger" };
 
+const campaignStatusLabels: Readonly<Record<string, string>> = {
+  paused: "Paused", active: "Active", draft: "Draft", partial: "Not finished", unknown: "Needs a check", pending: "Sending",
+  denied: "Not sent", ended: "Ended", disapproved: "Rejected by the platform",
+};
+
+/** The words people read for a stored campaign status, also in the list's Status filter. */
+export function campaignStatusLabel({ status }: { status: string }): string {
+  return campaignStatusLabels[status] ?? status;
+}
+
 export function CampaignStatus({ status, deployed }: { status: string; deployed: boolean }) {
   const t = useT();
   const paused = deployed ? "Paused · at ad platform" : "Paused · saved here only";
-  const labels: Readonly<Record<string, string>> = {
-    paused, active: "Active", draft: "Draft", partial: "Not finished", unknown: "Needs a check", pending: "Sending",
-    denied: "Not sent", ended: "Ended", disapproved: "Rejected by the platform",
-  };
-  return <span className="row-status" data-tone={statusTones[status] ?? "neutral"}>{t(labels[status] ?? status)}</span>;
+  const label = status === "paused" ? paused : campaignStatusLabel({ status });
+  return <span className="row-status" data-tone={statusTones[status] ?? "neutral"}>{t(label)}</span>;
 }
