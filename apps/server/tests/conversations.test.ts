@@ -1618,13 +1618,13 @@ it.each(['ended', 'cancelled'] as const)('saves all reply pieces when the run is
 
 it('probes CLIs at boot for the saved choice, unless provider keys would force a second scan', async () => {
  const cliInventory = vi.fn(async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'none', retryable: true } }));
- const saved = (value: unknown) => ({ query: async () => ({ rows: value === undefined ? [] : [{ settings_json: JSON.stringify(value) }] }) });
- const warm = (value: unknown) => warmCliDiscovery({ context, db: saved(value) as never, cliInventory });
- await warm(undefined);
- await warm({ mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'gpt-5.5', connectionId: null });
+ const warm = ({ settings }: { settings?: object }) => warmCliDiscovery({ context, cliInventory,
+  db: { query: async () => ({ rows: settings ? [{ settings_json: JSON.stringify(settings) }] : [] }) } as never });
+ await warm({});
+ await warm({ settings: { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'gpt-5.5', connectionId: null } });
  expect(cliInventory.mock.calls).toEqual([[{}], [{ preferredRuntimeId: 'codex' }]]);
  cliInventory.mockClear();
- await warm({ mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'm', connectionId: null, cliProviderKeys: { opencode: ['subq'] } });
+ await warm({ settings: { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'm', connectionId: null, cliProviderKeys: { opencode: ['subq'] } } });
  expect(cliInventory).not.toHaveBeenCalled();
 });
 

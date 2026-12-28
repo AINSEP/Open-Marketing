@@ -549,6 +549,11 @@ export function createChatSession(required: Dependencies): ChatSession {
     const parsed = result?.ok && assistantSettingsStatusSchema.safeParse(result.value);
     return parsed && parsed.success ? parsed.data : null;
   }
+  /** Name the picked CLI on the settings read, so the server probes it next. */
+  function preferredRead({ selection }: { selection: ProviderSelection }): { prefer?: string } {
+    const prefer = state.settings?.runtimes?.find(item => item.id === selection.provider)?.runtimeId;
+    return prefer ? { prefer } : {};
+  }
   /** Resolve a picker placeholder against current discovery before submitting a concrete model. */
   async function resolveDiscoveredRuntime({ selection, selectionRevision }: { selection: ProviderSelection; selectionRevision: number }): Promise<AssistantSettings | null> {
     const deadline = required.runtime.abort();
@@ -556,8 +561,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort(timeoutReason()) });
     try {
       while (!signal.aborted && selectionRevision === providerSelectionRevision) {
-        const prefer = state.settings?.runtimes?.find(item => item.id === selection.provider)?.runtimeId;
-        const status = await fetchRuntimeSettings({ signal, ...(prefer ? { prefer } : {}) });
+        const status = await fetchRuntimeSettings({ signal, ...preferredRead({ selection }) });
         const runtime = status?.runtimes?.find(item => item.id === selection.provider);
         if (!status || !runtime || signal.aborted) return null;
         if (!runtime.discoveryPending) return runtimeSettings({ status, ...discoveredSelection({ selection, runtime }) });

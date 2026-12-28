@@ -374,6 +374,12 @@ export function createLocalAgent(required: {
         return { ok: true, value: run };
     }
 
+    async function revokeFinished({ run, event }: { run: LocalRun; event: RunEvent }): Promise<void> {
+        if (run.status === 'running') return;
+        const reported = event.kind === 'error' ? { reported: true as const } : {};
+        await required.onRevoked?.({ context: run.context, runId: run.grant.runId, status: run.status, ...reported });
+    }
+
     /** Duplicates must match the entire validated event; gaps/conflicting IDs fail closed. */
     async function record(input: { grant: RunGrantMetadata; event: RunEvent }): Promise<Outcome<{ recorded: true }>> {
         const run = runs.get(input.grant.runId);
@@ -394,8 +400,7 @@ export function createLocalAgent(required: {
         }
         commitEvent({ run, event });
         run.trace?.observe(reported);
-        if (run.status !== 'running') await required.onRevoked?.({ context: run.context, runId: run.grant.runId, status: run.status,
-            ...(event.kind === 'error' ? { reported: true as const } : {}) });
+        await revokeFinished({ run, event });
         observe({ ...required, context: run.context, operation: 'server.agent.event', outcome: event.kind });
         return { ok: true, value: { recorded: true } };
     }
