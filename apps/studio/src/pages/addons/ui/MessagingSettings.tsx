@@ -44,7 +44,7 @@ function MessagingSender({ sender }: { sender: MessageConnection }) {
     {sender.inboundWebhookUrl ? <div data-agent-private="true">
       <p>{t('Add this address in your messaging service so Open Marketing receives opt-out requests.')}</p>
       <code>{sender.inboundWebhookUrl}</code>
-      <Button onPress={view.copy}>{t('Copy opt-out address')}</Button>
+      <Button variant="secondary" onPress={view.copy}>{t('Copy opt-out address')}</Button>
       {view.notice && <p role="status">{view.notice}</p>}
     </div> : <p>{t('No opt-out address is available for this sender.')}</p>}
   </section>;

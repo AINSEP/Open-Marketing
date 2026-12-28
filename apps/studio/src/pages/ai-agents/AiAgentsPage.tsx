@@ -48,7 +48,7 @@ function StartChat({ page }: { page: ReturnType<typeof useAgentRuntimes> }) {
   const t = useT();
   return <div className="ai-agents-actions">
     {page.error && <LoadFailureNotice message={page.error} retryLabel={t('Try again')} retryingLabel={t('Trying again…')} onRetry={page.start} />}
-    <button type="button" data-agent-element="ai-agents-start-chat" disabled={page.disabled} onClick={page.start}>{t('Start chat')}</button>
+    <button type="button" className="primary-button" data-agent-element="ai-agents-start-chat" disabled={page.disabled} onClick={page.start}>{t('Start chat')}</button>
   </div>;
 }
 

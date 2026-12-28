@@ -1,0 +1,64 @@
+/* The owner's UI standard (development/UI-STANDARD.md) as shared rules. Loaded after styles.css.
+ * `:root` raises strength so these also hold over Jini component styles, which load later. */
+:root { --om-action-fill:var(--jini-accent-strong); --om-action-ink:var(--jini-accent-ink) }
+/* Dark themes make the strong accent pale; white text needs the deeper fill there. */
+:root[data-color-scheme="dark"] { --om-action-fill:var(--jini-accent) }
+
+/* Cards: page background and a green hairline, never grey. */
+:root :is(.settings-card:where(:not([data-page="addons-packages"])), .canvas-card, .approval-card, .operation-review, .campaign-card, .report-card, .jini-agent-card, .jini-connectors-card) {
+  background-color:var(--jini-app-bg);
+  background-image:none;
+  border:1px solid color-mix(in srgb, var(--jini-accent) 55%, var(--jini-bg-panel));
+  box-shadow:none
+}
+:root .settings-card .settings-card { background:transparent }
+:root .jini-agent-card.is-selected { border:2px solid var(--jini-accent-strong); box-shadow:none }
+/* Settings and form cards stay readable; tables, reports and cards holding other cards keep the full width. */
+:root .settings-card:where(:not([data-page="addons-packages"], .reports-page):not(:has(table, [role="grid"], canvas, .settings-card))) { max-width:40rem }
+:root .settings-card .mail-provider-fields { display:grid; grid-template-columns:minmax(0, 26.25rem); gap:var(--jini-space-3); margin-top:var(--jini-space-3) }
+:root .settings-card .mail-provider-fields > p.muted { margin-block:calc(-1 * var(--jini-space-2)) 0 }
+
+/* Fields are as long as their values need, not as long as the window. */
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"]), select, .jini-secret) { max-width:min(100%, 26.25rem) }
+:where(input[type="number"], input[type="time"], input[type="date"]) { max-width:min(100%, 14rem) }
+:where(.settings-card, .canvas-card, .approval-card, dialog) textarea { max-width:min(100%, 40rem) }
+
+/* One field look: the page fill and the same border for inputs, selects and textareas. */
+:root :is(select, textarea, input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="submit"], [type="button"]))) {
+  background-color:var(--jini-app-bg);
+  border-color:var(--jini-control-border)
+}
+/* Fields take a row each; the buttons that act on them share the next one. */
+.settings-card form { display:flex; flex-wrap:wrap; align-items:center }
+.settings-card form > :not(button, a) { flex:0 0 100%; min-width:0 }
+
+/* Buttons by rank: main action solid, others outlined on the page, minor ones a link. */
+:root button.jini-btn:where(:not(.jini-btn-primary, .jini-btn-danger, .jini-btn-ghost, .jini-btn-warning)) {
+  background:var(--jini-app-bg);
+  border:1px solid var(--jini-control-border);
+  color:var(--jini-text)
+}
+:root button.jini-btn:where(:not(.jini-btn-primary, .jini-btn-danger, .jini-btn-ghost, .jini-btn-warning, .om-minor-action)):hover:not(:disabled) {
+  background:color-mix(in srgb, var(--jini-accent) 10%, var(--jini-app-bg))
+}
+:root :is(.primary-button, button.jini-btn-primary, button.jini-local-cli-rescan,
+  .settings-card form button[type="submit"]:where(:not(.jini-btn-secondary, .jini-btn-danger, .om-minor-action))) {
+  background:var(--om-action-fill);
+  border:1px solid var(--om-action-fill);
+  color:var(--om-action-ink)
+}
+:root :is(.primary-button, button.jini-btn-primary, button.jini-local-cli-rescan,
+  .settings-card form button[type="submit"]:where(:not(.jini-btn-secondary, .jini-btn-danger, .om-minor-action))):hover:not(:disabled) {
+  background:color-mix(in srgb, var(--om-action-fill) 88%, var(--jini-text));
+  color:var(--om-action-ink)
+}
+:root button.om-minor-action:is(button), :root button.om-minor-action:is(button):hover:not(:disabled) {
+  justify-self:start;
+  min-height:0;
+  padding:0;
+  border:0;
+  background:none;
+  box-shadow:none;
+  color:var(--jini-accent-strong);
+  text-decoration:underline
+}

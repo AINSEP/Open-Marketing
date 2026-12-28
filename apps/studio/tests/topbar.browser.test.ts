@@ -58,7 +58,7 @@ it.skipIf(!existsSync(executablePath))('keeps the entire focus ring inside the s
     await active.focus();
     const stripStyle = await page.getByRole('tablist', { name: 'Page sections' }).evaluate(element => getComputedStyle(element).borderBottomWidth);
     expect(stripStyle).toBe('1px');
-    expect(await active.evaluate(element => getComputedStyle(element).borderBottomWidth)).toBe('2px');
+    expect(await active.evaluate(element => getComputedStyle(element).borderBottomWidth)).toBe('3px');
     const ring = await active.evaluate(element => {
       const style = getComputedStyle(element);
       const bounds = element.getBoundingClientRect();

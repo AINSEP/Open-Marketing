@@ -61,7 +61,7 @@ function FormActions({ row }: { row: FormRow }) {
   return <>
     <Button variant="secondary" onPress={row.copyLink} attrs={{ 'aria-label': t('Copy link for {form}', { form: row.title }) }}>{t('Copy link')}</Button>
     {row.copyCode && <Button variant="secondary" onPress={row.copyCode} attrs={{ 'aria-label': t('Copy website code for {form}', { form: row.title }) }}>{t('Copy website code')}</Button>}
-    <Button onPress={row.edit} attrs={{ 'aria-label': t('Edit {form}', { form: row.title }) }}>{t('Edit')}</Button>
+    <Button variant="secondary" onPress={row.edit} attrs={{ 'aria-label': t('Edit {form}', { form: row.title }) }}>{t('Edit')}</Button>
   </>;
 }
 

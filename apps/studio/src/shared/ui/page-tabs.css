@@ -28,7 +28,7 @@
   margin: 0;
   padding: var(--jini-space-2) var(--jini-space-1) var(--jini-space-3);
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-bottom: 3px solid transparent;
   border-radius: 0;
   background: none;
   box-shadow: none;

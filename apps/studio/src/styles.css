@@ -54,7 +54,7 @@
   button,select {
     border:1px solid var(--jini-control-border);
     border-radius:var(--jini-radius-sm);
-    background:var(--jini-control-bg);
+    background:var(--jini-app-bg);
     color:var(--jini-text);
     padding:0 12px;
     min-height:var(--jini-control-height,35px);
@@ -68,7 +68,9 @@
   input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
   input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-text); background:var(--jini-surface); border:0; border-right:var(--jini-border-width) solid var(--jini-control-border); padding:var(--jini-space-2) var(--jini-space-3); margin:calc(-1 * var(--jini-space-2)) var(--jini-space-3) calc(-1 * var(--jini-space-2)) calc(-1 * var(--jini-space-3)); cursor:pointer }
   input[type=date] { background:var(--jini-control-bg); color:var(--jini-text); border:var(--jini-border-width) solid var(--jini-control-border); border-radius:var(--jini-radius-sm); padding:var(--jini-space-2) var(--jini-space-3) }
-  [role=tablist] { display:flex; flex-wrap:wrap; gap:4px; padding:4px; background:var(--jini-tab-bg); border-radius:var(--jini-tab-radius) }
+  /* No grey track: tabs sit on the page. A tab is flat, so its underline never curves. */
+  [role=tablist] { display:flex; flex-wrap:wrap; gap:4px }
+  [role=tab] { border-radius:0; box-shadow:none }
   [role=tab][aria-selected=true] { background:var(--jini-tab-active-bg); color:var(--jini-tab-active-text) }
   @media(max-width:650px) {
     button,select { min-height:44px }
