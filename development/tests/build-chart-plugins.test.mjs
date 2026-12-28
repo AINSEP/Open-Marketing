@@ -1,5 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import workspace from '../../package.json' with { type: 'json' };
 import server from '../../apps/server/package.json' with { type: 'json' };
@@ -7,6 +8,26 @@ import chartjs from '../../content/plugins/charts-chartjs/package.json' with { t
 import echarts from '../../content/plugins/charts-echarts/package.json' with { type: 'json' };
 
 const sharedPins = { ...server.dependencies, ...workspace.devDependencies };
+
+vi.mock('node:child_process', () => ({ spawnSync: vi.fn(() => ({ status: 0 })) }));
+vi.mock(import('../scripts/tool-spawn.mjs'), async (importOriginal) => {
+ const { toolSpawnOptions } = await importOriginal();
+ return { toolSpawnOptions: () => toolSpawnOptions({ platform: 'win32' }) };
+});
+
+it('runs each chart install and build through the Windows pnpm shim shell', async () => {
+ vi.stubEnv('CI', 'true');
+ try {
+  await import('../scripts/build-chart-plugins.mjs');
+ } finally {
+  vi.unstubAllEnvs();
+ }
+ expect(spawnSync).toHaveBeenCalledTimes(4);
+ for (const [command, , options] of vi.mocked(spawnSync).mock.calls) {
+  expect(command).toBe('pnpm');
+  expect(options?.shell).toBe(true);
+ }
+});
 
 it.each([
  { directory: 'charts-chartjs', manifest: chartjs },

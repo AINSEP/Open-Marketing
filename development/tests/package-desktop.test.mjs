@@ -83,11 +83,30 @@ it('accepts the three release hosts for the official Node runtime', () => {
  expect(() => nodeProvenance({ platform: 'win32', arch: 'arm64' })).toThrow('Windows');
 });
 
-function fixturePackage({ directory, name, version = '1.0.0', dependencies = {}, code = 'module.exports = "fixture";' }) {
+function fixturePackage({ directory, name, version = '1.0.0', dependencies = {}, peerDependencies = {}, peerDependenciesMeta = {}, code = 'module.exports = "fixture";' }) {
  mkdirSync(directory, { recursive: true });
- writeFileSync(join(directory, 'package.json'), JSON.stringify({ name, version, main: 'index.js', dependencies }));
+ writeFileSync(join(directory, 'package.json'), JSON.stringify({ name, version, main: 'index.js', dependencies, peerDependencies, peerDependenciesMeta }));
  writeFileSync(join(directory, 'index.js'), code);
 }
+
+it.each([true, false])('stages an installed Electron peer only when required (optional: %s)', (optional) => {
+ const root = mkdtempSync(join(tmpdir(), 'om-packaging-'));
+ try {
+  const source = join(root, 'source');
+  const outDir = join(root, 'staged');
+  fixturePackage({ directory: source, name: 'server', dependencies: { office: '1.0.0' } });
+  fixturePackage({ directory: join(source, 'node_modules/office'), name: 'office',
+   peerDependencies: { electron: '1.0.0', zod: '1.0.0' }, peerDependenciesMeta: { electron: { optional }, zod: { optional: true } } });
+  fixturePackage({ directory: join(source, 'node_modules/electron'), name: 'electron' });
+  fixturePackage({ directory: join(source, 'node_modules/zod'), name: 'zod' });
+
+  stageTransitiveDependencies({ source, outDir });
+
+  expect(existsSync(join(outDir, 'node_modules/office/package.json'))).toBe(true);
+  expect(existsSync(join(outDir, 'node_modules/zod/package.json'))).toBe(true);
+  expect(existsSync(join(outDir, 'node_modules/electron/package.json'))).toBe(!optional);
+ } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 it('hoists the first version, nests the conflicting version, and resolves both after relocation', () => {
  const root = mkdtempSync(join(tmpdir(), 'om-packaging-'));

@@ -7,6 +7,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
@@ -18,7 +19,7 @@ const installerKinds = { '.dmg': 'darwin', '.exe': 'win32' };
 const defaultPort = 43120;
 const defaultTimeoutMs = 120_000;
 const retryIntervalMs = 1000;
-// A silent NSIS install of the full app took over two minutes on a Windows runner; the default 120s killed it.
+// The Windows NSIS install and the Intel Mac app copy can both exceed the default command timeout.
 const installTimeoutMs = 600_000;
 
 /** CLI boundary: validate the installer path, health port, window title and deadline.
@@ -58,13 +59,18 @@ export function healthyBody({ status, body }) {
  return status === 200 && body?.ok === true && body.value?.ready === true;
 }
 
-/** Match the Studio page target by document title and origin; the host never
- * overrides the BrowserWindow title, so the document title is the window title.
- */
+/** Studio sets a page-specific title after mounting. Explicit title overrides stay exact. */
 export function windowTitleFromTargets({ targets, title, origin }) {
  if (!Array.isArray(targets)) return undefined;
- const page = targets.find(target => target?.type === 'page' && target.title?.trim() === title && (!origin || target.url?.startsWith(origin)));
+ const page = targets.find(target => target?.type === 'page' && matchesWindowTitle({ actual: target.title, expected: title })
+  && (!origin || (URL.canParse(target.url) && new URL(target.url).origin === origin)));
  return page?.title;
+}
+
+function matchesWindowTitle({ actual, expected }) {
+ if (typeof actual !== 'string') return false;
+ const title = actual.trim();
+ return title === expected || (expected === appName && title.endsWith(` · ${appName}`));
 }
 
 /** Repeat one failing probe until it succeeds or the injected deadline passes.
@@ -91,7 +97,7 @@ const installers = {
   const appPath = join(installDir, `${appName}.app`);
   try {
    runCommand({ command: 'hdiutil', args: ['attach', '-nobrowse', '-readonly', '-mountpoint', mountPoint, installer] });
-   runCommand({ command: 'ditto', args: [join(mountPoint, `${appName}.app`), appPath] });
+   runCommand({ command: 'ditto', args: [join(mountPoint, `${appName}.app`), appPath], timeoutMs: installTimeoutMs });
   } finally {
    runCommand({ command: 'hdiutil', args: ['detach', mountPoint], optional: true });
    rmSync(mountPoint, { recursive: true, force: true });
@@ -109,7 +115,7 @@ const installers = {
 /** One native effect object for the real run; every step is replaceable in tests.
  * @complexity O(1) state; commands and probes are bounded by the smoke deadline.
  */
-export function nativeEffects({ platform = process.platform, run = spawnSync, removeDirectory = rmSync } = {}) {
+export function nativeEffects({ platform = process.platform, run = spawnSync, removeDirectory = rm } = {}) {
  if (!Object.values(installerKinds).includes(platform)) throw new Error('The desktop smoke test requires macOS or Windows.');
  return {
   tempDir: ({ prefix }) => mkdtempSync(join(tmpdir(), prefix)),
@@ -173,7 +179,7 @@ async function cleanupSmoke({ effects, app, paths, probeFailed }) {
  try { await effects.stopApp({ app }); }
  catch (error) { failures.push(error); }
  for (const path of paths) {
-  try { effects.remove({ path }); }
+  try { await effects.remove({ path }); }
   catch (error) { failures.push(error); }
  }
  if (!failures.length) return;
