@@ -33,8 +33,9 @@ it.each([
         expect(body).toEqual({ ok: false, error: { ...error, incidentId: traceId } });
         expect(appErrorSchema.safeParse(body.error).success).toBe(true);
         expect(response.headers.get('x-incident-id')).toBe(traceId);
+        // A 5xx line always says which route failed and why: the thrown class, or the reply's error code.
         expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', outcome, traceId, correlationId: 'fixture-correlation',
-            ...(cause ? { vendorMessage: cause, http: { route: 'GET /:studioAsset' } } : {}) });
+            vendorMessage: cause ?? error.code, http: { route: 'GET /:studioAsset' } });
     } finally { await listener.stop({}); }
 });
 
@@ -143,3 +144,46 @@ it('restores the full request capacity when stream clients disconnect before cle
         await listener.stop({});
     }
 }, 5000);
+
+/** Jini keeps a slot until the handler settles, even after the client left. OM frees its own 64-slot gate on
+ * disconnect, so handlers that never settle fill Jini's 128 slots and Jini then answers 503 without calling OM. */
+it('logs who holds the listener slots before abandoned handlers make every later request 503', async () => {
+    const { listener, observe } = listenerFixture();
+    const never = Promise.withResolvers<HttpResponse>();
+    let admitted = 0, abandoned = 0;
+    // Registered after OM's own disconnect listener, so the 64-slot gate has been freed by the time it counts.
+    const handle = async ({ signal }: HttpRequest): Promise<HttpResponse> => {
+        admitted += 1;
+        signal?.addEventListener('abort', () => { abandoned += 1; }, { once: true });
+        return never.promise;
+    };
+    const full = () => observe.mock.calls.map(([event]) => event).filter(event => event.outcome === 'unavailable.listener-full');
+    try {
+        expect((await listener.start({ handle })).ok).toBe(true);
+        const origin = listener.origin({});
+        for (let batch = 0; batch < 2; batch += 1) {
+            const client = new AbortController();
+            const sent = Array.from({ length: 64 }, (_, index) => fetch(origin + '/api/tools/call', {
+                method: 'POST', body: '{}', signal: client.signal,
+                headers: { 'content-type': 'application/json', 'x-trace-id': 'gone-' + batch + '-' + index },
+            }).catch(() => { /* The client gives up on purpose. */ return undefined; }));
+            await vi.waitFor(() => expect(admitted).toBe(64 * (batch + 1)));
+            expect(full()).toHaveLength(batch);
+            client.abort();
+            await Promise.all(sent);
+            await vi.waitFor(() => expect(abandoned).toBe(64 * (batch + 1)));
+        }
+        const [event] = full();
+        expect(event?.http?.slots).toHaveLength(128);
+        expect(event?.http?.slots).toEqual(expect.arrayContaining([
+            { route: 'POST /api/tools/call', traceId: 'gone-0-0', phase: 'handler' },
+            { route: 'POST /api/tools/call', traceId: 'gone-1-63', phase: 'handler' },
+        ]));
+        const refused = await fetch(origin + '/health', { signal: AbortSignal.timeout(3000) });
+        expect(refused.status).toBe(503);
+        expect(admitted).toBe(128);
+    } finally {
+        never.resolve({ status: 200, body: {} });
+        await listener.stop({});
+    }
+});
