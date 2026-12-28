@@ -7,7 +7,8 @@ import type Database from 'better-sqlite3';
 import type { ObservabilityGroup, ObservabilitySummary, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
 import { isLabelName, shownLabel } from './local-store.js';
 
-const windows: Readonly<Record<ObservabilityWindow, number>> = { '1h': 3_600_000, '24h': 86_400_000, '7d': 604_800_000 };
+const windows: Readonly<Record<ObservabilityWindow, number>> = { '1h': 3_600_000, '24h': 86_400_000, '7d': 604_800_000,
+    '30d': 2_592_000_000, all: Number.MAX_SAFE_INTEGER };
 const pageSize = 5000;
 const maxRows = 200_000;
 const maxGroups = 500;
@@ -50,6 +51,12 @@ export function spanKey(required: { kind: string; name: string; attributes: Trac
     if (kind === 'db.query') return { name: 'db.query', label: [attributes['db.operation'], attributes['db.table']].filter(Boolean).join(' ') };
     if (kind === 'agent.run') return { name: 'agent.run', label };
     return { name: name.slice(0, 128), label: label.slice(0, 256) };
+}
+
+/** Every add-on is copied in a start-up step of its own; one summary row stands for them all, and a trace still names each. */
+function summaryKey(required: { name: string; label: string }): { name: string; label: string } {
+    const copy = required.name === 'server.boot.phase' && required.label.startsWith('add-on copy: ');
+    return copy ? { name: required.name, label: 'add-on copies' } : required;
 }
 
 const total = ({ values }: { values: readonly number[] }): number => values.reduce((sum, value) => sum + value, 0);
@@ -95,7 +102,7 @@ function timing({ row, attributes }: { row: Row; attributes: TraceSpan['attribut
 function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): void {
     for (const row of rows) {
         const attributes = attributesOf({ text: row.attributes });
-        const key = spanKey({ kind: row.kind, name: row.name, attributes });
+        const key = summaryKey(spanKey({ kind: row.kind, name: row.name, attributes }));
         const id = key.name + '\n' + key.label;
         const entry = groups.get(id) ?? { key, samples: [] };
         groups.set(id, entry);

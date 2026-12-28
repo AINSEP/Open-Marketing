@@ -35,13 +35,12 @@
 .observability-controls > .jini-field { display:flex; flex-direction:row; align-items:center; gap:var(--jini-space-2, 8px); margin:0 }
 .observability-controls > .jini-field > .jini-field-label { margin:0; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm); white-space:nowrap }
 .observability-controls > .jini-field > select { width:auto }
+.observability-page .om-tabpanel > .observability-help { margin:0 0 var(--jini-space-2, 8px) }
 .observability-help, .observability-kind { color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 .observability-kind { display:block; font-weight:var(--jini-font-weight-normal, 400) }
 .observability-empty { margin:0 }
 .observability-notes { display:inline-flex; align-items:center; gap:var(--jini-space-1, 4px); margin-inline-start:var(--jini-space-2, 8px); vertical-align:middle }
 .observability-notes .jini-ui-info-tip { margin:0 }
-/* The colour sits inside the trigger, so hover and focus don't recolour the warning. */
-.observability-warning { display:inline-flex; color:var(--jini-warning-icon) }
 .observability-failed { color:var(--jini-danger); margin-inline-start:var(--jini-space-2, 8px) }
 .observability-status { display:flex; flex-wrap:wrap; gap:var(--jini-space-1, 4px) var(--jini-space-2, 8px); margin:0; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 /* The dot trails its item, so a wrapped line never starts with one. */
