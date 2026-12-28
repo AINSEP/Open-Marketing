@@ -225,3 +225,7 @@
 :root .workspace-main .audience-tag-editor .audience-tag button.om-icon-button { width:24px; height:24px; min-height:24px }
 :root .workspace-main .audience-tag-editor .audience-tag { box-sizing:border-box; block-size:36px; min-block-size:36px }
 :root .workspace-main .audience-detail { max-width:40rem; padding:var(--jini-space-4); border:1px solid color-mix(in srgb, var(--jini-accent) 55%, var(--jini-bg-panel)); border-radius:var(--jini-radius-sm) }
+/* Every card has the same accent-tinted border, never a grey one. */
+:root .workspace-main :is(li.package-row, .overview-tile, button.jini-btn.overview-tile, ul.overview-campaigns, .jini-calendar__grid, a.jini-office-slide-tile, ul.jini-office-pdfs-rows) { border-color:color-mix(in srgb, var(--jini-accent) 55%, var(--jini-bg-panel)) }
+/* New deck is the page's main action, as "New" is on Docs. */
+:root .workspace-main .jini-office-slide-toolbar > button.jini-office-default-icon-button:last-child { flex:0 0 36px; width:36px; height:36px; background:var(--om-action-fill); color:var(--om-action-ink); border-radius:var(--jini-radius-sm) }
