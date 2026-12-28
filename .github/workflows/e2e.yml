@@ -1,9 +1,8 @@
+# Called by tests.yml, which decides when the scripted lanes run and builds for them. Dispatch it by hand
+# for the live, photo and speed lanes; a dispatched run builds for itself.
 name: e2e
 on:
-  push:
-    branches: [main]
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call:
   workflow_dispatch:
     inputs:
       scenario:
@@ -42,39 +41,28 @@ defaults:
     shell: bash
 
 jobs:
-  changes:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
-    uses: ./.github/workflows/changed-areas.yml
-
+  # A called run already has the build from tests.yml, so this job only builds for a dispatched run.
   build:
-    needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.full == 'true') || needs.changes.outputs.e2e == 'true') }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch'
       - uses: actions/setup-node@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           node-version: 24.2.0
       - run: corepack enable
+        if: github.event_name == 'workflow_dispatch'
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build
-      - run: pnpm om:build-charts
-      - run: pnpm om:build-plugins
-      - name: Studio download size
-        run: node development/scripts/app-weight.mjs
-      - name: Package build
-        run: find apps features packages content -type d -name dist -not -path '*/node_modules/*' -prune -print0 | tar --null -czf e2e-dist.tgz -T -
-      - uses: actions/upload-artifact@v4
-        with:
-          name: e2e-build
-          path: e2e-dist.tgz
-          retention-days: 1
-          compression-level: 0
+        if: github.event_name == 'workflow_dispatch'
+      - uses: ./.github/actions/build-apps
+        if: github.event_name == 'workflow_dispatch'
 
   # Six round-robin slices of the scripted web lane; the slowest slice sets how long a full run takes.
   web:
-    # `changes` is skipped on main, so the status must be spelled out or this job is skipped with it.
+    # Jobs above this run are skipped on main, so the status must be spelled out or this job is skipped with them.
     needs: build
     if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
