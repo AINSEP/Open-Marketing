@@ -13,21 +13,21 @@ const spawned = /\b(?:spawn|spawnSync|execFile|execFileSync|exec|execSync|fork)\
 
 const rules = [
  // Every command string in a package script.
- { files: /(^|\/)package\.json$/, find: text => Object.entries(JSON.parse(text).scripts ?? {}).filter(([, run]) => command.test(run)).map(([name]) => name) },
+ { files: /(^|\/)package\.json$/, find: ({ text }) => Object.entries(JSON.parse(text).scripts ?? {}).filter(([, run]) => command.test(run)).map(([name]) => name) },
  // Workflows, composite actions, git hooks and shell scripts run their text.
- { files: /^(\.github\/(workflows|actions)|\.githooks|\.husky)\/|\.sh$/, find: text => lines(text, command) },
+ { files: /^(\.github\/(workflows|actions)|\.githooks|\.husky)\/|\.sh$/, find: ({ text }) => lines({ text, pattern: command }) },
  // Build and check scripts name the compiler they spawn.
- { files: /(^development\/scripts\/|(^|\/)(scripts\/|build\.|esbuild\.config\.)).*\.[cm]?[jt]s$/, find: text => lines(text, quoted) },
+ { files: /(^development\/scripts\/|(^|\/)(scripts\/|build\.|esbuild\.config\.)).*\.[cm]?[jt]s$/, find: ({ text }) => lines({ text, pattern: quoted }) },
  // Tests may trap a `tsc` shim, but none may run the compiler.
- { files: /(^|\/)tests?\/.*\.[cm]?[jt]sx?$/, find: text => lines(text, spawned) },
+ { files: /(^|\/)tests?\/.*\.[cm]?[jt]sx?$/, find: ({ text }) => lines({ text, pattern: spawned }) },
 ];
 
-function lines(text, pattern) {
- return text.split('\n').flatMap((line, at) => !/^\s*(\/\/|\*|\/\*|#)/.test(line) && pattern.test(line) ? [`line ${at + 1}`] : []);
+function lines({ text, pattern }) {
+ return String(text).split('\n').flatMap((line, at) => !/^\s*(\/\/|\*|\/\*|#)/.test(line) && pattern.test(line) ? [`line ${at + 1}`] : []);
 }
 
 function tscCalls({ file, text }) {
- return rules.filter(rule => rule.files.test(file)).flatMap(rule => rule.find(text)).map(where => `${file}: ${where}`);
+ return rules.filter(rule => rule.files.test(file)).flatMap(rule => rule.find({ text })).map(where => `${file}: ${where}`);
 }
 
 it.each([
