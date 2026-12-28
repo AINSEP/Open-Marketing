@@ -65,7 +65,7 @@ it.each(['missing', 'download failed', 'dirty'])('avoids pnpm and tsc when the c
    exit 0`,
    gh: `case "$2" in
     list) if [ "$OM_CLOUD_SCENARIO" = missing ]; then echo '[]'; else
-     echo '[{"workflowName":"desktop-build","databaseId":42,"status":"completed"}]'
+     echo '[{"workflowName":"tests","databaseId":42,"status":"completed"}]'
     fi ;;
     download) echo 'artifact unavailable' >&2; exit 1 ;;
    esac`,

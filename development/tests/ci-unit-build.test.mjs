@@ -44,6 +44,14 @@ it('keeps the desktop build artifact name', () => {
   expect(action.runs.steps.map(({ with: input }) => input?.name)).toContain('desktop-dist-${{ github.sha }}');
 });
 
+// Root: the launcher finds the build by workflow name, and its own test faked that name, so removing
+// desktop-build.yml stayed green while local starts could no longer find a cloud build.
+it('the local launcher looks for the workflow that publishes the desktop build', () => {
+  const launcher = readFileSync(join(repo, 'development/scripts/desktop.mjs'), 'utf8');
+  const { name } = read({ path: '.github/workflows/tests.yml' });
+  expect(launcher).toContain("candidate?.workflowName === '" + name + "'");
+});
+
 /** Run the real build step with a local replacement for pnpm that records its arguments. */
 function runBuild() {
   const root = mkdtempSync(join(tmpdir(), 'om-unit-build-'));

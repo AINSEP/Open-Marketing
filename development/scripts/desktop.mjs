@@ -29,7 +29,7 @@ function findCloudRun({ commit }) {
     try {
         const runs = JSON.parse(listed.stdout);
         if (!Array.isArray(runs)) return undefined;
-        return runs.find(candidate => candidate?.workflowName === 'desktop-build' && Number.isInteger(candidate.databaseId));
+        return runs.find(candidate => candidate?.workflowName === 'tests' && Number.isInteger(candidate.databaseId));
     } catch {
         return undefined;
     }
@@ -41,10 +41,18 @@ function downloadCloudBuild({ commit }) {
     const cloudRun = findCloudRun({ commit });
     if (!cloudRun) return false;
     const runId = String(cloudRun.databaseId);
-    if (cloudRun.status !== 'completed' && run({ command: 'gh', args: ['run', 'watch', runId, '--exit-status'], stdio: 'ignore' })) return false;
     const folder = join(root, '.tmp/cloud-build');
-    rmSync(folder, { recursive: true, force: true });
-    if (run({ command: 'gh', args: ['run', 'download', runId, '--name', 'desktop-dist-' + commit, '--dir', folder], stdio: 'ignore' })) return false;
+    const fetched = () => {
+        rmSync(folder, { recursive: true, force: true });
+        return !run({ command: 'gh', args: ['run', 'download', runId, '--name', 'desktop-dist-' + commit, '--dir', folder], stdio: 'ignore' });
+    };
+    // The tests run publishes the build when its build job passes, long before the whole run ends, and
+    // an unrelated failing test must not hide it. So try first, and wait only if it isn't there yet.
+    if (!fetched()) {
+        if (cloudRun.status === 'completed') return false;
+        run({ command: 'gh', args: ['run', 'watch', runId], stdio: 'ignore' });
+        if (!fetched()) return false;
+    }
     rmSync(stampFile, { force: true });
     return run({ command: 'tar', args: ['-xzf', join(folder, 'desktop-dist.tgz')], stdio: 'ignore' }) === 0;
 }
