@@ -54,6 +54,19 @@ describe('window title', () => {
   expect(windowTitleFromTargets({ targets, title: 'Open Marketing', origin: 'http://127.0.0.1:43120' })).toBe('Open Marketing');
  });
 
+ it('matches the page-specific title Studio sets after mounting', () => {
+  const loaded = [{ type: 'page', title: 'Overview · Open Marketing', url: 'http://127.0.0.1:43120/' }];
+  expect(windowTitleFromTargets({ targets: loaded, title: 'Open Marketing', origin: 'http://127.0.0.1:43120' })).toBe('Overview · Open Marketing');
+ });
+
+ it('keeps the sign-in page and other origins outside the Studio match', () => {
+  const unrelated = [
+   { type: 'page', title: 'Sign in to Open Marketing', url: 'http://127.0.0.1:4312/' },
+   { type: 'page', title: 'Overview · Open Marketing', url: 'http://127.0.0.1:43120/' },
+  ];
+  expect(windowTitleFromTargets({ targets: unrelated, title: 'Open Marketing', origin: 'http://127.0.0.1:4312' })).toBeUndefined();
+ });
+
  it('ignores pages from another origin', () => {
   expect(windowTitleFromTargets({ targets, title: 'Open Marketing', origin: 'http://127.0.0.1:9999' })).toBeUndefined();
  });
@@ -141,6 +154,17 @@ it('configures Windows directory removal to retry transient EPERM', () => {
   recursive: true, force: true, maxRetries: expect.any(Number), retryDelay: expect.any(Number),
  });
  expect(removeDirectory.mock.calls[0][1].maxRetries).toBeGreaterThan(0);
+});
+
+it('waits for each asynchronous removal before finishing cleanup', async () => {
+ const { calls, effects } = fakeEffects();
+ effects.remove = async ({ path }) => {
+  calls.push(['remove', path]);
+  await Promise.resolve();
+  calls.push(['removed', path]);
+ };
+ await smokeInstaller({ options, effects });
+ expect(calls.map(([name]) => name).slice(-4)).toEqual(['remove', 'removed', 'remove', 'removed']);
 });
 
 it('keeps the original readiness error and attempts both removals after Windows cleanup fails', async () => {
