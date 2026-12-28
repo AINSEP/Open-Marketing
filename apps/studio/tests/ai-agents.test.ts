@@ -42,11 +42,14 @@ afterEach(() => {
 const skill = { id: 'fixture-skill', kind: 'skill', name: 'Fixture skill', version: '1', revision: 'one', enabled: true, description: '' } satisfies AddonSummary;
 const plugin = { ...skill, kind: 'agent-plugin', name: 'Fixture plugin', id: 'fixture-plugin' } satisfies AddonSummary;
 
-function mount({ sample = false, failSave = false, failRescan = false, start }: { sample?: boolean; failSave?: boolean; failRescan?: boolean; start?: StudioApiPort['start'] } = {}) {
-  window.history.replaceState(null, '', '#/ai-agents');
+function mount({ sample = false, failSave = false, failRescan = false, start, initialStatus, route = '#/ai-agents' }: {
+  sample?: boolean; failSave?: boolean; failRescan?: boolean; start?: StudioApiPort['start'];
+  initialStatus?: AssistantSettingsStatus; route?: string;
+} = {}) {
+  window.history.replaceState(null, '', route);
   const { runtime } = testRuntime();
   const sampleApi = createSampleStudioApi({ runtime });
-  let status: AssistantSettingsStatus = { settings: { mode: 'model', model: model.id, provider: 'fixture-provider', connectionId: 'fixture', fullCliAccess: false }, ready: true, status: 'ready', runtimes };
+  let status: AssistantSettingsStatus = initialStatus ?? { settings: { mode: 'model', model: model.id, provider: 'fixture-provider', connectionId: 'fixture', fullCliAccess: false }, ready: true, status: 'ready', runtimes };
   const failure = { ok: false, error: { code: 'unavailable', message: 'Fixture offline', retryable: true } } as const;
   const setSettings = vi.fn<NonNullable<StudioApiPort['setSettings']>>(async ({ settings }) => {
     if (failSave) return failure;
@@ -127,6 +130,66 @@ it('keeps a changed model tentative until starting a chat with it', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
   await waitFor(() => expect(session.getSnapshot().settings?.settings.model).toBe(alternateModel.id));
   expect(setSettings).toHaveBeenCalledOnce();
+});
+
+const astra = { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra' };
+const sol = { id: 'gpt-6.2-sol', label: 'GPT-6.2-Sol' };
+const claude = { id: 'claude-opus-fixture', label: 'Claude Opus Fixture' };
+const efforts = [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }];
+const rememberCodex = { model: sol.id, effort: 'high' };
+const rememberClaude = { model: claude.id, effort: 'low' };
+const cliChoices = [
+  { ...runtimes[0]!, models: [astra, sol], reasoningOptions: efforts, savedSelection: rememberCodex },
+  { ...runtimes[1]!, provider: 'other-cli', available: true, authStatus: 'ok' as const, models: [claude], reasoningOptions: efforts, savedSelection: rememberClaude },
+];
+const codexStatus: AssistantSettingsStatus = {
+  settings: { mode: 'cli', runtimeId: 'codex', provider: 'fixture-cli', connectionId: null, ...rememberCodex },
+  ready: true, status: 'ready', runtimes: cliChoices,
+};
+
+async function pickChatCli({ name }: { name: RegExp }) {
+  fireEvent.click(await screen.findByRole('button', { name: 'Choose agent' }, { timeout: 5000 }));
+  fireEvent.click(await screen.findByRole('radio', { name }, { timeout: 5000 }));
+}
+
+it('restores the remembered CLI model and effort in Chat after switching and reloading', async () => {
+  const { session } = mount({ initialStatus: codexStatus, route: '#/chat' });
+  await waitFor(() => expect(session.getSnapshot().settings?.settings.runtimeId).toBe('codex'), { timeout: 5000 });
+  await pickChatCli({ name: /Claude Code/ });
+  await waitFor(() => expect(session.getSnapshot().settings?.settings.runtimeId).toBe('claude'));
+  await pickChatCli({ name: /Codex CLI/ });
+  await waitFor(() => expect(session.getSnapshot()).toMatchObject({
+    settingsPending: false, settings: { settings: { runtimeId: 'codex', ...rememberCodex } },
+  }));
+
+  const saved = session.getSnapshot().settings!;
+  cleanup();
+  const reloaded = mount({ initialStatus: saved, route: '#/chat' });
+  await waitFor(() => expect(reloaded.session.getSnapshot().settings?.settings).toMatchObject(rememberCodex), { timeout: 5000 });
+  expect(await screen.findByRole('button', { name: /Model.*6\.2/ })).toBeDefined();
+  expect(screen.getByRole('button', { name: /Reasoning.*High/ })).toBeDefined();
+  await pickChatCli({ name: /Claude Code/ });
+  await waitFor(() => expect(reloaded.session.getSnapshot().settings?.settings).toMatchObject({ runtimeId: 'claude', ...rememberClaude }));
+});
+
+it('uses the saved CLI model and effort in AI Agents after choosing another CLI', async () => {
+  const initialStatus: AssistantSettingsStatus = {
+    ...codexStatus,
+    settings: { mode: 'cli', runtimeId: 'claude', provider: 'other-cli', connectionId: null, ...rememberClaude },
+  };
+  const { session, setSettings } = mount({ initialStatus });
+  await waitFor(() => expect(session.getSnapshot().settings?.settings.runtimeId).toBe('claude'), { timeout: 5000 });
+  fireEvent.click(await screen.findByTestId('jini-agent-select-claude', {}, { timeout: 5000 }));
+  fireEvent.change(screen.getByTestId('jini-agent-reasoning-claude'), { target: { value: 'high' } });
+  fireEvent.click(screen.getByTestId('jini-agent-select-codex'));
+  const card = await screen.findByTestId('jini-agent-settings-codex');
+  expect(within(card).getByText('GPT-6.2-Sol')).toBeDefined();
+  expect(within(card).getByTestId('jini-agent-reasoning-codex')).toHaveProperty('value', 'high');
+  fireEvent.click(screen.getByTestId('jini-agent-select-claude'));
+  expect(screen.getByTestId('jini-agent-reasoning-claude')).toHaveProperty('value', 'high');
+  expect(setSettings).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
+  await waitFor(() => expect(session.getSnapshot().settings?.settings).toMatchObject({ runtimeId: 'claude', model: claude.id, effort: 'high' }));
 });
 
 /** A role query over the whole shell costs close to a second on a busy machine; select fixed elements directly. */

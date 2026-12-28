@@ -3,7 +3,7 @@ import { useT } from '@jini-ai/ui';
 import type { ChatPaneAgentSelection } from '@jini-ai/chat/react/chat-pane';
 import type { LocalCliAgentListProps } from '@jini-ai/ui';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
-import { pickerId, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, type useStudioRuntimeInventory } from '../../widgets/om-chat/index.js';
+import { pickerId, pickerSelection, runtimeChoice, runtimeInventory, runtimePickerSelection, runtimeReadiness, type Runtime, type useStudioRuntimeInventory } from '../../widgets/om-chat/index.js';
 import { canStartRuntime, cliCard } from './runtime.rules.js';
 
 export interface AgentRuntimeProps {
@@ -40,10 +40,23 @@ async function savedChoice({ session, choice }: { session: ChatSession; choice: 
   return runtimeReadiness({ sample: false, status, selected, choice }).ready;
 }
 
+function cliConfig({ cli, current, drafts }: { cli: readonly Runtime[]; current: ChatPaneAgentSelection; drafts: ReadonlyMap<string, ChatPaneAgentSelection> }): LocalCliAgentListProps['config'] {
+  const modelByAgentId: Record<string, string> = Object.create(null);
+  const reasoningByAgentId: Record<string, string> = Object.create(null);
+  for (const runtime of cli) {
+    const id = pickerId({ runtime });
+    const pick = current.agentId === id ? current : drafts.get(id) ?? runtimePickerSelection({ runtime });
+    if (pick.model) modelByAgentId[id] = pick.model;
+    if (pick.reasoning) reasoningByAgentId[id] = pick.reasoning;
+  }
+  return { agentId: current.agentId, modelByAgentId, reasoningByAgentId };
+}
+
 /** The page owns tentative picks. Only an exact, ready receipt may replace the draft. */
 export function useAgentRuntimes(required: AgentRuntimeProps) {
   const t = useT();
   const [selection, setSelection] = useState<ChatPaneAgentSelection>();
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, ChatPaneAgentSelection>>(() => new Map());
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
   const lock = useRef(false);
@@ -70,17 +83,24 @@ export function useAgentRuntimes(required: AgentRuntimeProps) {
   const change = (next: ChatPaneAgentSelection): void => { setSelection(next); setError(''); };
   const choose = ({ id }: { id: string }): void => {
     const runtime = runtimes.find(item => pickerId({ runtime: item }) === id);
-    if (runtime) change(pickerSelection({ settings: null, runtimes: [runtime] }));
+    if (runtime) change(drafts.get(id) ?? runtimePickerSelection({ runtime }));
+  };
+  const changeCli = (next: ChatPaneAgentSelection): void => {
+    const runtime = runtimes.find(item => pickerId({ runtime: item }) === next.agentId && item.mode === 'cli');
+    if (!runtime || next.agentId !== current.agentId) return;
+    const draft = runtimePickerSelection({ runtime, saved: { model: next.model, effort: next.reasoning } });
+    setDrafts(previous => new Map(previous).set(next.agentId, draft));
+    change(draft);
   };
   const select: LocalCliAgentListProps['onSelect'] = id => choose({ id });
-  const changeModel: LocalCliAgentListProps['onModelChange'] = (id, model) => change({ agentId: id, model });
-  const changeReasoning: LocalCliAgentListProps['onReasoningChange'] = (id, reasoning) => change({ ...current, agentId: id, reasoning });
+  const changeModel: LocalCliAgentListProps['onModelChange'] = (id, model) => changeCli({ ...current, agentId: id, model });
+  const changeReasoning: LocalCliAgentListProps['onReasoningChange'] = (id, reasoning) => changeCli({ ...current, agentId: id, reasoning });
   const changeModelSelect = ({ value }: { value: string }): void => change({ agentId: current.agentId, model: value });
   const rescan = required.available ? () => { void inventory.rescanAgents(); } : undefined;
   const cli = runtimes.filter(runtime => runtime.mode === 'cli');
   const cards = cli.filter(runtime => runtime.installed !== undefined).map(runtime => cliCard({ runtime, t, settings: state.settings?.settings }));
   const selectedModelRuntime = runtimes.find(runtime => runtime.mode !== 'cli' && pickerId({ runtime }) === current.agentId);
-  return { cards, rescan, selectedId: current.agentId, reasoning: current.reasoning, model: current.model, select, choose, changeModel, changeReasoning, changeModelSelect, start,
+  return { cards, rescan, config: cliConfig({ cli, current, drafts }), model: current.model, select, choose, changeModel, changeReasoning, changeModelSelect, start,
     unknown: cli.filter(runtime => runtime.installed === undefined), models: runtimes.filter(runtime => runtime.mode !== 'cli'),
     selectedModelRuntime, error: t(error), scan: scanState({ state, inventory, t }),
     disabled: starting || !required.available || !startChoice({ state, sample, selection: current }) };

@@ -928,6 +928,41 @@ function cliInventoryFixture(): CliInventory {
    notice: "Gemini (Antigravity) always runs with full access to this computer, like running it in your own terminal. Pick Claude or Codex if you want the tool limits." },
  ] };
 }
+it('remembers each CLI model and effort in existing owner settings across service restarts', async () => {
+ const inventory = cliInventoryFixture();
+ const codex = inventory.runtimes[0];
+ const alternate = { id: 'another-codex-model', label: 'Another Codex model' };
+ codex.models.push(alternate);
+ inventory.runtimes.push({ ...codex, runtimeId: 'claude', name: 'Claude Code', transport: 'claude-mcp-json' });
+ const directory = await mkdtemp(join(tmpdir(), 'om-cli-selection-'));
+ const filename = join(directory, 'state.db');
+ const options = { filename, adapter: 'sqlite' as const, addons: cliAddons(), cliInventory: async () => ({ ok: true as const, value: inventory }) };
+ const old: AssistantSettings = { mode: 'cli', runtimeId: 'codex', provider: 'openai', model: codex.models[0].id, effort: 'high', connectionId: null };
+ try {
+  const first = await fixture(options);
+  try {
+   await first.sql.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3)',
+    values: [context.scope.ownerId, context.scope.workspaceId, JSON.stringify(old)] });
+   value({ result: await first.conversations.setSettings({ context,
+    settings: { ...old, provider: 'anthropic', runtimeId: 'claude', effort: undefined } }) });
+  } finally { first.close(); }
+  const reopened = await fixture({ ...options, reopen: true });
+  try {
+   const status = value({ result: await reopened.conversations.settings({ context }) });
+   expect(status.settings.runtimeId).toBe('claude');
+   expect(status.runtimes?.find(runtime => runtime.runtimeId === 'codex')).toMatchObject({ savedSelection: { model: old.model, effort: 'high' } });
+   expect(status.runtimes?.find(runtime => runtime.runtimeId === 'claude')).toMatchObject({ savedSelection: { model: old.model } });
+   const writes = await Promise.all([
+    reopened.conversations.setSettings({ context, settings: { ...old, model: alternate.id, effort: undefined } }),
+    reopened.conversations.setSettings({ context, settings: { ...old, provider: 'anthropic', runtimeId: 'claude' } }),
+   ]);
+   expect(writes.map(result => result.ok)).toEqual([true, true]);
+   const final = value({ result: await reopened.conversations.settings({ context }) });
+   expect(final.runtimes?.find(runtime => runtime.runtimeId === 'codex')?.savedSelection).toEqual({ model: alternate.id });
+   expect(final.runtimes?.find(runtime => runtime.runtimeId === 'claude')?.savedSelection).toEqual({ model: old.model, effort: 'high' });
+  } finally { reopened.close(); }
+ } finally { await removeStateRoot({ path: directory }); }
+});
 it('a CLI picker save returns a strict-JSON status (tool receipts reject undefined values)', async () => {
  const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory: async () => ({ ok: true, value: cliInventoryFixture() }) });
  const settings: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-codex-model', effort: 'high', connectionId: null };

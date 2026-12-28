@@ -286,6 +286,8 @@ it('reads a failed add-on again by itself, waiting longer each time, until it lo
   const props = fixture({ list });
   render(createElement(PluginsPage, props));
   expect(await screen.findByText('Failed')).toBeTruthy();
+  // The failed row can render before the effect schedules its first retry.
+  await act(async () => {});
   await act(async () => props.advance({ ms: 1000 }));
   expect(list).toHaveBeenCalledTimes(2);
   await act(async () => props.advance({ ms: 1000 }));
