@@ -269,3 +269,10 @@
 /* Size tables: names line up on the left in ordinary weight. */
 .workspace-main .settings-card table th[scope="row"] { text-align:start; font-weight:400; padding-inline-end:var(--jini-space-4) }
 .workspace-main .settings-card table + :is(button, .jini-btn) { margin-block-start:var(--jini-space-3) }
+
+/* Phone width: stack a table row's buttons and tighten cells so no action starts off screen. */
+@media (max-width:520px) {
+  .workspace-main .settings-card:has(.list-table) { padding-inline:var(--jini-space-3) }
+  .workspace-main .settings-card .list-table :is(th, td) { padding-inline:var(--jini-space-1) }
+  .workspace-main .settings-card .list-table td:last-child:has(> button + button) > button { display:block; inline-size:100%; margin:var(--jini-space-1) 0 }
+}
