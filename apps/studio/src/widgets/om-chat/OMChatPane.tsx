@@ -4,6 +4,7 @@ import { ChatSurfacesProvider, type ChatSurfaces, type McpUiHostProps } from '@j
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { getAgentModelContext } from '@jini-ai/agentic/dom';
 import { useT } from '@jini-ai/ui';
+import { mediaContentUrlPattern } from '@open-marketing/contracts';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import { DEFAULT_INTERACTIVE_UI_REGISTRY } from '@jini-ai/ui/interactive-ui';
 import '@jini-ai/ui/settings-dialog.css';
@@ -19,7 +20,6 @@ import { waitingForApproval } from './dock-chrome.hooks.js';
 import { StudioChatSurface } from './assistant-dock.js';
 
 /** Only same-origin content from this workspace's Media library can load in chat. */
-const mediaContentUrl = /^\/api\/media\/[A-Za-z0-9._~%-]{1,200}\/content$/;
 
 // Keep the embedded app runtime out of startup until a card needs it.
 const LazyMcpUiHost = lazy(async () => {
@@ -36,7 +36,7 @@ export const chatSurfaces = {
   interactiveUi: { defaultRegistry: DEFAULT_INTERACTIVE_UI_REGISTRY },
   a2ui: {
     catalogFromRegistry: buildA2uiCatalogFromRegistry,
-    allowImageUrl({ url }) { return mediaContentUrl.test(url); },
+    allowImageUrl({ url }) { return mediaContentUrlPattern.test(url); },
   },
   page: { getModelContext: getAgentModelContext },
 } satisfies ChatSurfaces;

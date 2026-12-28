@@ -45,3 +45,11 @@ it('tells the assistant to save a local preview source to Media', () => {
     input.components[0].url = '/api/media/example/content';
     expect(prepareUiSurface({ input, surfaceId: 'surface', clock: { now: () => 0 }, ids: { next: () => 'fixture' } })).toMatchObject({ ok: true });
 });
+
+it.each(['https://example.com/post.png', 'http://127.0.0.1:4000/api/media/example/content', 'data:image/png;base64,iVBORw0KGgo=',
+  '//example.com/post.png', '/api/files/post.png', '/assets/post.png', '/api/media/example/content?size=small'])(
+  'refuses %s before the chat card would show Image unavailable', url => {
+    const components = [{ id: 'root', component: 'Image', url }];
+    expect(prepareUiSurface({ input: { components }, surfaceId: 'surface', clock: { now: () => 0 }, ids: { next: () => 'fixture' } }))
+      .toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('media_import_from_url') } });
+  });

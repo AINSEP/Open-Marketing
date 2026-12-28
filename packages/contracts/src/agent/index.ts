@@ -51,7 +51,7 @@ export const studioToolFailureText = {
  localControlOnly: 'This control cannot be clicked by the assistant. Use the tool catalog for business actions.',
  localControlUnavailable: 'Control is unavailable to the page driver',
  localRunUnavailable: 'No live run is bound to this page',
- localPreview: 'Save this file to Media with media_import_file, then use the returned display URL for the preview.',
+ localPreview: 'Previews show only Media images. Save a file with media_import_file or a web image with media_import_from_url, then use the returned displayUrl.',
  page: '" is not a Studio page. Read navigation.list for the page IDs.',
  query: '. Use navigation.open with a tab.',
  component: '].props. Put fields directly beside id and component.',
@@ -60,6 +60,9 @@ export const studioToolFailureText = {
  heatmapColumnPrefix: 'Heatmap column "',
  heatmapColumnSuffix: '" must contain numeric values.',
 } as const;
+
+/** The only image address the chat card draws. The server refuses a render it could not show. */
+export const mediaContentUrlPattern = /^\/api\/media\/[A-Za-z0-9._~%-]{1,200}\/content$/;
 
 export const phoneValidationReason = 'needs a valid number with an area code or country code';
 
@@ -100,6 +103,7 @@ export const localImportFailureText = {
  document: 'Save a supported image or document, such as PNG, PDF or Markdown, then try again.',
  video: 'Save a supported image, video or document, such as PNG, MP4, PDF or Markdown, then try again.',
  videoUnavailable: 'Video import is unavailable here.',
+ outside: 'Copy the file into this conversation’s working directory, then call media_import_file on that copy. Link the returned displayUrl, never a file path.',
 } as const;
 /** One line of authored text, so a refusal can carry the site, account or next step. */
 const failureLine = z.string().regex(/^.{1,1000}$/);

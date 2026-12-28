@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { localImportFailureText, toolFailureDetailSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, NeutralCampaignLaunch, ObserverEvent, Outcome, ToolCall, ToolResult, UnitOfWork } from '@open-marketing/contracts';
 import { createMemoryAccountDispatchLock, createMemorySafetyAudit, createMemorySpendPolicy, createMemoryConfirmationExchange, createSqlSafetyRepo, digestArguments } from '@open-marketing/safety';
 import { createSqlCampaignRepo, createMemoryCampaignJob } from '@open-marketing/campaigns';
@@ -1469,6 +1470,25 @@ it('imports an owner-named CSV path and a generated image into the Media library
     } finally { await f.close(); }
 });
 
+it('tells the assistant how to save a graphic it wrote outside the conversation folder', async () => {
+    const f = await fixture();
+    try {
+        const workspaceId = createHash('sha256').update(JSON.stringify([f.agent.scope, 'fixture-conversation'])).digest('hex');
+        const workspace = join(f.stateRoot, 'cli-workspaces', '.om-session-' + workspaceId);
+        await mkdir(workspace, { recursive: true });
+        await mkdir(join(f.stateRoot, 'Graphics'));
+        const outside = join(f.stateRoot, 'Graphics', 'post.png');
+        await writeFile(outside, imageBytes);
+        const refused = await f.tools.dispatch({ context: f.agent, call: { name: 'media_import_file', operationId: 'outside-image', input: { path: outside } } });
+        const result = refused.ok ? refused.value : refused;
+        expect(result).toMatchObject({ error: { code: 'forbidden', message: localImportFailureText.outside } });
+        expect(toolFailureDetailSchema.safeParse(localImportFailureText.outside).success).toBe(true);
+        await writeFile(join(workspace, 'post.png'), imageBytes);
+        expect(await f.tools.dispatch({ context: f.agent, call: { name: 'media_import_file', operationId: 'copied-image', input: { path: 'post.png' } } }))
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { displayUrl: expect.stringMatching(/^\/api\/media\/.+\/content$/) } } });
+    } finally { await f.close(); }
+});
+
 it('imports a video named by the user and returns the Media entry it created', async () => {
     const f = await fixture({ localImportPrompt: ({ stateRoot }) => 'Save "' + join(stateRoot, 'chosen.mp4') + '" to Media' });
     try {
@@ -1568,6 +1588,24 @@ it('asks once when the assistant schedules a post, then publishes it at the due 
         expect(f.publish.mock.calls[0]).toMatchObject([{ input: { connectionId: 'fake-connection', accountId: 'fake-account', arguments: { text: 'Fixtures only' } } }]);
         expect(await f.cards()).toEqual([]);
         expect(await f.items()).toMatchObject([{ scheduleId: 'organic-auto', state: 'published' }]);
+    } finally { await f.close(); }
+});
+
+it.each(['allow', 'cancel'] as const)('holds the assistant’s direct social post for a card and then answers %s', async choice => {
+    const f = await organicFixture({ image: true });
+    try {
+        Object.assign(f.definition, { ownerOnly: false });
+        const { record, blob } = value({ result: await f.services.media!.uploadImage({ context: f.owner, bytes: imageBytes,
+            filename: 'picture.png', contentTypes: ['image/png'] }) });
+        const input = { connectionId: 'fake-connection', accountId: 'fake-account',
+            arguments: { text: 'Fixtures only', image: { assetId: record.id, sha256: blob.sha256 } } };
+        expect(value({ result: await f.dispatch({ name: f.definition.name, operationId: 'direct-post', input }) })).toMatchObject({ status: 'pending' });
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId: 'direct-post' }) });
+        expect(card?.allowedChoices).toEqual(['allow', 'cancel']);
+        expect(card?.arguments).toMatchObject({ picture: { assetId: record.id, sha256: blob.sha256, caption: 'Fixtures only' } });
+        expect(f.publish).not.toHaveBeenCalled();
+        await f.answer({ operationId: 'direct-post', choice });
+        expect(f.publish).toHaveBeenCalledTimes(choice === 'allow' ? 1 : 0);
     } finally { await f.close(); }
 });
 
