@@ -160,13 +160,14 @@ function useWorkspaceAssistant({ api, runtime, session, online, addonRevision, r
 /** Route changes request focus independently of dock toggles and preserve the mounted draft. */
 function useChatRoute({ target, navigation }: { target: StudioNavigationTarget; navigation: NavigationController }) {
   const fullPageChat = target === '/chat';
-  const [dockOpen, setChatOpen] = useDockOpen({ initial: target === 'playground' });
+  const [dockOpen, setChatOpen] = useDockOpen();
   const [focusRequest, requestFocus] = useState(0);
   const [sampleSelection, setSampleSelection] = useState(() => pickerSelection({ settings: null, runtimes: runtimeInventory({ sample: true, settings: null }) }));
   const focusChat = useCallback(() => { requestFocus(current => current + 1); }, []);
   useEffect(() => {
     if (fullPageChat) focusChat();
-    if (fullPageChat || target === 'playground') setChatOpen(true);
+    // No page opens a closed assistant: the person closed it, and Playground has its own button for it.
+    if (fullPageChat) setChatOpen(true);
   }, [target, fullPageChat, focusChat]);
   const openChat = ({ sampleSelection }: { sampleSelection?: ChatPaneAgentSelection }): void => {
     if (sampleSelection) setSampleSelection(sampleSelection);

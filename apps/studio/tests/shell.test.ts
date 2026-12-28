@@ -896,6 +896,18 @@ it("opens the full-page assistant from the collapsed sidebar and hides the dock"
   } finally { host.dispose(); }
 });
 
+// B12: opening Playground reopened an assistant the person had closed, and it stayed open on every later page.
+it('leaves a closed assistant closed when Playground opens', async () => {
+  const host = testStudio();
+  try {
+    const user = userEvent.setup();
+    const view = render(createElement(Shell, host.props));
+    await user.click(screen.getByRole('link', { name: 'Playground' }));
+    expect(host.route()).toBe('playground');
+    expect(view.container.firstElementChild?.getAttribute('data-chat-open')).toBe('false');
+  } finally { host.dispose(); }
+});
+
 it('docks the same conversation when the full-page assistant navigates away', async () => {
   const host = testStudio();
   try {
