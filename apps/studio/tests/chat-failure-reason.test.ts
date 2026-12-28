@@ -71,3 +71,19 @@ it('leaves the plain failure card alone when redaction removed the whole reason'
     expect(shownFailure({ message: reopened! })).toContain('The assistant could not continue this answer.');
   } finally { host.dispose(); }
 });
+
+// The server ends a failed run over the frontend connection before the event poll reads the error.
+it('keeps the provider reason when the server ends the run before the error event is read', async () => {
+  const host = testStudio({ frontendSessionId: () => 'frontend' });
+  const { api, session } = host.props;
+  api.start = async () => ({ ok: true, value: { runId, status: 'pending', expiresAt: 61000, mode: 'cli' } });
+  api.events = async function* ({ signal }) { await new Promise<void>(resolve => { signal.addEventListener('abort', () => resolve(), { once: true }); }); };
+  const checkpoints: JiniMessage[] = [];
+  try {
+    await session.transport.startRun({ history: [{ id: 'draft', role: 'user', content: 'Say hello' }], signal: new AbortController().signal },
+      { onEvent() {}, onDone() {}, onError() {}, onCheckpoint: message => { checkpoints.push(message); } } as RunHandlers);
+    session.voidFrontendRun({ runId, status: 'interrupted', failure: { category: 'AGENT_AUTH_REQUIRED', detail: said } });
+    expect(session.getSnapshot()).toMatchObject({ status: 'unavailable', turnOutcome: { kind: 'failed', service: 'AGENT_AUTH_REQUIRED' } });
+    expect(shownFailure({ message: checkpoints.at(-1)! })).toContain('Incorrect API key provided');
+  } finally { host.dispose(); }
+});

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { mcpUiSurfaceFrameSchema, watchCapability, studioPageToolIds, themePackCapability, a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema } from '@open-marketing/contracts';
+import { mcpUiSurfaceFrameSchema, watchCapability, studioPageToolIds, themePackCapability, a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, chatFailureSchema, type ChatFailure } from '@open-marketing/contracts';
 import { executePageCapability, pageCapabilitiesForDriver, type NavigationTools, type PageDriver } from '@jini-ai/agentic';
 import { createFrontendSessionBridge, type FrontendSessionBridge, type FrontendSessionBridgeArgs } from '@jini-ai/chat/react';
 import { retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
@@ -39,7 +39,7 @@ export function bindPageActions(required: {
     driver: StudioPageDriver; transport: FrontendSessionBridgeArgs; navigation?: NavigationTools;
     currentRun(): { runId: string; expiresAt: number; frontendSessionId?: string } | null;
     onBound(required: { runId: string; expiresAt: number; frontendSessionId: string }): void;
-    onVoided(required: { runId: string; status: 'cancelled' | 'interrupted' }): void;
+    onVoided(required: { runId: string; status: 'cancelled' | 'interrupted'; failure?: ChatFailure }): void;
     onSurface(required: { input: unknown }): void;
     onAddonsChanged?(): void;
     onConnectorSignIn?(input: { href: string }): void;
@@ -153,7 +153,7 @@ export function checkedFrontendFrame(required: { input: unknown; sessionId?: str
 }
 type FrontendFrame = { ok: true; type: 'attached'; sessionId: string; changes?: string | undefined }
     | { ok: true; type: 'bound'; binding: { runId: string; expiresAt: number; frontendSessionId: string } }
-    | { ok: true; type: 'voided'; binding: { runId: string; status: 'cancelled' | 'interrupted' } }
+    | { ok: true; type: 'voided'; binding: { runId: string; status: 'cancelled' | 'interrupted'; failure?: ChatFailure } }
     | { ok: true; type: 'connector-sign-in'; href: string }
     | { ok: true; type: 'projection-changed'; projection: WorkspaceProjection; changes?: string | undefined }
     | { ok: true; type: 'addons-changed'; changes?: string | undefined }
@@ -190,7 +190,7 @@ const frontendControlSchema = z.discriminatedUnion('type', [
     z.strictObject({ type: z.literal('addons-changed'), frontendSessionId: idSchema, changes: lastChangeSchema }),
     z.strictObject({ type: z.literal('projection-changed'), frontendSessionId: idSchema, projection: projectionSchema, changes: lastChangeSchema }),
     z.strictObject({ type: z.literal('bound'), runId: idSchema, expiresAt: z.number().int().nonnegative(), frontendSessionId: idSchema }),
-    z.strictObject({ type: z.literal('voided'), runId: idSchema, frontendSessionId: idSchema, status: z.enum(['cancelled', 'interrupted']) }),
+    z.strictObject({ type: z.literal('voided'), runId: idSchema, frontendSessionId: idSchema, status: z.enum(['cancelled', 'interrupted']), failure: chatFailureSchema.optional() }),
 ]);
 /** Control frames must refer to this attachment; the session owns the run-start/terminal state. */
 function checkedFrontendControl(required: { control: z.infer<typeof frontendControlSchema>; sessionId?: string }): FrontendFrame {

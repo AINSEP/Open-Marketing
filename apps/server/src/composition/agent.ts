@@ -10,14 +10,14 @@ import { agentScratchPrefix, agentScratchRoot, verifyScratchRoot } from './diagn
 import { join } from 'node:path';
 import { createKeyedSerializer } from '@jini-ai/sidecar/supervisor';
 import { z } from 'zod';
-import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata, StartRunRequest } from '@open-marketing/contracts';
+import type { CallContext, ChatFailure, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata, StartRunRequest } from '@open-marketing/contracts';
 import { createAgentControlClient } from '../agent-client/index.js';
 import { failure, routes, type HttpRuntime } from '../cli/http.js';
 import type { AssistantRuns, RunAi } from '../runs.js';
 import type { OwnerRunOptions, OwnerRunPort } from '../ports.js';
 import { runSurface } from '../product-usage/capture.js';
 import { runDeadlineMs } from '../run-limits.js';
-import { agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliProviderEnvAllowed, cliProviderEnvValue, cliRunSchema, cliSessionSchema, modelFailureSchema, reportedUsageSchema } from '@open-marketing/contracts';
+import { chatFailureSchema, agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliProviderEnvAllowed, cliProviderEnvValue, cliRunSchema, cliSessionSchema, modelFailureSchema, reportedUsageSchema } from '@open-marketing/contracts';
 import { publicAssistantEvent } from '../conversation-cli-sessions.js';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
@@ -225,6 +225,14 @@ function observe(required: { observer: ObserverPort; context: CallContext; opera
 }
 
 /** Cross-field event binding and fixed payload admission precede any mutation. */
+/** Only a classified failure's category and bounded detail cross to the browser. An unclassified one keeps
+ * the chat's plain interruption card, whose raw upstream text would say less. */
+function reportedFailure({ event }: { event: RunEvent }): { failure?: ChatFailure } {
+    if (event.kind !== 'error') return {};
+    const failure = chatFailureSchema.strip().safeParse(event.payload).data;
+    return failure?.category ? { failure } : {};
+}
+
 function validEvent(required: { run: LocalRun; event: RunEvent }): boolean {
     const { run, event } = required;
     return event.runId === run.grant.runId && event.correlationId === run.context.correlationId && event.traceId === run.context.traceId
@@ -307,8 +315,8 @@ export function createLocalAgent(required: {
     randomToken(required: Record<string, never>): string;
     control?: (required: { baseUrl: string; token: string; runtime: HttpRuntime; observer: ObserverPort }) => AgentControl;
     persistence?: AssistantRuns; frontend?: FrontendSessions; trace?: AssistantTraceHost; exactSecrets?: readonly string[];
-    /** `reported` marks a run that ended with the agent's own error event, which the browser still has to read. */
-    onRevoked?(required: { context: CallContext; runId: string; status: Exclude<RunStatus, 'running'>; reported?: true }): Promise<void>;
+    /** `failure` is why the agent's own error event ended the run. */
+    onRevoked?(required: { context: CallContext; runId: string; status: Exclude<RunStatus, 'running'>; failure?: ChatFailure }): Promise<void>;
 }) {
     const runs = new Map<string, LocalRun>();
     const tokens = new Map<string, LocalRun>();
@@ -376,8 +384,7 @@ export function createLocalAgent(required: {
 
     async function revokeFinished({ run, event }: { run: LocalRun; event: RunEvent }): Promise<void> {
         if (run.status === 'running') return;
-        const reported = event.kind === 'error' ? { reported: true as const } : {};
-        await required.onRevoked?.({ context: run.context, runId: run.grant.runId, status: run.status, ...reported });
+        await required.onRevoked?.({ context: run.context, runId: run.grant.runId, status: run.status, ...reportedFailure({ event }) });
     }
 
     /** Duplicates must match the entire validated event; gaps/conflicting IDs fail closed. */

@@ -344,7 +344,7 @@ it('projects only the selected provider credentials, trimmed and without blanks,
     expect(agentProviderEnvironment({ env: {} })).toStrictEqual({});
 });
 
-it('says when a run ended with the agent\'s own error event, so the browser can read the reason first', async () => {
+it('passes on why the agent\'s own error event ended a run', async () => {
     const onRevoked = vi.fn(async () => {});
     const f = supervisorFixture({ onRevoked });
     try {
@@ -352,7 +352,21 @@ it('says when a run ended with the agent\'s own error event, so the browser can 
         const run = await startRun({ fixture: f, index: 0 });
         const record = (event: RunEvent) => f.agent.callbacks.record({ grant: run.grant, event });
         await record(eventFor({ run, kind: 'started', sequence: 1 }));
-        expect(await record({ ...eventFor({ run, kind: 'error', sequence: 2 }), payload: { code: 'unavailable' } })).toStrictEqual({ ok: true, value: { recorded: true } });
-        expect(onRevoked).toHaveBeenCalledWith(expect.objectContaining({ runId: run.runId, status: 'interrupted', reported: true }));
+        expect(await record({ ...eventFor({ run, kind: 'error', sequence: 2 }), payload: { code: 'unavailable', category: 'cli_failed', detail: 'No credit.' } })).toStrictEqual({ ok: true, value: { recorded: true } });
+        expect(onRevoked).toHaveBeenCalledWith(expect.objectContaining({ runId: run.runId, status: 'interrupted', failure: { category: 'cli_failed', detail: 'No credit.' } }));
+    } finally { await exitSupervisor({ fixture: f }); }
+});
+
+// An interrupted model stream has no category; the chat keeps its plain "could not continue" card (e2e case 58).
+it('sends the browser no failure for an error event that names no category', async () => {
+    const onRevoked = vi.fn(async () => {});
+    const f = supervisorFixture({ onRevoked });
+    try {
+        expect(await f.agent.start({ serverUrl: 'http://127.0.0.1:32000' })).toStrictEqual(success);
+        const run = await startRun({ fixture: f, index: 0 });
+        const record = (event: RunEvent) => f.agent.callbacks.record({ grant: run.grant, event });
+        await record(eventFor({ run, kind: 'started', sequence: 1 }));
+        await record({ ...eventFor({ run, kind: 'error', sequence: 2 }), payload: { code: 'unavailable', detail: 'OpenAI stream interrupted: aborted' } });
+        expect(onRevoked).toHaveBeenCalledWith(expect.not.objectContaining({ failure: expect.anything() }));
     } finally { await exitSupervisor({ fixture: f }); }
 });

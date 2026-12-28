@@ -8,7 +8,7 @@ import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contra
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import { a2uiSlotName, surfaceSlotData, updateChatSurface, type ChatSurface } from './a2ui-slot.js';
 import { excludedAgentPluginLimit, cliFailureSchema, modelFailureSchema, serviceFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
-import type { ChatAttachmentRef, AssistantSettings, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
+import type { ChatFailure, ChatAttachmentRef, AssistantSettings, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/api/index.js";
 import { parseStudioEvent, parseStudioSnapshot, isSafeUiValue } from "../../../shared/api/index.js";
 import { replyLengthSchema } from "@open-marketing/contracts";
@@ -60,7 +60,7 @@ export interface ChatSession {
   currentRun(): { runId: string; expiresAt: number; frontendSessionId?: string } | null;
   receiveSurface(required: { input: unknown }): void;
   receiveFrontendBinding(required: { runId: string; expiresAt: number; frontendSessionId: string }): void;
-  voidFrontendRun(required: { runId: string; status: 'cancelled' | 'interrupted' }): void;
+  voidFrontendRun(required: { runId: string; status: 'cancelled' | 'interrupted'; failure?: ChatFailure }): void;
   addSurfaceApproval(required: { runId: string; card: ConfirmationCard }): void;
   getSnapshot(): ChatState;
   subscribe(required: { listener: () => void }): () => void;
@@ -896,9 +896,9 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (input.runId !== (active?.receipt.runId ?? frontendRun?.runId)) return;
       // Cancellation displays in Jini's transcript. Interruption displays in Studio's footer.
       if (input.status === 'cancelled') emit({ kind: 'status', code: 'run_terminal', label: runStoppedNotice });
-      update({ ...clearLocalRun(), status: input.status === 'cancelled' ? 'cancelled' : 'unavailable',
-        notice: runStoppedNotice, secureNotice: undefined, turnOutcome: input.status === 'cancelled' ? undefined : { kind: 'failed' } });
-      finishDisplay({ footerOnly: input.status === 'interrupted' });
+      const ended = voidedRun(input);
+      update({ ...clearLocalRun(), ...ended.patch, secureNotice: undefined });
+      finishDisplay({ footerOnly: ended.footerOnly });
     },
     receiveSurface(input) {
       const mcp = mcpUiSurfaceFrameSchema.safeParse(input.input);
@@ -1046,6 +1046,20 @@ export function retainEvent(required: { event: import('@open-marketing/contracts
  required.run.correlationId = required.event.correlationId; required.run.traceId = required.event.traceId;
  required.run.seen.set(required.event.eventId, signature); required.run.sequence = required.event.sequence;
  return cursor;
+}
+/** How a run the server ended over the frontend connection reads. A failure with a readable reason goes on
+ * the reply; without one the footer alone says the run stopped. */
+function voidedRun({ status, failure }: { status: 'cancelled' | 'interrupted'; failure?: ChatFailure }): { patch: Partial<ChatState>; footerOnly: boolean } {
+  if (status === 'cancelled') return { patch: { status: 'cancelled', notice: runStoppedNotice, turnOutcome: undefined }, footerOnly: false };
+  if (!failure) return { patch: { status: 'unavailable', notice: runStoppedNotice, turnOutcome: { kind: 'failed' } }, footerOnly: true };
+  const payload = { code: 'unavailable' as const, ...failure };
+  const notice = failureNotice({ payload });
+  return { patch: { status: 'unavailable', notice, turnOutcome: failedOutcome({ payload }) },
+    footerOnly: !notice.includes(failureDetailSeparator) || !readableFailure({ notice }) };
+}
+function failedOutcome({ payload }: { payload: unknown }): NonNullable<ChatState['turnOutcome']> {
+  const service = serviceFailureSchema.safeParse(cliFailureSchema.safeParse(payload).data?.category).data;
+  return { kind: 'failed', ...(service ? { service } : {}) };
 }
 export function finishEvent(required: { kind: string; payload: import('@open-marketing/contracts').RunEvent['payload']; update: (patch: Partial<ChatState>) => void }): boolean {
   if (required.kind === "ended") { required.update({ status: "complete", notice: "Response complete. No action result is implied by an approval." }); return false; }

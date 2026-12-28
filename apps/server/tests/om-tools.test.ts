@@ -2178,13 +2178,13 @@ it('removes queued page invocations when a run is cancelled before the browser p
     } finally { await f.dispose(); }
 });
 
-// A voided frame ends the browser's run at once, so it must not overtake the error event that says why the run failed.
-it('leaves a run that failed with its own error event to the run stream instead of voiding the browser', async () => {
+// The voided frame reaches the browser ahead of the polled error event, so it says why the run failed.
+it('tells the browser why a run failed in the frame that ends it', async () => {
     const f = await frontendFixture({ throughHttp: true });
     try {
-        await f.relay.endRun({ context: owner, runId: 'run', status: 'interrupted', reported: true });
-        const next = await Promise.race([f.next(), new Promise(resolve => setTimeout(() => resolve('nothing'), 100))]);
-        expect(next).toBe('nothing');
+        const failure = { category: 'AGENT_AUTH_REQUIRED', detail: 'Incorrect API key provided.' };
+        await f.relay.endRun({ context: owner, runId: 'run', status: 'interrupted', failure });
+        expect(await f.next()).toMatchObject({ type: 'voided', runId: 'run', status: 'interrupted', failure });
     } finally { await f.dispose(); }
 });
 
