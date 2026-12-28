@@ -101,7 +101,7 @@ function modelRuns(options: { beforeRecord?: (input: { event: RunEvent }) => Pro
 type Control = ReturnType<typeof createAgentControlClient>;
 const success = { ok: true, value: undefined } as const;
 
-function supervisorFixture(options: Parameters<typeof modelRuns>[0] & { onRevoked?: (input: object) => Promise<void> } = {}) {
+function supervisorFixture(options: Parameters<typeof modelRuns>[0] & Pick<Parameters<typeof createLocalAgent>[0], 'onRevoked'> = {}) {
     const child = childFixture({ pid: 42 });
     const spawnChild = vi.mocked(spawn);
     spawnChild.mockImplementationOnce(() => {
