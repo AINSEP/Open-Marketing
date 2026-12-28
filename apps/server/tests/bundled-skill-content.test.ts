@@ -298,6 +298,11 @@ it('reads every matching ad account and asks which only before a change', () => 
   expect(skill).toContain('ask one question naming the matching accounts before making changes');
 });
 
+it('holds every change, appearance included, until the owner picks the ad account', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  expect(skill).toContain('Until the owner picks, make no change of any kind, including appearance or other settings asked for in the same message.');
+});
+
 it('writes a long article draft without waiting for the outline to be agreed', () => {
   expect(read({ path: 'om-playbook/skills/article-draft-and-refresh/SKILL.md' })).not.toContain('Agree it before a long draft');
 });
