@@ -20,8 +20,8 @@ function answered({ text }: { text: string }): z.infer<typeof reply> | undefined
 
 /** The first sentence, without the reply's error number and without links. */
 function firstSentence({ message }: { message: string }): string {
-    const [beforeLink = ''] = message.replace(leadingNumber, '').split(/https?:\/\//);
-    const [sentence = ''] = beforeLink.replace(linkWords, '').trim().split(/(?<=[.!?])\s|\n/);
+    const [beforeLink = '', ...links] = message.replace(leadingNumber, '').split(/https?:\/\//);
+    const [sentence = ''] = (links.length ? beforeLink.replace(linkWords, '') : beforeLink).trim().split(/(?<=[.!?])\s|\n/);
     const said = sentence.replace(/[.!\s]+$/, '');
     return said === '[redacted]' ? '' : said;
 }

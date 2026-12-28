@@ -154,6 +154,7 @@ it.each([
     { text: 'unavailable: {"error":{"message":"Try again later. Contact support.","status":503}}', line: 'unavailable: Try again later (503)' },
     { text: '{"vendorError":{"httpStatus":400,"message":"[redacted]"}}', line: 'The service refused the request (400)' },
     { text: '{"vendorError":{"message":"refused owner-token-value"}}', line: 'refused [REDACTED:exact_secret]' },
+    { text: '{"error":{"message":"Nothing to see"}}', line: 'Nothing to see' },
 ])('shortens a service reply to one line: $line', ({ text, line }) => {
     expect(savedError({ error: new Error(text) }).message).toBe(line);
 });
