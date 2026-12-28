@@ -133,6 +133,8 @@
 .settings-card fieldset > label + button { margin-block-start:var(--jini-space-3) }
 .settings-card > :is(.jini-field, div:has(> p)) + button { margin-block-start:var(--jini-space-2) }
 
+/* A dropdown looks like the text fields beside it, not a grey slab. */
+:root .jini-select-trigger:not(:disabled) { background:var(--jini-bg) }
 :root .jini-settings-language-tile { background:var(--jini-bg); border-color:color-mix(in srgb, var(--jini-accent) 55%, var(--jini-bg-panel)) }
 :root .jini-settings-language-tile:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], .is-active, .is-selected) { background:color-mix(in srgb, var(--jini-accent) 12%, var(--jini-bg)); border-color:var(--jini-accent-strong) }
 
