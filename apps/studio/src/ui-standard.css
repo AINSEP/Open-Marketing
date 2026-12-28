@@ -203,3 +203,5 @@
 :root .workspace-main .audience-tag { background:var(--jini-accent-soft) }
 :root .om-jini-chat .jini-composer { background:var(--jini-bg); border:1px solid var(--jini-control-border) }
 :root .workspace-main th, :root .workspace-main thead { background:var(--jini-bg) }
+/* Sidebar section names use the one secondary grey; a paler third grey was hard to read. */
+:root #studio-sidebar .group-toggle { color:var(--jini-muted) }
