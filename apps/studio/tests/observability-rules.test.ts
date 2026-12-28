@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ObservabilityGroup, TraceSpan } from '@open-marketing/contracts';
 import { addressRoute, duration, exampleKeys, kindNote, namedGroups, pageAddress, spanTitle, tableRows, visibleGroups, waterfall, windowOf } from '../src/pages/observability/model/observability.rules.js';
+import type { useT } from '@jini-ai/ui';
 
 const group = ({ name, label, p95Ms }: { name: string; label: string; p95Ms: number }): ObservabilityGroup =>
   ({ name, label, count: 1, failures: 0, p50Ms: 1, p90Ms: 1, p95Ms, p99Ms: p95Ms, slowest: [] });
@@ -37,7 +38,7 @@ describe('observability screen rules', () => {
       span({ spanId: 'root', parentSpanId: null, startedAt: 0, durationMs: 100 })] });
     expect(rows.map(row => [row.span.spanId, row.depth, row.left, row.width])).toEqual([['root', 0, 0, 100], ['child', 1, 50, 50]]);
   });
-  const t = (key: string) => key;
+  const t: ReturnType<typeof useT> = key => key;
   it('lists start-up steps under Start-up, not Jobs', () => {
     const groups = [group({ name: 'job.run', label: 'report', p95Ms: 1 }), group({ name: 'server.boot', label: '', p95Ms: 2 }),
       group({ name: 'server.boot.phase', label: 'server ready', p95Ms: 3 }), group({ name: 'server.startup', label: '', p95Ms: 4 })];

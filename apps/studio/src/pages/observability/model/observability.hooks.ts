@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ComponentProps, type MouseEvent } from 'react';
+import type { ObservabilityPage as DiagnosticsModule } from '@jini-ai/observability/react';
 import type { ObservabilityScope } from '@jini-ai/core/contracts/observability-module';
 import type { ObservabilitySummary, ObservabilityWindow, Outcome, TraceDetail } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
@@ -48,21 +49,23 @@ export function useDiagnosticHost(host: ObservabilityHost): ObservabilityHost {
   return useMemo(() => ({ api, runtime }), [api, runtime]);
 }
 
-function subscribeRoute(changed: () => void): () => void {
+const subscribeRoute: Parameters<typeof useSyncExternalStore>[0] = changed => {
   window.addEventListener('hashchange', changed);
   window.addEventListener(routeReplacedEvent, changed);
   return () => {
     window.removeEventListener('hashchange', changed);
     window.removeEventListener(routeReplacedEvent, changed);
   };
-}
+};
 const routeNow = () => currentRoute();
+
+const openAddress: NonNullable<ComponentProps<typeof DiagnosticsModule>['onTabChange']> = address =>
+  goToRoute({ route: addressRoute({ route: currentRoute(), address }) }, { replace: true });
 
 /** The open tab of the shared page, kept in the address so a saved or shared link opens it. */
 export function usePageAddress() {
   const route = useSyncExternalStore(subscribeRoute, routeNow);
-  return { address: pageAddress({ route }),
-    openAddress: (address: string) => goToRoute({ route: addressRoute({ route: currentRoute(), address }) }, { replace: true }) };
+  return { address: pageAddress({ route }), openAddress };
 }
 
 /** `header` is the shared page's time range and Refresh; without it this view keeps its own. */

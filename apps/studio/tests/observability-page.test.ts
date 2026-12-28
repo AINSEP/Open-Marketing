@@ -169,12 +169,12 @@ it('opens only the chosen example when several of the slowest share one trace', 
   expect(entries.map(entry => entry.getAttribute('aria-expanded'))).toEqual(['false', 'true', 'false', 'false', 'false']);
 });
 
-const spanRow = (index: number) => ({ spanId: String(index).padStart(16, '0'), parentSpanId: null, name: 'db.query', label: 'select item',
+const spanRow = ({ index }: { index: number }) => ({ spanId: String(index).padStart(16, '0'), parentSpanId: null, name: 'db.query', label: 'select item',
   startedAt: index, durationMs: 1, outcome: 'ok' as const, failed: false, attributes: {} });
 
 it('shows the first steps of a long trace and more on request', async () => {
   const { props } = testStudio();
-  const spans = Array.from({ length: 60 }, (_, index) => spanRow(index + 1));
+  const spans = Array.from({ length: 60 }, (_, index) => spanRow({ index: index + 1 }));
   const observability = { trace: async () => ({ ok: true as const, value: { traceId, truncated: false, spans } }),
     summary: async () => ({ ok: true as const, value: { ...summary(), groups: [group({ name: 'page.open', label: 'first-page' })] } }) };
   render(createElement(ObservabilityPage, { api: { ...props.api, observability }, runtime: props.runtime }));
@@ -201,7 +201,7 @@ it('cuts a long table to its first rows and finds the rest by search', async () 
 });
 
 /** The shared page as the app opens it, over a client whose every read answers with no rows. */
-function openShared(reads: readonly ('readErrorGroups' | 'readResourceSeries' | 'readProductUsage')[]) {
+function openShared({ reads }: { reads: readonly ('readErrorGroups' | 'readResourceSeries' | 'readProductUsage')[] }) {
   const { props } = testStudio();
   const diagnostics = createObservabilityClient({ baseUrl: 'http://localhost/api/observability/data',
     fetch: async () => Response.json({ rows: [], truncated: false }) }, { reads: [...reads] });
@@ -215,13 +215,13 @@ const selected = async ({ name }: { name: string }) => (await screen.findByRole(
 
 it('opens the Details table that a saved address names', async () => {
   window.history.replaceState(null, '', '/observability?tab=database');
-  openShared(['readErrorGroups']);
+  openShared({ reads: ['readErrorGroups'] });
   expect(await selected({ name: 'Details' })).toBe('true');
   expect(await selected({ name: 'Database' })).toBe('true');
 });
 
 it('keeps the open tab of the shared page in the address', async () => {
-  openShared(['readErrorGroups']);
+  openShared({ reads: ['readErrorGroups'] });
   fireEvent.click(await screen.findByRole('tab', { name: 'Details' }));
   fireEvent.click(await screen.findByRole('tab', { name: 'Jobs' }));
   expect(window.location.search).toContain('view=recorded-timings');
@@ -231,7 +231,7 @@ it('keeps the open tab of the shared page in the address', async () => {
 });
 
 it('gives Details the time range and Refresh of the page header, not a second pair', async () => {
-  const { read } = openShared(['readErrorGroups']);
+  const { read } = openShared({ reads: ['readErrorGroups'] });
   fireEvent.click(await screen.findByRole('tab', { name: 'Details' }));
   await screen.findByRole('tab', { name: 'Assistant runs' });
   expect(screen.getAllByRole('combobox', { name: 'Time range' })).toHaveLength(1);
@@ -241,7 +241,7 @@ it('gives Details the time range and Refresh of the page header, not a second pa
 });
 
 it('says which recording the Product usage tab is about', async () => {
-  openShared(['readProductUsage']);
+  openShared({ reads: ['readProductUsage'] });
   fireEvent.click(await screen.findByRole('tab', { name: 'Product usage' }));
   expect(await screen.findByText(/keeps no usage events on this computer/)).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Usage data settings' }).getAttribute('href')).toBe('#settings?tab=usage-sharing');
