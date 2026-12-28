@@ -189,3 +189,17 @@
 :root .workspace-main .jini-agent-card :is(span,strong):not(.jini-agent-card-title) { font-size:var(--jini-font-size-xs) }
 :root .workspace-main :is(.jini-settings-language-tile-title,.jini-select-value,.jini-input,input.jini-input) { font-size:var(--jini-font-size-base) }
 :where(.shell) :where(input,select,textarea) { color:var(--jini-text); font-family:inherit }
+
+/* One dropdown: white, the control border and the same thin chevron, native or Jini. */
+:root .workspace-main select:not([multiple]):not([size]) {
+  appearance:none; background-color:var(--jini-bg); border-color:var(--jini-control-border); padding-inline-end:var(--jini-space-8);
+  background-image:linear-gradient(45deg,transparent 39%,var(--jini-muted) 40% 60%,transparent 61%),linear-gradient(135deg,transparent 39%,var(--jini-muted) 40% 60%,transparent 61%);
+  background-repeat:no-repeat; background-position:right calc(.7rem + 5px) center,right .7rem center; background-size:5px 5px;
+}
+:root .jini-select-trigger { border-color:var(--jini-control-border); font-size:var(--jini-font-size-base) }
+/* No grey buttons, pills or composer: white, told apart by their borders. */
+:root .workspace-main :is(.jini-obs-button,label.jini-btn):not(:disabled) { background:var(--jini-bg) }
+:root .workspace-main span.row-status { background:var(--jini-bg); border:1px solid var(--jini-control-border) }
+:root .workspace-main .audience-tag { background:var(--jini-accent-soft) }
+:root .om-jini-chat .jini-composer { background:var(--jini-bg); border:1px solid var(--jini-control-border) }
+:root .workspace-main th, :root .workspace-main thead { background:var(--jini-bg) }
