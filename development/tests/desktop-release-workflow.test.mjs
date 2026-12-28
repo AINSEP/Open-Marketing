@@ -9,7 +9,7 @@ import { releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const workflow = parse(readFileSync(join(repo, '.github/workflows/desktop-release.yml'), 'utf8'));
-const { plan, build, publish } = workflow.jobs;
+const { plan, build, gate, publish } = workflow.jobs;
 const runs = ({ steps }) => steps.flatMap(({ run }) => run ? [run] : []);
 
 it('runs on desktop-v tags and manual dispatch only', () => {
@@ -94,7 +94,7 @@ it('creates one DRAFT release from the built installers, with write access only 
  expect(workflow.permissions).toEqual({ contents: 'read' });
  expect(build.permissions).toBeUndefined();
  expect(publish.permissions).toEqual({ contents: 'write' });
- expect(publish.needs).toBe('build');
+ expect(publish.needs).toEqual(['build', 'gate']);
  const release = runs(publish).join('\n');
  expect(release).toContain('gh release create');
  expect(release).toContain('gh release upload');
@@ -104,6 +104,18 @@ it('creates one DRAFT release from the built installers, with write access only 
  expect(release).not.toMatch(/--latest|--draft=false|--prerelease=false/);
  expect(release).toMatch(/already published; refusing to replace/);
  for (const asset of Object.values(releaseAssets)) expect(release).toContain(asset);
+});
+
+it('publishes only after the gate says the tagged commit is green', () => {
+ expect(gate.needs).toBe('build');
+ expect(gate.if).toBe(publish.if);
+ expect(gate['continue-on-error']).toBeUndefined();
+ expect(gate.permissions).toEqual({ actions: 'read', contents: 'read' });
+ expect(runs(gate)).toEqual(['node development/scripts/release-gate.mjs']);
+ // Without a status function GitHub skips these when the gate fails.
+ expect(publish.if).not.toMatch(/always\(|cancelled\(|failure\(/);
+ expect(workflow.jobs['verify-mac'].needs).toBe('publish');
+ expect(workflow.jobs.finalize.needs).toContain('publish');
 });
 
 it('never pushes a tag or merges', () => {

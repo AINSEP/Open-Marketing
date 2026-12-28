@@ -1,0 +1,66 @@
+# The one build of the apps and plugins for a commit. tests.yml runs it once and every job there, the e2e
+# jobs included, unpacks the result; a manually dispatched e2e run builds with the same steps.
+# The caller has checked out, set up Node and Corepack, and installed.
+name: build apps and plugins
+description: Build the apps and plugins once and upload the result for the other jobs of the run
+inputs:
+  desktop-dist:
+    description: Also publish desktop-dist-<sha>, the build output local starts download
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    # --no-bail builds everything it can, so the jobs that unpack this can still report their own results.
+    - name: Build apps and packages
+      shell: bash
+      run: pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... --no-bail run build
+    - name: Rebuild chart provider bundles and integrity digests against the pinned Jini
+      id: charts
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: pnpm om:build-charts
+    - name: Build agent plugins
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: pnpm om:build-plugins
+    - name: Studio download size
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: node development/scripts/app-weight.mjs
+    - name: Desktop folder preload is emitted
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: test -f apps/desktop/dist/folder-preload.cjs
+    - name: Package build
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: find apps features packages content -type d -name dist -not -path '*/node_modules/*' -prune -print0 | tar --null -czf e2e-dist.tgz -T -
+    - uses: actions/upload-artifact@v4
+      if: ${{ !cancelled() }}
+      with:
+        name: e2e-build
+        path: e2e-dist.tgz
+        retention-days: 1
+        compression-level: 0
+    - name: Package chart bundles
+      if: ${{ !cancelled() && steps.charts.outcome == 'success' }}
+      shell: bash
+      run: tar -czf chart-artifacts.tgz content/plugins/charts-*/[0-9]*
+    - uses: actions/upload-artifact@v4
+      if: ${{ !cancelled() && steps.charts.outcome == 'success' }}
+      with:
+        name: chart-artifacts
+        path: chart-artifacts.tgz
+        retention-days: 7
+    # Only a fully successful build is offered for download.
+    - name: Name the desktop build
+      if: ${{ success() && inputs.desktop-dist == 'true' }}
+      shell: bash
+      run: cp e2e-dist.tgz desktop-dist.tgz
+    - uses: actions/upload-artifact@v4
+      if: ${{ success() && inputs.desktop-dist == 'true' }}
+      with:
+        name: desktop-dist-${{ github.sha }}
+        path: desktop-dist.tgz
+        retention-days: 7
+        compression-level: 0

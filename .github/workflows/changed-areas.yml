@@ -78,7 +78,7 @@ jobs:
           const dirs = (paths, depth) => [...new Set(paths.map(path => path.split('/').slice(0, depth).join('/')))];
           const has = prefix => unitFiles.some(path => path.startsWith(prefix));
           const outputs = {
-            full: files.some(path => /^(\.github\/workflows\/|packages\/(contracts|campaign-wire)\/)/.test(path)
+            full: files.some(path => /^(\.github\/(workflows|actions)\/|packages\/(contracts|campaign-wire)\/)/.test(path)
               || /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$/.test(path)
               || /^(?:\.[^/]+rc(?:\.[^/]+)?|\.(?:node-version|gitignore|gitattributes|editorconfig)|[^/]+\.(?:json|[cm]?[jt]s|ya?ml|toml|lock))$/.test(path)),
             studio: has('apps/studio/'),

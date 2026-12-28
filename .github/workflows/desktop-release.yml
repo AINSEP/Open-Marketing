@@ -15,7 +15,8 @@
 # macOS only installs updates from a signed build, so unsigned releases (no secrets) cannot update a mac app.
 #
 # Release safety: the release is created as a DRAFT. Every installer and update file is listed in SHA256SUMS.txt
-# (verified with shasum -a 256 -c). A signed build is also notarized (DMG included), stapled and checked with
+# (verified with shasum -a 256 -c). Nothing is uploaded unless the gate job finds every unit, lint, typecheck
+# and end-to-end job green for the tagged commit (development/scripts/release-gate.mjs). A signed build is also notarized (DMG included), stapled and checked with
 # spctl and stapler validate on the .app and the DMG before upload; the verify-mac job re-checks the uploaded
 # DMGs, and only then does the finalize job publish the draft as the latest release.
 name: desktop-release
@@ -214,8 +215,30 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
-  publish:
+  # Publishing needs every unit, lint, typecheck and end-to-end job green for the tagged commit, read
+  # from the push-to-main runs of that exact commit. If they are still running, re-run this job later.
+  gate:
     needs: build
+    # A windows-only run is a diagnostic build: a release without the mac installers is never published.
+    if: github.event_name == 'push' || (github.event.inputs.publish == 'true' && github.event.inputs.platforms != 'windows')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - name: Tests are green for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node development/scripts/release-gate.mjs
+  publish:
+    needs: [build, gate]
     # A windows-only run is a diagnostic build: a release without the mac installers is never published.
     if: github.event_name == 'push' || (github.event.inputs.publish == 'true' && github.event.inputs.platforms != 'windows')
     runs-on: ubuntu-latest

@@ -101,7 +101,8 @@ For a local server outside the runner, set `NODE_ENV=development` and
 Dispatch the e2e workflow manually to run the existing HTTP-provider live
 cases. Set the `OM_E2E_MODEL_KEY` secret and configure the
 `OM_E2E_MODEL_PROVIDER` and `OM_E2E_MODEL` variables in the `e2e-live`
-environment. The lane skips if the key is absent. The optional `scenario`
+environment. A dispatched live run fails if the key is absent, as does
+`run.mjs --live`. The optional `scenario`
 input selects one case. Cases require four passes in five attempts.
 `max_usd` defaults to 15. The app records token counts, not money, so the
 runner prices them with the model's declared rates and stops issuing requests
@@ -117,7 +118,7 @@ case; leave it empty to run every `hard/` case marked for the live lane, one at
 a time. The job installs OpenCode with `npm i -g opencode-ai` and reads the
 `SUBQ_API_KEY` secret (`${{ secrets.SUBQ_API_KEY }}`) only through the run
 step's environment: it is never on a command line, never echoed, and OpenCode
-needs no login. The lane skips cleanly, with a note in the job summary, when
+needs no login. The job fails, with the reason in the job summary, when
 the secret is absent. It never runs on push or pull request.
 
 The equivalent local command, headed by default (add `xvfb-run` to run it

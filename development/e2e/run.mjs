@@ -22,6 +22,7 @@ import { configureCli, stageCli, verifyCliLaunches } from './live-cli.mjs';
 import { driverPrerequisite } from './external-driver.mjs';
 import { cliSelection, runtimeName } from './cli-runtimes.mjs';
 import { parseShard, shardCases } from './shard.mjs';
+import { liveRunBlocker } from './live-request.mjs';
 
 const directory = join(root, 'development/e2e');
 const surfaces = ['web', 'desktop'];
@@ -538,15 +539,10 @@ async function runBatch({ selected, options, plugins, config, evidence, report }
 }
 
 async function run({ options, evidence, report }) {
-  if (options.live && !process.env.OM_E2E_MODEL_KEY) {
-    report.push('Live lane skipped because OM_E2E_MODEL_KEY is absent.');
-    process.stdout.write(report.at(-1) + '\n');
-    return;
-  }
-  if (options.liveCli && process.env.CI && !process.env.SUBQ_API_KEY) {
-    report.push('CLI lane skipped because SUBQ_API_KEY is absent.');
-    process.stdout.write(report.at(-1) + '\n');
-    return;
+  const blocker = liveRunBlocker({ options, env: process.env });
+  if (blocker) {
+    report.push(blocker);
+    throw new Error(blocker);
   }
   if (options.trace) await mkdir(dirname(options.trace), { recursive: true, mode: 0o700 });
   const plugins = await manifests();
