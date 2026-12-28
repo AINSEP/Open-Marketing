@@ -95,9 +95,11 @@ it('sends nothing to Sentry, Langfuse or PostHog until the owner saves a key, th
         for (const [pluginId, values] of Object.entries(keys))
             await post({ path: '/api/addons/v1/integrations/token', body: { pluginId, connectionId: pluginId, plaintext: JSON.stringify(values), replace: true } });
         await vi.waitFor(() => expect(new Set(providerLoads().map(([call]) => call.moduleUrl)).size).toBe(3), { timeout: 10_000 });
-        await turn();
-        failing = true; await turn(); failing = false;
-        await vi.waitFor(() => {
+        // A provider listens some time after its module is asked for, and hears nothing from before that,
+        // so each attempt runs a fresh pair of turns.
+        await vi.waitFor(async () => {
+            await turn();
+            failing = true; await turn(); failing = false;
             expect(sentry.bodies.join('')).toContain('"exception"');
             expect(langfuse.bodies.join('')).toContain('trace-create');
             expect(posthog.bodies.join('')).toContain('assistant_run_finished');
