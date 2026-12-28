@@ -176,3 +176,16 @@
 
 /* The full-page chat keeps a readable line length however wide the window is. */
 .workspace-main[data-agent-page="/chat"] .om-jini-chat.chat-page { box-sizing:border-box; inline-size:100%; max-inline-size:56rem; margin-inline:auto }
+
+/* One type scale on every page: 12 for small details, 14 for text, 16 for headings, 24 for big
+   figures. Weights are 400, 500 (tabs, labels), 600 (emphasis) and 700 (headings). */
+:root .page-heading h1 { font-weight:700 }
+:root .workspace-main :is(h2,h3) { font-family:var(--jini-font-heading); font-size:var(--jini-font-size-lg); font-weight:700 }
+:root .workspace-main :is(.jini-media-card-title,.campaign-card-title,.jini-agent-card-title) { font-size:var(--jini-font-size-base) }
+:root .workspace-main :is(.jini-office-pdfs strong, .jini-ui-data-table-caption, caption) { font-size:var(--jini-font-size-base) }
+:root .workspace-main :is(table, th, td, .jini-ui-data-table-cell-text) { font-size:var(--jini-font-size-base) }
+:root .workspace-main th { font-size:var(--jini-font-size-xs); font-weight:600 }
+:root .workspace-main :is(.jini-agent-card-badge,.jini-agent-card-check,.package-status,.eyebrow,.jini-obs-note,.jini-settings-language-tile-native,.jini-settings-language-tile-code) { font-size:var(--jini-font-size-xs) }
+:root .workspace-main .jini-agent-card :is(span,strong):not(.jini-agent-card-title) { font-size:var(--jini-font-size-xs) }
+:root .workspace-main :is(.jini-settings-language-tile-title,.jini-select-value,.jini-input,input.jini-input) { font-size:var(--jini-font-size-base) }
+:where(.shell) :where(input,select,textarea) { color:var(--jini-text); font-family:inherit }

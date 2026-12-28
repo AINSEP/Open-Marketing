@@ -58,3 +58,6 @@
   overflow: auto; background: var(--jini-bg); box-shadow: 0 12px 32px rgb(0 0 0 / .18);
 }
 .om-calendar__plugin .jini-calendar__panel input[type="checkbox"] { accent-color: var(--jini-accent-strong) }
+/* One accent for event text, and day numbers as plain labels, not bold headings. */
+.om-calendar__plugin .jini-calendar .jini-calendar__resize { color: inherit }
+.om-calendar__plugin .jini-calendar .jini-calendar__day strong { font-weight: 500 }
