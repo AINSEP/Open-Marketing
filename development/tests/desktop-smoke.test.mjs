@@ -99,7 +99,7 @@ function fakeEffects({ health = async () => ({ ready: true }), title = async ({ 
   install: ({ installer, installDir }) => { calls.push(['install', installer, installDir]); return { app: installDir, executable }; },
   launch: ({ executable: launched, home, debugPort }) => { calls.push(['launch', launched, home, debugPort]); return { pid: 4321 }; },
   stopApp: async ({ app }) => calls.push(['stop', app.pid]),
-  remove: ({ path }) => calls.push(['remove', path]),
+  remove: ({ path }) => { calls.push(['remove', path]); },
   fetchHealth: health, fetchTitle: title, now, sleep,
  };
  return { calls, effects };
