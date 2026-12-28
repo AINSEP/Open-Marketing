@@ -7,7 +7,7 @@
       "id": "openmarketing/charts-chartjs"
     }
   },
-  "version": "0.1.1",
+  "version": "0.1.2",
   "sdkRange": "^1.0.0",
   "engine": 1,
   "tier": "tier-3",
@@ -31,6 +31,6 @@
     "client/provider.js": "sha256-2738bfc0298f22708d0cab6230f0f13870be196bb871684bf61e45b7a8fc17d6",
     "client/styles.css": "sha256-fab97f84dddabe5f7d1665829280893a3e2ade7baa1cf2cef1adf002b8cd1e91",
     "server/index.mjs": "sha256-f0417178b69fc2e0462e15e28fc1750e86c7ea77c3fe28fe91ed006ed1bbf6b2",
-    "NOTICE": "sha256-7c0daaa21244a8232a3c392014ca301d00f4a2ff5257e357ff109eb4b835c8ab"
+    "NOTICE": "sha256-8ab3a865ca19cede6961227401693213adc88cffee453c338e92342061e61d7b"
   }
 }
