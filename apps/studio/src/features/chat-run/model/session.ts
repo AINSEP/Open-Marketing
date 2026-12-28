@@ -215,13 +215,23 @@ export function createChatSession(required: Dependencies): ChatSession {
     extensionIds.clear();
     for (const slot of extensionSlots()) extensionIds.add(slot.name + ':' + slot.data.id);
   };
+  // Without this the reply's failure card says no cause was reported, however much the run said.
+  const sayFailureOnReply = ({ handlers }: { handlers: RunHandlers }): void => {
+    if (!state.notice.includes(failureDetailSeparator)) return;
+    const said = failureReplyEvent({ notice: state.notice });
+    update({ transcriptNotice: state.notice });
+    if (displayEvents.some(event => event.kind === 'status' && event.label === said.label)) return;
+    displayEvents.push(said);
+    handlers.onEvent(said);
+  };
   const finishDisplay = ({ footerOnly }: { footerOnly?: boolean } = {}): void => {
     releaseRender();
     const status = displayStatus({ status: state.status });
     if (!display || !lastRun || !status || status === 'running') return;
     const handlers = display.handlers; display.release();
+    if (status === 'failed' && !footerOnly) sayFailureOnReply({ handlers });
     handlers.onCheckpoint?.({ id: lastRun.receipt.runId + '-reply', role: 'assistant', content: '', runId: lastRun.receipt.runId, runStatus: status, events: displayEvents });
-    // Detailed failures use Studio's footer so they also appear on tool-only turns.
+    // A detailed failure is already on the reply, tool-only turns included. Jini's send error would repeat it without the detail.
     if (status === 'failed' && !footerOnly && !state.notice.includes(failureDetailSeparator)) {
       update({ transcriptNotice: state.notice === runInterruptedNotice ? undefined : state.notice });
       handlers.onError(new Error(state.notice));
@@ -1158,6 +1168,11 @@ export function safeFailureCode(required: { error: unknown }): string {
  const reactError = /React error #(\d+)/.exec(required.error.message)?.[1];
  if (reactError) return 'react_error_' + reactError;
  return /^[A-Za-z]{1,40}$/.test(required.error.name) ? required.error.name : 'error';
+}
+
+/** Jini reads an `agent_error` status on a failed reply as its cause. */
+export function failureReplyEvent({ notice }: { notice: string }): Extract<AgentEvent, { kind: 'status' }> {
+  return { kind: 'status', code: 'agent_error', label: notice };
 }
 
 /** Keep the existing guidance and append the bounded diagnostic from the terminal event. */

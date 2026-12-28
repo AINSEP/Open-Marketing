@@ -716,6 +716,16 @@ it('tells usage once how a failed and a stopped turn ended, with where each star
    [{ name: 'assistant_run_finished', properties: { outcome: 'stopped', surface: 'automation' } }]]);
  } finally { f.close(); }
 });
+it('reopens a failed turn with the reason its error event gave', async () => {
+ const f = await fixture();
+ try {
+  const receipt = await accepted({ f });
+  const detail = 'error (AGENT_AUTH_REQUIRED): Incorrect API key provided.';
+  value({ result: await f.runs.record({ context, event: { ...event({ runId: receipt.runId, sequence: 1, kind: 'error' }), payload: { code: 'unavailable', category: 'AGENT_AUTH_REQUIRED', detail } } }) });
+  const page = value({ result: await f.conversations.read({ context, conversationId: receipt.conversationId!, query: { limit: 100 } }) });
+  expect(page.messages.at(-1)).toMatchObject({ role: 'assistant', runStatus: 'failed', failure: { category: 'AGENT_AUTH_REQUIRED', detail } });
+ } finally { f.close(); }
+});
 it('cancellation is terminal and cannot be replaced by a late successful event', async () => {
  const f = await fixture();
  try {

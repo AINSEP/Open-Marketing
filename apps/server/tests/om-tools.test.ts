@@ -2178,6 +2178,16 @@ it('removes queued page invocations when a run is cancelled before the browser p
     } finally { await f.dispose(); }
 });
 
+// A voided frame ends the browser's run at once, so it must not overtake the error event that says why the run failed.
+it('leaves a run that failed with its own error event to the run stream instead of voiding the browser', async () => {
+    const f = await frontendFixture({ throughHttp: true });
+    try {
+        await f.relay.endRun({ context: owner, runId: 'run', status: 'interrupted', reported: true });
+        const next = await Promise.race([f.next(), new Promise(resolve => setTimeout(() => resolve('nothing'), 100))]);
+        expect(next).toBe('nothing');
+    } finally { await f.dispose(); }
+});
+
 /** Fixture parser handles split/coalesced SSE packets and ignores heartbeat comments. */
 async function readFrontendSseFrame(required: { reader: ReadableStreamDefaultReader<Uint8Array>; buffered: { text: string } }): Promise<unknown> {
     while (true) {

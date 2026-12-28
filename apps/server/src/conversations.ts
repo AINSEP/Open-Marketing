@@ -4,7 +4,7 @@ import type { KyselyKernel } from '@jini-ai/db/kernel';
 /** Owner-scoped Jini history; OM settings contain identifiers, never provider credentials. */
 import { buildForkSeed, deriveConversationTitle } from '@jini-ai/chat';
 import type { ChatHistoryStore, ChatStore, ChatOwnerScope, ChatConversation } from '@jini-ai/chat/store';
-import { a2uiSurfacePayloadSchema, assistantCliSelectionSchema, assistantContextSchema, assistantSettingsSchema, conversationListSchema, conversationSchema, idSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
+import { a2uiSurfacePayloadSchema, assistantCliSelectionSchema, assistantContextSchema, assistantSettingsSchema, chatFailureSchema, conversationListSchema, conversationSchema, idSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
 import type { A2uiSurfacePayload, ClockPort, ChatToolStep, AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, ConversationDisposition, ConversationMove, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { Integrations } from './integrations.js';
@@ -22,6 +22,18 @@ import { fitContext } from './context-history.js';
 
 type ConversationStore = ChatHistoryStore & Pick<ChatStore, 'pageConversations' | 'pageMessages'>;
 type RunConfiguration = Pick<AssistantContext, 'settings' | 'protocol' | 'cliLaunch'>;
+
+/** Marks the saved reply event that records why its run failed. */
+export const savedFailureLabel = 'om_run_failed';
+function savedFailure({ message }: { message: { events?: readonly unknown[] } }) {
+ const saved = z.object({ kind: z.literal('status'), label: z.literal(savedFailureLabel), detail: z.string() });
+ const event = message.events?.map(value => saved.safeParse(value).data).find(Boolean);
+ if (!event) return {};
+ let value: unknown;
+ try { value = JSON.parse(event.detail); } catch { return {}; }
+ const failure = chatFailureSchema.safeParse(value).data;
+ return failure ? { failure } : {};
+}
 
 /** Scoped history and assistant preferences shared by the owner routes and tool catalog. */
 export interface Conversations {
@@ -276,7 +288,7 @@ export function createConversations(required: Dependencies): Conversations {
    }
    const history = { conversation: summary({ conversation }),
     messages: await Promise.all(page.items.map(async message => ({ id: message.id, role: message.role, text: message.content, attachments: message.attachments, createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt,
-     runId: message.runId, runStatus: message.runStatus,
+     runId: message.runId, runStatus: message.runStatus, ...savedFailure({ message }),
      ...(message.runId && cardsByRun.has(message.runId) ? { approvalCardIds: cardsByRun.get(message.runId) } : {}),
      ...(message.role === 'assistant' && message.runId && message.events?.some(event => event.kind === 'usage') ? { usage: await readUsage({ eventReads: required.eventReads, runId: message.runId, ...input.context.scope }) } : {}) }))), cursor: page.nextCursor ?? null };
    const steps = await required.eventReads.toolSteps({ ...input.context.scope, conversationId: input.conversationId, runIds });

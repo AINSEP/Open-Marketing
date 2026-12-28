@@ -307,7 +307,8 @@ export function createLocalAgent(required: {
     randomToken(required: Record<string, never>): string;
     control?: (required: { baseUrl: string; token: string; runtime: HttpRuntime; observer: ObserverPort }) => AgentControl;
     persistence?: AssistantRuns; frontend?: FrontendSessions; trace?: AssistantTraceHost; exactSecrets?: readonly string[];
-    onRevoked?(required: { context: CallContext; runId: string; status: Exclude<RunStatus, 'running'> }): Promise<void>;
+    /** `reported` marks a run that ended with the agent's own error event, which the browser still has to read. */
+    onRevoked?(required: { context: CallContext; runId: string; status: Exclude<RunStatus, 'running'>; reported?: true }): Promise<void>;
 }) {
     const runs = new Map<string, LocalRun>();
     const tokens = new Map<string, LocalRun>();
@@ -393,7 +394,8 @@ export function createLocalAgent(required: {
         }
         commitEvent({ run, event });
         run.trace?.observe(reported);
-        if (run.status !== 'running') await required.onRevoked?.({ context: run.context, runId: run.grant.runId, status: run.status });
+        if (run.status !== 'running') await required.onRevoked?.({ context: run.context, runId: run.grant.runId, status: run.status,
+            ...(event.kind === 'error' ? { reported: true as const } : {}) });
         observe({ ...required, context: run.context, operation: 'server.agent.event', outcome: event.kind });
         return { ok: true, value: { recorded: true } };
     }

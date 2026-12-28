@@ -46,7 +46,7 @@ export interface FrontendSessions {
     bindRun(required: { context: CallContext; runId: string; expiresAt: number; conversationId?: string } & Pick<AssistantRunRequest, 'frontendSessionId' | 'frontendBindToken' | 'watch'>): Outcome<void>;
     watch(required: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
     actionContext(required: { context: CallContext; runId: string; frontendSessionId: string; watchToken?: string }): Outcome<CallContext>;
-    endRun(required: { context: CallContext; runId: string; status: 'completed' | 'cancelled' | 'interrupted' }): Promise<void>;
+    endRun(required: { context: CallContext; runId: string; status: 'completed' | 'cancelled' | 'interrupted'; reported?: true }): Promise<void>;
     dispose(required: Record<string, never>): Promise<void>;
 }
 function sameOwner(required: { left: CallContext; right: CallContext }): boolean {
@@ -392,7 +392,8 @@ export function createFrontendSessions(required: {
         async endRun(input) {
             const binding = bindings.get(input.runId);
             if (!binding || !sameOwner({ left: binding.context, right: input.context })) { await settleDisconnects(); return; }
-            if (input.status === 'completed') { binding.completed = true; voidPending({ binding }); await settleDisconnects(); return; }
+            // A voided frame ends the browser's run at once, ahead of the polled error event that says why it failed.
+            if (input.status === 'completed' || input.reported) { binding.completed = true; voidPending({ binding }); await settleDisconnects(); return; }
             removeBinding({ ...input, binding, status: input.status === 'cancelled' ? 'cancelled' : 'interrupted' });
             await settleDisconnects();
         },

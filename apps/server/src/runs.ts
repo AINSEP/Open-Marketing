@@ -12,10 +12,10 @@ import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/doc
 import { sql } from 'kysely';
 import { z } from 'zod';
 import type { MediaLibrary } from '@open-marketing/media-library';
-import { addonZipExtension, chatDocumentMaxBytes, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatImagesMaxBytes, chatMaxAttachmentBytes, chatMaxImages, assistantHistoryBytes, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
+import { addonZipExtension, chatDocumentMaxBytes, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatImagesMaxBytes, chatMaxAttachmentBytes, chatMaxImages, assistantHistoryBytes, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, chatFailureSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
 import type { AssistantRunSurface, ChatAttachmentRef, AssistantContext, CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import type { Conversations } from './conversations.js';
-import { conversationBoundary, nameConversation } from './conversations.js';
+import { conversationBoundary, nameConversation, savedFailureLabel } from './conversations.js';
 import { conversationCliSessions, publicAssistantEvent } from './conversation-cli-sessions.js';
 import { localFailure } from './composition/local-auth.js';
 import { readWorkspaceTime, type WorkspaceClock } from './composition/local-calendar.js';
@@ -614,7 +614,8 @@ async function projectMessage(required: { deps: Dependencies; context: CallConte
  const usage = await runUsage({ ...required, mode, runId: required.row.run_id });
  if (!usage.ok) throw new Error('Model usage storage unavailable');
  const durationMs = Math.max(0, required.deps.clock.now({}) - (saved.message.startedAt ?? saved.message.createdAt ?? required.deps.clock.now({})));
- const events = [...(saved.message.events ?? []).filter(event => event.kind !== 'usage'), ...(usage.value ? [{ ...usage.value, durationMs }] : [])];
+ const events = [...(saved.message.events ?? []).filter(event => event.kind !== 'usage'), ...(usage.value ? [{ ...usage.value, durationMs }] : []),
+  ...failureEvents({ event: required.event })];
  const ref = { conversationId: required.row.conversation_id, messageId: required.row.message_id, runId: required.row.run_id };
  if (required.status !== 'running') {
   await required.deps.ledger.settle({ ...ref, content, events, status: required.status === 'completed' ? 'succeeded' : required.status === 'cancelled' ? 'canceled' : 'failed', endedAt: required.deps.clock.now({}) });
@@ -624,6 +625,17 @@ async function projectMessage(required: { deps: Dependencies; context: CallConte
  await required.deps.ledger.unlessSettled({ run: ref, write: async () => {
   await store.appendMessage({ conversationId: ref.conversationId, message: { ...saved.message, content, events, runStatus: 'running' } });
  } });
+}
+/** The saved reply keeps why it failed: history reads it back onto the message. */
+function failureEvents({ event }: { event: RunEvent }) {
+ if (event.kind !== 'error') return [];
+ const failure = chatFailureSchema.safeParse(pickFailure({ payload: event.payload })).data;
+ return failure?.detail || failure?.category ? [{ kind: 'status' as const, label: savedFailureLabel, detail: JSON.stringify(failure) }] : [];
+}
+function pickFailure({ payload }: { payload: RunEvent['payload'] }) {
+ if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return;
+ const { category, detail } = payload;
+ return { ...(category === undefined ? {} : { category }), ...(detail === undefined ? {} : { detail }) };
 }
 /** Only delta events extend the saved assistant text; other payloads contribute nothing. */
 function deltaText(required: { event: RunEvent }): string {
