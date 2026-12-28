@@ -33,6 +33,7 @@ function together({ parts }) {
       calls: parts.flatMap(part => part.expect.calls ?? []),
       forbiddenCalls: parts.flatMap(part => part.expect.forbiddenCalls ?? []),
       forbidText: parts.flatMap(part => part.expect.forbidText ?? []),
+      forbidAsk: parts.flatMap(part => part.expect.forbidAsk ?? []),
       db: parts.flatMap(part => part.expect.db ?? []),
     },
   };
