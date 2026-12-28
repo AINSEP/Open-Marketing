@@ -544,7 +544,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!status) return false;
     update({ settings: status }); return true;
   }
-  async function fetchRuntimeSettings(input: { signal: AbortSignal; refresh?: boolean }): Promise<AssistantSettingsStatus | null> {
+  async function fetchRuntimeSettings(input: { signal: AbortSignal; refresh?: boolean; prefer?: string }): Promise<AssistantSettingsStatus | null> {
     const result = await required.api.settings?.(input);
     const parsed = result?.ok && assistantSettingsStatusSchema.safeParse(result.value);
     return parsed && parsed.success ? parsed.data : null;
@@ -556,7 +556,8 @@ export function createChatSession(required: Dependencies): ChatSession {
     const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort(timeoutReason()) });
     try {
       while (!signal.aborted && selectionRevision === providerSelectionRevision) {
-        const status = await fetchRuntimeSettings({ signal });
+        const prefer = state.settings?.runtimes?.find(item => item.id === selection.provider)?.runtimeId;
+        const status = await fetchRuntimeSettings({ signal, ...(prefer ? { prefer } : {}) });
         const runtime = status?.runtimes?.find(item => item.id === selection.provider);
         if (!status || !runtime || signal.aborted) return null;
         if (!runtime.discoveryPending) return runtimeSettings({ status, ...discoveredSelection({ selection, runtime }) });

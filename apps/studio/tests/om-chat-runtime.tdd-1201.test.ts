@@ -85,6 +85,21 @@ it('resolves a settled CLI discovery before saving its placeholder choice', asyn
   expect(host.session.getSnapshot().notice).toBe('Assistant selection saved.');
 });
 
+it('tells the server which still-scanning CLI was picked, so it is probed next', async () => {
+  const claude: Runtime = { ...codex, id: 'cli:claude', runtimeId: 'claude', provider: 'anthropic', available: false, discoveryPending: true, models: [] };
+  const host = await fixture({ settings: local, runtimes: [codex, claude] });
+  const asked: (string | undefined)[] = [];
+  const read = host.api.settings!;
+  host.api.settings = async input => {
+    asked.push(input.prefer);
+    host.catalogue().runtimes = [{ ...claude, available: true, discoveryPending: false,
+      models: [{ id: 'claude-model', label: 'Claude model', reasoning: effort }] }];
+    return read(input);
+  };
+  await act(async () => { await host.session.selectRuntime({ provider: 'cli:claude', model: 'unavailable', effort: 'low' }); });
+  expect(asked).toEqual(['claude']);
+});
+
 it.each([false, true])('loads the finished scan and saves the default through the settings tool (compact receipt: %s)', async compact => {
   const host = await fixture({ settings: sandbox, runtimes: [{ ...codex, available: false, discoveryPending: true }] });
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {

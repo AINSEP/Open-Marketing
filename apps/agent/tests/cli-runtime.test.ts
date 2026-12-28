@@ -531,6 +531,24 @@ it('cold start: the selected CLI is ready and runs while a slower CLI is still p
  } finally { slow.resolve(); await f.close(); }
 });
 
+it('takes a CLI picked while a scan is running to the front of the probe queue, once', async () => {
+ const f = await cliFixture({ adapter: 'structural', agentIds: ['codex', 'claude'] });
+ const gate = Promise.withResolvers<void>();
+ const calls: { id?: string; preferred?: readonly string[] }[] = [];
+ f.native.detectAgents = (async (query?: { agentIds?: readonly string[] }, options?: { preferredAgentIds?: readonly string[] }) => {
+  calls.push({ id: query?.agentIds?.[0], preferred: options?.preferredAgentIds });
+  await gate.promise;
+  return [{ ...f.detection, id: query?.agentIds?.[0] ?? 'codex' }];
+ }) as typeof f.native.detectAgents;
+ try {
+  await f.cli.inventory({ providerEnv: {} });
+  expect(calls.map(call => call.id)).toEqual(['codex', 'claude']);
+  await f.cli.inventory({ providerEnv: {}, preferredRuntimeId: 'claude' });
+  await f.cli.inventory({ providerEnv: {}, preferredRuntimeId: 'claude' });
+  expect(calls.slice(2)).toEqual([{ id: 'claude', preferred: ['claude'] }]);
+ } finally { gate.resolve(); await f.close(); }
+});
+
 it('retains the registry Default effort alongside a model’s advertised reasoning levels', async () => {
  const f = await cliFixture({ adapter: 'structural' });
  f.detection.reasoningOptions = [{ id: 'default', label: 'Default' }, { id: 'high', label: 'High' }];

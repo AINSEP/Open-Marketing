@@ -11,6 +11,8 @@ export interface CliDiscovery {
  settled(required: { runtimeId: string }): boolean;
  /** Rows from probes that have finished so far, in registry order. */
  rows(): DetectedAgent[];
+ /** A runtime picked after the scan began. Jini probes one CLI process at a time, so ask for it next. */
+ prefer(required: { runtimeId: string }): void;
 }
 
 function unique(required: { rows: readonly DetectedAgent[] }): DetectedAgent[] {
@@ -24,7 +26,7 @@ function unique(required: { rows: readonly DetectedAgent[] }): DetectedAgent[] {
  * @example const discovery = startCliDiscovery({ agentIds: ['codex'], detect: query => native.detectAgents(query, { force }) });
  * @complexity One probe per id; O(ids) bookkeeping.
  */
-export function startCliDiscovery(required: { agentIds: readonly string[]; preferredRuntimeId?: string; detect: Detect }): CliDiscovery {
+export function startCliDiscovery(required: { agentIds: readonly string[]; preferredRuntimeId?: string; detect: Detect; boost: Detect }): CliDiscovery {
  const done = new Map<string, DetectedAgent[]>();
  // Each native call sees just one id. Prioritize dispatch here and keep both result views in registry order.
  const first = required.preferredRuntimeId;
@@ -34,11 +36,18 @@ export function startCliDiscovery(required: { agentIds: readonly string[]; prefe
   return rows;
  })] as const));
  const all = Promise.all(required.agentIds.map(id => jobs.get(id)!)).then(lists => unique({ rows: lists.flat() }));
+ const preferred = new Set(first ? [first] : []);
  return {
   all,
   one: ({ runtimeId }) => jobs.get(runtimeId) ?? all,
   settled: ({ runtimeId }) => done.has(runtimeId),
   rows: () => unique({ rows: required.agentIds.flatMap(runtimeId => done.get(runtimeId) ?? []) }),
+  prefer({ runtimeId }) {
+   if (!jobs.has(runtimeId) || done.has(runtimeId) || preferred.has(runtimeId)) return;
+   preferred.add(runtimeId);
+   // The scan's own job reports this probe's rows and errors; this call only moves it forward.
+   required.boost({ agentIds: [runtimeId] }).catch(() => undefined);
+  },
  };
 }
 

@@ -73,7 +73,7 @@ import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { createAssistantRuns, type AssistantDatabase, type AssistantRuns, type WorkspaceDocumentReader } from '../runs.js';
 import { readSqlContactEmails } from '@open-marketing/contacts';
 import { bindAudienceEmails } from './audience-emails.js';
-import { compactChatHistoryOnStartup, createConversations, readAudienceEmailVisibility } from '../conversations.js';
+import { compactChatHistoryOnStartup, createConversations, readAudienceEmailVisibility, warmCliDiscovery } from '../conversations.js';
 import { bindLocalAccessSettings, localAccessSealFile, type LocalAccessSettings } from './local-access-settings.js';
 import { bindOwnerLanguage } from '../owner-language.js';
 import { openDurableSqlite } from '../storage/durable-sqlite.js';
@@ -802,7 +802,8 @@ export async function bootServer(required: {
         const serve = withRouteFaults({ faults: toolFaults, handle: request => handleBootRequest({ request, auth, listener, localAccess, connectorRoutes: connectors.routes, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
             studioRoot: assets.value, studioAsset: required.io.studioAsset, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer }) });
         resources.app = createServerApp({ listener, handle: request => timing.request({ request, run: async () => serve(request) }) });
-        const runtime = await startBootRuntime({ app: resources.app, listener, agent, resources, setPhase: input => { phase = phases.enter({ name: input.phase }); } });
+        const runtime = await startBootRuntime({ app: resources.app, listener, agent, resources, setPhase: input => { phase = phases.enter({ name: input.phase }); },
+            warmCliDiscovery: () => warmCliDiscovery({ context: bootContext, db: campaignDb, cliInventory: input => agent.inventory(input) }) });
         if (!runtime.ok) { await stopResources({ resources }); return runtime; }
         const origin = runtime.value;
         // Connected analytics services load after start-up, so a slow one never delays it.
@@ -856,18 +857,34 @@ async function previousHttpPort(required: { port: number; stateRoot: string; fs:
     return endpoint.ok ? Number(new URL(endpoint.value).port) : undefined;
 }
 
-/** Bind HTTP before starting runtime integrations, retaining the failure phase for diagnostics. */
-async function startBootRuntime(required: { app: LifecyclePort; listener: NodeHttpListener; agent: ReturnType<typeof createLocalAgent>; resources: BootResources; setPhase: (input: { phase: string }) => void }): Promise<Outcome<string>> {
+/** Bind HTTP before starting runtime integrations, retaining the failure phase for diagnostics. The agent
+ * process and the add-ons do not wait on each other, so they start together.
+ */
+export async function startBootRuntime(required: { app: LifecyclePort; listener: Pick<NodeHttpListener, 'origin'>; agent: Pick<ReturnType<typeof createLocalAgent>, 'start'>; resources: Pick<BootResources, 'addons'>; setPhase: (input: { phase: string }) => void; warmCliDiscovery?: () => Promise<unknown> }): Promise<Outcome<string>> {
     const started = await required.app.start({});
     if (!started.ok) return started;
     const origin = required.listener.origin({});
     if (!origin) return localFailure({ message: 'Local server address unavailable' });
-    required.setPhase({ phase: 'sandbox agent' });
-    const agent = await required.agent.start({ serverUrl: origin });
-    if (!agent.ok) return agent;
     required.setPhase({ phase: 'add-ons' });
-    const addons = await startBootAddons({ resources: required.resources });
-    return addons.ok ? { ok: true, value: origin } : addons;
+    // Both settle before a failure returns, so stopping never races a start still in progress.
+    const [agent, addons] = await Promise.allSettled([startBootAgent({ ...required, serverUrl: origin }), startBootAddons({ resources: required.resources })]);
+    if (agent.status === 'rejected') {
+        required.setPhase({ phase: 'sandbox agent' });
+        throw agent.reason;
+    }
+    if (!agent.value.ok) {
+        required.setPhase({ phase: 'sandbox agent' });
+        return agent.value;
+    }
+    if (addons.status === 'rejected') throw addons.reason;
+    return addons.value.ok ? { ok: true, value: origin } : addons.value;
+}
+
+/** A CLI probe needs only the agent. It runs beside the rest of boot and never fails it. */
+async function startBootAgent(required: Pick<Parameters<typeof startBootRuntime>[0], 'agent' | 'warmCliDiscovery'> & { serverUrl: string }) {
+    const started = await required.agent.start({ serverUrl: required.serverUrl });
+    if (started.ok) void required.warmCliDiscovery?.().catch(() => undefined);
+    return started;
 }
 
 const toolFaultSchema = z.string().max(16_384)
