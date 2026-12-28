@@ -237,3 +237,9 @@
 
 /* A chart's explanation wraps as ordinary text under the chart. */
 :root .om-report > .om-chart-description { grid-area:auto; margin:var(--jini-space-3) 0 0; padding-inline:var(--jini-space-3); max-width:72ch; color:var(--jini-muted); font-size:var(--jini-font-size-sm) }
+
+/* The page title already says PDF; the list does not repeat it. */
+:root .jini-office-pdfs-list > .om-office__controls { display:none }
+/* The office search box is as tall as the buttons beside it. */
+:root .workspace-main label.jini-office-search { min-height:var(--jini-control-h); height:var(--jini-control-h) }
+:root .workspace-main label.jini-office-search input.jini-office-input { min-height:0; height:100% }
