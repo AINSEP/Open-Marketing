@@ -144,7 +144,7 @@ export function chartOption(input: OptionsInput): EChartsOption {
   if (spec.kind === 'funnel') return { ...base, series: [{
     type: 'funnel', sort: 'none', top, bottom: 12, name: spec.series[0]!.label ?? spec.series[0]!.key,
     left: 12, right: 132, minSize: '20%', gap: 2,
-    data: slices({ spec, categories }).filter(({ value }) => value !== null),
+    data: funnelStages({ spec, categories, element }),
     label: { show: true, position: 'right', color: theme.text,
       formatter: ({ name, value }) => name + ': ' + formatValue({ value }) },
   }] };
@@ -158,6 +158,45 @@ export function chartOption(input: OptionsInput): EChartsOption {
       spec, index, theme, labelDecimals, lineY: input.lineY, width: element.clientWidth || 360, color: item.color ? theme.seriesColor({ element, value: item.color }) : theme.palette[index % theme.palette.length]!,
     })),
   };
+}
+
+const funnelLeader = 20;
+
+/** The stages to draw. A stage name starts beside the middle of its slanted edge, so on a wide, short stage
+ * that edge runs through the text. Those stages alone get a leader long enough to clear it. */
+function funnelStages({ spec, categories, element }: { spec: Spec; categories: string[]; element: HTMLElement }) {
+  const stages = slices({ spec, categories }).filter(({ value }) => value !== null);
+  // The series box below: 12px on the left, top and bottom, 132px for names on the right, 2px between stages.
+  const plotWidth = (element.clientWidth || 360) - 144;
+  const stageHeight = ((element.clientHeight || 280) - 24 - 2 * (stages.length - 1)) / stages.length;
+  const low = Math.min(0, ...stages.map(stage => stage.value));
+  const range = Math.max(...stages.map(stage => stage.value)) - low;
+  // ECharts' own sizing: 20% to 100% of the box by value, and the last stage narrows to the 20% end.
+  const edge = ({ value }: { value: number }) => plotWidth * (0.2 + 0.8 * (range ? (value - low) / range : 0.5));
+  return stages.map((stage, index) => {
+    const slope = Math.abs(edge(stage) - edge({ value: stages[index + 1]?.value ?? 0 })) / 2 / stageHeight;
+    // 8px of leader per pixel of slope clears half a line of 12px text.
+    const length = Math.ceil(slope * 8);
+    return length > funnelLeader ? { ...stage, labelLine: { length } } : stage;
+  });
+}
+
+/** Tilt date ticks just enough that neighbours clear each other, so ECharts does not drop every other one.
+ * Past upright there is no more room, and it thins them evenly. */
+function dateTilt({ slot, longest }: { slot: number; longest: number }): number {
+  if (slot >= Math.max(44, longest * 6 + 8)) return 0;
+  const lineHeight = 14;
+  return Math.max(35, Math.ceil(Math.asin(Math.min(1, lineHeight / Math.max(1, slot))) * 180 / Math.PI));
+}
+
+function tickRotation({ categories, formatDate, width, combo, slot }: {
+  categories: string[]; formatDate: ReturnType<typeof dateLabels>; width: number; combo: boolean; slot: number;
+}): number {
+  if (categories.length < 2) return 0;
+  if (!formatDate) return slot < 44 ? 35 : 0;
+  // The value labels and axis name take about 80px; a date tick has to be measured against what is left.
+  return dateTilt({ slot: (width - (combo ? 130 : 80)) / categories.length,
+    longest: Math.max(...categories.map(value => formatDate({ value }).length)) });
 }
 
 const nameFont = { fontSize: 11, fontWeight: 500 as const };
@@ -185,7 +224,7 @@ function cartesian({ input, theme, categories, top, bottom }: {
   const formatLabel = formatDate ?? categoryLabels({ categories, width: labelWidth });
   const ticks = formatDate ? { interval: 'auto' as const }
     : { interval: slot < 24 ? 'auto' as const : 0, width: labelWidth, overflow: 'truncate' as const };
-  const rotate = slot < 44 && categories.length > 1 ? 35 : 0;
+  const rotate = tickRotation({ categories, formatDate, width, combo, slot });
   const yLimit = height - 110;
   const primary = { ...valueAxis({ spec, theme, index: 0 }), ...axisTitle({ name: names.y, theme, limit: yLimit }) };
   const secondary = combo ? { ...valueAxis({ spec, theme, index: 1 }), ...axisTitle({ name: names.y2, theme, limit: yLimit }) } : undefined;
