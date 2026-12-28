@@ -9,7 +9,7 @@ import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
 /** Three named routes share the owner package list and upload controls. */
 import { createPortal } from 'react-dom';
-import { usePackages, usePackageRow, usePackageModal, usePackageInspection } from '../model/packages.hooks.js';
+import { usePackages, usePackageRow, usePackageModal, usePackageInspection, useShowNamedRow } from '../model/packages.hooks.js';
 import type { InstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
 import { addonDescriptionKey, addonName } from '../model/presentation.rules.js';
 import type { PackagePageProps, PackageRowProps } from '../model/packages.hooks.js';
@@ -95,10 +95,12 @@ type InstalledRowProps = PackageRowProps & { manageHref?: string };
 function PackageRow(props: InstalledRowProps) {
   const t = useT();
   const row = usePackageRow(props);
+  const setup = useHashSelection({ page: '/addons/agent-plugins', key: 'setup' });
+  const rowRef = useShowNamedRow(setup === props.addon.id);
   const expanded = row.expanded || props.connectionExpanded;
   const lead = addonDescriptionKey({ description: props.addon.description });
   const description = t(lead.key, lead.values);
-  return <li className="package-row" data-enabled={props.addon.enabled && !props.addon.catalogFailed} aria-label={props.addon.name} data-agent-selection={expanded ? 'addon' : 'row'} data-agent-selection-id={props.addon.id}>
+  return <li ref={rowRef} className="package-row" data-enabled={props.addon.enabled && !props.addon.catalogFailed} aria-label={props.addon.name} data-agent-selection={expanded ? 'addon' : 'row'} data-agent-selection-id={props.addon.id}>
     <PackageGlyph addon={props.addon} connectionLogo={props.connectionLogo} />
     <PackageDetail addon={props.addon} connectionBadge={props.connectionBadge} description={description} expanded={row.expanded} expand={row.expand} />
     {props.connectionButton && <div className="package-connect">{props.connectionButton}</div>}
