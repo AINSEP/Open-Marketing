@@ -17,6 +17,8 @@ export const hostOverlaySchema = z.object({ hostedMcp: z.literal(true), capabili
   /** Generic priced-generation hints: no-submit price flag, job polling and media credit. */
   toolGenerations: toolGenerationsSchema.optional(),
   oauthClientCard: z.string().optional(),
+  /** A card for a package that ships none. */
+  addedCards: z.array(z.record(z.string(), boundedJsonSchema)).max(4).optional(),
   toolUnavailable: z.record(z.string(), z.string().max(512)), guidance: z.string().max(8192) });
 export type HostOverlay = z.infer<typeof hostOverlaySchema>;
 const toolsSchema = z.object({ allow: z.array(z.string()).max(100), read: z.array(z.string()).max(100), write: z.array(z.string()).max(100) });
@@ -27,7 +29,7 @@ const toolsSchema = z.object({ allow: z.array(z.string()).max(100), read: z.arra
 export function projectHostManifest(required: { manifest: Record<string, unknown>; overlay: HostOverlay }): Record<string, unknown> {
   const extensions = z.record(z.string(), z.unknown()).parse(required.manifest.extensions);
   const source = z.object({ providerPlugin: z.string().regex(/^[a-z0-9-]{1,64}$/).optional(), provides: z.array(z.string().max(128)).max(32).optional(),
-    credentialCards: z.array(z.record(z.string(), boundedJsonSchema)).max(32),
+    credentialCards: z.array(z.record(z.string(), boundedJsonSchema)).max(32).default([]),
     mcpServers: z.record(z.string(), z.union([
       z.object({ authMode: z.enum(['oauth', 'none']), defaultTools: toolsSchema }),
       z.object({ tovuAuthMode: z.enum(['oauth', 'none']), tovuDefaultTools: toolsSchema })
@@ -42,7 +44,7 @@ export function projectHostManifest(required: { manifest: Record<string, unknown
   }]));
   return { ...required.manifest, extensions: { ...extensions, 'io.github.ainsep.openmarketing': {
     hostedMcp: true, capabilities: required.overlay.capabilities, servers,
-    credentialCards: source.credentialCards.map(card => projectCredentialCard({ card, overlay: required.overlay })),
+    credentialCards: (source.credentialCards.length ? source.credentialCards : required.overlay.addedCards ?? []).map(card => projectCredentialCard({ card, overlay: required.overlay })),
     // A plugin backed by a provider plugin keeps that link, so the host can find it by what it provides.
     ...(source.providerPlugin ? { providerPlugin: source.providerPlugin, provides: source.provides ?? [] } : {}),
   } } };

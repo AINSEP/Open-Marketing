@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createGuardedFileReader, FsFilePathError, type GuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { z } from 'zod';
+import { localImportFailureText } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, Outcome } from '@open-marketing/contracts';
+import { unsentRefusal } from '../om-tools/unsent-refusal.js';
 import { localFailure } from './local-auth.js';
 
 export const localImportPath = z.string().min(1).max(4096).regex(/^[^\u0000-\u001f]+$/u)
@@ -16,8 +18,9 @@ type Input = Parameters<ReadLocalImport>[0];
 export function bindLocalImport(deps: { stateRoot: string; filesystem: GuardedReaderFilesystem;
     runScope(input: { context: CallContext }): Promise<RunScope | undefined> }): ReadLocalImport {
     return async (input, options) => {
-        const source = await importLocation({ ...input, ...deps });
-        if (!source) return localFailure({ code: 'forbidden', message: 'Use a path named by the user or a file inside this conversation’s runtime workspace.' });
+        const located = await importLocation({ ...input, ...deps });
+        if (!located.ok) return located;
+        const source = located.value;
         if (options?.signal?.aborted) return localFailure({ code: 'cancelled', message: 'Local file import canceled.' });
         try {
             if (source.workspace && deps.filesystem.lstatSync(source.root).isSymbolicLink()) {
@@ -38,18 +41,29 @@ export function bindLocalImport(deps: { stateRoot: string; filesystem: GuardedRe
     };
 }
 
+type Source = { root: string; path: string; workspace?: true };
+const unnamed = () => localFailure<never>({ code: 'forbidden', message: 'Use a path named by the user or a file inside this conversation’s runtime workspace.' });
+const named = ({ path }: { path: string }): Outcome<Source> => ({ ok: true, value: { root: dirname(path), path: basename(path) } });
+
 async function importLocation({ context, path, runScope, stateRoot }: Input & {
     stateRoot: string; runScope(input: { context: CallContext }): Promise<RunScope | undefined>;
-}) {
-    if (context.principal.kind === 'owner') return isAbsolute(path) ? { root: dirname(path), path: basename(path) } : undefined;
-    if (context.principal.kind !== 'agent') return;
+}): Promise<Outcome<Source>> {
+    if (context.principal.kind === 'owner') return isAbsolute(path) ? named({ path }) : unnamed();
+    if (context.principal.kind !== 'agent') return unnamed();
     const run = await runScope({ context });
-    if (!run) return;
-    if (isAbsolute(path) && namedPath({ prompt: run.prompt, path })) return { root: dirname(path), path: basename(path) };
+    if (!run) return unnamed();
+    if (isAbsolute(path) && namedPath({ prompt: run.prompt, path })) return named({ path });
     // Same conversation identity as prepareCliWorkspace. Jini checks both requested and real containment.
     const hash = createHash('sha256').update(JSON.stringify([context.scope, run.conversationId])).digest('hex');
     const root = join(stateRoot, 'cli-workspaces', '.om-session-' + hash);
-    return { root, path: relative(root, resolve(root, path)), workspace: true };
+    return inWorkspace({ root, path: relative(root, resolve(root, path)) });
+}
+
+/** Nothing was read, so the call reports as failed and the model can copy the file and try again. */
+function inWorkspace({ root, path }: { root: string; path: string }): Outcome<Source> {
+    const outside = path === '..' || path.startsWith('..' + sep) || isAbsolute(path);
+    return outside ? unsentRefusal<Source>({ result: localFailure({ code: 'forbidden', message: localImportFailureText.outside }) })
+        : { ok: true, value: { root, path, workspace: true } };
 }
 
 function namedPath({ prompt, path }: { prompt: string; path: string }): boolean {

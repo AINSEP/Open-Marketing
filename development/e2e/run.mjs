@@ -15,6 +15,7 @@ import { fixtureTls } from './fake-services/tls.mjs';
 import { fixtureValues, startSites } from './fake-services/sites.mjs';
 import { writeToolEvidence } from './tool-coverage/om-evidence.mjs';
 import { executeScenario, loadScenarios, studioLandmark } from './scenario.mjs';
+import { awaitBootAlerts } from './checkpoints.mjs';
 import { openBatchWeb, openWeb, restrictPages } from './web.mjs';
 import { verifyCoverageList } from './coverage.mjs';
 import { configureCli, stageCli, verifyCliLaunches } from './live-cli.mjs';
@@ -243,6 +244,7 @@ async function exercise({ ctx }) {
     const health = await fetch(ctx.session.origin + '/health', { redirect: 'error', signal: AbortSignal.timeout(5_000) });
     assert(health.ok && (await health.json()).value?.ready === true, 'Fixture health check failed');
     ctx.owner = await readJson({ path: ctx.files.owner });
+    await awaitBootAlerts({ ctx });
   } catch (error) {
     if (error.infrastructure) throw error;
     throw infra({ message: 'Fixture launch, health or Studio landmark failed', cause: error });

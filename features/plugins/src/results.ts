@@ -1,4 +1,4 @@
-import { failedWithCause } from "@open-marketing/contracts";
+import { failedWithCause, failureCause } from "@open-marketing/contracts";
 import { appErrorSchema, callContextSchema } from '@open-marketing/contracts';
 import type { AddonDependencies } from './types.js';
 import type { AppError, Outcome, CallContext, CallOptions } from "@open-marketing/contracts";
@@ -35,24 +35,29 @@ export function success<T>(required: { value: T }): Outcome<T> { return { ok: tr
 
 /** Runs the injected operation with validated context and optional cancellation, then observes its outcome.
  * Valid structured failures retain their message and retry authority; throws become redacted unavailable errors.
- * No request bytes, plugin exceptions or secrets reach telemetry.
+ * No request bytes, plugin exception text or secrets reach telemetry; a thrown failure records its class.
  * @example const result = await addonBoundary({ context, dependencies: { observer }, operation, run });
  * @complexity O(1) boundary time/space for fixed-shape validation; excludes the injected operation.
  */
 export async function addonBoundary<T>(required: { context: CallContext; dependencies: Pick<AddonDependencies, 'observer'>; operation: string; run: () => Promise<Outcome<T>> }, optional?: CallOptions): Promise<Outcome<T>> {
     let result: Outcome<T>;
+    let thrown: string | undefined;
     try {
         const parsed = callContextSchema.safeParse(required.context);
         if (!parsed.success) result = addonFailure({ code: 'invalid_input' });
         else if (optional?.signal?.aborted) result = addonFailure({ code: 'cancelled' });
         else result = await required.run();
-    } catch { result = addonFailure({ code: 'unavailable' }); }
+    } catch (error) {
+        thrown = failureCause({ error });
+        result = addonFailure({ code: 'unavailable' });
+    }
     if (!result.ok) {
         const error = appErrorSchema.safeParse(result.error);
         result = error.success ? { ok: false, error: error.data } : addonFailure({ code: 'unavailable' });
     }
     try { required.dependencies.observer.observe({ operation: required.operation, outcome: result.ok ? 'succeeded' : result.error.code,
-        correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
+        correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId,
+        ...(thrown ? { vendorMessage: thrown } : {}) }); }
     catch { /* Observation cannot change committed activation. */ }
     return result;
 }

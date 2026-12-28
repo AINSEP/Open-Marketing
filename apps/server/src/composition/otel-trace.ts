@@ -30,6 +30,18 @@ export function otelSettings({ env }: { env: Env }) {
         serviceName: parsed.OTEL_SERVICE_NAME ?? 'open-marketing' };
 }
 
+/** What every vendor exporter gets: masked text, the error's class in place of its message, and no
+ * remote host names. @example const safe = outboundSafePort({ port, exactSecrets }); */
+export function outboundSafePort({ port, exactSecrets }: { port: ObservabilityPort; exactSecrets: readonly string[] }): ObservabilityPort {
+    const masked = maskedErrors({ port }, { exactSecrets: [...exactSecrets] });
+    return hostlessCalls({ port: { ...masked, reportError: ({ context, error }) => {
+        const type = new Error();
+        type.name = errorClass({ error });
+        delete type.stack;
+        return masked.reportError({ context, error: type });
+    } } });
+}
+
 /** A broken exporter or setting is one warning; it never stops the server.
  * @example const exporter = await bindOtelTrace({ env, ownerToken, sessionTokens, loadModule }); */
 export async function bindOtelTrace(required: { env: Env; ownerToken: string; sessionTokens: readonly string[];
@@ -47,13 +59,8 @@ export async function bindOtelTrace(required: { env: Env; ownerToken: string; se
         const lease = await host.initialize({ contract: 'observability', id: 'opentelemetry', input: settings }, { factoryOptions: {
             context: observabilityProviderContract.context, scope: createAsyncLocalSpanScope({}), exportEnabled: true } });
         if (!lease) { warn(); return undefined; }
-        const masked = maskedErrors({ port: lease.port as ObservabilityPort }, { exactSecrets: serverFailureSecrets(required) });
-        return { port: hostlessCalls({ port: { ...masked, reportError: ({ context, error }) => {
-            const type = new Error();
-            type.name = errorClass({ error });
-            delete type.stack;
-            return masked.reportError({ context, error: type });
-        } } }), async dispose() {
+        const port = outboundSafePort({ port: lease.port as ObservabilityPort, exactSecrets: serverFailureSecrets(required) });
+        return { port, async dispose() {
             await lease.dispose({}).catch(warn);
             await host.dispose({});
         } };

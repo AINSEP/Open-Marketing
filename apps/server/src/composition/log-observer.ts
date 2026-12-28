@@ -4,7 +4,8 @@ import type { ClockPort, ObserverPort } from '@open-marketing/contracts';
  * error out of the rotated log file. Failures and slow calls carry other outcomes and are written. */
 const routine = new Set(['started', 'succeeded']);
 
-const failures = /^(failed|unavailable|invalid)/;
+/** Outcome words for a failure, and the status of a server error reply. */
+const failures = /^(failed|unavailable|invalid|5\d\d$)/;
 
 type ActiveIds = () => { traceId: string; spanId: string } | undefined;
 

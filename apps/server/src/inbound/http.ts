@@ -127,16 +127,24 @@ type HttpDiagnostic = NonNullable<ObserverEvent['http']>;
 type ActiveSlot = { traceId: string; phase: NonNullable<HttpDiagnostic['slots']>[number]['phase']; request?: Pick<HttpRequest, 'method' | 'path'> };
 
 /** Best-effort telemetry uses checked tracing IDs and fixed route templates. */
-function observeRequest({ observer, trace, outcome, cause, slot, http }: { observer: ObserverPort; trace: ResolvedTraceIds; outcome: string;
-    cause?: { error: unknown }; slot?: ActiveSlot; http?: HttpDiagnostic }): void {
-    const diagnostic = http ?? (slot && outcome.startsWith('unavailable.') ? { route: slotRoute(slot) } : undefined);
+function observeRequest({ observer, trace, outcome, cause, errorCode, slot, http }: { observer: ObserverPort; trace: ResolvedTraceIds; outcome: string;
+    cause?: { error: unknown }; errorCode?: AppError['code']; slot?: ActiveSlot; http?: HttpDiagnostic }): void {
+    const diagnostic = http ?? (slot && /^(?:unavailable\.|5)/.test(outcome) ? { route: slotRoute(slot) } : undefined);
+    const why = cause ? failureCauseClass(cause) : errorCode;
     try { observer.observe({ operation: 'server.http.request', outcome, correlationId: trace.correlationId, traceId: trace.traceId,
         ...(diagnostic ? { http: diagnostic } : {}),
-        ...(cause ? { vendorMessage: failureCauseClass(cause) } : {}) }); }
+        ...(why ? { vendorMessage: why } : {}) }); }
     catch { /* Diagnostics cannot turn a sent response into a failed operation. */ }
 }
 
 const failureEnvelope = z.strictObject({ ok: z.literal(false), error: appErrorSchema });
+
+/** The fixed error code of a 5xx reply that uses OM's envelope. Its message stays out of the log. */
+function serverErrorCode({ response }: { response: HttpResponse }): AppError['code'] | undefined {
+    if (response.status < 500) return undefined;
+    const failure = failureEnvelope.safeParse(response.body);
+    return failure.success ? failure.data.error.code : undefined;
+}
 
 /** All application 5xx replies carry a header, including routes with their own response format. */
 function stampIncident({ response, traceId }: { response: HttpResponse; traceId: string }): HttpResponse {
@@ -161,6 +169,7 @@ async function dispatchRequest(required: {
     const { outgoing, trace, slot } = required;
     let outcome = 'unavailable.dispatch';
     let cause: { error: unknown } | undefined;
+    let errorCode: AppError['code'] | undefined;
     try {
         const request = requestMetadata({ incoming: required.incoming, signal: required.signal });
         if (!request.ok) { outcome = '400'; await sendResponse({ outgoing, response: { status: 400, body: request } }); return; }
@@ -177,13 +186,14 @@ async function dispatchRequest(required: {
         const response = await required.handle(request.value);
         slot.phase = 'response';
         outcome = response.unavailableReason === 'stopping' ? 'unavailable.stopping' : String(response.status);
+        if (!response.unavailableReason) errorCode = serverErrorCode({ response });
         await sendResponse({ outgoing, response: stampIncident({ response, traceId: trace.traceId }) });
     } catch (error) {
         cause = { error };
         outcome = 'unavailable.dispatch';
         await replyUnavailable({ outgoing, traceId: trace.traceId });
     } finally {
-        observeRequest({ ...required, outcome, cause });
+        observeRequest({ ...required, outcome, cause, errorCode });
     }
 }
 
@@ -193,6 +203,8 @@ function rejectedRequest({ status }: { status: 403 | 415 }): HttpResponse {
 }
 
 const maxActiveRequests = 64;
+/** Jini's own gate. It counts a request until its handler settles and refuses the rest without calling OM. */
+const listenerMaxInFlight = 128;
 const overloadResponse: HttpResponse = {
     status: 503, headers: { 'retry-after': '1' },
     body: { ok: false, error: { code: 'limit_exceeded', message: 'Server busy. Retry shortly.', retryable: true } satisfies AppError },
@@ -205,15 +217,34 @@ function slotRoute({ request }: Pick<ActiveSlot, 'request'>): string {
     return request ? routeLabel(request) : 'unparsed';
 }
 
+function slotList({ slots }: { slots: ReadonlySet<ActiveSlot> }): NonNullable<HttpDiagnostic['slots']> {
+    return [...slots].map(({ traceId, request, phase }) => ({ traceId, route: slotRoute({ request }), phase }));
+}
+
 function overloadDiagnostic({ incoming, signal, active }: { incoming: IncomingMessage; signal: AbortSignal; active: ReadonlySet<ActiveSlot> }): HttpDiagnostic {
     const request = requestMetadata({ incoming, signal });
-    return { route: request.ok ? routeLabel(request.value) : 'unparsed',
-        slots: [...active].map(({ traceId, request, phase }) => ({ traceId, route: slotRoute({ request }), phase })) };
+    return { route: request.ok ? routeLabel(request.value) : 'unparsed', slots: slotList({ slots: active }) };
+}
+
+/** Run one admitted request and record who holds Jini's slots when this one takes the last of them: nothing
+ * later reaches OM to say why. The newest holder's route labels the line. */
+async function runSlot(required: Parameters<typeof dispatchRequest>[0] & { unsettled: Set<ActiveSlot>; ids: IdPort }): Promise<void> {
+    const { unsettled, slot, trace } = required;
+    unsettled.add(slot);
+    try {
+        const pending = dispatchRequest(required);
+        // dispatchRequest has read this request's method and path by the time it first waits.
+        if (unsettled.size === listenerMaxInFlight) observeRequest({ observer: required.observer, trace, outcome: 'unavailable.listener-full',
+            http: { route: slotRoute(slot), slots: slotList({ slots: unsettled }) } });
+        await pending;
+    } finally { unsettled.delete(slot); }
 }
 
 /** Preserve OM's overload envelope within Jini's outer socket and request limits. */
 function bindRequestHandler(required: ListenerBinding): Parameters<typeof createNodeListener>[0]['dispatcher'] {
     const active = new Set<ActiveSlot>();
+    /** Also holds requests whose client left while the handler is still running. */
+    const unsettled = new Set<ActiveSlot>();
     return { async handle({ incoming, out }, { signal }) {
         const trace = resolveTraceIds(incoming.headers, { mint: () => required.ids.next({}) });
         out.setHeader(REQUEST_ID_HEADER, trace.requestId);
@@ -231,7 +262,7 @@ function bindRequestHandler(required: ListenerBinding): Parameters<typeof create
         // Jini signals a disconnected response and keeps its own slot until dispatch settles.
         // Release OM's response slot even if the route is still unwinding or cancelling a stream.
         const disconnect = addAbortListener(signal, release);
-        try { await dispatchRequest({ ...required, incoming, outgoing: out, trace, signal, slot }); }
+        try { await runSlot({ ...required, incoming, outgoing: out, trace, signal, slot, unsettled }); }
         finally { disconnect[Symbol.dispose](); release(); }
     } };
 }
@@ -257,7 +288,7 @@ export function createNodeHttpListener(required: {
             for (const port of ports) {
                 owned = required.effects.createNodeListener({ host: required.host, port, dispatcher,
                     // Jini's 15 s default receive limit cuts off file uploads; headers keep their own short limit.
-                    limits: { maxInFlight: 128, requestTimeout: uploadRequestMaxMs } });
+                    limits: { maxInFlight: listenerMaxInFlight, requestTimeout: uploadRequestMaxMs } });
                 if (await startListener({ listener: owned })) return { ok: true, value: undefined };
             }
             owned = undefined;

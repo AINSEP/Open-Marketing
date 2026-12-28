@@ -157,6 +157,8 @@ jobs:
           if [[ "$FULL" != true ]]; then
             filters=()
             while IFS= read -r dir; do filters+=(--filter "{./$dir}^..."); done < <(jq -r '.[]' <<< "$DIRS")
+            # The plugin catalog test starts the real server, which needs the server's packages built too.
+            if jq -e 'index("features/plugins")' <<< "$DIRS" > /dev/null; then filters+=(--filter '@open-marketing/server^...'); fi
           fi
           pnpm "${filters[@]}" run build
       - name: Build server integration fixtures

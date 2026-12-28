@@ -14,7 +14,7 @@ export type KeysRow = { plugin: AddonSummary; status: PluginStatus; cards: KeyCa
 export type KeysRowFailure = { plugin: AddonSummary; code: AppError['code'] };
 export type KeysRowResult = { ok: true; row: KeysRow | null } | { ok: false; code: AppError['code'] };
 
-async function readPages<T>(required: { read(cursor: { cursor?: string }): Promise<Outcome<{ items: T[]; cursor: string | null }>> }): Promise<T[]> {
+export async function readPages<T>(required: { read(cursor: { cursor?: string }): Promise<Outcome<{ items: T[]; cursor: string | null }>> }): Promise<T[]> {
   const items: T[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < 10; page++) {

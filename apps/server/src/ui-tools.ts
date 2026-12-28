@@ -8,7 +8,7 @@ import { describeComponentTool, searchComponentsTool } from '@jini-ai/mcp';
 import { chartKindProblem } from '@jini-ai/core/contracts/charts';
 import { CHART_SPEC_COMPONENT_ID, chartSpecSchema } from '@jini-ai/ui/charts';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
-import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, epochSchema, idSchema, moneySchema, parseBoundary, studioPageToolIds, studioToolFailureText, themePackActionSchema, themePackCapability, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, epochSchema, idSchema, mediaContentUrlPattern, moneySchema, parseBoundary, studioPageToolIds, studioToolFailureText, themePackActionSchema, themePackCapability, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import type { OmToolDefinition } from './om-tool-types.js';
 import { serviceDefinition } from './om-tools/service-definition.js';
@@ -254,15 +254,16 @@ Fails when: The input is invalid (invalid_input) or no authenticated Studio fron
         unavailableReason: frontend ? undefined : 'No authenticated Studio frontend is available' };
 }
 const previewSource = z.object({ component: z.literal('Image'), url: z.string() });
-function localPreviewSource({ component }: { component: unknown }): boolean {
-    const url = previewSource.safeParse(component).data?.url.trim();
-    return Boolean(url && !/^(?:https?:\/\/|data:|\/\/|\/api\/|\/assets\/)/i.test(url));
+/** The chat card draws "Image unavailable" for every other address, so the model must hear it first. */
+function unshowablePreviewSource({ component }: { component: unknown }): boolean {
+    const url = previewSource.safeParse(component).data?.url;
+    return url !== undefined && !mediaContentUrlPattern.test(url);
 }
 
 function checkedRenderInput({ input }: { input: unknown }): Outcome<z.infer<typeof renderSchema>> {
     const parsed = parseBoundary({ schema: renderSchema, input });
     if (!parsed.ok) return parsed;
-    if (parsed.value.components.some(component => localPreviewSource({ component }))) {
+    if (parsed.value.components.some(component => unshowablePreviewSource({ component }))) {
         return localFailure({ code: 'invalid_input', message: studioToolFailureText.localPreview });
     }
     const nested = parsed.value.components.findIndex(component => component !== null && typeof component === 'object' && Object.hasOwn(component, 'props'));

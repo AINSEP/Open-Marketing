@@ -31,7 +31,7 @@ import {
   LeadsPage, MeasurePage, ResultsOverview, SyncNotices, Playground, BrowserPage,
   AdSpendCapSettings, BudgetAlertSettings, FormsSettings, PrivacySettings,
   WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, PauseAllAds, Overview, BrandProfile,
-  AgentBehaviorSettings, LocalAccessSettings, DiagnosticExportSettings, UsageSharingSettings, DiagnosticRetentionSettings,
+  AgentBehaviorSettings, LocalAccessSettings, DiagnosticExportSettings, DiagnosticServices, UsageSharingSettings, DiagnosticRetentionSettings,
   DatabaseBackupSettings, Events, ChartProviderPicker,
 } from './Shell.pages.js';
 import { AppearancePicker } from './AppearancePicker.js';
@@ -140,7 +140,8 @@ function storageSettings({ host, connected, t }: { host: ShellProps; connected: 
     content: <DatabaseBackupSettings api={api.databaseBackup} runtime={runtime} />,
   });
   if (api.diagnosticExport) contributions.push({
-    id: 'diagnostic-export', label: t('Diagnostic export'), content: <DiagnosticExportSettings api={api.diagnosticExport} runtime={runtime} />,
+    id: 'diagnostic-export', label: t('Diagnostic export'),
+    content: <><DiagnosticExportSettings api={api.diagnosticExport} runtime={runtime} />{api.addons && <DiagnosticServices api={api} runtime={runtime} />}</>,
   });
   if (api.diagnosticRetention) contributions.push({
     id: 'diagnostic-retention', label: t('Local cleanup'),

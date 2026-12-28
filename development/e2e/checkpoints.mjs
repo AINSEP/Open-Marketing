@@ -36,10 +36,22 @@ function dueAlertCount({ ctx }) {
   } catch { return 1; /* A write lock is itself unsettled work; poll again. */ }
 }
 
-/** Boot's alert scan is background work, not a turn change; wait until none is due before hashing durable state. */
-async function settleDueAlerts({ ctx }) {
-  const deadline = Date.now() + 25000;
-  while (Date.now() < deadline && dueAlertCount({ ctx })) await new Promise(done => setTimeout(done, 100));
+/** Boot's alert scan is background work, not a turn change; wait until none is due before hashing durable state.
+ * Returns whether it ended in time. */
+async function settleDueAlerts({ ctx }, { timeoutMs = 25000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let due = dueAlertCount({ ctx });
+  while (due && Date.now() < deadline) {
+    await new Promise(done => setTimeout(done, 100));
+    due = dueAlertCount({ ctx });
+  }
+  return !due;
+}
+
+/** The boot evaluation must end before a scenario connects an account. One that runs later asks each
+ * connected vendor for reports the fixture does not serve, and the fetch guard fails the scenario. */
+export async function awaitBootAlerts({ ctx }, { timeoutMs } = {}) {
+  assert(await settleDueAlerts({ ctx }, { timeoutMs }), 'The boot alert evaluation did not end before the scenario started');
 }
 
 export async function checkpoint({ ctx }) {

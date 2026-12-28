@@ -82,6 +82,28 @@ it("logs why Chrome did not start and keeps that out of the model's message", as
   } finally { stderr.mockRestore(); await driver.dispose({}); }
 });
 
+// Root: only launch and readiness causes were logged, so an `open` that failed after Chrome had started left none.
+it.each([
+  { step: "navigation", newPage: undefined, goto: "page.goto: net::ERR_NETWORK_CHANGED at https://site.test/cb?code=abc",
+    line: "browser.navigate failed: Error: page.goto: net::ERR_NETWORK_CHANGED at https://[removed]" },
+  { step: "new tab", newPage: "browserContext.newPage: Protocol error (Target.createTarget) for https://site.test/cb?code=abc", goto: undefined,
+    line: "browser.call failed: Error: browserContext.newPage: Protocol error (Target.createTarget) for https://[removed]" },
+])("logs why opening a tab failed at its $step", async ({ newPage, goto, line }) => {
+  const written: string[] = [];
+  const stderr = vi.spyOn(process.stderr, "write").mockImplementation(chunk => { written.push(String(chunk)); return true; });
+  // Playwright appends a call log, which can repeat what was typed; only the first line may be kept.
+  const page = { on: vi.fn(), goto: async () => { throw new Error(goto + "\nCall log:\n  - fill(\"typed-s3cret\")"); },
+    url: () => "about:blank", isClosed: () => false, opener: async () => null, title: async () => "" };
+  const context = { close: async () => undefined, pages: () => [], on: vi.fn(),
+    newPage: async () => { if (newPage) throw new Error(newPage); return page; } } as unknown as BrowserContext;
+  const driver = createBrowserBackend({ ...profileIo, profileRoot: "/om/profiles/workspace", openCdpRelay: unavailableRelay() },
+    { launch: async () => context });
+  try {
+    expect(await driver.tabs({ op: "open", url: "https://site.test/cb?code=abc" })).toMatchObject({ ok: false, error: { code: "unavailable" } });
+    expect(written.join("")).toBe(line + "\n");
+  } finally { stderr.mockRestore(); await driver.dispose({}); }
+});
+
 it("keeps only recent profile origins and titles across browser sessions until the profile is cleared", async () => {
   const profileRoot = await mkdtemp(join(tmpdir(), "om-profile-test-"));
   const profile = join(profileRoot, "chrome");
