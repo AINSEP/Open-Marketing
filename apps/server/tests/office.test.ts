@@ -124,6 +124,17 @@ describe('slide tools for the assistant', () => {
         expect(await call({ name: 'om_deck_list', input: { query: 'november' } })).toMatchObject({ ok: true, value: { decks: [{ id: deck.id, title: 'November report' }] } });
     } }));
 
+    it('lets the Slides page, not the assistant, list earlier versions and restore one', async () => withOffice({ work: async ({ call, office }) => {
+        const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
+        await call({ name: 'om_deck_rename', input: { id: deck.id, revision: 1, title: 'December report' } });
+        const target = { id: deck.id, revision: 2 };
+        expect(await office.run({ id: 'deck.history', actor: 'user', context, value: target }))
+            .toMatchObject({ ok: true, value: [{ title: 'November report' }] });
+        expect(await office.run({ id: 'deck.restore', actor: 'user', context, value: { ...target, version: 0 } }))
+            .toMatchObject({ ok: true, value: { title: 'November report', revision: 3 } });
+        expect(office.definitions.map(({ name }) => name)).not.toContain('om_deck_restore');
+    } }));
+
     it('refuses an edit made from an old revision and keeps the newer one', async () => withOffice({ work: async ({ call }) => {
         const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
         await call({ name: 'om_deck_rename', input: { id: deck.id, revision: 1, title: 'December report' } });
@@ -303,6 +314,8 @@ describe('Office page route', () => {
         expect(await command({ body: { name: 'deck.export', input: {} } })).toMatchObject({ body: { value: { kind: 'bytes', base64: png.toString('base64'), name: 'November report.pdf' } } });
         run.mockResolvedValueOnce({ ok: false, error: { code: 'conflict', message: 'This deck changed.', retryable: false } });
         expect(await command({ body: { name: 'deck.get', input: {} } })).toMatchObject({ status: 409, body: { error: { message: 'This deck changed.' } } });
+        for (const name of ['deck.history', 'deck.restore'])
+            expect(await command({ body: { name, input: {} } })).toMatchObject({ status: 200 });
         run.mockClear();
         for (const name of ['document.create', 'deck.rename', 'deck.save_markup'])
             expect(await command({ body: { name, input: {} } }), name).toMatchObject({ status: 400 });

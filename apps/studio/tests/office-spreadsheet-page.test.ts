@@ -24,7 +24,7 @@ it('reads the changed cells before it closes a grid that Jini captured and dispo
         selection: () => ({ sheet: 'Spend', range: undefined }), reveal: () => undefined, setLocale: () => undefined, choose: () => undefined, setDark: () => undefined,
         activeSheet: () => 'Spend', editing: () => false, finishEditing: async () => undefined, dispose,
         capture: () => '{}',
-        run: async () => undefined, exportWarnings: () => [],
+        run: async () => undefined, exportWarnings: () => [], csv: () => new Uint8Array(), xlsxStylesOmitted: false,
         edits: async () => {
             await Promise.resolve();
             if (!open) throw new Error('The grid is closed.');

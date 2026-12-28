@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { ChartSpec } from '@jini-ai/core/contracts/charts';
 
 const binary = process.env.OM_STUDIO_CHART_BROWSER ?? chromium.executablePath();
-const artifact = new URL('../../../content/plugins/charts-echarts/0.1.1/', import.meta.url);
+const artifact = new URL('../../../content/plugins/charts-echarts/0.1.2/', import.meta.url);
 const origin = 'http://chart.test';
 const rows = [{ source: 'Meta', a: 40, b: 12, c: 33, d: 16 }, { source: 'Google Ads', a: 27, b: 20, c: 51, d: 9 },
     { source: 'TikTok Ads', a: 64, b: 38, c: 15, d: 27 }];

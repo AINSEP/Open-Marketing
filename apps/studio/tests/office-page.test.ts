@@ -130,6 +130,19 @@ it('runs a page edit through the assistant tool, then hands Jini the whole deck'
   } finally { toolOperations.dispose(); }
 });
 
+it('reads version history and restores a version as the signed-in user, even after the page is left', async () => {
+  const { runtime } = testRuntime();
+  const page = new AbortController();
+  const officeCommand = vi.fn(async (_input: { name: string; signal?: AbortSignal }): Promise<Outcome<OfficeReply>> => ({ ok: true, value: { kind: 'value', value: [] } }));
+  const invoke = officeInvoke({ api: createSampleStudioApi({ runtime }), runtime, officeCommand, signal: page.signal });
+  await expect(invoke('deck.history', { id: 'd1', revision: 4 })).resolves.toEqual([]);
+  expect(officeCommand).toHaveBeenLastCalledWith({ name: 'deck.history', input: { id: 'd1', revision: 4 }, signal: page.signal });
+  page.abort();
+  await invoke('deck.restore', { id: 'd1', revision: 4, version: 0 });
+  expect(officeCommand).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'deck.restore', input: { id: 'd1', revision: 4, version: 0 } }));
+  expect(officeCommand.mock.lastCall![0].signal?.aborted).toBe(false);
+});
+
 it('finishes a deck edit after the owner leaves the page, but stops its reads', async () => {
   const { runtime } = testRuntime();
   const page = new AbortController();
