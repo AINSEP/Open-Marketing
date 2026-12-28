@@ -71,7 +71,8 @@ jobs:
     needs: plan
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # The signed Intel build reached the smoke test after 54 minutes.
+    timeout-minutes: ${{ matrix.name == 'mac-x64' && 80 || 60 }}
     outputs:
       version_tag: ${{ steps.version.outputs.tag }}
     # Runners are pinned: macos-14 is retired, and windows-latest ships Visual Studio 2026, which node-gyp 11

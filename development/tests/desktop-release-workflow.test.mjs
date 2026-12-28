@@ -71,6 +71,7 @@ it('builds the desktop snapshot the way desktop-build.yml does, then packages an
  expect(commands.join('\n').includes('pnpm om:package -- --node-dir')).toBe(true);
  const smoke = build.steps.find(({ run }) => run?.includes('desktop-smoke.mjs'));
  expect(smoke['timeout-minutes']).toBe(20);
+ expect(build['timeout-minutes']).toBe("${{ matrix.name == 'mac-x64' && 80 || 60 }}");
  expect(smoke.run).toContain('--installer');
 });
 
