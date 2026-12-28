@@ -256,3 +256,7 @@
 
 /* A form's legend keeps clear space around it. */
 :root .workspace-main .settings-card fieldset > legend { padding-block:var(--jini-space-3) }
+
+/* Observability: stat names are labels, not headings; Refresh has the same corners as other buttons. */
+:root .workspace-main .jini-obs-card > h3 { font-family:inherit; font-size:var(--jini-font-size-sm); font-weight:400; color:var(--jini-muted) }
+:root .workspace-main button.jini-obs-button { border-radius:var(--jini-radius-sm) }
