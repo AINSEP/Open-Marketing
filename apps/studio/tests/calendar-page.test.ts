@@ -160,8 +160,11 @@ it('recovers a transient Calendar page failure after progressively longer waits'
   };
   render(createElement(CalendarPage, { runtime, api: { ...createSampleStudioApi({ runtime }), calendarPage }, session: fakeChat().chat, host: calendarHost }));
   expect(within(await screen.findByRole('note')).getByRole('button', { name: 'Try again' })).toBeTruthy();
+  // An effect schedules each retry, after the note renders: advancing sooner would fire nothing.
+  await waitFor(() => expect(pending()).toBe(1));
   await act(async () => advance({ ms: 1000 }));
   expect(calendarPage).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(pending()).toBe(1));
   await act(async () => advance({ ms: 1999 }));
   expect(calendarPage).toHaveBeenCalledTimes(2);
   await act(async () => advance({ ms: 1 }));
