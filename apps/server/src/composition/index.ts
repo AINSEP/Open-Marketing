@@ -42,7 +42,9 @@ import { timeDatabase } from '../observability/database-timing.js';
 import type { OutboundTiming } from '../observability/outbound.js';
 import { createRecentEvents } from '../recent-events.js';
 import { assistantRunUsage, trackRecentEvent, withApprovalUsage, withConnectionUsage, withInstallUsage, withToolUsage } from '../product-usage/capture.js';
-import { analyticsSources, bindProductUsage, type ProductUsageHost } from './product-analytics.js';
+import { providerSources } from './connected-providers.js';
+import { bindDiagnosticServices, type DiagnosticServices } from './diagnostic-services.js';
+import { bindProductUsage, type ProductUsageHost } from './product-analytics.js';
 import { keepError, keepPageError } from '../observability/errors.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
 import { servingCampaignActivationHost } from './campaign-activation.js';
@@ -236,7 +238,7 @@ export interface BootedServer { readonly studioUrl: string;
     /** For the process that started the server only. Never log or store the returned link. */
     renewSignInLink(required: Record<string, never>): string;
     stop(required: Record<string, never>): Promise<Outcome<void>> }
-interface BootResources { stopFailureNotices?: () => Promise<void>; diagnosticRetention?: Awaited<ReturnType<typeof createDiagnosticRetention>>; databaseBackup?: ReturnType<typeof createDatabaseBackup>; stopHistoryCompaction?: () => Promise<void>; usage?: ProductUsageHost; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
+interface BootResources { stopFailureNotices?: () => Promise<void>; diagnosticRetention?: Awaited<ReturnType<typeof createDiagnosticRetention>>; databaseBackup?: ReturnType<typeof createDatabaseBackup>; stopHistoryCompaction?: () => Promise<void>; usage?: ProductUsageHost; services?: DiagnosticServices; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string; cause?: { error: unknown } }): void {
@@ -308,6 +310,7 @@ async function closeResources(required: { resources: BootResources }): Promise<O
     required.resources.privacy?.participants.dispose({});
     required.resources.recentEvents?.dispose({});
     await required.resources.usage?.dispose({});
+    await required.resources.services?.dispose();
     await required.resources.stopHistoryCompaction?.();
     await required.resources.stopFailureNotices?.();
     await required.resources.trace?.dispose();
@@ -514,7 +517,7 @@ export async function bootServer(required: {
         await provisionWorkspace({ database: database.workspace, scope: context.scope });
         // Add-ons and connections are bound later; the host reads them when it refreshes.
         const usage = resources.usage = await bindProductUsage({ db: database.workspace, context, ids: required.ids, env: required.env,
-            loadModule: required.io.loadPluginModule, sources: () => analyticsSources({ addons: resources.addons, integrations }) });
+            loadModule: required.io.loadPluginModule, sources: () => providerSources({ addons: resources.addons, integrations }) });
         observeBoot({ ...required, context, operation: 'server.boot.database', outcome: 'ready' });
         phase = phases.enter({ name: 'local access settings' });
         const sealFile = localAccessSealFile({ fs: required.io.fs, stateRoot: config.value.stateRoot, randomToken: required.io.randomToken,
@@ -546,7 +549,9 @@ export async function bootServer(required: {
         let exportCredentials: Pick<Integrations, 'hostSecret' | 'setHostSecret'> | undefined;
         resources.trace = await bindObservability({ config: trace, traceMaxAgeMs: resources.diagnosticRetention?.traceMaxAgeMs, outbound: required.io.outbound, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
             openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env,
-            exportSettings: { context, db: database.workspace, stateRoot: config.value.stateRoot, integrations: () => exportCredentials } }, { tracker: optional.tracker });
+            exportSettings: { context, db: database.workspace, stateRoot: config.value.stateRoot, integrations: () => exportCredentials },
+            connected: resources.services = bindDiagnosticServices({ context, loadModule: required.io.loadPluginModule, env: required.env, ownerToken: credentials.value.token,
+                sessionTokens: [bootstrapToken, studioToken, mcpToken], sources: () => providerSources({ addons: resources.addons, integrations }) }) }, { tracker: optional.tracker });
         phase = phases.enter({ name: 'HTTP listener' });
         const campaignDb: CampaignSqlPort = database.workspace;
         const providers: OAuthProviderRegistry = Object.assign(new Map<string, IntegrationOAuthProvider>(), { generation: 0 });
@@ -554,6 +559,7 @@ export async function bootServer(required: {
             if (input.pluginId) resources.addons?.federation?.invalidateCatalog({ pluginId: input.pluginId });
             resources.frontend?.addonsChanged(input);
             void resources.usage?.refresh({});
+            void resources.services?.refresh();
         };
         const syncProvider: SyncAddonOAuth = input => syncOAuthProvider({ ...input, providers, addons: resources.addons, observer: required.observer });
         const integrations = withConnectionUsage({ track: usage.track, integrations: bindServerIntegrations({ db: campaignDb, clock: required.clock, ids: required.ids,
@@ -807,6 +813,7 @@ export async function bootServer(required: {
         const origin = runtime.value;
         // Connected analytics services load after start-up, so a slow one never delays it.
         void usage.refresh({}).then(() => usage.track({ name: 'app_started' }));
+        void resources.services?.refresh();
         await syncInstalledOAuthProviders({ context, addons: resources.addons, observer: required.observer }, { providers });
         await provisionMediaShareClients({ context, integrations, clients: sharePlugins?.clients });
         phase = phases.enter({ name: 'creative recovery' });

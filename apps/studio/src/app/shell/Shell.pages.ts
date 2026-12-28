@@ -41,6 +41,7 @@ export const BrandProfile = lazy(() => import('../../widgets/workspace-canvas/in
 /* Settings panels load with the settings page. */
 export const AgentBehaviorSettings = lazy(() => import('./AgentBehaviorSettings.js').then(module => ({ default: module.AgentBehaviorSettings })));
 export const LocalAccessSettings = lazy(() => import('./LocalAccessSettings.js').then(module => ({ default: module.LocalAccessSettings })));
+export const DiagnosticServices = lazy(() => import('./DiagnosticServices.js').then(module => ({ default: module.DiagnosticServices })));
 export const DiagnosticExportSettings = lazy(() => import('./DiagnosticExportSettings.js').then(module => ({ default: module.DiagnosticExportSettings })));
 export const UsageSharingSettings = lazy(() => import('./UsageSharingSettings.js').then(module => ({ default: module.UsageSharingSettings })));
 export const DiagnosticRetentionSettings = lazy(() => import('./DiagnosticRetentionSettings.js').then(module => ({ default: module.DiagnosticRetentionSettings })));

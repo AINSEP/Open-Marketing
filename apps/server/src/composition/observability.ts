@@ -12,11 +12,14 @@ import { createTiming } from '../observability/timing.js';
 import { createObservabilityService } from '../observability/service.js';
 import { bindDiagnosticExport } from '../observability/export-settings.js';
 import { serverFailureSecrets } from '../failure-detail.js';
+import type { DiagnosticServices } from './diagnostic-services.js';
 import { bindOtelTrace } from './otel-trace.js';
 import { bindSqliteTrace, fanOut } from './sqlite-trace.js';
 
 type ExportInput = Omit<Parameters<typeof bindDiagnosticExport>[0], 'exactSecrets' | 'environmentConfigured' | 'stopEnvironmentExport'>;
-type Input = Omit<Parameters<typeof bindSqliteTrace>[0], 'fanOut'> & { outbound?: OutboundTiming; exportSettings?: ExportInput };
+type Input = Omit<Parameters<typeof bindSqliteTrace>[0], 'fanOut' | 'aiSink'> & { outbound?: OutboundTiming; exportSettings?: ExportInput;
+    /** Services the owner connects while the app runs. */
+    connected?: Pick<DiagnosticServices, 'port' | 'aiSink' | 'exporting'> };
 
 const openDiagnosticFile: OpenTraceReadConnection = ({ path }) => {
     const native = new Database(path, { readonly: true, fileMustExist: true });
@@ -31,7 +34,7 @@ const openDiagnosticFile: OpenTraceReadConnection = ({ path }) => {
  * @example const observability = await bindObservability({ config, ...io }); */
 export async function bindObservability(required: Input, optional: { tracker?: Tracker } = {}) {
     const { managed, stopEnvironmentExport, others, exporting } = await bindExportPorts(required);
-    const trace = await bindSqliteTrace({ ...required, fanOut: others });
+    const trace = await bindSqliteTrace({ ...required, fanOut: others, aiSink: required.connected?.aiSink });
     const port: ObservabilityPort = trace ? fanOut({ local: trace.local.port, others })
         : fanOut({ local: createNoopObservabilityPort({}), others });
     const tracker = optional.tracker ?? trace?.tracker ?? createTracker({ observability: port });
@@ -67,7 +70,8 @@ async function bindExportPorts(required: Input) {
     const managed = required.exportSettings && await bindDiagnosticExport({ ...required.exportSettings,
         exactSecrets: serverFailureSecrets(required), stopEnvironmentExport, environmentConfigured: () => legacy !== undefined });
     if (!managed?.hasSettings()) legacy = await bindOtelTrace(required);
-    const others = [managed?.port, legacy?.port].filter(port => port !== undefined);
-    return { managed, stopEnvironmentExport, others, exporting: () => managed?.exporting() ?? legacy !== undefined };
+    const others = [managed?.port, legacy?.port, required.connected?.port].filter(port => port !== undefined);
+    return { managed, stopEnvironmentExport, others,
+        exporting: () => (managed?.exporting() ?? legacy !== undefined) || (required.connected?.exporting() ?? false) };
 }
 export type Observability = Awaited<ReturnType<typeof bindObservability>>;

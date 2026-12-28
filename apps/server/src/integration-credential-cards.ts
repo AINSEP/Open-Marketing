@@ -85,6 +85,13 @@ export function credentialCardAction(required: { card: z.infer<typeof cardSchema
     }
 }
 
+/** A field may narrow its text to the shape the service's keys have. */
+function fieldText({ field }: { field: object }) {
+    const text = nonblankCredentialSchema.max(8192);
+    const pattern = 'pattern' in field && typeof field.pattern === 'string' ? field.pattern : undefined;
+    return pattern === undefined ? text : text.regex(new RegExp(pattern));
+}
+
 /** Validate answers from the secure card or the JSON token route against the same declared fields.
  * Returns null for malformed input. O(bytes + fields) time and space, with at most 16 fields.
  */
@@ -95,7 +102,7 @@ export function credentialConnectionValues(required: { card: CredentialCard } & 
     const fields = [...(card.fields ?? []), ...(card.secretFields ?? [])];
     const shape = Object.fromEntries(fields.map(field => {
         const scalar = card.saveKind === 'app-credentials' && 'type' in field && field.type === 'integer'
-            ? z.number().int().safe() : nonblankCredentialSchema.max(8192);
+            ? z.number().int().safe() : fieldText({ field });
         return [field.name, field.required ? scalar : scalar.optional()];
     }));
     try {
