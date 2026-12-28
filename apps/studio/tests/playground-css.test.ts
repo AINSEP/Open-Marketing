@@ -86,3 +86,30 @@ it('shows the remove control as an icon in the card corner, not a boxed button a
   expect(dismiss).not.toMatch(/border:\s*var/);
   expect(rule({ selector: '.playground-drawn-surface' })).toMatch(/position:\s*relative/);
 });
+
+// bug: a wide table pushed the whole page sideways, because the surface's grid column grew to fit the table.
+it('keeps a wide table inside the board, scrolling in its own frame', () => {
+  expect(rule({ selector: '.playground-drawn-surface' })).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+});
+
+it('lets a funnel and a pie share a row at widths their labels survive, and gives every other surface the whole row', () => {
+  expect(rule({ selector: '.playground-render-target' })).toMatch(/flex-wrap:\s*wrap/);
+  expect(rule({ selector: '.playground-drawn-surface' })).toMatch(/flex:\s*1 1 100%/);
+  expect(rule({ selector: '.playground-drawn-surface:has([data-om-shape="funnel"])' })).toMatch(/flex-basis:\s*17rem/);
+  expect(rule({ selector: '.playground-drawn-surface:has([data-om-shape="pie"])' })).toMatch(/flex-basis:\s*26rem/);
+  const surface = readFileSync(new URL('../src/widgets/om-chat/A2uiSurface.tsx', import.meta.url), 'utf8');
+  expect(surface).toContain('data-om-shape={surfaceShape({ messages: props.events })}');
+});
+
+// The row's own display comes inline from Jini, so headline cards are sized through their flex basis.
+it('fits three headline cards beside an open chat, with the number leading', () => {
+  expect(rule({ selector: '.playground-render-target .a2ui-surface-card .a2ui-row > [class~="bg-card"]' })).toMatch(/flex-basis:\s*11rem/);
+  expect(rule({ selector: '.playground-render-target .a2ui-row > [class~="bg-card"] [class~="tracking-tight"]' })).toMatch(/font-size:\s*var\(--jini-font-size-xl\)/);
+});
+
+it('reads a leading line as the surface heading and a line after a chart or table as its caption', () => {
+  const heading = rule({ selector: '.playground-drawn-surface .a2ui-column > .a2ui-text:first-child:not(:only-child)' });
+  expect(heading).toMatch(/font-weight:\s*var\(--jini-font-weight-heading\)/);
+  const caption = rule({ selector: '.playground-drawn-surface .a2ui-column > :is(.om-report, .jini-ui-data-table-frame) ~ .a2ui-text' });
+  expect(caption).toMatch(/color:\s*var\(--jini-muted\)/);
+});

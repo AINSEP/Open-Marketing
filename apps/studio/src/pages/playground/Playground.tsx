@@ -1,5 +1,5 @@
-import { Button } from '@jini-ai/ui-kit/react';
-import { useT } from '@jini-ai/ui';
+import { Button, IconButton } from '@jini-ai/ui-kit/react';
+import { RemixIcon, useT } from '@jini-ai/ui';
 import { aiMissing, usePlaygroundCanvas, usePlaygroundStarter } from './Playground.hooks.js';
 import type { AssistantSettingsStatus } from '@open-marketing/contracts';
 
@@ -11,8 +11,8 @@ export function Playground({ settings, onOpenAssistant, onPrompt }: { settings?:
   const askForChart = usePlaygroundStarter({ onPrompt });
   return <section className="playground-canvas" aria-label={t('Playground canvas')}>
     <div className="playground-toolbar">
-      <button type="button" onClick={canvas.clear}>{t('Clear canvas')}</button>
-      <button type="button" className="primary-button" onClick={onOpenAssistant}>{t('Ask the assistant')}</button>
+      <IconButton variant="ghost" className="om-icon-button" label={t('Clear canvas')} onClick={canvas.clear}><RemixIcon name="eraser-line" size={18} /></IconButton>
+      <IconButton variant="ghost" className="om-icon-button" label={t('Ask the assistant')} onClick={onOpenAssistant}><RemixIcon name="chat-ai-line" size={18} /></IconButton>
     </div>
     <div className="playground-board">
       <div className="playground-render-target" ref={canvas.register} data-agent-private />

@@ -24,9 +24,12 @@
 
 .playground-render-target, .playground-empty-state { grid-area: 1 / 1 }
 
+/* A wrapping row: most surfaces take all of it, pies and funnels share it (see the surface rules). */
 .playground-render-target {
-  display: grid;
-  align-content: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: flex-start;
   gap: var(--jini-space-4);
   min-width: 0;
 }
@@ -82,7 +85,35 @@
 .playground-render-target :is(h3, h4, h5, h6) { font-size: var(--jini-font-size-lg) }
 .playground-render-target :is(small, caption, [class~="text-muted-foreground"], [class~="text-muted"]) { color: var(--jini-muted) }
 
-.playground-drawn-surface { position: relative; display: grid; min-width: 0 }
+.playground-drawn-surface {
+  position: relative;
+  display: grid;
+  flex: 1 1 100%;
+  /* Without a zero floor the column grows to fit a wide table and the whole page scrolls sideways. */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+/* Each basis is the narrowest width that chart's labels survive; one left alone on its row grows to fill it. */
+.playground-drawn-surface:has([data-om-shape="funnel"]) { flex-basis: 17rem }
+.playground-drawn-surface:has([data-om-shape="pie"]) { flex-basis: 26rem }
+
+/* Headline-number cards: three still fit beside an open chat, and the number leads. */
+.playground-render-target .a2ui-surface-card .a2ui-row > [class~="bg-card"] { flex-basis: 11rem }
+.playground-render-target .a2ui-row > [class~="bg-card"] [class~="tracking-tight"] { font-size: var(--jini-font-size-xl) }
+
+/* A2UI text has only body and caption: a leading line is the surface's heading, a later one explains the chart or table above it. */
+.playground-drawn-surface .a2ui-column > .a2ui-text { display: block; min-width: 0 }
+.playground-drawn-surface .a2ui-column > .a2ui-text:first-child:not(:only-child) {
+  padding-block: var(--jini-space-1);
+  font-size: var(--jini-font-size-lg);
+  font-weight: var(--jini-font-weight-heading);
+}
+.playground-drawn-surface .a2ui-column > :is(.om-report, .jini-ui-data-table-frame) ~ .a2ui-text {
+  padding-inline: var(--jini-space-3);
+  color: var(--jini-muted);
+  font-size: var(--jini-font-size-sm);
+}
 
 /* Jini draws a text "x"; show it as a quiet icon inside the card corner instead of a boxed button above it. */
 .playground-drawn-surface-dismiss {
