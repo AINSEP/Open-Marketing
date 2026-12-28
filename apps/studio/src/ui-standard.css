@@ -243,3 +243,6 @@
 /* The office search box is as tall as the buttons beside it. */
 :root .workspace-main label.jini-office-search { min-height:var(--jini-control-h); height:var(--jini-control-h) }
 :root .workspace-main label.jini-office-search input.jini-office-input { min-height:0; height:100% }
+
+/* Every field label reads the same: ordinary text, one size. */
+:root .workspace-main .jini-field-label { font-size:var(--jini-font-size-sm); font-weight:400; color:var(--jini-text) }
