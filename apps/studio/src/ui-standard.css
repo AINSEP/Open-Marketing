@@ -41,13 +41,13 @@
 :root button.jini-btn:where(:not(.jini-btn-primary, .jini-btn-danger, .jini-btn-ghost, .jini-btn-warning, .om-minor-action)):hover:not(:disabled) {
   background:color-mix(in srgb, var(--jini-accent) 10%, var(--jini-app-bg))
 }
-:root :is(.primary-button, button.jini-btn-primary, button.jini-local-cli-rescan,
+:root :is(.primary-button, button.jini-btn-primary, button.jini-office-button.is-primary, button.jini-local-cli-rescan,
   .settings-card form button[type="submit"]:where(:not(.jini-btn-secondary, .jini-btn-danger, .om-minor-action))) {
   background:var(--om-action-fill);
   border:1px solid var(--om-action-fill);
   color:var(--om-action-ink)
 }
-:root :is(.primary-button, button.jini-btn-primary, button.jini-local-cli-rescan,
+:root :is(.primary-button, button.jini-btn-primary, button.jini-office-button.is-primary, button.jini-local-cli-rescan,
   .settings-card form button[type="submit"]:where(:not(.jini-btn-secondary, .jini-btn-danger, .om-minor-action))):hover:not(:disabled) {
   background:color-mix(in srgb, var(--om-action-fill) 88%, var(--jini-text));
   color:var(--om-action-ink)
@@ -120,6 +120,9 @@
 :root[dir="rtl"] .canvas-content details:not([open]) > summary::before { transform:translateY(-.1em) rotate(135deg) }
 .canvas-content details[open] > summary:where(:not([class^="jini-"]))::before { transform:translateY(-.2em) rotate(45deg) }
 
+/* A button or note that follows a paragraph starts below it, never against it. */
+.settings-card > p + :is(button, a.jini-btn, .jini-notice), .settings-card > .jini-notice + p { margin-block-start:var(--jini-space-3) }
+
 /* Buttons that sit side by side never touch. */
 :where(.settings-card, .canvas-card-body) :where(p, li, div:not([class])) > :where(button, a.jini-btn) + :where(button, a.jini-btn) { margin-inline-start:var(--jini-space-2) }
 
@@ -127,6 +130,10 @@
 :root .jini-connectors-tabs { gap:0 var(--jini-space-5); padding:0; border:0; border-block-end:var(--jini-border-width) solid var(--jini-panel-border); border-radius:0; background:none; box-shadow:none }
 :root .jini-connectors-tabs > [role="tab"] { min-height:0; padding:var(--jini-space-2) var(--jini-space-1) var(--jini-space-3); border:0; border-block-end:3px solid transparent; border-radius:0; background:none; box-shadow:none; color:var(--jini-muted) }
 :root .jini-connectors-tabs > [role="tab"][aria-selected="true"] { border-block-end-color:var(--jini-accent-strong); background:none; color:var(--jini-accent-strong) }
+
+/* Jini's connector page: a readable link, and the same corners as our buttons. */
+:root .jini-connectors-page__settings { color:var(--jini-accent-strong); text-decoration:underline }
+:root :is(.jini-connectors-card__action, .jini-connectors-add) { border-radius:var(--jini-radius-sm) }
 
 /* One card per topic stays readable; long record lists scroll inside their card. */
 .brand-profile, .campaign-detail { max-inline-size:40rem }
