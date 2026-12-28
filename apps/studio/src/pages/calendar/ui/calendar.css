@@ -7,6 +7,10 @@
   min-inline-size: 0; overflow: hidden; white-space: normal; overflow-wrap: anywhere;
 }
 .om-calendar__plugin [data-view="month"] .jini-calendar__resize { flex: none; padding-inline: var(--jini-space-1) }
+/* A day grows to show both events and "+1 more": the plugin's fixed height clipped them under wrapped names. */
+.om-calendar__plugin .jini-calendar__grid[data-view="month"] .jini-calendar__day {
+  block-size: auto; min-block-size: calc(8 * var(--jini-space-4, 1rem)); overflow: visible;
+}
 .om-calendar__plugin .jini-calendar__day[data-outside="true"] > button { background: transparent }
 /* The plugin section pads itself; drop that so the toolbar and grid line up with the page title. */
 /* No fill of its own, so a theme's page background shows behind the toolbar. */
@@ -33,6 +37,10 @@
 .om-calendar__plugin aside.jini-calendar__panel button {
   justify-self: start; inline-size: auto; min-block-size: 0;
   padding: var(--jini-space-1) var(--jini-space-3); font-size: var(--jini-font-size-sm); border-radius: var(--jini-radius-sm);
+}
+/* Delete is red, like every action that removes something. */
+.om-calendar__plugin aside.jini-calendar__panel button:is([data-action="delete"], [data-action="confirm-delete"]) {
+  color: var(--jini-danger); border-color: color-mix(in srgb, var(--jini-danger) 45%, transparent);
 }
 .om-calendar__plugin aside.jini-calendar__panel > button[data-action="cancel"] {
   grid-row: 1; justify-self: end; border-color: transparent; background: none; color: var(--jini-muted);

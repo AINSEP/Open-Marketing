@@ -193,3 +193,8 @@ it('keeps appearance previews on a responsive grid with a visible selected theme
   expect(styles).toMatch(/\.appearance-theme-grid \{[^}]*display:grid/);
   expect(styles).toMatch(/\.appearance-theme-choice:has\(input:checked\) \{[^}]*outline/);
 });
+
+it('lets a month day grow so a second event and "+1 more" are never clipped', () => {
+  const calendar = readFileSync(new URL('../src/pages/calendar/ui/calendar.css', import.meta.url), 'utf8');
+  expect(calendar).toMatch(/\[data-view="month"\] \.jini-calendar__day \{[^}]*block-size: auto[^}]*overflow: visible/);
+});

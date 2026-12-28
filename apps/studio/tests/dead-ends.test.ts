@@ -64,3 +64,7 @@ it('keeps no server-integration placeholder copy in Studio sources', () => {
   const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter(file => /\.tsx?$/.test(file) && !file.endsWith('-i18n.ts'));
   expect(files.filter(file => staleCopy.test(readFileSync(resolve(root, file), 'utf8')))).toEqual([]);
 });
+
+it('does not mark the working Campaigns page as Soon', () => {
+  expect(SOON_TARGETS.has('campaigns')).toBe(false);
+});

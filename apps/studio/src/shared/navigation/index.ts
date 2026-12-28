@@ -215,5 +215,5 @@ export const navGroupToggleHandles = NAV_GROUPS.map(({ label }) => navGroupToggl
 /** Pages that are not open yet or not finished: grayed in the sidebar with a Soon tag, still clickable.
  * The owner decides when a page leaves this list (12-20: unfinished pages must not look done). */
 export const SOON_TARGETS: ReadonlySet<StudioNavigationTarget> = new Set(["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins", ...plannedNavigationTargetSchema.options.filter(target => target !== "/connect"),
-  "creative", "campaigns", "measure", "activity", "browser"]);
+  "creative", "measure", "activity", "browser"]);
 

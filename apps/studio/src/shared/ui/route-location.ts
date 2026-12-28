@@ -18,14 +18,15 @@ function movedRoute({ route }: { route: string }): string {
   return /^#?\/?settings\?(?:[^#]*&)?tab=observability(?:&|$)/u.test(route) ? '#observability' : route;
 }
 
-/** The Observability page was called Diagnostics for a while; saved links to that address still open it. */
-const formerPath = '/diagnostics';
+/** Addresses that open another page: Observability was called Diagnostics for a while, and Forms sits under Settings. */
+const movedPaths: Readonly<Record<string, string>> = { '/diagnostics': '#observability', '/forms': '#/settings/forms' };
 
-/** The route of an address to rewrite: an old #route fragment, or a renamed page's former path. */
+/** The route of an address to rewrite: an old #route fragment, or a path that now opens another page. */
 function staleRoute({ location }: ReadHost): string | null {
   const { hash, pathname, search } = location;
   if (hash.length > 1) return hash;
-  return pathname === formerPath ? '#observability' + search : null;
+  const moved = movedPaths[pathname];
+  return moved === undefined ? null : moved + search;
 }
 
 /** The page route in hash form ('#campaigns?tab=x', '#/ai-agents'), read from the clean URL path.
@@ -36,8 +37,9 @@ export function currentRoute(optional: { host?: ReadHost } = {}): string {
   const { hash, pathname, search } = (optional.host ?? hostWindow()).location;
   if (hash.length > 1) return movedRoute({ route: hash });
   if (pathname === '/' || pathname === '') return '';
-  const path = pathname === formerPath ? '/observability' : pathname;
-  return movedRoute({ route: '#' + (routePath({ path }) ?? path.slice(1)) + search });
+  const moved = movedPaths[pathname];
+  if (moved !== undefined) return moved + search;
+  return movedRoute({ route: '#' + (routePath({ path: pathname }) ?? pathname.slice(1)) + search });
 }
 
 /** The URL ('/campaigns?tab=x') for a route in hash form, or null for an in-page anchor such as #main. */

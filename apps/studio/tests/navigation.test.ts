@@ -149,3 +149,13 @@ it('shows Observability at its address and forwards the former Diagnostics one',
   expect(shell?.targets).toContain('observability');
   expect(ROUTES.observability.label).toBe('Observability');
 });
+
+it('opens Forms from the short /forms address', () => {
+  const location = { hash: '', pathname: '/forms', search: '' } as Location;
+  expect(currentRoute({ host: { location } })).toBe('#/settings/forms');
+  window.history.replaceState(null, '', '/forms');
+  const stop = installCleanRoutes();
+  expect(window.location.pathname).toBe('/settings/forms');
+  stop();
+  window.history.replaceState(null, '', '/');
+});
