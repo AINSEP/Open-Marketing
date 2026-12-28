@@ -2,17 +2,31 @@
 .observability-page { container:observability-page / inline-size; display:grid; gap:var(--jini-space-3, 12px); min-width:0 }
 .observability-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3, 12px) }
 .observability-toolbar h4 { margin:0 }
-/* Tabs and the time range share one row, the underline running across both. */
-.observability-page .om-tabs { display:grid; grid-template-columns:minmax(0, 1fr) auto; margin:0 }
+/* TEMPORARY override of the shared Jini tab row; remove it once @jini-ai/observability ships this look.
+ * The global [role=tablist] rule drew a grey rounded bar and the global button radius curved the underline. */
+.observability-module .jini-obs-bar-row > .jini-obs-tabs { flex-wrap:nowrap; gap:0; padding-block:0; padding-inline-start:0; border-radius:0; background:var(--jini-panel-bg) }
+.observability-module .jini-obs-bar-row > .jini-obs-tabs > button { border-block-end-width:3px; border-radius:0; box-shadow:none }
+.observability-module .jini-obs .jini-obs-bar-row > .jini-obs-tabs > button[aria-selected="true"] { border-block-end-color:var(--jini-accent-strong) }
+/* The second row is a segmented control: one bordered track with the chosen view filled.
+ * The .jini-obs-tabs--second selectors go with the override above; .om-tabs ones are our own Details views. */
+.observability-module .jini-obs-tabs--second,
+.observability-page .om-tabs .om-tabs-strip { justify-self:start; width:fit-content; max-width:100%; gap:2px; padding:3px; border:var(--jini-border-width, 1px) solid var(--jini-border); border-radius:var(--jini-radius); background:var(--jini-surface) }
+.observability-module .jini-obs-tabs--second { flex-wrap:nowrap; margin-block:var(--jini-space-2, 8px) }
+.observability-module .jini-obs-tabs--second > button,
+.observability-page .om-tabs .om-tabs-strip .om-tab { padding:var(--jini-space-1, 4px) var(--jini-space-3, 12px); border:var(--jini-border-width, 1px) solid transparent; border-radius:var(--jini-radius-sm); background:transparent; box-shadow:none }
+.observability-module .jini-obs .jini-obs-tabs--second > button[aria-selected="true"],
+.observability-page .om-tabs .om-tabs-strip .om-tab.om-tab--active { border-color:var(--jini-border); background:var(--jini-panel-bg); box-shadow:var(--jini-control-shadow); color:var(--jini-text) }
+/* The Details views and the time range share one row. */
+.observability-page .om-tabs { display:grid; grid-template-columns:minmax(0, 1fr) auto; align-items:center; margin:0 }
 /* More tabs scroll sideways; they never squeeze or stack. */
 .observability-page .om-tabs .om-tabs-strip { flex-wrap:nowrap; min-width:0; overflow:auto hidden; scrollbar-width:thin }
-.observability-page .om-tabs-toolbar { display:flex; justify-content:flex-end; align-items:center; padding:0 0 var(--jini-space-1, 4px) var(--jini-space-5, 20px); border-bottom:var(--jini-border-width, 1px) solid var(--jini-panel-border) }
+.observability-page .om-tabs-toolbar { display:flex; justify-content:flex-end; align-items:center; padding:0 0 0 var(--jini-space-5, 20px) }
 .observability-page .om-tabs > .om-tabpanel { grid-column:1 / -1 }
 .observability-page .om-tabs:has(> .om-tabs-toolbar) > .om-tabpanel { padding-top:var(--jini-space-2, 8px) }
 /* Narrow (phone, or the chat open): the time range takes its own row. */
 @container observability-page (max-width:48rem) {
   .observability-page .om-tabs-strip, .observability-page .om-tabs-toolbar { grid-column:1 / -1 }
-  .observability-page .om-tabs-toolbar { padding:var(--jini-space-2, 8px) 0 0; border-bottom:0 }
+  .observability-page .om-tabs-toolbar { padding:var(--jini-space-2, 8px) 0 0 }
 }
 /* The time range is a select at the right end, so it does not read as more views. */
 .observability-controls { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:var(--jini-space-2, 8px) }

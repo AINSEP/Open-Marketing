@@ -42,7 +42,7 @@ export function ObservabilityPage(props: ObservabilityHost) {
   ];
   if (!data) return <TimingDetails {...host} />;
   return <DiagnosticHost value={host}>
-    <section aria-label={t('Observability')}>
+    <section className="observability-module" aria-label={t('Observability')}>
       <DiagnosticsModule data={data} locale={locale} slots={{ translate: t }} addedPanels={recordingPanels} addedTabs={addedTabs} />
     </section>
   </DiagnosticHost>;
