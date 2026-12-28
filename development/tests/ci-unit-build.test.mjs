@@ -8,7 +8,7 @@ import { parse } from 'yaml';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const { jobs } = parse(readFileSync(join(repo, '.github/workflows/tests.yml'), 'utf8'));
-const build = jobs.unit.steps.find(step => step.name === 'Build workspace dependencies');
+const build = jobs.unit.steps.find(({ name }) => name === 'Build workspace dependencies');
 
 // Regression: the plugin catalog test boots the real server, so a changed-only run that selected
 // the plugins feature failed with a server package that was never built.
