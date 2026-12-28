@@ -129,6 +129,24 @@
 .settings-card > fieldset ~ button.jini-btn { margin-block-start:var(--jini-space-3) }
 .settings-card > button.jini-btn + button.jini-btn { margin-inline-start:var(--jini-space-2) }
 
+/* Jini's export and service settings: one left-aligned column, a plain list, real fields in the dialog. */
+:root .settings-card form.jini-obs-form { flex-direction:column; flex-wrap:nowrap; align-items:flex-start; padding-inline:0 }
+:root .settings-card form.jini-obs-form > :not(button, a) { flex:0 0 auto }
+:root .settings-card form.jini-obs-form .jini-obs-button { border-radius:var(--jini-radius-sm) }
+.diagnostic-services { max-width:40rem; margin:0; padding:0; list-style:none }
+.diagnostic-services > li { padding-block:var(--jini-space-3); border-block-start:1px solid var(--jini-panel-border) }
+.diagnostic-services p { margin-block:var(--jini-space-1) var(--jini-space-2) }
+:root .diagnostic-services button.jini-obs-button { padding:var(--jini-space-1) var(--jini-space-3); border:1px solid var(--jini-control-border); border-radius:var(--jini-radius-sm); background:var(--jini-bg) }
+.diagnostic-services button + button { margin-inline-start:var(--jini-space-2) }
+.jini-admin-provider-settings-dialog .jini-dialog-close { display:none }
+.jini-admin-provider-settings-dialog .jini-dialog-body { display:flex; flex-direction:column; gap:var(--jini-space-3); margin:0; padding:0; border:0 }
+.jini-admin-provider-settings-dialog .field { display:flex; flex-direction:column; gap:var(--jini-space-1) }
+.jini-admin-provider-settings-dialog .field input { box-sizing:border-box; inline-size:100%; padding:var(--jini-space-2) var(--jini-space-3); border:1px solid var(--jini-control-border); border-radius:var(--jini-radius-sm); background:var(--jini-bg); color:var(--jini-text); font:inherit }
+.jini-admin-provider-settings-dialog .jini-secret { display:flex; align-items:center; gap:var(--jini-space-2) }
+.jini-admin-provider-settings-dialog .jini-secret input { flex:1 1 auto }
+.jini-admin-provider-settings-dialog .field-hint { margin:0; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
+.jini-admin-provider-settings-dialog .jini-dialog-footer { display:flex; justify-content:flex-end; gap:var(--jini-space-2); margin-block-start:var(--jini-space-4) }
+
 /* Buttons that sit side by side never touch. */
 :where(.settings-card, .canvas-card-body) :where(p, li, div:not([class])) > :where(button, a.jini-btn) + :where(button, a.jini-btn) { margin-inline-start:var(--jini-space-2) }
 
