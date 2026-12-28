@@ -127,7 +127,7 @@ it('reports unavailable timings when the optional port is missing', () => {
   const { props } = testStudio();
   render(createElement(ObservabilityPage, { api: { ...props.api, observability: undefined }, runtime: props.runtime }));
   expect(screen.getByText('Could not load the timings.')).toBeTruthy();
-  expect(screen.getByRole('region', { name: 'Diagnostics' }).getAttribute('aria-busy')).toBe('false');
+  expect(screen.getByRole('region', { name: 'Observability' }).getAttribute('aria-busy')).toBe('false');
 });
 
 it('does not submit the previous selection to a new trace reader', async () => {

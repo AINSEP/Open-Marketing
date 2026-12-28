@@ -18,14 +18,14 @@ function movedRoute({ route }: { route: string }): string {
   return /^#?\/?settings\?(?:[^#]*&)?tab=observability(?:&|$)/u.test(route) ? '#observability' : route;
 }
 
-/** The Diagnostics page keeps its route name, `observability`, so saved timings stay one row; only its address changed. */
-const renamed = { route: '/observability', address: '/diagnostics' } as const;
+/** The Observability page was called Diagnostics for a while; saved links to that address still open it. */
+const formerPath = '/diagnostics';
 
 /** The route of an address to rewrite: an old #route fragment, or a renamed page's former path. */
 function staleRoute({ location }: ReadHost): string | null {
   const { hash, pathname, search } = location;
   if (hash.length > 1) return hash;
-  return pathname === renamed.route ? '#observability' + search : null;
+  return pathname === formerPath ? '#observability' + search : null;
 }
 
 /** The page route in hash form ('#campaigns?tab=x', '#/ai-agents'), read from the clean URL path.
@@ -36,7 +36,7 @@ export function currentRoute(optional: { host?: ReadHost } = {}): string {
   const { hash, pathname, search } = (optional.host ?? hostWindow()).location;
   if (hash.length > 1) return movedRoute({ route: hash });
   if (pathname === '/' || pathname === '') return '';
-  const path = pathname === renamed.address ? renamed.route : pathname;
+  const path = pathname === formerPath ? '/observability' : pathname;
   return movedRoute({ route: '#' + (routePath({ path }) ?? path.slice(1)) + search });
 }
 
@@ -45,8 +45,7 @@ export function routeUrl(required: { route: string }): string | null {
   const [path = '', query] = movedRoute(required).replace(/^#/u, '').split('?');
   if (!path) return '/' + (query ? '?' + query : '');
   if (routePath({ path }) === null) return null;
-  const page = '/' + path.replace(/^\//u, '');
-  return (page === renamed.route ? renamed.address : page) + (query ? '?' + query : '');
+  return '/' + path.replace(/^\//u, '') + (query ? '?' + query : '');
 }
 
 /** The path of a saved record below its page. A record may name a view inside it, as in <deck>/present/presenter/<slide>. */

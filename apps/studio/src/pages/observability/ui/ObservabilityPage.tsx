@@ -42,7 +42,7 @@ export function ObservabilityPage(props: ObservabilityHost) {
   ];
   if (!data) return <TimingDetails {...host} />;
   return <DiagnosticHost value={host}>
-    <section aria-label={t('Diagnostics')}>
+    <section aria-label={t('Observability')}>
       <DiagnosticsModule data={data} locale={locale} slots={{ translate: t }} addedPanels={recordingPanels} addedTabs={addedTabs} />
     </section>
   </DiagnosticHost>;
@@ -62,7 +62,7 @@ function TimingDetails(props: ObservabilityHost) {
   const model = useObservability(props);
   const { summary } = model;
   return <ModelContext value={model}>
-    <section className="observability-page" aria-label={t('Diagnostics')} aria-busy={summary.loading}>
+    <section className="observability-page" aria-label={t('Observability')} aria-busy={summary.loading}>
       {summary.value && <Alerts summary={summary.value} />}
       <PageTabs page="observability" toolbar={<Controls />} tabs={[
         { id: 'pages', label: t('Pages'), content: <ViewTable view="pages" /> },

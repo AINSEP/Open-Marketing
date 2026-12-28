@@ -79,6 +79,7 @@ const commonSpellings = {
 };
 // New labels that use the English placeholder in every language until they are translated.
 const englishPlaceholders = [
+  'Observability',
   'Stop the AI when I close the chat',
   'Share qualified and won lead conversions',
   'Connect an ad account and grant conversion access before leads can be shared.',

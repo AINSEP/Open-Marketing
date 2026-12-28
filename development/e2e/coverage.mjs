@@ -77,7 +77,7 @@ const tabChecks = {
   },
   // A list of jobs replaces the empty message, and earlier scenarios may have left one.
   activity: ({ scope }) => scope.locator('.job-list').or(exact({ scope, text: 'Your jobs, approvals, and outcomes will appear here.' })).first().waitFor(),
-  // Each Diagnostics view settles on its table or its empty note.
+  // Each Observability view settles on its table or its empty note.
   timings: ({ scope }) => scope.getByRole('table').or(exact({ scope, text: 'Nothing has been timed in this range yet.' })).first().waitFor(),
   localAccess: ({ scope }) => scope.getByRole('radio', { name: /^Open:/, checked: true }).waitFor(),
   databaseBackup: ({ scope }) => scope.getByRole('checkbox', { name: 'Create a local database backup each day', exact: true, checked: true }).waitFor(),
@@ -201,7 +201,7 @@ routeChecks['/reports'] = async ({ scope }) => {
 };
 // The tab checks have waited for the timings, so a missing recorder would be on screen by now.
 routeChecks.observability = async ({ scope }) => {
-  assert.equal(await scope.getByText('Timings are not being recorded right now.').count(), 0, 'Diagnostics is not recording');
+  assert.equal(await scope.getByText('Timings are not being recorded right now.').count(), 0, 'Observability is not recording');
 };
 // Calendar is the Calendar agent plugin's own page: its mounted fragment, or a note that sends the owner to Agent Plugins.
 routeChecks['/calendar'] = async ({ scope }) => {
@@ -279,7 +279,7 @@ function routeLandmark({ scope, route }) {
   return route === '/chat' ? scope.locator('#om-chat') : scope.getByRole('heading', { level: 1 });
 }
 
-// Diagnostics is the shared Jini page. Open Marketing's own timing views sit under the Details tab it adds.
+// Observability is the shared Jini page. Open Marketing's own timing views sit under the Details tab it adds.
 const diagnosticsTabs = [
   'Overview', 'Compare releases', 'Pages', 'Server', 'Database', 'AI', 'Outside services', 'Jobs',
   'Errors', 'Resources', 'Start-up', 'Product usage', 'Details',
@@ -289,7 +289,7 @@ const tabAreas = {
     const details = scope.getByRole('tab', { name: 'Details', exact: true });
     await details.waitFor();
     const shown = await scope.getByRole('tab').allTextContents();
-    assert.deepEqual(shown, diagnosticsTabs, 'Diagnostics tab inventory differs');
+    assert.deepEqual(shown, diagnosticsTabs, 'Observability tab inventory differs');
     if (audit) await audit({ scope, label: 'observability / overview' });
     await scope.getByRole('tab', { name: 'Compare releases', exact: true }).click();
     const comparison = scope.getByRole('tabpanel', { name: 'Compare releases', exact: true });
