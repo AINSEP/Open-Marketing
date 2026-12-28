@@ -17,4 +17,4 @@ flushSync(() => createRoot(document.querySelector('.canvas-content')!).render(cr
   createElement(Playground, { onOpenAssistant() {}, onPrompt() {} }))));
 const surface = document.querySelector('.playground-render-target')!.appendChild(document.createElement('div'));
 surface.className = 'playground-drawn-surface';
-createRoot(surface).render(createElement(ShadcnDataTable, { columns: columns.slice(0, count), rows }));
+createRoot(surface).render(createElement(ShadcnDataTable, { columns: columns.slice(0, count), rows, totals: { c3: 11715 } }));
