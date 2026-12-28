@@ -253,3 +253,6 @@
 :root .workspace-main .settings-card.budget-alerts > p { font-size:var(--jini-font-size-sm) }
 :root .workspace-main .settings-card.budget-alerts > .credential-field { margin-block-start:var(--jini-space-5, 1.5rem) }
 :root .workspace-main .settings-card.budget-alerts > .credential-field + .jini-btn { margin-block-start:var(--jini-space-3) }
+
+/* A form's legend keeps clear space around it. */
+:root .workspace-main .settings-card fieldset > legend { padding-block:var(--jini-space-3) }

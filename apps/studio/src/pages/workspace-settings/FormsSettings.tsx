@@ -69,7 +69,7 @@ function FormEditor(props: SettingsHost & { slug: string; close(): void }) {
   const t = useT();
   const form = useFormEditor(props);
   return <section className="settings-card" aria-label={form.title}>
-    <Button variant="secondary" onPress={props.close} disabled={form.operation.waiting}>{t('Back to forms')}</Button>
+    <Button variant="secondary" className="om-minor-action" onPress={props.close} disabled={form.operation.waiting}>{t('Back to forms')}</Button>
     <h2>{form.title}</h2>
     {form.loading && <Spinner label={t('Opening form…')} />}
     {form.error && <Notice tone="danger">{t(form.error)}</Notice>}
