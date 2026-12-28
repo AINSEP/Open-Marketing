@@ -150,6 +150,28 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Browser rehearsals with fixture models and fixture keys; they make no vendor call.
+  rehearsal:
+    needs: build
+    if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-build
+      - run: tar -xzf e2e-dist.tgz
+      - name: Install Chromium and system dependencies
+        timeout-minutes: 16
+        run: bash development/e2e/install-chromium.sh
+      - run: node --test development/e2e/fix9/fixtures/rehearsal.test.mjs
+
   tool-coverage:
     needs: [web, desktop]
     if: ${{ !cancelled() && needs.web.result != 'skipped' }}

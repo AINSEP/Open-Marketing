@@ -97,6 +97,10 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: pnpm om:gate-tests --changed="$BASE" --passWithNoTests 2>&1 | tee gate-tests.log
+      # node:test files of the e2e harness. They need no build or browser; browser rehearsals run in e2e.yml.
+      - name: E2E harness tests
+        if: ${{ !cancelled() && (env.FULL == 'true' || env.TOOLING == 'true') }}
+        run: node --test development/e2e/*.test.mjs development/e2e/hard/*.test.mjs 2>&1 | tee harness-tests.log
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
