@@ -50,7 +50,7 @@ function downloadCloudBuild({ commit }) {
 }
 
 function buildLocally() {
-    console.warn('Warning: --build runs tsc locally.');
+    console.warn('Warning: --build runs tsrs locally.');
     rmSync(stampFile, { force: true });
     return run({ command: 'pnpm', args: ['--workspace-concurrency=1', ...packages, 'build'] })
         || run({ command: 'pnpm', args: ['om:build-plugins'] });
@@ -64,7 +64,7 @@ const localBuild = process.argv.includes('--build');
 const devMode = process.argv.includes('--dev');
 const needsBuild = !process.argv.includes('--no-build') && (buildOnly || localBuild || (!current && !devMode));
 if (process.argv.includes('--dry-run')) {
-    const action = localBuild ? 'Would build locally with tsc' : 'Would fetch the cloud build';
+    const action = localBuild ? 'Would build locally with tsrs' : 'Would fetch the cloud build';
     console.log(needsBuild ? action : 'Would use the existing build');
     process.exit(0);
 }

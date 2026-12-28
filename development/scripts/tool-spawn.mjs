@@ -1,5 +1,5 @@
 /**
- * Spawn options for package-manager tool shims (tsc, vite, pnpm).
+ * Spawn options for package-manager tool shims (tsrs, vite, pnpm).
  * On Windows these are .cmd shims, which spawnSync can only run through cmd.exe;
  * without a shell it fails with ENOENT. Arguments passed must not contain spaces.
  * @example toolSpawnOptions({ platform: 'win32' }); // { shell: true }
