@@ -1,4 +1,4 @@
-import { browserDownloadMessage, browserRefusal } from "@open-marketing/contracts";
+import { browserDownloadMessage, browserLogCause, browserRefusal } from "@open-marketing/contracts";
 import type { BrowserActReceipt, BrowserCapabilities, BrowserDriver, BrowserHandoffRequest, BrowserHandoffState, BrowserLookRequest, BrowserLookResult,
   BrowserTab, BrowserTabsRequest, BrowserTabsResult, CallOptions, Outcome } from "@open-marketing/contracts";
 import { perform, plan } from "./actions.js";
@@ -24,13 +24,21 @@ const stopResumeMs = 15_000; // upper bound: Playwright action and look timeouts
 const delay = (input: { ms: number }) => new Promise<void>(resolve => { setTimeout(resolve, input.ms); });
 const pageUrl = (required: { url: string }) => /^https?:/.test(required.url) ? required.url.slice(0, 2048) : "about:blank";
 
+/** The server log keeps why a call failed. Only the first line: Playwright's call log after it can repeat typed text. */
+function logFailure({ step, error }: { step: "navigate" | "call"; error: unknown }): void {
+  process.stderr.write("browser." + step + " failed: " + browserLogCause({ text: String(error).split("\n", 1)[0]! }) + "\n");
+}
+
 async function navigate({ page, url }: { page: TabState["page"]; url: string }): Promise<Outcome<void>> {
   try {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: navigationTimeoutMs });
     return ok({ value: undefined });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (!/^page\.goto: Download is starting(?:\s|$)/.test(message)) return failed({ message });
+    if (!/^page\.goto: Download is starting(?:\s|$)/.test(message)) {
+      logFailure({ step: "navigate", error });
+      return failed({ message });
+    }
     return { ok: false, error: { code: "unavailable", retryable: false,
       message: browserDownloadMessage } };
   }
@@ -70,8 +78,9 @@ export function createBrowserBackend(required: BrowserBackendInput,
     options?.signal?.addEventListener("abort", stopped, { once: true });
     try {
       return await Promise.race([track({ running: input.run(live.value, tab) }), cut.promise]);
-    } catch {
+    } catch (error) {
       if (tab?.page.isClosed()) return browserRefusal({ reason: "tab_gone" });
+      logFailure({ step: "call", error });
       return failed({ message: "The Open Marketing browser call failed" });
     } finally { options?.signal?.removeEventListener("abort", stopped); }
   }
