@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { OwnerServices } from '../inbound/owner.js';
 import { routes } from '../cli/http.js';
 import { localFailure } from '../composition/local-auth.js';
+import { changesCliPermissions } from '../conversations.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { serviceDefinition, workspaceItemReview } from './service-definition.js';
 
@@ -75,21 +76,29 @@ function launchEvidence({ outcome, runId, owner }: { outcome: Outcome<z.infer<ty
 }
 
 export function ownerSettingsDefinition(required: { services: OwnerServices }): OmToolDefinition {
-    return { ...serviceDefinition({ name: 'om_assistant_settings_set', capability: `Save assistant selection and chat behavior for the workspace.
+    const name = 'om_assistant_settings_set';
+    const schema = assistantSettingsSchema.safeExtend({
+        behaviorOnly: z.boolean().optional().describe('Apply only chatBehavior and preserve the latest saved selection.'),
+        ifUnset: z.boolean().optional().describe('Save only if the workspace has no previous selection.'),
+    });
+    const ownerAssistantWrite = ({ context, input }: { context: CallContext; input: unknown }) => {
+        const parsed = schema.safeParse(input);
+        return parsed.success && changesCliPermissions(parsed.data) && required.services.isAuthenticatedOwnerRun?.({ context }) === true;
+    };
+    return { ...serviceDefinition({ name, capability: `Save assistant selection and chat behavior for the workspace.
 Use when: The owner asks to change the assistant selection or a chat behavior preference.
 Don't use when: You are still checking which options exist — use om_assistant_settings_get instead.
-Arguments: Read om_assistant_settings_get first. Supply the selection and only the chatBehavior preferences to change. Omit owner-only CLI permission fields unless using the owner settings route. Pass ifUnset for first-time setup only.
+Arguments: Read om_assistant_settings_get first. Supply the selection and only the preferences to change. Use declared provider identifiers for provider-key selection. CLI permissions can be changed by the signed-in owner or their assistant in chat. Pass ifUnset for first-time setup only.
 Returns: Saved settings, ready and status. Reload settings if the runtime or model inventory was omitted.
 Side effects: Updates saved preferences. History compaction runs at the next server start. Subagent preferences are subject to the existing owner CLI permissions.
 Fails when: The selection is invalid (invalid_input) or a non-owner attempts to change restricted CLI permissions (forbidden)`,
-        schema: assistantSettingsSchema.safeExtend({
-            behaviorOnly: z.boolean().optional().describe('Apply only chatBehavior and preserve the latest saved selection.'),
-            ifUnset: z.boolean().optional().describe('Save only if the workspace has no previous selection.') }),
-        policy: 'write', sideEffects: 'local-preference', ownerRoute: 'setAssistantSettings',
+        schema,
+        policy: 'write', sideEffects: 'local-preference', ownerRoute: 'setAssistantSettings', ownerOnly: true,
         // Keep the saved selection in the receipt even when the inventory needs a separate read.
         outputSchema: routes.setAssistantSettings.schema.transform(value => fitsToolOutput({ value }) ? value
             : { settings: value.settings, ready: value.ready, status: value.status }),
         invoke: async ({ context, value: { ifUnset, behaviorOnly, ...settings } }) => required.services.conversations?.setSettings({ context, settings, ifUnset, behaviorOnly }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
+        ownerAssistantWrite,
         search: { keywords: ['switch assistant', 'choose model', 'assistant preferences', 'model selection'],
             queries: ['Can you change my assistant selection?', 'Use this assistant for my next chat.', 'Show contact email addresses in the audience table.'] } };
 }

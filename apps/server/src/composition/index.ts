@@ -45,6 +45,7 @@ import { assistantRunUsage, trackRecentEvent, withApprovalUsage, withConnectionU
 import { analyticsSources, bindProductUsage, type ProductUsageHost } from './product-analytics.js';
 import { keepError, keepPageError } from '../observability/errors.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
+import { servingCampaignActivationHost } from './campaign-activation.js';
 import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
 import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports, type CatalogMediaHttpPorts } from './catalog.js';
 import type { OmFeatureServices } from '../om-tools.js';
@@ -393,7 +394,8 @@ async function handleAuthenticatedBootRequest(required: BootRequestInput & { ori
     if (!required.request.path.startsWith('/api/')) return configuredStudioAsset(required);
     const context = ownerContext({ request: required.request, context: required.context, ids: required.ids });
     return required.connectorRoutes.action({ request: required.request, context, tools: required.services.tools })
-        ?? handleOwnerApi({ request: required.request, context, services: required.services, integrations: required.integrations, providerSettings: required.providerSettings });
+        ?? handleOwnerApi({ request: required.request, context, services: required.services, integrations: required.integrations, providerSettings: required.providerSettings,
+            authenticatedOwner: required.auth.verifyStudio({ request: required.request, origin }) });
 }
 
 function handleExternalMcp(required: Pick<BootRequestInput, 'request' | 'services' | 'context' | 'ids'>): Promise<HttpResponse> {
@@ -426,6 +428,7 @@ async function handleLocalAccessRequest({ request, localAccess, auth, origin }: 
 /** Dispatch only after boot authentication, retaining the existing owner routes unchanged. */
 function handleOwnerApi(required: {
     request: HttpRequest; context: CallContext; services: OwnerServices; integrations: Integrations; providerSettings?: ProviderReaders;
+    authenticatedOwner: boolean;
 }): Promise<HttpResponse> {
     if (required.request.path.startsWith('/api/addons/v1/provider-settings')) {
         if (!required.providerSettings) return Promise.resolve({ status: 503, body: localFailure({ message: 'Provider settings unavailable' }) });
@@ -672,8 +675,9 @@ export async function bootServer(required: {
             frontend: resources.frontend, trace: resources.trace?.assistant, exactSecrets, onRevoked: async input => { await resources.frontend?.endRun(input); await resources.tools?.cancel(input); } });
         const traceWork = createWorkTrace({ tracker, scope: resources.agent.traceScope });
         services.runs = resources.agent.owner;
+        services.isAuthenticatedOwnerRun = resources.agent.isAuthenticatedOwnerRun;
         const accountLocks = createMemoryAccountDispatchLock({ ids: required.ids });
-        const pluginBackends = bindBootPluginBackends({ readOnly: required.env.OM_VENDOR_READ_ONLY === '1', trace: traceWork, io: required.io, addons: resources.addons, services, integrations, accountLocks, confirmations: resources.confirmations, subjectLane,
+        const pluginBackends = bindBootPluginBackends({ readOnly: required.env.OM_VENDOR_READ_ONLY === '1', desktop: optional.desktop, trace: traceWork, io: required.io, addons: resources.addons, services, integrations, accountLocks, confirmations: resources.confirmations, subjectLane,
             publicOrigin: config.value.publicOrigin, accountList: catalogScope.accountBindings,
             policyForTransaction: ({ unit }) => bindIdentity({ unit, clock: required.clock, ids: required.ids, observer: required.observer, digestKey, tokens: visits.tokens, subjectLane }).policy,
             unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
@@ -741,6 +745,7 @@ export async function bootServer(required: {
             loadCredentialMaster: required.io.loadCredentialMaster, registryFetch: required.io.connectorRegistryFetch,
             connectorsDirectory: join(required.io.projectRoot, 'content', 'connector-servers'),
             federation: resources.addons?.federation, deliverAuthUrl: resources.frontend.connectorSignIn });
+        services.connectorGrantInstaller = connectors.grantInstaller;
         connectorFederation = connectors.federation;
         resources.routines = await openBootRoutines({ bundled: required.io.routines, stateRoot: config.value.stateRoot,
             desktop: optional.desktop,
@@ -785,7 +790,7 @@ export async function bootServer(required: {
         services.resultsProviders = bindResultsProviders({ plugins: pluginBackends, accounts: catalogScope.accountBindings });
         services.leadForms = bindLeadForms({ host: pluginBackends, manual: services.leadEntry! });
         resources.tools = createOmTools({ store: withToolUsage({ track: usage.track, store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit, clock: required.clock }), changed: resources.frontend.projectionChanged }) }), clock: required.clock, observer: required.observer,
-            confirmations: resources.confirmations, testSelfApproval, isScheduledRun: input => !!resources.routines?.isScheduledRun(input), authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
+            confirmations: resources.confirmations, testSelfApproval, isScheduledRun: input => !!resources.routines?.isScheduledRun(input), authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch, isAuthenticatedOwnerRun: resources.agent.isAuthenticatedOwnerRun });
         phase = phases.enter({ name: 'tool recovery' });
         await restoreTools({ tools: resources.tools, context });
         phase = phases.enter({ name: 'HTTP listener' });
@@ -1124,17 +1129,19 @@ function bindAudienceUpload({ pluginBackends }: { pluginBackends?: ReturnType<ty
 
 /** Local boot supports production plugin capabilities under dispatcher policy.
  * Missing host effects leave vendor definitions absent, without constructing services. */
-function bindBootPluginBackends(required: { readOnly: boolean; io: ServerBootIo; addons: ReturnType<typeof bindBootAddons>; services: OwnerServices & OmFeatureServices;
+function bindBootPluginBackends(required: { readOnly: boolean; desktop?: DesktopChannel; io: ServerBootIo; addons: ReturnType<typeof bindBootAddons>; services: OwnerServices & OmFeatureServices;
     policyForTransaction: NonNullable<Parameters<typeof bindAgentPluginBackends>[0]['policyForTransaction']>;
     integrations: Integrations; unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; accountLocks: AccountDispatchLockPort; confirmations: ConfirmationExchangePort; subjectLane: ReturnType<typeof createSubjectLane> }
     & Pick<Parameters<typeof bindAgentPluginBackends>[0], 'publicOrigin' | 'accountList' | 'trace'>): ReturnType<typeof bindAgentPluginBackends> | undefined {
     if (!required.io.agentPlugins || !required.addons || !required.services.accountBindings) return undefined;
     const egressLane = createEgressLane({ clock: required.clock, wait: required.io.agentPlugins.wait });
+    const activationHost = servingCampaignActivationHost({ mode: required.desktop ? 'desktop' : 'self_hosted', drafts: required.services.campaigns, repo: required.services.safety,
+        accounts: required.services.accountBindings, ids: required.ids, audit: catalogAuditPort({ audit: bindCatalogAudit(required) }) });
     return bindAgentPluginBackends({ trace: required.trace, audience: () => required.services.audience, egressLane, ...required.io.agentPlugins, projectRoot: required.io.projectRoot, clock: required.clock, observer: required.observer,
         unit: required.unit, policyForTransaction: required.policyForTransaction, subjectLane: required.subjectLane, publicOrigin: required.publicOrigin, accountList: required.accountList,
         addons: required.addons.addons, state: required.addons.agentPluginState, discoverAgentPlugins: required.addons.discoverAgentPlugins,
         integrations: required.integrations, accounts: required.services.accountBindings, safetyRepo: required.services.safety,
-        jobs: bindAgentPluginJobs(required), media: required.services.media, mode: required.readOnly ? 'read_only' : 'production',
+        jobs: bindAgentPluginJobs(required), media: required.services.media, mode: required.readOnly ? 'read_only' : 'production', activationHost,
         messaging: required.services.contacts && required.services.paidSending ? { contacts: required.services.contacts,
             policy: required.policyForTransaction({ unit: required.unit }), paidSending: required.services.paidSending } : undefined, accountLocks: required.accountLocks, confirmations: required.confirmations });
 }

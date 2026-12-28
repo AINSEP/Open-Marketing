@@ -42,6 +42,7 @@ import { webDefinitions } from './web.js';
 import { collectionsDefinitions } from './collections.js';
 import { needsYouDefinition } from './needs-you.js';
 import { resultsDefinitions } from './results.js';
+import { connectorGrantDefinitions } from './connector-grants.js';
 
 /** Current enabled instruction sources are reloaded on discovery and again at dispatch.
  * Source callbacks only disclose instructions; executable tools keep their verified effects.
@@ -73,6 +74,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...conversionSettingsDefinitions({ integrations: required.addons?.integrations }),
         ...assistantDefinitions(required),
         ...workspaceSettingsDefinitions(required),
+        ...connectorGrantDefinitions({ grants: services.tools?.connectorGrants, installer: services.connectorGrantInstaller }),
         ...databaseBackupDefinitions({ backup: required.services.databaseBackup }),
         ...diagnosticRetentionDefinitions({ retention: required.services.diagnosticRetention }),
         ...localAccessDefinitions({ settings: services.localAccess }),
@@ -119,7 +121,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...measurementGrantDefinitions({ grants: services.measurementGrants }),
         ...dataDescribeDefinitions({ reader: services.dataSchema }),
         ...collectionsDefinitions({ collections: services.collections }),
-        ...webDefinitions({ web: services.web }),
+        ...webDefinitions({ web: services.web, isAuthenticatedOwnerRun: services.isAuthenticatedOwnerRun }),
         ...buildUiToolDefinitions({ runtime: services.ui?.runtime ?? null, frontend: services.ui?.frontend }),
     ];
     // Running a core tool needs no discovery: browser and add-on catalogs only add other names.

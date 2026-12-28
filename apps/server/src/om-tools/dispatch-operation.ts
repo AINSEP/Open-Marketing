@@ -9,9 +9,9 @@ import { descriptor } from './discovery.js';
 
 /** Frozen declaration fingerprint binds the reviewed schema/effects and implementation revision. */
 export function fingerprint(required: { definition: OmToolDefinition }): string {
-    const { revision, policy, ownerOnly, exactApproval, requiresExactApproval, delegatedOwnerApproval, ownerAssistantWrite, review } = required.definition;
+    const { revision, policy, ownerOnly, authenticatedOwnerOnly, exactApproval, requiresExactApproval, delegatedOwnerApproval, ownerAssistantWrite, review } = required.definition;
     return checkedDigest({ value: { ...descriptor(required), revision, policy, ownerOnly: ownerOnly ?? false,
-        ...((exactApproval || requiresExactApproval) ? { exactApproval: true } : {}), ...(delegatedOwnerApproval ? { delegatedOwnerApproval: true } : {}), ...(ownerAssistantWrite ? { ownerAssistantWrite: true } : {}), ...(review ? { review } : {}) } });
+        ...(authenticatedOwnerOnly ? { authenticatedOwnerOnly: true } : {}), ...((exactApproval || requiresExactApproval) ? { exactApproval: true } : {}), ...(delegatedOwnerApproval ? { delegatedOwnerApproval: true } : {}), ...(ownerAssistantWrite ? { ownerAssistantWrite: true } : {}), ...(review ? { review } : {}) } });
 }
 export function checkedDigest(required: { value: unknown }): string {
     const result = digestArguments({ arguments: required.value });

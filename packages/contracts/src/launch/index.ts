@@ -112,8 +112,14 @@ function boundLaunchJson(required: { value: unknown; context: z.RefinementCtx })
 }
 
 /** Exact catalog input and server-built approval projection. */
-export const campaignActivationInputSchema = z.strictObject({ campaignId: idSchema, deploymentOperationId: idSchema,
-  budgetIncrease: z.strictObject({ dailyBudget: positiveMoney, spendCap: positiveMoney }).optional() });
+export const campaignActivationInputSchema = z.strictObject({
+  campaignId: idSchema.describe('Workspace campaign ID from the saved campaign.'),
+  deploymentOperationId: idSchema.describe('Operation ID of the acknowledged paused deployment for this campaign.'),
+  budgetIncrease: z.strictObject({
+    dailyBudget: positiveMoney.describe('New daily budget in minor currency units.'),
+    spendCap: positiveMoney.describe('Maximum verified spend to approve, in the same currency.'),
+  }).optional().describe('Exact daily budget increase. Omit to activate the paused campaign at its saved budget.'),
+});
 export const campaignActivationName = "om_campaign_activate";
 export const campaignActivationReviewSchema = capabilityCatalog["campaign.activation-evidence.v1"].output.safeExtend({
   deploymentOperationId: idSchema, pluginId: idSchema, connectionId: idSchema, name: z.string().min(1).max(200),

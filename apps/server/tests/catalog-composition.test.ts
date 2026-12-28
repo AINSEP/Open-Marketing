@@ -3,6 +3,7 @@ import { strToU8, zipSync } from 'fflate';
 import { bindHostedConnectors } from '../src/composition/hosted-connectors.js';
 import { connectorCatalogDefinitions } from '../src/om-tools/connectors.js';
 import { createOAuthUrlGuard } from '@jini-ai/oauth';
+import { META_TOOLS, scriptedCall } from '@jini-ai/mcp';
 import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
 import { createMemoryBrowserDriver } from '@open-marketing/browser';
 import { removeStateRoot } from './state-root.js';
@@ -744,6 +745,12 @@ describe('real feature catalog composition', () => {
                     .toMatchObject({ ok: true, value: { status: 'completed', output: { enabled: false, hasAccountAccess: false } } });
                 expect(await tools.dispatch({ context: f.agent, call: { name: 'om_lead_conversions_set', operationId: 'lead-conversion-change', input: { enabled: true } } }))
                     .toMatchObject({ ok: true, value: { status: 'completed', output: { enabled: true, hasAccountAccess: false } } });
+                const stop = { name: 'om_lead_conversions_set', operationId: 'stop-conversions', input: { enabled: false } };
+                const delegated: CallContext = { ...f.agent, runId: 'delegate', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'delegate' } };
+                expect(await tools.dispatch({ context: delegated, call: { ...stop, operationId: 'delegated-stop' } }))
+                    .toMatchObject({ ok: true, value: { status: 'completed' } });
+                expect(await tools.dispatch({ context: f.agent, call: stop })).toMatchObject({ ok: true, value: { status: 'completed', output: { enabled: false } } });
+                expect(await tools.card({ context: f.agent, operationId: stop.operationId })).toEqual({ ok: true, value: null });
                 const unavailableFrontend = await tools.dispatch({ context: f.agent, call: {
                     name: 'page.find_elements', operationId: 'agent-frontend', input: {} } });
                 expect(unavailableFrontend).toMatchObject({ ok: false, error: { code: 'not_implemented', retryable: false } });
@@ -786,12 +793,35 @@ describe('real feature catalog composition', () => {
     });
     it('halts an account from chat without a card', async () => {
         const f = await fixture();
+        const tools = createOmTools({ clock: f.clock, observer: { observe() {} }, confirmations: f.services.confirmations,
+            definitions: input => buildOmToolDefinitions({ ...input, services: f.services }), authorize: () => ({ ok: true, value: undefined }) });
         try {
             const call = { name: 'om_halt_account', operationId: 'halt-fixture', input: { accountId: 'sandbox-account' } };
-            expect(await f.tools.dispatch({ context: f.agent, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
-            expect(value({ result: await f.tools.card({ context: f.agent, operationId: call.operationId }) })).toBeNull();
+            const delegated: CallContext = { ...f.agent, runId: 'delegate', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'delegate' } };
+            expect(await tools.dispatch({ context: delegated, call: { ...call, operationId: 'delegated-halt' } }))
+                .toMatchObject({ ok: true, value: { status: 'completed' } });
+            expect(await tools.dispatch({ context: f.agent, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+            expect(value({ result: await tools.card({ context: f.agent, operationId: call.operationId }) })).toBeNull();
             expect(await f.safety.snapshot({ context: f.owner, accountId: 'sandbox-account' })).toMatchObject({ ok: true, value: { halted: true } });
-        } finally { await f.close(); }
+        } finally { await tools.dispose({}); await f.close(); }
+    });
+    it('pauses a deployed campaign from the owner assistant tool surface without a card', async () => {
+        const f = await fixture();
+        const pause = vi.fn(async ({ campaignId }: { campaignId: string }) => ({ ok: true as const, value: { campaignId, status: 'paused' as const, remoteCampaigns: 1 } }));
+        const services = { ...f.services, campaignPause: pause };
+        const tools = createOmTools({ clock: f.clock, observer: { observe() {} }, confirmations: services.confirmations,
+            definitions: input => buildOmToolDefinitions({ ...input, services }), authorize: () => ({ ok: true, value: undefined }) });
+        const name = 'om_campaign_pause';
+        const input = { campaignId: 'live-campaign' };
+        try {
+            const delegated: CallContext = { ...f.agent, runId: 'delegate', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'delegate' } };
+            expect(await tools.dispatch({ context: delegated, call: { name, input, operationId: 'delegated-pause' } }))
+                .toMatchObject({ ok: true, value: { status: 'completed' } });
+            const result = await tools.model.call({ callContext: f.agent, operationId: 'pause-live', name: META_TOOLS.execute, input: scriptedCall(name, input).input });
+            expect(result, JSON.stringify(result)).toMatchObject({ structuredContent: { status: 'completed' } });
+            expect(pause).toHaveBeenCalledTimes(2);
+            expect(await tools.card({ context: f.agent, operationId: 'pause-live' })).toEqual({ ok: true, value: null });
+        } finally { await tools.dispose({}); await f.close(); }
     });
     it('calls real contacts, form publication/preview, visitor verification and privacy services', async () => {
         const f = await fixture();
@@ -844,7 +874,8 @@ describe('real feature catalog composition', () => {
             const definitions = value({ result: await buildOmToolDefinitions({ context: f.owner, services: f.services }) });
             expect(definitions.find(tool => tool.name === 'om_campaign_create_paused')?.policy).toBe('write');
             expect(definitions.some(tool => tool.name === 'om_campaign_launch')).toBe(false);
-            expect(await f.call({ name: 'om_halt_account', input: { accountId: 'sandbox-account' } })).toMatchObject({ output: { remoteStatus: 'pending' } });
+            expect(await f.tools.dispatch({ context: f.owner, call: { name: 'om_halt_account', operationId: 'halt-sandbox', input: { accountId: 'sandbox-account' } } }))
+                .toMatchObject({ ok: true, value: { output: { remoteStatus: 'pending' } } });
             expect(await f.services.campaignWorkflow!.createPaused({ context: f.owner, draft: { ...draft, operationId: 'after-halt' } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         } finally { await f.close(); }
     });

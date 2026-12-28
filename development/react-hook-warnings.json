@@ -6,9 +6,6 @@
     "key": "apps/server/src/om-tools/dispatch.ts rules-of-hooks 54505c466d94d28e087aa2502857da45e4def2a80e7952316a2a2c1105c8b27f"
   },
   {
-    "key": "apps/server/tests/agent-plugin-backends.test.ts rules-of-hooks 1bed91028af8b51cc218a6f2a6ecfdaf5795b3e38d7982cae18d6603869f5e6b"
-  },
-  {
     "key": "apps/studio/src/app/shell/Events.hooks.ts exhaustive-effect-dependencies 8d423e5bf98189b3432993e1135e0764ad3bb13d067de476e78f6c8ba3157434"
   },
   {

@@ -9,7 +9,7 @@ const context: CallContext = {
     correlationId: 'address-edit', traceId: 'address-edit',
 };
 
-it('prepares a localized exact review only for removal', async () => {
+it('prepares exact review for removal and email replacement', async () => {
     const contacts = createContactService({
         repo: createMemoryContactRepo({}), ids: { next: () => 'fixture' }, clock: { now: () => 1000 },
         digest: { activeKeyVersion: 'v1', keys: { v1: new Uint8Array([1, 2, 3]) } },
@@ -21,7 +21,12 @@ it('prepares a localized exact review only for removal', async () => {
     const correct = definitions.find(tool => tool.name === 'om_contacts_correct_address');
     const remove = definitions.find(tool => tool.name === 'om_contacts_remove_address');
     expect(correct?.effects).toEqual(['write']);
-    expect(correct?.prepareReview).toBeUndefined();
+    expect(correct?.argumentPolicy?.({ input: { subjectId: 'fixture-contact', kind: 'phone', oldValue: '612345678', newValue: '612345679' } })).toBe('write');
+    expect(await correct?.prepareReview?.({ context, input: {
+        subjectId: 'fixture-contact', kind: 'email', oldValue: 'old@example.test', newValue: 'new@example.test',
+    } })).toMatchObject({ ok: true, value: { reviewFacts: [
+        { value: 'fixture-contact' }, { value: 'old@example.test' }, { value: 'new@example.test' },
+    ] } });
     expect(remove?.effects).toEqual(['destructive']);
     expect(await remove?.prepareReview?.({ context, input: {
         subjectId: 'fixture-contact', kind: 'email', oldValue: 'old@example.test',

@@ -529,8 +529,11 @@ it('bounds event prefixes without skipping oversized events', async () => {
     } finally { await f.close(); }
 });
 
-it('self-cancellation persists the controller event even when its tool cannot complete', async () => {
+it('binds owner authority to a live signed-in chat and revokes it on self-cancellation', async () => {
     const f = await at1Fixture(); let accepted: import('@open-marketing/contracts').StartRunRequest | undefined;
+    vi.spyOn(f.conversations, 'runConfiguration').mockResolvedValue({ ok: true, value: {
+        settings: { mode: 'model', provider: 'anthropic', model: 'fixture-model', connectionId: 'fixture-key' }, protocol: 'anthropic',
+    } });
     const local = createLocalAgent({ ...f, persistence: f.persistence, randomToken: () => 'fixture-token'.padEnd(64, 'x'),
         onRevoked: input => f.tools.cancel(input), effects: {
             async launch() { return { ok: true, value: { origin: 'http://127.0.0.1:31000', pid: 1, async stop() { return { ok: true, value: undefined }; } } }; },
@@ -547,14 +550,23 @@ it('self-cancellation persists the controller event even when its tool cannot co
     try {
         value({ result: await local.start({ serverUrl: 'http://127.0.0.1:32000' }) });
         const screen = { page: 'media-library', activeTab: 'library', selection: { kind: 'lightbox', id: 'asset-1' } } as const;
-        const { runId, conversationId } = value({ result: await local.owner.start({ context: owner, prompt: 'Cancellation fixture' }, { frontendSessionId: 'studio', screen }) });
+        for (const options of [{ authenticatedOwner: false }, { authenticatedOwner: true, automation: true }]) {
+            value({ result: await local.owner.start({ context: owner, prompt: 'Show my retained connector approvals' }, options) });
+            expect(local.authorize({ context: accepted!.context })).toMatchObject({ ok: true });
+            expect(local.isAuthenticatedOwnerRun({ context: accepted!.context })).toBe(false);
+            value({ result: await local.owner.cancel({ context: owner, runId: accepted!.runId }) });
+        }
+        const { runId, conversationId } = value({ result: await local.owner.start({ context: owner, prompt: 'Cancellation fixture' }, { frontendSessionId: 'studio', screen, authenticatedOwner: true }) });
         expect(accepted).toMatchObject({ screen, prompt: 'Cancellation fixture' });
+        expect(local.isAuthenticatedOwnerRun({ context: accepted!.context })).toBe(true);
+        expect(local.isAuthenticatedOwnerRun({ context: { ...accepted!.context, principal: { kind: 'service', serviceId: 'inbound' } } })).toBe(false);
         const conversation = value({ result: await f.conversations.read({ context: owner, conversationId: conversationId!, query: { limit: 10 } }) });
         expect(conversation.messages.filter(message => message.role === 'user').map(message => message.text)).toEqual(['Cancellation fixture']);
         const started = { protocolVersion: 1 as const, eventId: 'started', runId, sequence: 1, kind: 'started' as const,
             correlationId: owner.correlationId, traceId: owner.traceId, payload: {} };
         value({ result: await local.callbacks.record({ grant: accepted!.grant, event: started }) });
         expect(await f.call({ context: accepted!.context, name: 'om_runs_cancel', input: { runId } })).toMatchObject({ ok: false, error: { code: 'cancelled', retryable: false } });
+        expect(local.isAuthenticatedOwnerRun({ context: accepted!.context })).toBe(false);
         const tail = value({ result: await f.persistence.events({ context: owner, runId, after: 1 }) });
         expect(tail).toMatchObject({ status: 'cancelled', events: [{ runId, sequence: 2, kind: 'cancelled', payload: {}, correlationId: owner.correlationId, traceId: owner.traceId }] });
         const stored = f.native.prepare('SELECT data AS event_json FROM jini_event_log_entries WHERE run_id=? AND cursor=2').get(runId) as { event_json: string };
@@ -1134,6 +1146,20 @@ it('checks guide references and composed catalog coverage in both directions', a
         const bootstrap = await fetch(server.studioUrl, { redirect: 'manual' });
         const origin = new URL(server.studioUrl).origin;
         const headers = { cookie: bootstrap.headers.get('set-cookie')!.split(';')[0], origin };
+        const grantCall = { name: 'om_connector_grants_list', input: {}, operationId: 'connector-grants-open-mode' };
+        const unauthenticated = await fetch(origin + '/api/tools/call', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(grantCall) });
+        expect(unauthenticated.status).toBe(403);
+        const signed = await fetch(origin + '/api/tools/call', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(grantCall) });
+        expect(await signed.json()).toMatchObject({ ok: true, value: { status: 'completed', output: [] } });
+        const lock = await fetch(origin + '/api/settings/local-access', { method: 'POST',
+            headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ localAccess: 'locked' }) });
+        const { value: { mcpToken } } = await lock.json();
+        const remote = await fetch(origin + '/api/mcp', { method: 'POST',
+            headers: { authorization: 'Bearer ' + mcpToken, 'content-type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 'external-grant-list', method: 'tools/call',
+                params: { name: META_TOOLS.executeReadonly, arguments: scriptedCall(grantCall.name, {}).input } }) });
+        expect(await remote.json()).toMatchObject({ result: { isError: true } });
+
         const names = new Set<string>(Object.values(META_TOOLS));
         for (let cursor: string | null = ''; cursor !== null;) {
             const params = new URLSearchParams({ limit: '100', ...(cursor ? { cursor } : {}) });
@@ -1156,6 +1182,7 @@ it('checks guide references and composed catalog coverage in both directions', a
             discrepancies.push(...unknown.map(name => file + ': unknown tool ' + name));
         }
         expect(discrepancies).toEqual([]);
+        expect(names.has('om_campaign_activate')).toBe(true);
         expect(catalog.some(({ packageId }) => packageId)).toBe(true);
         const addonWorkflow = JSON.parse(readFileSync(join(references, 'addons/agent-plugins.json'), 'utf8')) as { tools: string[] };
         expect(addonWorkflow.tools).toEqual(expect.arrayContaining([META_TOOLS.search, META_TOOLS.describe]));
@@ -1425,7 +1452,8 @@ it('lets an agent stop an ad account at once, and only the resume asks for a car
     const f = fixture({});
     const definitions = value({ result: await buildOmToolDefinitions({ context: agent, services: f.services }) });
     const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations as ReturnType<typeof createMemoryConfirmationExchange>,
-        authorize: () => ({ ok: true, value: undefined }), async definitions() { return { ok: true, value: definitions }; } });
+        authorize: () => ({ ok: true, value: undefined }),
+        async definitions() { return { ok: true, value: definitions }; } });
     try {
         expect(await tools.dispatch({ context: agent, call: { name: 'om_halt_account', operationId: 'agent-halt', input: { accountId: 'account' } } }))
             .toMatchObject({ ok: true, value: { status: 'completed' } });
@@ -2556,13 +2584,43 @@ it('persists an explicit owner measurement grant without a card', async () => {
         const audit = native.prepare('SELECT context_json FROM measure_egress_audit').all();
         expect(audit).toEqual([{ context_json: JSON.stringify(owner) }]);
         const revoke = { name: 'om_measure_revoke_grant', operationId: 'grant-revoke', input: { grantId: input.grantId } };
-        expect(await tools.dispatch({ context: agent, call: revoke })).toMatchObject({ value: { status: 'completed' } });
-        expect(await tools.card({ context: owner, operationId: revoke.operationId })).toEqual({ ok: true, value: null });
         const grant = { name: 'om_measure_grant', operationId: 'assistant-grant', input: { ...input, grantId: 'assistant-sharing' } };
-        expect(await tools.dispatch({ context: agent, call: grant })).toMatchObject({ value: { status: 'completed' } });
-        expect(await tools.card({ context: owner, operationId: grant.operationId })).toEqual({ ok: true, value: null });
+        for (const call of [revoke, grant]) {
+            expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'completed' } });
+            expect(await tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
+        }
+        expect(presented).not.toHaveBeenCalled();
 
     } finally { await tools.dispose({}); await f.tools.dispose({}); native.close(); }
+});
+
+it('requires an email overwrite card for ordinary assistant calls', async () => {
+    const f = fixture({});
+    const contacts = createContactService({ repo: createMemoryContactRepo({}), ids: f.ids, clock: f.clock,
+        digest: { activeKeyVersion: 'v1', keys: { v1: new Uint8Array([1, 2, 3]) } },
+        suppression: { async assess() { return { ok: true, value: { allowed: true } }; } } });
+    const old = { kind: 'email' as const, raw: 'old@example.test' };
+    const seeded = await contacts.upsert({ context: owner, identifiers: [old] });
+    if (!seeded.ok) throw new Error('Could not seed contact');
+    const editAddress = vi.spyOn(contacts, 'editAddress');
+    const services = { ...f.services, contacts };
+    const call = { name: 'om_contacts_correct_address', operationId: 'correct',
+        input: { subjectId: seeded.value.subjectId, kind: 'email', oldValue: old.raw, newValue: 'new@example.test' } };
+    const tools = createOmTools({ ...f, confirmations: services.confirmations, authorize: () => ({ ok: true, value: undefined }),
+        definitions: input => buildOmToolDefinitions({ ...input, services }) });
+    const attended: CallContext = { ...agent, runId: 'owner-chat', principal: { kind: 'agent', agentInstanceId: 'instance', runId: 'owner-chat' } };
+    try {
+        expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'other-run-correct' } }))
+            .toMatchObject({ ok: true, value: { status: 'pending', cardId: expect.any(String) } });
+        expect(await tools.dispatch({ context: attended, call })).toMatchObject({ ok: true, value: { status: 'pending', cardId: expect.any(String) } });
+        expect(editAddress).not.toHaveBeenCalled();
+        const card = value({ result: await tools.card({ context: owner, operationId: call.operationId }) });
+        expect(card).toMatchObject({ classification: 'destructive', irreversible: true, allowedChoices: ['allow', 'cancel'] });
+        expect(await tools.answer({ context: owner, approver: f.services.approver!, response: { cardId: card!.cardId, operationId: call.operationId,
+            argumentsDigest: card!.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
+        await vi.waitFor(async () => expect(await tools.operation({ context: owner, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'completed' } }), { timeout: 8000 });
+        expect(editAddress).toHaveBeenCalledOnce();
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
 
@@ -3249,7 +3307,23 @@ it('lists reusable connector approvals and stops their reuse after the owner rev
     expect(await grants.revoke({ context: otherOwner, ...target })).toMatchObject({ ok: false });
     expect(await dispatch({ operationId: 'after-refused-revoke' })).toMatchObject({ ok: true, value: { status: 'completed' } });
 
-    expect(await grants.revoke({ context: owner, ...target })).toEqual({ ok: true, value: { revoked: true } });
+    const services = { ...f.services, connectorGrantInstaller: { list: async () => connectors } };
+    const tools = createOmTools({ ...f, confirmations: services.confirmations, authorize: () => ({ ok: true, value: undefined }),
+        isAuthenticatedOwnerRun: ({ context }) => context.runId === 'owner-chat', definitions: input => buildOmToolDefinitions({ ...input, services }) });
+    const attended: CallContext = { ...agent, runId: 'owner-chat', principal: { kind: 'agent', agentInstanceId: 'instance', runId: 'owner-chat' } };
+    try {
+        const list = { name: 'om_connector_grants_list', input: {}, operationId: 'list' };
+        const revoke = { name: 'om_connector_grant_revoke', input: { operationId: target.operationId }, operationId: 'revoke' };
+        for (const call of [list, revoke]) {
+            for (const runId of ['delegated', 'scheduled', 'inbound', 'open-mode']) {
+                const caller: CallContext = { ...agent, runId, principal: { kind: 'agent', agentInstanceId: 'instance', runId } };
+                expect(await tools.dispatch({ context: caller, call: { ...call, operationId: runId + '-' + call.operationId } }))
+                    .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+            }
+            expect(await tools.dispatch({ context: attended, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+            expect(await tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
+        }
+    } finally { await tools.dispose({}); }
     expect(await grants.list({ context: owner, connectors })).toEqual({ ok: true, value: [] });
     expect(await dispatch({ operationId: 'after-owner-revoke' })).toMatchObject({ ok: true, value: { status: 'pending' } });
     expect(f.effects).toHaveLength(3);

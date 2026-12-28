@@ -181,7 +181,7 @@ const pauseOutputSchema = z.strictObject({ campaignId: idSchema, status: z.enum(
 export function campaignPauseDefinitions({ services }: { services: Pick<OmFeatureServices, 'campaignPause'> }): OmToolDefinition[] {
     const pause = services.campaignPause;
     if (!pause) return [];
-    return [{ ...serviceDefinition({ name: 'om_campaign_pause', bindOperationId: true, policy: 'write', sideEffects: 'external-stop', outputSchema: pauseOutputSchema,
+    return [{ ...serviceDefinition({ name: 'om_campaign_pause', policy: 'write', sideEffects: 'external-stop', outputSchema: pauseOutputSchema,
         capability: `Pause a campaign that has already been sent to an ad platform.
 Use when: You want a specific deployed campaign to stop serving and stop adding spend.
 Don't use when: You need to block dispatch for the entire ad account — use om_halt_account instead.

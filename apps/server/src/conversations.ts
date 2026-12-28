@@ -260,7 +260,7 @@ export function createConversations(required: Dependencies): Conversations {
   setSettings: input => boundary({ ...input, operation: 'assistant.settings.write', work: async () => {
    const parsed = parseBoundary({ schema: assistantSettingsSchema, input: input.settings });
    if (!parsed.ok) return parsed;
-   if (!canChangeCliPermissions({ principal: input.context.principal, settings: parsed.value }))
+   if (input.context.principal.kind !== 'owner' && changesCliPermissions(parsed.value))
     return localFailure({ code: 'forbidden', message: 'Only the owner can change CLI permissions.' });
    if (input.behaviorOnly) {
     const { chatBehavior } = parsed.value;
@@ -323,10 +323,8 @@ export async function readAudienceEmailVisibility(required: Parameters<typeof re
  return stored.ok ? { ok: true, value: stored.value.settings.chatBehavior?.showContactEmails === true } : stored;
 }
 
-function canChangeCliPermissions(required: { principal: CallContext['principal']; settings: AssistantSettings }): boolean {
- if (required.principal.kind === 'owner') return true;
- const { fullCliAccess, cliCapabilities, cliProviderKeys } = required.settings;
- return fullCliAccess === undefined && cliCapabilities === undefined && cliProviderKeys === undefined;
+export function changesCliPermissions({ fullCliAccess, cliCapabilities, cliProviderKeys }: AssistantSettings): boolean {
+ return fullCliAccess !== undefined || cliCapabilities !== undefined || cliProviderKeys !== undefined;
 }
 async function assistantChoices(required: { context: CallContext; discovery: AgentPluginDiscovery; integrations: Pick<Integrations, 'list'>; cliInventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings }) {
  const [providers, listed, cli] = await Promise.all([

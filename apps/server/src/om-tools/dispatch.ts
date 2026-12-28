@@ -21,6 +21,7 @@ import { traceStep, type WorkTrace } from '../composition/work-trace.js';
 import { createOperationLifecycle } from './operation-lifecycle.js';
 import { observeOperationFailure } from './operation-observation.js';
 import { createRefusedToolRecord, createUnknownToolRecord } from './tool-refusals.js';
+import { isOwnerClick } from '../om-tool-types.js';
 
 type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerCard?: boolean; ownerAssistantWrite?: boolean; ownerApprovedRevision?: string };
 
@@ -30,6 +31,7 @@ type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<rea
     /** Omitted only by existing ephemeral callers; boot always injects durable storage. */
     store?: ToolOperationStore;
     testSelfApproval?: boolean;
+    isAuthenticatedOwnerRun?(input: { context: CallContext }): boolean;
     isScheduledRun?(input: { runId?: string }): boolean;
     toolFaults?: ReadonlyMap<string, AppError['code']>;
     watch?(input: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
@@ -109,16 +111,15 @@ export function createOmTools(required: Dependencies): OmTools {
         if (!found.ok) return found;
         const authority = admitted(input);
         if (!authority.ok) return authority;
-        const selected = executionDefinition({ ...input, name: parsed.value.name, definitions: found.value });
+        const selected = executionDefinition({ ...input, name: parsed.value.name, definitions: found.value,
+            hasOwnerAuthority: () => hasAuthenticatedOwnerAuthority(input) });
         if (!selected.ok) {
             if (selected.error.code === 'not_implemented') unknownTool({ context: input.context, name: parsed.value.name });
             return selected;
         }
         const definition = selected.value;
         await releaseRevokedRuns();
-        const receipt = checkPostGuardReceipt({ ...input, call: parsed.value, operations: operations.values(), now: required.clock.now({}) });
-        if (!receipt.ok) return receipt;
-        const digest = digestArguments({ arguments: parsed.value });
+        const digest = reviewedCallDigest({ ...input, call: parsed.value, operations: operations.values(), now: required.clock.now({}) });
         if (!digest.ok) return digest;
         const prior = await lookup({ ...input, operationId: parsed.value.operationId });
         if (!prior.ok) return prior;
@@ -153,6 +154,10 @@ export function createOmTools(required: Dependencies): OmTools {
         if (!(await retain({ operation })).ok) { operation.state = unknownState({ operation,
             error: { code: 'limit_exceeded', message: 'Prepared financial request exceeds operation retention limit' } }); await persist({ operation }); return resultOf({ operation }); }
         return dispatchPrepared({ ...input, operation, ownerCard, ownerAssistantWrite });
+    }
+    function hasAuthenticatedOwnerAuthority(input: { context: CallContext; authenticatedOwner?: boolean }): boolean {
+        return (input.authenticatedOwner === true && isOwnerClick(input))
+            || (isOwnerAssistant(input) && required.isAuthenticatedOwnerRun?.(input) === true);
     }
     function isOwnerAssistant({ context }: { context: CallContext }): boolean {
         return context.principal.kind === 'agent' && !required.isScheduledRun?.({ runId: context.runId });
@@ -300,7 +305,7 @@ function browserDelivery({ definition }: { definition: OmToolDefinition }): bool
 
 function usesWatch(input: Prepared): boolean {
     const { definition } = input;
-    return definition.name === 'om_brand_save_draft' || (!browserDelivery(input) && !runsWithoutApproval(input)
+    return definition.name === 'om_brand_save_draft' || (!definition.activationDispatch && !browserDelivery(input) && !runsWithoutApproval(input)
         && !definition.humanInteraction && (!definition.prepareReview || definition.name === 'om_media_trash'));
 }
 
@@ -322,7 +327,7 @@ function runsWithoutApproval(input: Prepared): boolean {
 }
 
 function executionDefinition(required: {
-    name: string; definitions: readonly OmToolDefinition[]; requireReadOnly?: true;
+    name: string; definitions: readonly OmToolDefinition[]; requireReadOnly?: true; hasOwnerAuthority(): boolean;
 }): Outcome<OmToolDefinition> {
     const definition = required.definitions.find(tool => tool.name === required.name);
     if (!definition && required.name === campaignActivationName)
@@ -330,7 +335,14 @@ function executionDefinition(required: {
     if (!definition) return localFailure({ code: 'not_implemented', message: 'Tool is not connected. Search the catalog for available tools.' });
     if (required.requireReadOnly && (definition.policy !== 'read' || toolPolicy(definition) !== 'read'))
         return localFailure({ code: 'forbidden', message: 'This command is not read-only.' });
+    if (definition.authenticatedOwnerOnly && !required.hasOwnerAuthority())
+        return localFailure({ code: 'forbidden', message: 'This action requires a signed-in owner or their active chat run.' });
     return { ok: true, value: definition };
+}
+
+function reviewedCallDigest(input: Parameters<typeof checkPostGuardReceipt>[0]): Outcome<string> {
+    const receipt = checkPostGuardReceipt(input);
+    return receipt.ok ? digestArguments({ arguments: input.call }) : receipt;
 }
 
 function reviewedDispatchPolicy({ definition, context, call }: { definition: OmToolDefinition; context: CallContext; call: ToolCall }): Outcome<OmToolPolicy> {

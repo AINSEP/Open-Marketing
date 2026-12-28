@@ -44,6 +44,7 @@ import type { Conversations } from '../conversations.js';
 import type { bindOwnerLanguage } from '../owner-language.js';
 import type { OwnerRunPort } from '../ports.js';
 import type { OmTools } from '../om-tool-types.js';
+import type { ConnectorGrantInstaller } from '../om-tools/connector-grants.js';
 import { listOwnerMedia, ownerMediaResource, uploadOwnerMedia } from './media.js';
 import type { OwnerMedia } from './media.js';
 import type { bindAlerts } from '../composition/alerts.js';
@@ -71,11 +72,13 @@ export interface OwnerServices {
     readActivityTools?: ReadActivityTools;
     leads?: LeadsService;
     runs?: Omit<OwnerRunPort, 'start'> & {
-        start(required: Parameters<OwnerRunPort['start']>[0], optional?: Omit<AssistantRunRequest, 'prompt'>): ReturnType<OwnerRunPort['start']>;
+        start(required: Parameters<OwnerRunPort['start']>[0], optional?: Omit<AssistantRunRequest, 'prompt'> & { authenticatedOwner?: boolean }): ReturnType<OwnerRunPort['start']>;
     };
     media?: Pick<MediaLibrary, 'uploadImage'> & Partial<Pick<ChatMedia, 'uploadAttachment' | 'rollbackAttachments' | 'uploadPackage'>>;
     mediaLibrary?: OwnerMedia;
     conversations?: Conversations;
+    isAuthenticatedOwnerRun?(input: { context: CallContext }): boolean;
+    connectorGrantInstaller?: ConnectorGrantInstaller;
     audienceEmails?: ReturnType<typeof bindAudienceEmails>;
     ownerLanguage?: ReturnType<typeof bindOwnerLanguage>;
     /** The anonymous usage switch. */
@@ -96,7 +99,7 @@ export interface OwnerServices {
     alerts?: Pick<ReturnType<typeof bindAlerts>, 'list' | 'acknowledge'>;
     observability?: ObservabilityService;
 }
-type OwnerInput = { request: HttpRequest; context: CallContext; services: OwnerServices };
+type OwnerInput = { request: HttpRequest; context: CallContext; services: OwnerServices; authenticatedOwner?: boolean };
 type CampaignRow = z.infer<typeof routes.campaigns.schema>["items"][number];
 /** Map Outcomes consistently; validate successes using the same schema the CLI reads. */
 export function respond<T>(required: { outcome: Outcome<T>; schema: z.ZodType<T> }): HttpResponse {
@@ -504,7 +507,7 @@ async function ownerToolCall(required: OwnerInput & { tools: OmTools }): Promise
         return surfaceToolCall({ ...required, body: body.value });
     const parsed = body.ok ? parseBoundary({ schema: toolCallSchema, input: body.value }) : body;
     if (!parsed.ok) return { status: 400, body: parsed };
-    return respond({ outcome: await required.tools.dispatch({ context: required.context, call: parsed.value, signal: required.request.signal }), schema: toolResultSchema });
+    return respond({ outcome: await required.tools.dispatch({ context: required.context, call: parsed.value, signal: required.request.signal, authenticatedOwner: required.authenticatedOwner }), schema: toolResultSchema });
 }
 /** Surface buttons reuse the catalog and its one policy, with server-derived run ownership. */
 async function surfaceToolCall(required: OwnerInput & { tools: OmTools; body: unknown }): Promise<HttpResponse> {
@@ -513,7 +516,7 @@ async function surfaceToolCall(required: OwnerInput & { tools: OmTools; body: un
     const context = required.services.ui?.sessions?.actionContext({ context: required.context, ...parsed.value });
     if (!context) return { status: 503, body: localFailure({ message: 'Frontend action transport unavailable' }) };
     if (!context.ok) return respond({ outcome: context, schema: toolResultSchema });
-    const input = { context: context.value, call: parsed.value.call, signal: required.request.signal };
+    const input = { context: context.value, call: parsed.value.call, signal: required.request.signal, authenticatedOwner: required.authenticatedOwner };
     const result = parsed.value.watchToken === undefined ? await required.tools.dispatch(input) : await required.tools.resumeWatch?.(input);
     return respond({ outcome: result ?? localFailure({ message: 'Watch continuation unavailable' }), schema: toolResultSchema });
 }
@@ -612,7 +615,7 @@ async function startRun(required: OwnerInput): Promise<HttpResponse> {
         message: assistantRunRequestError({ error: parsed.error }) }), schema: routes.ask.schema });
     const { prompt, typed, ...options } = parsed.data;
     return respond({ outcome: await required.services.runs.start({ context: required.context, prompt: guardPrompt({ text: prompt }) },
-        { ...options, ...(typed ? { typed: guardPrompt({ text: typed }) } : {}) }), schema: routes.ask.schema });
+        { ...options, ...(typed ? { typed: guardPrompt({ text: typed }) } : {}), authenticatedOwner: required.authenticatedOwner }), schema: routes.ask.schema });
 }
 
 function guardPrompt(required: { text: string }): string {
