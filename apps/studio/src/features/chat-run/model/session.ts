@@ -18,7 +18,7 @@ import { usageEvents, sampleReplyUsage } from './usage.js';
 import { postWithFrontendRecovery, type ReattachFrontend } from './frontend-start.js';
 import { composerPrompt } from './composer-context.js';
 import { failureDetailSeparator, unconfirmedStartNotice } from './localized-transport.js';
-import { runtimeSettings } from './runtime-selection.js';
+import { runtimeModelSelection, runtimeSettings } from './runtime-selection.js';
 import { retainConversationNavigation, type ConversationNavigation } from './conversation-navigation.js';
 import type { AssistantProvider } from '@open-marketing/contracts';
 
@@ -111,10 +111,8 @@ function toggledProviderKeys({ current, runtimeId, provider, shared }: { current
 }
 
 function discoveredSelection({ selection, runtime }: { selection: ProviderSelection; runtime: NonNullable<AssistantSettingsStatus['runtimes']>[number] }): ProviderSelection {
-  const model = runtime.models[0];
-  if (!model) return selection;
-  const effort = (model.reasoning ?? runtime.reasoningOptions)[0]?.id;
-  return { provider: selection.provider, model: model.id, effort };
+  const { model, effort } = runtimeModelSelection({ runtime });
+  return model ? { provider: selection.provider, model, effort } : selection;
 }
 interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string>; navigation?: ConversationNavigation; navigated?: boolean }
 interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; reattachFrontend?: ReattachFrontend; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }

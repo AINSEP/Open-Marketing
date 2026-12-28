@@ -1,6 +1,7 @@
 export { createChatSession, redactChatText } from "./model/session.js";
 export { a2uiSlotId, a2uiSlotName, omittedChartsSlotName, surfaceSlotData } from './model/a2ui-slot.js';
 export type { ChatSession, ChatState } from "./model/session.js";
+export { runtimeModelSelection } from './model/runtime-selection.js';
 export { createStudioPageDriver } from "./model/page-actions.js";
 export { bindPageActions, checkedFrontendFrame } from "./model/frontend-binding.js";
 export { usageEvents, sampleReplyUsage } from './model/usage.js';

@@ -27,8 +27,7 @@ export function AgentRuntimes(props: AgentRuntimeProps & { addons: ReactNode }) 
     <PageTabs page="/ai-agents" tabs={[
       { id: 'cli', label: t('CLI'), content: <div className="ai-agents-panel">
         {!props.sample && <LocalCliAgentList agents={page.cards} scan={page.scan}
-          config={{ agentId: page.selectedId, modelByAgentId: page.model ? { [page.selectedId]: page.model } : {},
-            reasoningByAgentId: page.reasoning ? { [page.selectedId]: page.reasoning } : {} }}
+          config={page.config}
           scopeLabel={t('Runs on the agent host.')} agentHandle="ai-agents-cli"
           onSelect={page.select} onModelChange={page.changeModel} onReasoningChange={page.changeReasoning}
           cliEnvFields={[]} onEnvChange={noEnvironmentFields} agentTest={idleTest} onRescan={page.rescan} renderAgentIcon={renderAgentIcon} />}
