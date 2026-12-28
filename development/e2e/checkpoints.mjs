@@ -50,8 +50,8 @@ async function settleDueAlerts({ ctx }, { timeoutMs = 25000 } = {}) {
 
 /** The boot evaluation must end before a scenario connects an account. One that runs later asks each
  * connected vendor for reports the fixture does not serve, and the fetch guard fails the scenario. */
-export async function awaitBootAlerts({ ctx }, options) {
-  assert(await settleDueAlerts({ ctx }, options), 'The boot alert evaluation did not end before the scenario started');
+export async function awaitBootAlerts({ ctx }, { timeoutMs } = {}) {
+  assert(await settleDueAlerts({ ctx }, { timeoutMs }), 'The boot alert evaluation did not end before the scenario started');
 }
 
 export async function checkpoint({ ctx }) {
