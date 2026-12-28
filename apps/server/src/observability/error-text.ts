@@ -5,6 +5,7 @@ import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { appErrorSchema } from '@open-marketing/contracts';
 import { redactSecrets } from '@jini-ai/core/redaction';
 import { errorClass } from './errors.js';
+import { plainErrorLine } from './plain-error.js';
 
 type MaskOptions = { exactSecrets?: readonly string[]; home?: string };
 
@@ -75,11 +76,21 @@ function fullStack({ error }: { error: unknown }): string | undefined {
     return [own ?? `${errorClass({ error })}: ${messageOf({ error })}`, ...causes].join('\n');
 }
 
-function maskedCopy({ error }: { error: unknown }, options: MaskOptions): Error {
-    const saved = new Error(maskErrorText({ text: messageOf({ error }) }, options));
-    saved.name = errorClass({ error });
+/** The stack, plus the whole message when the saved one is only its plain line: the error's detail view shows both. */
+function detail({ error, shortened }: { error: unknown; shortened: boolean }): string | undefined {
     const stack = fullStack({ error });
-    if (stack) saved.stack = maskErrorText({ text: stack }, options);
+    const whole = messageOf({ error });
+    if (!shortened || stack?.includes(whole)) return stack;
+    return [stack, `Full message: ${whole}`].filter(Boolean).join('\n');
+}
+
+function maskedCopy({ error }: { error: unknown }, options: MaskOptions): Error {
+    const clean = ({ text }: { text: string }) => maskErrorText({ text }, options);
+    const line = plainErrorLine({ text: messageOf({ error }), clean });
+    const saved = new Error(line ?? clean({ text: messageOf({ error }) }));
+    saved.name = errorClass({ error });
+    const stack = detail({ error, shortened: line !== undefined });
+    if (stack) saved.stack = clean({ text: stack });
     else delete saved.stack;
     const code = codeOf({ error });
     return code ? Object.assign(saved, { code }) : saved;

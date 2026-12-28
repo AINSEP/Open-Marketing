@@ -7,6 +7,8 @@
 .observability-module .jini-obs-bar-row > .jini-obs-tabs { flex-wrap:nowrap; gap:0; padding-block:0; padding-inline-start:0; border-radius:0; background:var(--jini-panel-bg) }
 .observability-module .jini-obs-bar-row > .jini-obs-tabs > button { border-block-end-width:3px; border-radius:0; box-shadow:none }
 .observability-module .jini-obs .jini-obs-bar-row > .jini-obs-tabs > button[aria-selected="true"] { border-block-end-color:var(--jini-accent-strong) }
+/* A row's name stays on one line, so an old long error message cannot fill the list; opening the row shows it all. */
+.observability-module .jini-obs-table tbody th .jini-obs-name > :first-child { display:inline-block; min-inline-size:0; max-inline-size:min(36rem, 55cqi); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; vertical-align:middle; text-align:start }
 /* The second row is a segmented control: one bordered track with the chosen view filled.
  * The .jini-obs-tabs--second selectors go with the override above; .om-tabs ones are our own Details views. */
 .observability-module .jini-obs-tabs--second,

@@ -15,3 +15,7 @@ it('draws the second tab row as one bordered track with the chosen view filled',
   expect(css).toMatch(/\.observability-page \.om-tabs \.om-tabs-strip \{[^}]*border-radius:var\(--jini-radius\); background:var\(--jini-surface\)/);
   expect(css).toMatch(/\.om-tab\.om-tab--active \{[^}]*background:var\(--jini-panel-bg\)/);
 });
+
+it('keeps each row name on one line with an ellipsis', () => {
+  expect(css).toMatch(/\.jini-obs-name > :first-child \{[^}]*overflow:hidden; white-space:nowrap; text-overflow:ellipsis/);
+});
