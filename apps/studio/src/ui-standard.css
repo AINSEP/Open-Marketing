@@ -234,3 +234,6 @@
 :root .package-files-modal button[data-preview-modal-stage-fullscreen] { position:absolute !important; top:var(--jini-space-2); right:var(--jini-space-4); width:32px; height:32px; min-block-size:32px !important; min-inline-size:32px !important; padding:0; background:var(--jini-bg) }
 /* The browser's own file buttons look like the other plain buttons. */
 :root .workspace-main input[type=file]::file-selector-button { background:var(--jini-bg); color:var(--jini-text); border:1px solid var(--jini-control-border); border-radius:var(--jini-radius-sm); padding:var(--jini-space-1) var(--jini-space-3); margin-inline-end:var(--jini-space-3); font:inherit; cursor:pointer }
+
+/* A chart's explanation wraps as ordinary text under the chart. */
+:root .om-report > .om-chart-description { grid-area:auto; margin:var(--jini-space-3) 0 0; padding-inline:var(--jini-space-3); max-width:72ch; color:var(--jini-muted); font-size:var(--jini-font-size-sm) }
