@@ -58,7 +58,8 @@ export function officeInvoke(required: DeckTools & { officeCommand: NonNullable<
     const saving = { ...required, signal: required.runtime.abort().signal };
     return pluginInvoke.implementAsync(async (name, input) => {
         const edit = deckEdit.safeParse(name);
-        if (!edit.success) return read({ name, input, signal: required.signal });
+        // Restoring a version saves the deck, so leaving the page must not cancel it either.
+        if (!edit.success) return read({ name, input, signal: name === 'deck.restore' ? saving.signal : required.signal });
         const { id } = editedDeck.parse(await runDeckTool({ ...saving, name: deckEdits[edit.data], input }));
         return read({ name: 'deck.get', input: { id }, signal: saving.signal });
     });

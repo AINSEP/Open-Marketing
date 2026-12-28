@@ -115,7 +115,7 @@ function runtimeInputs({ repoRoot }) {
  for (const plugin of plugins) {
   if (existsSync(join(repoRoot, plugin, 'package.json'))) required.push(`${plugin}/io.github.ainsep.openmarketing/dist/index.mjs`);
  }
- const builtCharts = globSync('content/plugins/*/0.1.1/jini.plugin.json', { cwd: repoRoot }).map(path => dirname(path));
+ const builtCharts = globSync('content/plugins/*/0.1.2/jini.plugin.json', { cwd: repoRoot }).map(path => dirname(path));
  for (const chart of builtCharts) {
   const chartManifest = JSON.parse(readFileSync(join(repoRoot, chart, 'jini.plugin.json'), 'utf8'));
   required.push(...Object.keys(chartManifest.integrity).map(path => `${chart}/${path}`));
