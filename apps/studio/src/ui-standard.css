@@ -260,3 +260,12 @@
 /* Observability: stat names are labels, not headings; Refresh has the same corners as other buttons. */
 :root .workspace-main .jini-obs-card > h3 { font-family:inherit; font-size:var(--jini-font-size-sm); font-weight:400; color:var(--jini-muted) }
 :root .workspace-main button.jini-obs-button { border-radius:var(--jini-radius-sm) }
+
+/* Diagnostic export: the module paints its Save button white, which hid the white label. */
+:root .workspace-main .settings-card form.jini-obs-form button.jini-obs-button[type="submit"] { background:var(--om-action-fill); border-color:var(--om-action-fill); color:var(--om-action-ink) }
+/* The services list reads as its own block: a gap above its heading and under its note. */
+.om-tabpanel > section:has(> .diagnostic-services) { margin-block-start:var(--jini-space-5, 1.5rem) }
+.om-tabpanel > section:has(> .diagnostic-services) > p { margin-block:var(--jini-space-2) var(--jini-space-3) }
+/* Size tables: names line up on the left in ordinary weight. */
+.workspace-main .settings-card table th[scope="row"] { text-align:start; font-weight:400; padding-inline-end:var(--jini-space-4) }
+.workspace-main .settings-card table + :is(button, .jini-btn) { margin-block-start:var(--jini-space-3) }
