@@ -1,10 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { accessSync, constants, cpSync, existsSync, globSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, cpSync, existsSync, globSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { desktopBuilderConfig, electronDistPath, electronLicenses, releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
+// Jini's devops package is a dependency of studio only, so reach it through studio's install (as merge-latest-mac.mjs does).
+import { createNodePackageResolver, createNodePackagingFilesystem, pruneNativePrebuilds, stageTransitiveDependencies as stageClosure, stripNonRuntimeFiles } from '../../apps/studio/node_modules/@jini-ai/devops/dist/packaging/electron/entry.js';
 
 const manifest = ({ directory }) => JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
 
@@ -13,34 +15,51 @@ function requirePath({ path }) {
  if (!existsSync(path)) throw new Error(`Missing packaging input: ${path}. Supply a coherent build snapshot first.`);
 }
 
-/** Node's upward lookup, adapted from Tovu apps/desktop/src/stage-payload-lib.ts.
- * stopAt prevents a staged lookup from borrowing dependencies from the checkout.
- */
-function findPackageDir({ from, name, stopAt }) {
- for (let directory = from; ; directory = dirname(directory)) {
-  const candidate = join(directory, 'node_modules', name);
-  if (existsSync(join(candidate, 'package.json'))) return realpathSync(candidate);
-  if (directory === stopAt || dirname(directory) === directory) return undefined;
- }
+/** A package's edges: `required` must resolve; `optional` ships only under the rule in runtimeEdges. */
+function manifestEdges({ pkg }) {
+ const peers = Object.keys(pkg.peerDependencies ?? {});
+ const optionalDependencies = Object.keys(pkg.optionalDependencies ?? {});
+ const dependencies = Object.keys(pkg.dependencies ?? {}).filter(name => !optionalDependencies.includes(name));
+ const optionalPeer = name => pkg.peerDependenciesMeta?.[name]?.optional === true && !dependencies.includes(name);
+ return {
+  required: [...new Set([...dependencies, ...peers.filter(name => !optionalPeer(name) && !optionalDependencies.includes(name))])],
+  optionalDependencies, optionalPeers: peers.filter(optionalPeer),
+ };
 }
 
-/** Preserve installed production and peer resolutions, including pnpm's Zod 3 peers.
- * Skip absent optional packages and the host's optional Electron peer. Missing required edges throw before builder runs.
+/** The edges one package contributes to the shipped closure.
+ * An optionalDependency is the package's own declaration, so it ships when installed (platform binaries
+ * such as sharp's). An optional peer ships only when some package on this runtime path declares it:
+ * pnpm links one in as soon as any other workspace app has it, which is not a reason to ship it.
  */
-function dependencyEdges({ source }) {
- const pkg = manifest({ directory: source });
- const peers = { ...pkg.peerDependencies };
- // Electron ships as the desktop shell, and the Node sidecar uses the browser slide capture adapter.
- if (pkg.peerDependenciesMeta?.electron?.optional === true) delete peers.electron;
- const names = new Set([...Object.keys(pkg.dependencies ?? {}), ...Object.keys(peers), ...Object.keys(pkg.optionalDependencies ?? {})]);
- const edges = [];
- for (const name of names) {
-  const resolved = findPackageDir({ from: source, name });
-  const optional = name in (pkg.optionalDependencies ?? {}) || pkg.peerDependenciesMeta?.[name]?.optional;
-  if (resolved) edges.push({ name, source: resolved });
-  else if (!optional) throw new Error(`Unresolved production dependency: ${pkg.name} -> ${name} (${source})`);
+function runtimeEdges({ packageDir, declared, resolver }) {
+ const pkg = manifest({ directory: packageDir });
+ const { required, optionalDependencies, optionalPeers } = manifestEdges({ pkg });
+ const installed = name => resolver.resolve({ fromDirectory: packageDir, packageName: name });
+ for (const name of required) if (!installed(name)) throw new Error(`Unresolved production dependency: ${pkg.name} -> ${name} (${packageDir})`);
+ return [...required, ...[...optionalDependencies, ...optionalPeers.filter(name => declared.has(name))].filter(installed)];
+}
+
+/** Every name a package on the runtime path declares. Repeats until a declared optional peer adds no new name. */
+function declaredOnPath({ source, resolver }) {
+ const declared = new Set();
+ for (let size = -1; size !== declared.size;) {
+  size = declared.size;
+  const queue = [source];
+  const seen = new Set(queue);
+  for (const packageDir of queue) {
+   const { required, optionalDependencies } = manifestEdges({ pkg: manifest({ directory: packageDir }) });
+   for (const name of [...required, ...optionalDependencies]) declared.add(name);
+   for (const name of runtimeEdges({ packageDir, declared, resolver })) enqueue({ queue, seen, next: resolver.resolve({ fromDirectory: packageDir, packageName: name }) });
+  }
  }
- return edges;
+ return declared;
+}
+
+function enqueue({ queue, seen, next }) {
+ if (seen.has(next)) return;
+ seen.add(next);
+ queue.push(next);
 }
 
 /** Dereference installed packages; owned workspaces ship only their manifest and build.
@@ -59,30 +78,56 @@ function copyPackage({ source, target }) {
  cpSync(join(source, 'dist'), join(target, 'dist'), { recursive: true, dereference: true });
 }
 
-/** Stage a production closure, hoisting the first installed instance and nesting conflicts.
- * Adapted from Tovu's declaredDependencies/findPackageDir/stageTransitiveDependencies.
+/** Stage a production closure with Jini's planner (hoisting, nesting conflicts), OM choosing the edges.
  * @example stageTransitiveDependencies({ source: serverDir, outDir: stagedServerDir });
  * @returns void; throws on unresolved dependencies or copy failures. Mutates only outDir.
- * @complexity O(E * H + B) time for dependency edges E, lookup depth H and copied bytes B;
- * O(P) bookkeeping for staged package instances P. Ancestor reuse terminates cycles.
  */
 export function stageTransitiveDependencies({ source, outDir }) {
  source = realpathSync(source);
  mkdirSync(outDir, { recursive: true });
  outDir = realpathSync(outDir);
- const sources = new Map([[outDir, source]]);
- const queue = [{ source, target: outDir }];
- for (let cursor = 0; cursor < queue.length; cursor += 1) {
-  const dependent = queue[cursor];
-  for (const edge of dependencyEdges({ source: dependent.source })) {
-   const visible = findPackageDir({ from: dependent.target, name: edge.name, stopAt: outDir });
-   if (sources.get(visible) === edge.source) continue;
-   let target = join(outDir, 'node_modules', edge.name);
-   if (sources.has(target)) target = join(dependent.target, 'node_modules', edge.name);
-   copyPackage({ source: edge.source, target });
-   sources.set(target, edge.source);
-   queue.push({ source: edge.source, target });
+ const base = createNodePackagingFilesystem({});
+ const resolver = createNodePackageResolver({ fs: base });
+ const declared = declaredOnPath({ source, resolver });
+ // PackagingFilesystemPort.copy, so owned workspaces keep shipping only their build.
+ const fs = { ...base, copy: ({ from, to }) => copyPackage({ source: from, target: to }) };
+ stageClosure({ roots: [source], outDir, excluded: new Set(), fs, resolver }, { dependencies: ({ packageDir }) => runtimeEdges({ packageDir, declared, resolver }) });
+}
+
+/** Source maps, and the compressed copies Studio's build makes of its assets. */
+const sourceMap = /\.(?:[cm]?[jt]s|css)\.map(?:\.(?:br|gz))?$/;
+
+/** Delete what a staged tree never needs at run time: source maps everywhere, then in node_modules
+ * type declarations and other platforms' native prebuilds and build inputs.
+ */
+export function stripShipped({ outDir, platform = process.platform, arch = process.arch }) {
+ for (const path of readdirSync(outDir, { recursive: true })) if (sourceMap.test(path)) rmSync(join(outDir, path), { force: true });
+ if (!existsSync(join(outDir, 'node_modules'))) return;
+ const fs = createNodePackagingFilesystem({});
+ stripNonRuntimeFiles({ outDir, keepScopes: new Set(), fs });
+ pruneNativePrebuilds({ outDir, targets: [{ platform, arch }], fs });
+}
+
+/** Copy only what index.html reaches: a dist unpacked over an older one keeps the old hashed chunks.
+ * A built asset is referenced by its file name, which carries a content hash. `.br` copies follow their file.
+ */
+export function stageStudio({ source, target }) {
+ const assets = join(source, 'assets');
+ const names = existsSync(assets) ? readdirSync(assets).filter(name => !name.startsWith('.') && !sourceMap.test(name) && !name.endsWith('.br')) : [];
+ const reached = new Set();
+ const queue = [join(source, 'index.html')];
+ for (const file of queue) {
+  if (!/\.(?:html|js|css|svg|json)$/.test(file)) continue;
+  const text = readFileSync(file, 'utf8');
+  for (const name of names.filter(name => !reached.has(name) && text.includes(name))) {
+   reached.add(name);
+   queue.push(join(assets, name));
   }
+ }
+ mkdirSync(join(target, 'assets'), { recursive: true });
+ cpSync(join(source, 'index.html'), join(target, 'index.html'));
+ for (const name of [...reached].flatMap(name => [name, `${name}.br`])) {
+  if (existsSync(join(assets, name))) cpSync(join(assets, name), join(target, 'assets', name));
  }
 }
 
@@ -142,6 +187,7 @@ function stageShell({ desktop, staging }) {
  }
  // The staged manifest lists only runtime packages, so electron and builder tooling never ship.
  stageTransitiveDependencies({ source: target, outDir: target });
+ stripShipped({ outDir: target });
 }
 
 /** Stage existing outputs only; no builds, installs, migrations or vendor calls. */
@@ -156,7 +202,7 @@ function stageRuntime({ repoRoot, staging, nodeDirectory, inputs }) {
   copyPackage({ source, target: outDir });
   stageTransitiveDependencies({ source, outDir });
  }
- cpSync(join(repoRoot, 'apps/studio/dist'), join(om, 'apps/studio/dist'), { recursive: true, dereference: true });
+ stageStudio({ source: join(repoRoot, 'apps/studio/dist'), target: join(om, 'apps/studio/dist') });
  cpSync(join(repoRoot, 'content/connector-servers'), join(om, 'content/connector-servers'), { recursive: true, dereference: true });
  for (const path of globSync(['features/*/migrations/*.sql', 'apps/server/migrations/*.sql'], { cwd: repoRoot })) {
   mkdirSync(dirname(join(om, path)), { recursive: true });
@@ -165,6 +211,9 @@ function stageRuntime({ repoRoot, staging, nodeDirectory, inputs }) {
  for (const path of [...inputs.plugins, ...inputs.charts]) {
   cpSync(join(repoRoot, path), join(om, path), { recursive: true, dereference: true, filter: source => !['src', 'tests', 'node_modules'].includes(basename(source)) });
  }
+ // After every copy, so plugin and app builds are covered as well as packages.
+ for (const app of ['server', 'agent']) stripShipped({ outDir: join(om, 'apps', app) });
+ for (const path of ['apps/studio', 'content']) stripShipped({ outDir: join(om, path) });
  mkdirSync(dirname(join(staging, 'node', staged)), { recursive: true });
  cpSync(join(nodeDirectory, staged), join(staging, 'node', staged));
  cpSync(join(nodeDirectory, 'LICENSE'), join(staging, 'node/LICENSE'));
