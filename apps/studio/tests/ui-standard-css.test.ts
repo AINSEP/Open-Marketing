@@ -20,6 +20,10 @@ it('ranks buttons with white text only on a fill deep enough to read', () => {
   expect(shared).toMatch(/button\.om-minor-action[^{]*\{[^}]*text-decoration:underline/);
 });
 
+it('leaves an enabled Send button its own fill, so its white arrow can be seen', () => {
+  expect(shared).not.toMatch(/\.jini-composer-send(?!:disabled)[^{}]*\{[^}]*background/);
+});
+
 it('caps form cards and fields', () => {
   expect(shared).toMatch(/\.settings-card:where\([^{]*\{ max-width:40rem \}/);
   expect(shared).toMatch(/select, \.jini-secret\) \{ max-width:min\(100%, 26\.25rem\) \}/);
