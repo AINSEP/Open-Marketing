@@ -369,7 +369,7 @@ it.each([
 });
 
 it('gives the model and transcript the reason a visible control cannot be clicked', async () => {
-    const tool = { name: 'page.click', input: { handle: 'media-item-a-edit' } };
+    const tool = { name: 'page.click', input: { handle: 'start-sign-in' } };
     const message = 'This control cannot be clicked by the assistant. Use the tool catalog for business actions.';
     const name = 'execute_delegated_tool';
     const f = await fixture({ transport: 'memory', calls: [{ name, input: { toolId: tool.name, input: tool.input } }] });
