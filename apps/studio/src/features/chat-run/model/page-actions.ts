@@ -18,7 +18,6 @@ type ThemePackAction = (required: { input: unknown }) => Outcome<unknown>;
 export type StudioPageDriver = PageDriver & {
     themePackAction?(required: { input: unknown }, optional?: { signal?: AbortSignal }): unknown;
     stageAllowance?(input: { text: unknown }, options?: { signal?: AbortSignal }): ReturnType<typeof stageAllowanceOwnerHandoff>;
-    findExactElement(input: { handle: string }): ReturnType<PageDriver['findElements']>;
 };
 
 function mediaClick({ element, handle }: { element: Element; handle: string }): boolean {
@@ -174,15 +173,14 @@ export function createStudioPageDriver(required: {
                     && current.expiresAt > required.runtime.clock.now({});
             } }, options);
         },
-        /** Resolve only the clicked control for Jini's post-click scroll, using its live visibility checks. */
-        async findExactElement(input) {
-            if (isChatControl(input)) return [];
+        /** Jini asks this before its post-click scroll. Chat controls are never scrolled to. */
+        async hasUniqueHandle(input) {
+            if (isChatControl(input)) return false;
             const run = admitted({});
             const element = visible(input);
             const state = element && await driver.describeState?.(input);
             if (admitted({}).runId !== run.runId) throw new Error(studioToolFailureText.localRunUnavailable);
-            return state && state.visible !== false && visible(input) === element
-                ? [{ handle: input.handle, label: input.handle, labelTruncated: false, role: undefined, page: undefined }] : [];
+            return !!state && state.visible !== false && visible(input) === element;
         },
         async findElements(input, options) {
             const run = admitted({});

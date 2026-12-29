@@ -1,3 +1,4 @@
+import { META_TOOLS } from '@jini-ai/mcp';
 /** Written for Cloud only. Synthetic process pipes are not real CLI/message acceptance. */
 import * as attachmentFiles from 'node:fs/promises';
 import { join } from 'node:path';
@@ -267,27 +268,30 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' actual Jini spawn 
 });
 
 it.each(['codex', 'claude'])('launches %s in a scoped OM workspace cwd and keeps personal MCP servers with native tools enabled', async runtimeId => {
- const f = await cliFixture({ adapter: 'jini', runtimeId });
+ // Full access needs a CLI that can ask before it deletes, so the fake speaks the live protocol.
+ const f = await cliFixture({ adapter: 'jini', runtimeId, live: true });
  Object.assign(f.context.cliLaunch, { nativeToolAccess: true, permissionMode: 'bypass', cliParity: true, settingSources: undefined,
   nativeCapabilities: Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) });
  try {
   await f.runtime.startRun(f.request); await f.entered;
   expect.soft(f.launches[0].cwd?.startsWith(join(f.root, '.om-session-'))).toBe(true);
   if (runtimeId === 'claude') expect(f.launches[0].argv).not.toContain('--strict-mcp-config');
-  await f.emitText({ text: 'Finished' }); await f.finish(); await f.ended;
+  await f.ended;
+  expect(f.publications.at(-1)?.kind).toBe('ended');
  } finally { await f.close(); }
 });
 
 it('gives a full-access run Chrome when the owner keeps the browser setting on', async () => {
- const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude' });
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude', live: true });
  Object.assign(f.context.cliLaunch, { nativeBrowserExtension: true, nativeToolAccess: true, permissionMode: 'bypass', cliParity: true, settingSources: undefined,
   nativeCapabilities: Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) });
  try {
   await f.runtime.startRun(f.request); await f.entered;
   expect(f.launches[0].argv).toEqual(expect.arrayContaining(['--chrome', 'mcp__claude-in-chrome', 'mcp__claude-in-chrome__*']));
+  await f.ended;
   expect(f.prompts.join('')).toContain('filling or submitting ordinary forms');
   expect(f.prompts.join('')).toContain('Before the final click to post, send, publish or spend');
-  await f.emitText({ text: 'Finished' }); await f.finish(); await f.ended;
+  expect(f.publications.at(-1)?.kind).toBe('ended');
  } finally { await f.close(); }
 });
 
@@ -1306,4 +1310,47 @@ it('keeps one Claude child per conversation and rebinds the bridge for each owne
   await f.executors.closeLiveChats({ shutdown: true });
   expect(f.stopped.map(pids => pids.toSorted())).toEqual([[123456, 123457], [123458, 123459]]);
  } finally { await f.close(); }
+});
+
+it.each([
+ { answer: 'cancelled', reply: { hookSpecificOutput: expect.objectContaining({ permissionDecision: 'deny' }) } },
+ // An empty hook reply lets the CLI carry on with the delete.
+ { answer: 'completed', reply: {} },
+])('starts a default run, shows an approval card for a native delete and obeys a $answer answer', async ({ answer, reply }) => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude', live: true, deleteFixture: 'fixture.txt' });
+ const owner = Promise.withResolvers<void>();
+ const asked: { name: string; input: unknown }[] = [];
+ let operationId = '';
+ Object.assign(f.client, {
+  tools: [...f.client.tools, { name: META_TOOLS.execute, description: 'Run an OM tool', effects: ['write'], inputSchema: { type: 'object' } }],
+  executeTool: async ({ call }: Parameters<typeof f.client.executeTool>[0]) => {
+   asked.push({ name: call.name, input: call.input }); operationId = call.operationId;
+   return { ok: true, value: { status: 'pending', operationId } };
+  },
+  readCard: async () => ({ ok: true, value: { cardId: 'card', operationId, argumentsDigest: 'a'.repeat(64), arguments: {},
+   allowedChoices: ['allow', 'cancel'], expiresAt: 200000, classification: 'destructive' } }),
+  wait: async () => { await owner.promise; },
+  operation: async () => ({ ok: true, value: answer === 'completed'
+   ? { status: 'completed', operationId, output: { status: 'approved' } } : { status: 'cancelled', operationId } }),
+ });
+ const confirmations = () => f.publications.filter(event => (event.payload as { type?: string }).type === 'confirmation');
+ try {
+  // Full CLI access with the person's own MCP servers on: Open Marketing's default.
+  Object.assign(f.context.cliLaunch, { permissionMode: 'bypass', nativeToolAccess: true, cliParity: true, settingSources: undefined,
+   nativeCapabilities: Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) });
+  await attachmentFiles.writeFile(join(f.root, 'fixture.txt'), 'keep this file');
+  expect(await f.runtime.startRun(f.request)).toMatchObject({ ok: true });
+  await f.entered;
+  await vi.waitFor(() => expect(confirmations()).toHaveLength(1));
+  expect(asked).toEqual([{ name: META_TOOLS.execute, input: { toolId: 'om_agent_action_approval',
+   input: expect.objectContaining({ action: 'delete', title: 'Delete from this computer?',
+    details: [expect.objectContaining({ value: expect.stringContaining('fixture.txt') })] }) } }]);
+  expect(f.prompts.join('')).not.toContain('permissionDecision');
+  owner.resolve();
+  await f.ended;
+  expect(f.prompts.map(frame => JSON.parse(frame))).toContainEqual(expect.objectContaining({ type: 'control_response', response: expect.objectContaining({
+   request_id: 'fixture-delete', response: reply,
+  }) }));
+  expect(f.publications.at(-1)?.kind).toBe('ended');
+ } finally { owner.resolve(); await f.close(); }
 });

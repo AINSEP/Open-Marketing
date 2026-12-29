@@ -250,3 +250,12 @@ export const mcpUiSurfaceFrameSchema = z.strictObject({ type: z.literal('mcp-ui'
  }).catchall(boundedJsonSchema) }).catchall(boundedJsonSchema),
 }).refine(value => new TextEncoder().encode(JSON.stringify(value.resource)).length <= 65536);
 export type McpUiSurfaceFrame = z.infer<typeof mcpUiSurfaceFrameSchema>;
+
+/** The server tool behind the card a CLI's own delete or personal MCP call waits for. It does nothing
+ * but record the owner's answer; the CLI performs the action. */
+export const agentActionApprovalName = 'om_agent_action_approval';
+const cardText = z.string().trim().min(1).max(2048);
+export const agentActionApprovalSchema = z.strictObject({ action: z.enum(['delete', 'personal_tool']),
+ title: z.string().trim().min(1).max(320), description: cardText, warning: cardText,
+ details: z.array(z.strictObject({ label: z.string().min(1).max(200), value: z.string().max(16384) })).max(50) });
+export type AgentActionApproval = z.infer<typeof agentActionApprovalSchema>;
