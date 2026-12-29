@@ -77,12 +77,14 @@ function fullStack({ error }: { error: unknown }): string | undefined {
 
 function maskedCopy({ error, name }: { error: unknown; name: string }, options: MaskOptions): Error {
     const saved = new Error(maskErrorText({ text: messageOf({ error }) }, options));
-    saved.name = name;
     const stack = fullStack({ error });
     if (stack) saved.stack = maskErrorText({ text: stack }, options);
     else delete saved.stack;
     const code = codeOf({ error });
-    return code ? Object.assign(saved, { code }) : saved;
+    return Object.defineProperties(saved, {
+        name: { value: name, writable: true, configurable: true },
+        ...(code ? { code: { value: code, writable: true, configurable: true } } : {}),
+    });
 }
 
 /** The type, the code and the masked message and stack. Every error that is saved or exported passes here. */

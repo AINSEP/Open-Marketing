@@ -47,6 +47,8 @@ it('saves the code, masked message and masked stack on this computer', () => {
     const saved = report!.error as Error;
     expect([saved.name, saved.message]).toEqual(['TypeError', 'no account for [REDACTED:email]']);
     expect(saved.stack).toBe('TypeError: no account\n    at read (~/app/read.js:1:2)');
+    expect(Object.keys(saved)).toEqual([]);
+    expect(Reflect.get(saved, 'code')).toBe('ENOENT');
     expect(report!.context.attributes).toEqual({ 'om.error': 'TypeError', 'om.code': 'ENOENT' });
 });
 
