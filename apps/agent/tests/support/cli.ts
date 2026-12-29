@@ -49,6 +49,7 @@ function replyOnLivePipe({ child, mcp, deleteFixture }: { child: ReturnType<type
  // Each synthetic stream frame is a newline-delimited JSON message.
  function receive({ line }: { line: string }): void {
   const frame = JSON.parse(line);
+  if (frame.method) return receiveAppServer(frame);
   switch (frame.type) {
    case 'control_request':
     if (frame.request.subtype === 'mcp_set_servers') mcp.push(frame.request.servers.jini);
@@ -66,6 +67,17 @@ function replyOnLivePipe({ child, mcp, deleteFixture }: { child: ReturnType<type
     if (frame.response.request_id === 'fixture-delete') finish();
     return;
   }
+ }
+ // Codex's live session is its app-server: JSON-RPC requests, then turn notifications.
+ function receiveAppServer({ id, method }: { id?: number; method: string }): void {
+  const threadId = 'fixture-thread'; const turn = { id: 'fixture-turn', status: 'completed' };
+  if (id === undefined) return;
+  if (method === 'thread/start') { send({ id, result: { thread: { id: threadId }, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' } } }); return; }
+  if (method !== 'turn/start') { send({ id, result: {} }); return; }
+  send({ id, result: { turn } });
+  send({ method: 'turn/started', params: { threadId, turn } });
+  send({ method: 'item/completed', params: { threadId, turnId: turn.id, item: { id: 'message', type: 'agentMessage', text: 'Live reply' } } });
+  send({ method: 'turn/completed', params: { threadId, turn } });
  }
  child.stdin.on('data', chunk => String(chunk).trim().split('\n').forEach(line => receive({ line })));
 }

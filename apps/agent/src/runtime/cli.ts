@@ -16,6 +16,7 @@ import type { NativeAgentRuntime, DetectedAgent } from '@jini-ai/agent-runtime';
 import type { RuntimeReasoningOption } from '@jini-ai/core/contracts/agents';
 import type { AgentCleanupFailureContext, AgentExecutor, createAgentExecutor, RunLifecycle, CreateAgentExecutorOptions } from '@jini-ai/daemon';
 import type { CliTurnRunner } from './model.js';
+import { createCliApprovals } from './cli-approvals.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
 import { prepareCliWorkspace, stageCliImages } from './cli-attachments.js';
 import { replyGuidance } from './reply-language.js';
@@ -365,7 +366,9 @@ type ExecutorDependencies = Pick<Dependencies, 'native' | 'lifecycle' | 'stdioRe
  /** UI testing: the server sets this from OM_FAULT in development and test only. */
  injectRunStop?: boolean;
 };
-type ActiveAttempt = NativeAttempt & { bridge: CliBridge; signal: AbortSignal; failed: Failed; process: ReturnType<typeof nativeProcessFailure> };
+type ActiveAttempt = NativeAttempt & { bridge: CliBridge; signal: AbortSignal; failed: Failed; process: ReturnType<typeof nativeProcessFailure>;
+ /** Live-session commands Jini translated from one that carried the frozen choice. */
+ translated: Set<string> };
 
 function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; audit: CliLaunchAudit }): void {
  const { child, signal } = required;
@@ -400,7 +403,8 @@ function nativeSpawn({ deps, current }: { deps: ExecutorDependencies; current():
   attempt.signal.throwIfAborted();
   const { input, launch } = attempt;
   const promptAtEnd = deps.native.getAgentDef({ id: launch.runtimeId })?.argvPromptPosition === 'last';
-  const mismatch = frozenCliMismatch({ argv: promptAtEnd ? args.slice(0, -1) : args, settings: input.context.settings, launch });
+  const mismatch = attempt.translated.has(JSON.stringify(args)) ? undefined
+   : frozenCliMismatch({ argv: promptAtEnd ? args.slice(0, -1) : args, settings: input.context.settings, launch });
   if (mismatch) { attempt.failed({ category: 'unsupported_model', detail: 'The CLI command does not carry the ' + mismatch + ' you chose.' }); throw new Error('Frozen CLI ' + mismatch + ' differs from argv'); }
   const audit = cliLaunchAuditSchema.parse({ runId: input.run.runId, runtimeId: launch.runtimeId,
    executable: basename(command), argv: safeCliArgv({ argv: args, sessionRef: attempt.resume?.sessionRef, promptAtEnd }) });
@@ -420,9 +424,15 @@ function frozenLiveStrategies({ strategies, current }: { strategies: ExecutorStr
   if (!liveChatLaunch) return slots;
   return { ...slots, liveChatLaunch(args) {
    const live = liveChatLaunch(args);
-   const { input, launch } = current();
-   if (live && frozenCliArgv({ argv: live.args, settings: input.context.settings, launch })) return live;
-   return undefined;
+   const { input, launch, translated } = current();
+   if (!live) return undefined;
+   const carries = ({ argv }: { argv: readonly string[] }) => frozenCliArgv({ argv, settings: input.context.settings, launch });
+   if (carries({ argv: live.args })) return live;
+   // A live protocol may spell the choice its own way, so trust Jini's translation of a command that
+   // carried it. Only a run that needs delete cards has to leave its per-turn command for this.
+   if (!launch.cliParity || !carries({ argv: args.argv })) return undefined;
+   translated.add(JSON.stringify(live.args));
+   return live;
   } };
  } };
 }
@@ -474,6 +484,10 @@ export function createCliExecutors(deps: ExecutorDependencies) {
  };
  const ports = executorPorts({ deps, current, active, recent });
  const injection = { command: '', daemonUrl: 'http://127.0.0.1', probeOnFailure: false, toolApprovalOwner: 'host' as const };
+ const approvals = createCliApprovals({ runFor({ runId }) {
+  const attempt = active.get(runId);
+  return attempt && { principalId: attempt.input.run.context.scope.ownerId, signal: attempt.signal, executeTool: attempt.input.executeTool };
+ } });
  const options = {
   onCleanupFailure({ runId, phase, error }: AgentCleanupFailureContext) {
    const attempt = active.get(runId);
@@ -493,7 +507,8 @@ export function createCliExecutors(deps: ExecutorDependencies) {
  const inherited = stdio && deps.createExecutor({ ...ports, agentRuntime: { ...ports.agentRuntime,
   strategies: stdioStrategies({ strategies: ports.agentRuntime.strategies, profile: stdio.profile }) } }, { ...options, mcpJsonInjection: injection });
  return {
-  async launch(attempt: ActiveAttempt) {
+  async launch(requested: Omit<ActiveAttempt, 'translated'>) {
+   const attempt: ActiveAttempt = { ...requested, translated: new Set() };
    const { runId, signal, launch } = attempt;
    const usesStdio = deps.native.getAgentDef({ id: launch.runtimeId })?.externalMcpInjection === 'env-passthrough';
    const executor = usesStdio ? inherited : http;
@@ -513,7 +528,7 @@ export function createCliExecutors(deps: ExecutorDependencies) {
    if (recent.size > 64 && oldest !== undefined) recent.delete(oldest);
    active.set(runId, attempt);
    signal.addEventListener('abort', () => { active.delete(runId); }, { once: true });
-   return context.run(runId, () => launchNative({ ...attempt, executor, bridgeEnv }));
+   return context.run(runId, () => launchNative({ ...attempt, executor, bridgeEnv, approvals }));
   },
   async closeLiveChats(input: NonNullable<Parameters<NonNullable<AgentExecutor['closeLiveChats']>>[0]>) {
    await Promise.all([http.closeLiveChats?.(input), inherited?.closeLiveChats?.(input)]);
@@ -569,7 +584,7 @@ async function nativeEnvironment({ deps, launch, providerValues }: { deps: Depen
  return { ...flat, ...Object.fromEntries(extra) };
 }
 /** The durable snapshot supplies model/effort and policy; Jini supplies all vendor flags. */
-async function launchNative(required: NativeAttempt & { executor: AgentExecutor; bridgeEnv?: Record<string, string> }): Promise<Pick<CliSession, 'sessionKey' | 'systemDigest' | 'screenDigest'>> {
+async function launchNative(required: NativeAttempt & { executor: AgentExecutor; bridgeEnv?: Record<string, string>; approvals: ReturnType<typeof createCliApprovals> }): Promise<Pick<CliSession, 'sessionKey' | 'systemDigest' | 'screenDigest'>> {
  const { input, deps, launch, browser } = required;
  const { ownerId, workspaceId } = input.run.context.scope;
  const browserGuidance = nativeBrowserGuidance({ launch, enabled: browser.chromeIntegration });
@@ -589,6 +604,8 @@ async function launchNative(required: NativeAttempt & { executor: AgentExecutor;
   maxBytes: def?.maxPromptArgBytes });
  try {
   await required.executor.run({ runId: required.runId, agentId: launch.runtimeId, prompt, cwd }, {
+   // Only Full CLI access can delete or call the owner's own MCP tools, so only those runs need cards.
+   ...(launch.cliParity ? { approvals: required.approvals } : {}),
    liveChat: input.context.settings.chatBehavior?.alwaysOn === false
     ? false : { chatId: input.run.conversationId, workspaceId, principalId: ownerId },
    ...(launch.nativeToolAccess ? {} : { filesystemRoot: cwd }), model: input.context.settings.model, reasoning: input.context.settings.effort,

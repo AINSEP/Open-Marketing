@@ -8,6 +8,8 @@ export type { CaptureEvent, RecentEvents } from './telemetry/index.js';
 export { productEventRules, productUsageSettingsSchema, usageSharingPath } from './telemetry/product-events.js';
 export type { AssistantRunSurface, ProductEventName, ProductUsageEvent, ProductUsageSettings } from './telemetry/product-events.js';
 export { runGrantMetadataSchema, startRunSchema, cancelRunSchema, eventCursorSchema, runEventSchema, eventSubscriptionSchema, watchCapability, watchMessageSchema } from "./agent/index.js";
+export { agentActionApprovalName, agentActionApprovalSchema } from "./agent/index.js";
+export type { AgentActionApproval } from "./agent/index.js";
 export type { RunGrantMetadata, ServiceControlCredential, StartRunRequest, CancelRunRequest, RunEvent, EventSubscription, RunReceipt, CancellationReceipt, WatchMessage } from "./agent/index.js";
 export { navigationTargetSchema, studioPageToolIds, navigationActionSchema, navigationResultSchema, approvalChoiceSchema, approvalReviewCopySchema, confirmationCardSchema, approvalResponseSchema, mcpRequestSchema, chatToolStepSchema, chatMessageSchema, chatFailureSchema } from "./api/index.js";
 export type { NavigationTarget, NavigationAction, NavigationResult, ConfirmationCard, ApprovalResponse, ChatMessage, ChatToolStep, ChatFailure } from "./api/index.js";
