@@ -1,0 +1,39 @@
+{
+  "hostedMcp": true,
+  "capabilities": [],
+  "toolEffects": {},
+  "cardDefaults": {
+    "intro": "Send Open Marketing's timing data and error kinds to an OpenTelemetry (OTLP/HTTP) collector.",
+    "usedFor": ["Sends the timing of requests, database and assistant work and the kind of each error, never what you type"],
+    "saveKind": "app-credentials",
+    "saveTarget": "opentelemetry"
+  },
+  "cardUrls": {
+    "opentelemetry": { "baseUrl": "https://opentelemetry.io" }
+  },
+  "cardFields": {
+    "opentelemetry": {
+      "fields": [
+        { "name": "endpoint", "label": "OTLP endpoint", "required": true, "type": "string",
+          "hint": "The OTLP/HTTP base address. Use https, or http for a collector on this computer.",
+          "pattern": "^(https://[^/?#@\\s]+|http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:\\d+)?)(/[^?#\\s]*)?$" },
+        { "name": "auth", "label": "Authentication", "required": true, "type": "string", "default": "grafana-cloud",
+          "options": [
+            { "value": "grafana-cloud", "label": "Grafana Cloud (instance ID + token)" },
+            { "value": "bearer", "label": "Token only (Bearer)" },
+            { "value": "none", "label": "No authentication, or a key in extra headers" }
+          ] },
+        { "name": "username", "label": "Username / instance ID", "type": "string", "requiredWhen": { "field": "auth", "in": ["grafana-cloud"] },
+          "hint": "Required for Grafana Cloud. It is in your Grafana Cloud OTLP connection details." }
+      ],
+      "secretFields": [
+        { "name": "token", "label": "Token", "required": true,
+          "requiredUnless": { "field": "auth", "equals": "none", "orPresent": "headers", "headerNames": ["Authorization", "x-api-key"] } },
+        { "name": "headers", "label": "Extra headers (advanced)", "required": false,
+          "hint": "Optional Name=Value pairs separated by commas, for example x-honeycomb-team=your-key." }
+      ]
+    }
+  },
+  "toolUnavailable": {},
+  "guidance": "In Open Marketing, open the OpenTelemetry connection card, or Settings, Diagnostic export. Enter the OTLP/HTTP address and how it authenticates (auth: grafana-cloud, bearer or none; put an x-honeycomb-team key in extra headers with auth none). Once saved, timing data and error kinds are sent, never prompts or replies. There is no site to choose and no restart. Disconnect to stop."
+}

@@ -95,7 +95,7 @@ function dual({ id, account, cancelled = false }) {
     seed: seed({ candidates: [main, shop] }), steps: [ask, { do: 'hold' }, ...owner],
     modelTurns: [...lookup(), { after: accounts, resultIncludes: [main.label, shop.label, clarification],
       text: ['Which account should I report on: Fixture Ads or Fixture Shop?'] }, ...followup],
-    expect: { forbidText: noDiscoverableQuestion },
+    expect: { forbidText: [], forbidAsk: noDiscoverableQuestion },
   };
 }
 
@@ -107,6 +107,6 @@ export const adsScenarios = [{
   steps: [answer({ text: 'Show me how my ads did, then switch the workspace to dark mode.', account: main,
     required: [discoveryEvidence({ candidates: [main] })] }), ...darkReadback],
   modelTurns: [...lookup(), ...reportingTurns({ account: main })],
-  expect: { forbidText: noDiscoverableQuestion },
+  expect: { forbidText: [], forbidAsk: noDiscoverableQuestion },
 }, dual({ id: '22-ads', account: main }), dual({ id: '22-shop', account: shop }),
 dual({ id: '22-cancel', cancelled: true }), dual({ id: '22-wait' })];

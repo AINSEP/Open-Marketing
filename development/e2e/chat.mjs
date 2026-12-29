@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { assertNoForbiddenReply } from './asks.mjs';
 import { expectedRunStatus } from './hard/workflow-evidence.mjs';
 import { assertTurnBudget } from './budget.mjs';
 import { until } from './environment.mjs';
@@ -164,18 +165,11 @@ export async function prompt({ ctx, step }) {
   assert(expectedRunStatus({ ctx, run }), 'Unexpected chat run status: ' + run.status + terminalToolFailure({ run }));
   assert(run.cards.length >= decisions.filter(({ optional }) => !optional).length && run.cards.length <= decisions.length, 'Unexpected chat approval count');
   for (const card of run.cards) assertDecision({ run, card, decision: findDecision({ card, decisions, run }) });
-  assertNoForbiddenReply({ text: run.text, patterns: ctx.scenario.expect.forbidText });
+  assertNoForbiddenReply({ text: run.text, expect: ctx.scenario.expect });
   await verifyReplyFacts({ page, run, facts: step.facts ?? [] });
   if (ctx.cardPresentation.length) throw ctx.cardPresentation[0];
   if (step.reply) await singleReply({ page, text: step.reply, previous, reopen: !!step.midstream && ctx.scenario.expect.reopenReply });
   return run;
-}
-
-function assertNoForbiddenReply({ text, patterns }) {
-  for (const pattern of patterns) {
-    if (RegExp(pattern, 'i').test(text))
-      throw Object.assign(new Error('Assistant asked for discoverable information (' + pattern + ')'), { unwantedQuestion: true });
-  }
 }
 
 export function writePromptValues({ ctx, text }) {

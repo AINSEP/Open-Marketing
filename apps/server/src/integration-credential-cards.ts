@@ -6,6 +6,7 @@
  * Secret values travel directly to owner ingress, never tool arguments, status or logs.
  * Zod callbacks below use its fixed value/context ABI.
  */
+import { isProviderSettingRequired } from '@jini-ai/plugins/host';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { cardSchema, conversionSettingsDeclarationSchema, credentialSetupUrlSchema, digestSchema, idSchema } from '@open-marketing/contracts';
@@ -85,11 +86,21 @@ export function credentialCardAction(required: { card: z.infer<typeof cardSchema
     }
 }
 
-/** A field may narrow its text to the shape the service's keys have. */
-function fieldText({ field }: { field: object }) {
+type CardField = NonNullable<CredentialCard['fields']>[number] | NonNullable<CredentialCard['secretFields']>[number];
+
+/** A field may narrow its text to its declared choices, or to the shape the service's keys have. */
+function fieldText({ field }: { field: CardField }) {
     const text = nonblankCredentialSchema.max(8192);
-    const pattern = 'pattern' in field && typeof field.pattern === 'string' ? field.pattern : undefined;
-    return pattern === undefined ? text : text.regex(new RegExp(pattern));
+    if ('options' in field && field.options) return z.enum(field.options.map(option => option.value));
+    return field.pattern === undefined ? text : text.regex(new RegExp(field.pattern));
+}
+
+/** Jini's own rule decides what is required, given the entered choices and the declared defaults. */
+function hasRequired({ fields, values }: { fields: readonly CardField[]; values: Readonly<Record<string, unknown>> }): boolean {
+    const defaults = Object.fromEntries(fields.flatMap(field => 'default' in field && field.default !== undefined ? [[field.name, field.default]] : []));
+    const effective: Record<string, string> = { ...defaults, ...Object.fromEntries(Object.entries(values).map(([name, value]) => [name, String(value)])) };
+    return fields.every(field => values[field.name] !== undefined
+        || !isProviderSettingRequired({ field: { ...field, required: field.required ?? false }, values: effective }));
 }
 
 /** Validate answers from the secure card or the JSON token route against the same declared fields.
@@ -103,11 +114,11 @@ export function credentialConnectionValues(required: { card: CredentialCard } & 
     const shape = Object.fromEntries(fields.map(field => {
         const scalar = card.saveKind === 'app-credentials' && 'type' in field && field.type === 'integer'
             ? z.number().int().safe() : fieldText({ field });
-        return [field.name, field.required ? scalar : scalar.optional()];
+        return [field.name, scalar.optional()];
     }));
     try {
         const values: unknown = 'plaintext' in required ? JSON.parse(required.plaintext) : required.values;
-        const parsed = z.strictObject(shape).refine(value => Object.keys(value).length > 0).safeParse(values);
+        const parsed = z.strictObject(shape).refine(value => Object.keys(value).length > 0 && hasRequired({ fields, values: value })).safeParse(values);
         return parsed.success ? parsed.data : null;
     } catch { return null; }
 }

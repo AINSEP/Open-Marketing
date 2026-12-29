@@ -71,8 +71,9 @@ export function bindDiagnosticServices(required: Input) {
         bind: ({ ports }) => { connected = ports.length; errors.bind({ ports }); },
         async load(input) {
             const loaded = await loadProvider<ObservabilityPort>({ ...input, warn }, { factoryOptions: {
-                context: observabilityProviderContract.context, scope: createAsyncLocalSpanScope({}), exportEnabled: true } });
-            const secrets = [...serverFailureSecrets(required), ...Object.values(input.connection.values)];
+                context: observabilityProviderContract.context, scope: createAsyncLocalSpanScope({}), exportEnabled: true },
+            hostSettings: { serviceName: 'open-marketing' } });
+            const secrets = [...serverFailureSecrets(required), ...loaded.privateValues];
             return { ...loaded, port: outboundSafePort({ port: loaded.port, exactSecrets: secrets }) };
         } });
     const traceServices = destinations<AiTraceSink>({ provides: 'ai-tracing', kind: aiTracing, bind: traces.bind,

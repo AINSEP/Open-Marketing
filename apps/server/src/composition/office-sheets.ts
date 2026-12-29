@@ -11,6 +11,7 @@ import type { bindServerDatabase } from './database.js';
 import { bindOfficeLibrary } from './office-files.js';
 import { exportNote, officeFileList, officeToolAttempt, pendingNote, suggest } from './office-doc-tools.js';
 import { sheetCatalogTools, sheetFiles, type SheetRow, sheetTitle } from './office-sheet-catalog.js';
+import { createSheetPatchParts } from './office-sheet-save.js';
 import { datedStore } from './office-store.js';
 
 type Database = Pick<ReturnType<typeof bindServerDatabase>, 'kernel' | 'unit' | 'reads'>;
@@ -23,6 +24,7 @@ const sql = z.string().trim().min(1).max(20_000)
 const question = target.extend({ sql, sheet: sheetName.optional() });
 
 export function bindOfficeSheets({ kernel, unit, reads }: Database, { clock }: { clock?: ClockPort } = {}) {
+    const patchPart = createSheetPatchParts();
     const transact: OfficeSqliteKernel['transact'] = work => unit.transaction({ work });
     const initialize = () => unit.transaction({ work: () => createSqliteUnitOfWork<Record<string, SheetRow>>({ ...kernel, transact }) });
     let storage: ReturnType<typeof initialize> | undefined;
@@ -30,7 +32,8 @@ export function bindOfficeSheets({ kernel, unit, reads }: Database, { clock }: {
     return async ({ context }: { context: CallContext }) => {
         storage ??= initialize().catch((error: unknown) => { storage = undefined; throw error; });
         adapters ??= spreadsheetAdapters().catch((error: unknown) => { adapters = undefined; throw error; });
-        const rows = (await storage).store('sheet:' + scopeKey({ context })) as RevisionedStore<SheetRow, WorkbookRef>;
+        const scope = scopeKey({ context });
+        const rows = (await storage).store('sheet:' + scope) as RevisionedStore<SheetRow, WorkbookRef>;
         const store = datedStore({ store: rows }, { clock });
         const port = createWorkbookPort({
             ...store,
@@ -39,6 +42,7 @@ export function bindOfficeSheets({ kernel, unit, reads }: Database, { clock }: {
         const { saved } = await adapters;
         return {
             port,
+            patchPart: ({ value }: { value: unknown }) => patchPart({ port, scope, value }),
             files: sheetFiles({ store }),
             /** Inspect or query the worksheets of a saved workbook. */
             async table({ ref }: { ref: WorkbookRef }) {
@@ -212,6 +216,7 @@ export function readOfficeSheet({ sheets, command }: { sheets: ReturnType<typeof
     return officeToolAttempt({ work: async () => {
         const scoped = await sheets(command);
         if (command.id === 'sheet.list') return officeFileList({ value: command.value, list: scoped.list });
+        if (command.id === 'sheet.patch_part') return scoped.patchPart(command);
         const { id } = target.parse(command.value);
         return scoped.port.open({ ref: id as WorkbookRef });
     } });

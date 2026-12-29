@@ -1,0 +1,14 @@
+/* Jini's provider settings dialog ships markup only; these lay out its `.field` rows. */
+.jini-admin-provider-settings-dialog .field { display:flex; flex-direction:column; gap:var(--jini-space-1); margin-block-end:var(--jini-space-3) }
+.jini-admin-provider-settings-dialog .field :is(input,select) {
+  box-sizing:border-box; inline-size:100%; min-inline-size:0; font:inherit; color:inherit; background:var(--jini-panel-bg);
+  border:var(--jini-border-width) solid var(--jini-control-border); border-radius:var(--jini-radius-sm); padding:var(--jini-space-2) var(--jini-space-3);
+}
+.jini-admin-provider-settings-dialog .field-hint { margin:0; color:var(--jini-muted); font-size:var(--jini-font-size-sm); overflow-wrap:anywhere }
+/* The reveal button sits inside the end of its field. */
+.jini-admin-provider-settings-dialog .field :has(> .jini-secret-toggle) { display:block; position:relative }
+.jini-admin-provider-settings-dialog .field input:has(~ .jini-secret-toggle) { padding-inline-end:var(--jini-space-8) }
+.jini-admin-provider-settings-dialog .jini-secret-toggle {
+  position:absolute; inset-inline-end:var(--jini-space-1); inset-block:0; display:flex; align-items:center;
+  border:0; background:transparent; color:var(--jini-muted); cursor:pointer;
+}

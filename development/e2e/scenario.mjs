@@ -129,7 +129,7 @@ const scenario = z.object({
   long: z.object({ turns: z.number().int().positive(), minutes: z.number().int().positive() }).strict().optional(),
   surfaces: z.array(z.enum(['web', 'desktop'])).min(1).max(2), live: z.union([z.literal(false), z.enum(['web', 'desktop'])]),
   seed: z.array(action).max(20), steps: z.array(action).min(1).max(60), modelTurns: z.array(turn).max(80),
-  expect: z.object({ calls: z.array(z.json()).max(60).default([]), forbiddenCalls: list, forbidText: list,
+  expect: z.object({ calls: z.array(z.json()).max(60).default([]), forbiddenCalls: list, forbidText: list, forbidAsk: list,
     operationReceipts: z.array(z.object({ name: text, input: z.record(z.string(), z.json()).optional(),
       state: z.discriminatedUnion('status', [
         z.object({ status: z.literal('completed'), output: z.json() }),
