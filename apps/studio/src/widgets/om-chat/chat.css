@@ -74,6 +74,11 @@
 .om-jini-chat .jini-chat-pane__header { flex-wrap:wrap; }
 .om-jini-chat .jini-chat-pane__heading { flex:1 1 9em; min-width:0; }
 .om-jini-chat .jini-conv-title-button { flex:1 1 9em; min-width:0; max-width:100%; overflow:hidden; text-align:start; white-space:nowrap; text-overflow:ellipsis; }
+/* Jini's chat sets half-pixel and 11px sizes; keep it to the app's type scale. */
+.om-jini-chat .jini-chat-pane { font-size:var(--jini-font-size-base); }
+.om-jini-chat .jini-chat-pane .jini-message-usage { font-size:var(--jini-font-size-xs); }
+.om-jini-chat .jini-chat-pane :is(.jini-runtime-trigger,.jini-runtime-dropup-trigger) { font-size:var(--jini-font-size-base); }
+.om-jini-chat .jini-chat-pane .jini-message-content :not(pre) > code { font-size:var(--jini-font-size-xs); }
 .om-jini-chat .jini-chat-pane__title { display:flex; align-items:center; gap:var(--jini-space-2); font-size:var(--jini-font-size-base); }
 .om-jini-chat .jini-chat-pane__title > .jini-conv-rename { flex:1; min-width:0; }
 .om-jini-chat .om-chat-header-actions { display:flex; flex-shrink:0; gap:var(--jini-space-2); margin-inline-start:auto; }

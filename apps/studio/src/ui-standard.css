@@ -286,3 +286,14 @@
 /* One loading line at a time, in one look: the Office plugin prints its own once it is in. */
 .om-office > p[role="status"]:has(~ .om-office__plugin:not(:empty)) { display:none }
 .workspace-main p[role="status"]:not([class]) { color:var(--jini-muted); font-size:var(--jini-font-size-sm) }
+
+/* Jini gives number columns tabular figures; their headings keep the normal ones. */
+.jini-ui-data-table thead th[data-numeric] { font-variant-numeric:normal }
+
+/* The chart plugin is a built artifact, so its caption figures and small print are set here. */
+.jini-chart[data-chart-provider] { font-variant-numeric:normal }
+.jini-chart .om-plot-summary, .jini-chart .om-plot-metric { font-size:var(--jini-font-size-xs) }
+
+/* Stat figures and calendar arrows stop at the largest step of the type scale. */
+.workspace-main .jini-obs-figure { font-size:var(--jini-font-size-xl); }
+.workspace-main .jini-calendar .jini-calendar__nav span { font-size:var(--jini-font-size-xl); }

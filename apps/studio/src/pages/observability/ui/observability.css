@@ -53,7 +53,8 @@
 .observability-status span:not(:last-child)::after { content:"\00b7"; margin-inline-start:var(--jini-space-2, 8px) }
 .observability-scroll { overflow-x:auto; container-type:inline-size }
 /* The sidebar links' size and weight, so numbers and names read as the same type. */
-.observability-table { width:100%; border-collapse:collapse; font-size:var(--jini-font-size-sm); font-variant-numeric:tabular-nums }
+.observability-table { width:100%; border-collapse:collapse; font-size:var(--jini-font-size-sm) }
+.observability-table td { font-variant-numeric:tabular-nums }
 .observability-table th, .observability-table td { padding:var(--jini-space-2, 8px); text-align:end; font-weight:var(--jini-font-weight-medium, 500); border-bottom:var(--jini-border-width, 1px) solid var(--jini-border); white-space:nowrap }
 .observability-table thead th { color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 .observability-table tbody tr:last-child > * { border-bottom:0 }
