@@ -13,7 +13,9 @@ import { hasMethods, providerContributions } from './sqlite-trace.js';
 type Env = Readonly<Record<string, string | undefined>>;
 const pluginId = 'observability-opentelemetry';
 const manifestSchema = z.looseObject({ id: z.literal(pluginId), version: z.string().min(1),
-    integrity: z.record(z.string(), z.string().regex(/^sha256-[0-9a-f]{64}$/)) });
+    integrity: z.record(z.string(), z.string().regex(/^sha256-[0-9a-f]{64}$/)),
+    // The provider's own id comes from its manifest, so core states none.
+    contributes: z.looseObject({ providers: z.tuple([z.looseObject({ id: z.string() })]).rest(z.unknown()) }) });
 const text = z.string().trim().min(1).max(4096).optional().catch(undefined);
 const otelEnv = z.object({ OTEL_EXPORTER_OTLP_ENDPOINT: text, OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: text,
     OTEL_EXPORTER_OTLP_HEADERS: text, OTEL_SERVICE_NAME: text });
@@ -45,12 +47,12 @@ export async function bindOtelTrace(required: { env: Env; ownerToken: string; se
     const logger = createConsoleLogger({ prefix: '[telemetry export]' });
     const warn = () => logger.warn({ message: 'Telemetry export is unavailable' });
     try {
-        const { registry } = await providerContributions({ loadModule: required.loadModule, id: pluginId, schema: manifestSchema });
+        const { registry, manifest } = await providerContributions({ loadModule: required.loadModule, id: pluginId, schema: manifestSchema });
         const host = createPluginProviderHost({ contributions: registry, contracts: [{ contract: 'observability',
             validate: ({ provider }) => hasMethods({ port: provider, methods: ['trackOperation', 'trackOutboundCall', 'reportError'] }) ? undefined : 'expected an observability port' }] },
         { onError: warn });
         // Database spans can record an exception without going through reportError.
-        const lease = await host.initialize({ contract: 'observability', id: 'opentelemetry', input: settings }, { factoryOptions: {
+        const lease = await host.initialize({ contract: 'observability', id: manifest.contributes.providers[0].id, input: settings }, { factoryOptions: {
             context: observabilityProviderContract.context, scope: createAsyncLocalSpanScope({}), exportEnabled: true, includeExceptionText: false } });
         if (!lease) { warn(); return undefined; }
         const port = outboundSafePort({ port: lease.port as ObservabilityPort, exactSecrets: serverFailureSecrets(required) });

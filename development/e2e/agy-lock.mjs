@@ -15,7 +15,8 @@ export function assertAgyArgs({ argv }) {
   const prefix = argv.slice(0, -1);
   const log = prefix.indexOf('--log-file');
   if (log !== -1) prefix.splice(log, 2);
-  assert.deepEqual(prefix.filter(arg => arg !== skip), ['--output-format', 'stream-json', '--model', model, '-p'],
+  // Jini adds --no-server when agy supports it: an embedded language server, inside the same sandbox.
+  assert.deepEqual(prefix.filter(arg => arg !== skip && arg !== '--no-server'), ['--output-format', 'stream-json', '--model', model, '-p'],
     'Antigravity did not request the exact model in print mode');
 }
 
@@ -24,7 +25,10 @@ function fixtureBridge({ base }) {
   const profileRoot = join(home, '.gemini');
   const config = join(profileRoot, 'config/mcp_config.json');
   const { HOME, OM_CLI_MCP_PROFILE: profile, OM_CLI_MCP_URL: url, OM_CLI_MCP_TOKEN: token } = process.env;
-  assert(realpathSync(HOME) === home && realpathSync(process.cwd()) === home && realpathSync(config) === config,
+  // The app gives each chat its own working folder under the fixture's state; older builds ran in home.
+  const cwd = realpathSync(process.cwd());
+  const ownWorkspace = cwd === home || cwd.startsWith(join(base, 'state/cli-workspaces') + '/');
+  assert(realpathSync(HOME) === home && ownWorkspace && realpathSync(config) === config,
     'Antigravity did not receive the fixture workspace and private registry');
   assert(/^om-[a-f0-9]{24}$/.test(profile) && /^[a-f0-9]{64}$/.test(token), 'Antigravity bridge is not scoped to this run');
   const endpoint = loopback({ address: url });

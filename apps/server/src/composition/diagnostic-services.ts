@@ -70,9 +70,11 @@ export function bindDiagnosticServices(required: Input) {
     const errorServices = destinations<ObservabilityPort>({ provides: 'observability', kind: errorTracking,
         bind: ({ ports }) => { connected = ports.length; errors.bind({ ports }); },
         async load(input) {
+            // Database spans can record an exception without going through reportError.
             const loaded = await loadProvider<ObservabilityPort>({ ...input, warn }, { factoryOptions: {
-                context: observabilityProviderContract.context, scope: createAsyncLocalSpanScope({}), exportEnabled: true } });
-            const secrets = [...serverFailureSecrets(required), ...Object.values(input.connection.values)];
+                context: observabilityProviderContract.context, scope: createAsyncLocalSpanScope({}), exportEnabled: true, includeExceptionText: false },
+            hostSettings: { serviceName: 'open-marketing' } });
+            const secrets = [...serverFailureSecrets(required), ...loaded.privateValues];
             return { ...loaded, port: outboundSafePort({ port: loaded.port, exactSecrets: secrets }) };
         } });
     const traceServices = destinations<AiTraceSink>({ provides: 'ai-tracing', kind: aiTracing, bind: traces.bind,

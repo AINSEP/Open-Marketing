@@ -1,5 +1,5 @@
 /** The whole path for the services the owner can connect: the real server, the bundled Jini providers
- * and three fake collectors on this computer. */
+ * and four fake collectors on this computer. */
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
 import { bootServer } from '../src/composition/index.js';
+import { bindDiagnosticServices } from '../src/composition/diagnostic-services.js';
 import { bindOtelTrace } from '../src/composition/otel-trace.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
@@ -17,10 +18,12 @@ import { removeStateRoot } from './state-root.js';
 
 async function collector() {
     const bodies: string[] = [];
+    const authorizations: (string | undefined)[] = [];
     const server = createServer((request, response) => {
         const chunks: Buffer[] = [];
         request.on('data', chunk => chunks.push(chunk));
         request.on('end', () => {
+            authorizations.push(request.headers.authorization);
             const raw = Buffer.concat(chunks);
             bodies.push((request.headers['content-encoding'] === 'gzip' ? gunzipSync(raw) : raw).toString('utf8'));
             response.writeHead(request.url?.includes('ingestion') ? 207 : 200, { 'content-type': 'application/json' });
@@ -30,7 +33,7 @@ async function collector() {
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('No collector address');
-    return { bodies, port: address.port, url: 'http://127.0.0.1:' + address.port,
+    return { bodies, authorizations, port: address.port, url: 'http://127.0.0.1:' + address.port,
         close: () => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }) };
 }
 
@@ -68,10 +71,43 @@ it('exports exception types and codes without messages or stacks', async () => {
     } finally { await destination.close(); }
 });
 
-it('sends nothing to Sentry, Langfuse or PostHog until the owner saves a key, then stops when disconnected', async () => {
+// Settings connects its own exporter, apart from the OTEL_* one above.
+it('keeps database exception text out of a collector connected in Settings', async () => {
+    const destination = await collector();
+    try {
+        const { loadPluginModule } = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)),
+            studioRoot: tmpdir(), ready() {} });
+        const addon = { id: 'opentelemetry', name: 'opentelemetry', enabled: true, kind: 'agent-plugin' as const, version: '1', revision: '1', description: '' };
+        const context = { scope: { ownerId: 'fixture', workspaceId: randomUUID() }, principal: { kind: 'service' as const, serviceId: 'fixture' },
+            correlationId: randomUUID(), traceId: randomUUID() };
+        const services = bindDiagnosticServices({ context, loadModule: loadPluginModule, env: {}, ownerToken: 'fixture-owner-token', sessionTokens: [],
+            sources: () => ({
+                addons: { addons: { list: async () => { throw new Error('unused'); } }, agentPluginState: async () => null,
+                    discoverAgentPlugins: () => ({ catalog: Promise.resolve({ ok: true, value: [addon] }),
+                        state: async () => ({ metadata: { providerPlugin: 'observability-opentelemetry', provides: ['observability'] } }) as never }) },
+                integrations: {
+                    list: async () => ({ ok: true, value: { cursor: null, items: [{ connectionId: 'opentelemetry', status: 'saved' }] } }) as never,
+                    access: async () => ({ ok: true, value: { accessToken: JSON.stringify({ endpoint: destination.url, auth: 'none' }) } }) as never,
+                },
+            }) });
+        try {
+            await services.refresh();
+            expect(services.exporting()).toBe(true);
+            const error = new TypeError('opaque fixture credential 174');
+            error.stack = 'TypeError: separate fixture stack 283';
+            services.port.trackDbQuery({ system: 'sqlite' }).end({ operation: 'SELECT', error });
+        } finally { await services.dispose(); }
+        const exported = destination.bodies.join('');
+        expect(exported).toContain('TypeError');
+        for (const field of ['exception.message', 'exception.stacktrace', 'opaque fixture credential 174', 'separate fixture stack 283'])
+            expect.soft(exported).not.toContain(field);
+    } finally { await destination.close(); }
+});
+
+it('sends nothing to Sentry, Langfuse, PostHog or an OpenTelemetry collector until the owner saves a key, then stops when disconnected', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'om-services-')); const studioRoot = join(directory, 'studio'); const stateRoot = join(directory, 'state');
     await mkdir(studioRoot); await writeFile(join(studioRoot, 'index.html'), '<head><title>fixture</title></head>');
-    const [sentry, langfuse, posthog] = await Promise.all([collector(), collector(), collector()]);
+    const [sentry, langfuse, posthog, otel] = await Promise.all([collector(), collector(), collector(), collector()]);
     let failing = false;
     const upstream: ModelUpstream = { deadline({ timeoutMs }) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs); return { signal: controller.signal, dispose: () => clearTimeout(timer) }; },
         async send() { return failing ? new Response('private vendor words', { status: 500 }) : reply({ text: 'private-reply-words' }); } };
@@ -103,25 +139,34 @@ it('sends nothing to Sentry, Langfuse or PostHog until the owner saves a key, th
         await post({ path: '/api/assistant/settings', body: { mode: 'model', model: 'claude-sonnet-5-5', connectionId: 'fixture-key' } });
         await turn();
         failing = true; await turn(); failing = false;
-        const providerLoads = () => loaded.mock.calls.filter(([{ moduleUrl }]) => /observability-sentry|ai-trace-langfuse|analytics-posthog/.test(moduleUrl));
+        const providerLoads = () => loaded.mock.calls.filter(([{ moduleUrl }]) => /observability-sentry|ai-trace-langfuse|analytics-posthog|observability-opentelemetry/.test(moduleUrl));
         expect(providerLoads()).toEqual([]);
-        expect([sentry.bodies, langfuse.bodies, posthog.bodies]).toEqual([[], [], []]);
+        expect([sentry.bodies, langfuse.bodies, posthog.bodies, otel.bodies]).toEqual([[], [], [], []]);
 
         const listed = (await get({ path: '/api/addons/v1/packages?kind=agent-plugin&limit=100' })).value.items as { id: string; provides?: string[] }[];
         expect(Object.fromEntries(listed.filter(item => item.provides).map(item => [item.id, item.provides]))).toEqual({
-            langfuse: ['ai-tracing'], posthog: ['product-analytics'], sentry: ['error-tracking', 'observability'] });
+            langfuse: ['ai-tracing'], opentelemetry: ['observability', 'tracing'], posthog: ['product-analytics'], sentry: ['error-tracking', 'observability'] });
         // The Sentry SDK prints a DSN it cannot read, key and all, so it is refused before it is saved.
         const mistyped = await fetch(origin + '/api/addons/v1/integrations/token', { method: 'POST', headers, body: JSON.stringify({ pluginId: 'sentry', connectionId: 'sentry',
             plaintext: JSON.stringify({ dsn: 'http://mis-typed-key@127.0.0.1:' + sentry.port + '/1' }) }) });
         expect(mistyped.status).toBe(400);
+        // The provider would refuse these only after they were saved, silently; a token also never goes to another computer unencrypted.
+        const unusable = [{ endpoint: otel.url, token: 'private-otel-token' }, { endpoint: otel.url, auth: 'bearer' },
+            { endpoint: otel.url, auth: 'basic', token: 'private-otel-token' }, { endpoint: 'http://collector.example', auth: 'bearer', token: 'private-otel-token' }];
+        for (const values of unusable) {
+            const refused = await fetch(origin + '/api/addons/v1/integrations/token', { method: 'POST', headers,
+                body: JSON.stringify({ pluginId: 'opentelemetry', connectionId: 'opentelemetry', plaintext: JSON.stringify(values) }) });
+            expect(refused.status, JSON.stringify(values)).toBe(400);
+        }
         const keys = {
             sentry: { dsn: 'http://privatesentrykey@127.0.0.1:' + sentry.port + '/1' },
             langfuse: { publicKey: 'pk-fixture', secretKey: 'private-langfuse-key', baseUrl: langfuse.url },
             posthog: { apiKey: 'phc_private_posthog_key', host: posthog.url },
+            opentelemetry: { endpoint: otel.url, auth: 'bearer', token: 'private-otel-token' },
         };
         for (const [pluginId, values] of Object.entries(keys))
             await post({ path: '/api/addons/v1/integrations/token', body: { pluginId, connectionId: pluginId, plaintext: JSON.stringify(values), replace: true } });
-        await vi.waitFor(() => expect(new Set(providerLoads().map(([call]) => call.moduleUrl)).size).toBe(3), { timeout: 10_000 });
+        await vi.waitFor(() => expect(new Set(providerLoads().map(([call]) => call.moduleUrl)).size).toBe(4), { timeout: 10_000 });
         // A provider listens some time after its module is asked for, and hears nothing from before that,
         // so each attempt runs a fresh pair of turns.
         await vi.waitFor(async () => {
@@ -130,14 +175,17 @@ it('sends nothing to Sentry, Langfuse or PostHog until the owner saves a key, th
             expect(sentry.bodies.join('')).toContain('"exception"');
             expect(langfuse.bodies.join('')).toContain('trace-create');
             expect(posthog.bodies.join('')).toContain('assistant_run_finished');
+            expect(otel.bodies.join('')).toContain('resourceSpans');
         }, { timeout: 30_000, interval: 250 });
-        const sent = [sentry, langfuse, posthog].map(item => item.bodies.join('')).join('');
-        for (const private_ of ['private-prompt-words', 'private-reply-words', 'private vendor words', 'sealed-fixture-key', 'private-langfuse-key'])
+        expect(new Set(otel.authorizations)).toEqual(new Set(['Bearer private-otel-token']));
+        expect(otel.bodies.join('')).toContain('open-marketing');
+        const sent = [sentry, langfuse, posthog, otel].map(item => item.bodies.join('')).join('');
+        for (const private_ of ['private-prompt-words', 'private-reply-words', 'private vendor words', 'sealed-fixture-key', 'private-langfuse-key', 'private-otel-token'])
             expect(sent).not.toContain(private_);
 
         const views = JSON.stringify([await get({ path: '/api/addons/v1/integrations?limit=100' }),
             ...await Promise.all(Object.keys(keys).map(pluginId => get({ path: '/api/addons/v1/integrations/oauth/status?pluginId=' + pluginId })))]);
-        for (const secret of ['privatesentrykey', 'private-langfuse-key', 'phc_private_posthog_key']) {
+        for (const secret of ['privatesentrykey', 'private-langfuse-key', 'phc_private_posthog_key', 'private-otel-token']) {
             expect(views).not.toContain(secret);
             expect(logs.join('\n')).not.toContain(secret);
         }
@@ -145,7 +193,7 @@ it('sends nothing to Sentry, Langfuse or PostHog until the owner saves a key, th
 
         for (const connectionId of Object.keys(keys)) await post({ path: '/api/addons/v1/integrations/disconnect', body: { connectionId } });
         await new Promise(resolve => setTimeout(resolve, 500));
-        const counts = () => [sentry.bodies.length, langfuse.bodies.length];
+        const counts = () => [sentry.bodies.length, langfuse.bodies.length, otel.bodies.length];
         const before = counts();
         await turn();
         failing = true; await turn();
@@ -154,7 +202,7 @@ it('sends nothing to Sentry, Langfuse or PostHog until the owner saves a key, th
     } finally {
         if (boot.ok) await boot.value.stop({});
         spies.forEach(spy => spy.mockRestore());
-        await Promise.all([sentry.close(), langfuse.close(), posthog.close()]);
+        await Promise.all([sentry.close(), langfuse.close(), posthog.close(), otel.close()]);
         await removeStateRoot({ path: directory });
     }
 }, 120_000);
