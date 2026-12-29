@@ -8,7 +8,7 @@ import { useCopySavedText, useSavedText } from './saved-text.hooks.js';
 export function SavedText({ api, runtime }: { api: StudioApiPort; runtime: StudioRuntime }) {
   const t = useT();
   const view = useSavedText({ api, runtime });
-  return <section className="canvas-card" aria-label={t('Saved text')} aria-busy={view.state === 'loading'}>
+  return <section className="canvas-card" data-shell-surface="card" aria-label={t('Saved text')} aria-busy={view.state === 'loading'}>
     <div className="canvas-card-body">
       <Button variant="secondary" onPress={view.refresh} disabled={view.state === 'loading'}>{t('Refresh')}</Button>
       {view.state === 'loading' && <p role="status">{t('Loading…')}</p>}

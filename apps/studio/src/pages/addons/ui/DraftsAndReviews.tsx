@@ -11,7 +11,7 @@ export function DraftsAndReviews(props: Props) {
   const { t } = useI18n();
   const state = useDraftsAndReviews(props);
   return <>
-    <section className="settings-card email-drafts" aria-label={t('Email drafts')} data-agent-element="email-drafts">
+    <section className="settings-card email-drafts" data-shell-surface="card" aria-label={t('Email drafts')} data-agent-element="email-drafts">
       <h2>{t('Email drafts')}</h2>
       <p>{t('Drafts and reviews stay in this workspace. Nothing is sent, and no consent is recorded.')}</p>
       <button type="button" onClick={state.refresh}>{t('Refresh drafts and reviews')}</button>
@@ -23,7 +23,7 @@ export function DraftsAndReviews(props: Props) {
       {!props.mail.settings?.selected && state.candidate && <a data-agent-element="email-provider-setup"
         href={credentialSetupHref({ pluginId: state.candidate.pluginId })}>{t('Connect {name}', { name: state.candidate.label })}</a>}
     </section>
-    <section className="settings-card" aria-label={t('Organic post reviews')} data-agent-element="organic-image-reviews">
+    <section className="settings-card" data-shell-surface="card" aria-label={t('Organic post reviews')} data-agent-element="organic-image-reviews">
       <h2>{t('Organic post reviews')}</h2>
       {!state.posts.length && <p>{t('No image post reviews.')}</p>}
       <ul>{state.posts.map(renderPost.bind(null, { ...props, state }))}</ul>

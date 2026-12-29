@@ -8,7 +8,7 @@ type RetentionApi = NonNullable<StudioApiPort['diagnosticRetention']>;
 export function DiagnosticRetentionSettings(props: { api: RetentionApi; runtime: StudioRuntime }) {
   const t = useT();
   const { view, busy, loadFailed, saveFailed, refresh, save } = useLocalStorageSettings(props);
-  return <section className="settings-card" aria-labelledby="local-cleanup-title">
+  return <section className="settings-card" data-shell-surface="card" aria-labelledby="local-cleanup-title">
     <h2 id="local-cleanup-title">{t('Local cleanup')}</h2>
     <p>{t('Clears old logs, traces, temporary files, caches and crash dumps.')}</p>
     {view && <RetentionForm key={JSON.stringify([view.enabled, view.days, view.failureNotices, view.recordsEnabled, view.recordsDays, view.recordTableLimitMb, view.recordTotalLimitMb])} view={view} busy={busy} save={save} />}

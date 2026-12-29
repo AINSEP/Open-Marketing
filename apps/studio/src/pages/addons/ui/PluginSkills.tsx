@@ -18,7 +18,7 @@ type Inspect = ReturnType<typeof usePackageInspection>['open'];
 
 function SkillGroup({ title, rows, inspect }: { title: string; rows: SkillRows; inspect: Inspect }) {
   if (!rows.length) return null;
-  return <section className="settings-card plugin-skills" aria-label={title}>
+  return <section className="settings-card plugin-skills" data-shell-surface="card" aria-label={title}>
     <h2>{title}</h2>
     <ul>{renderSkillRows({ rows, inspect })}</ul>
   </section>;

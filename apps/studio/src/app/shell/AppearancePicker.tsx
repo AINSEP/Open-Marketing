@@ -8,7 +8,7 @@ type Appearance = ReturnType<typeof useAppearance>;
 /** One device-local picker; native radios provide focus, arrow keys and checked semantics. */
 export function AppearancePicker(props: { appearance: Appearance }) {
   const t = useT();
-  return <section className="settings-card appearance-card" aria-label={t('Appearance')}>
+  return <section className="settings-card appearance-card" data-shell-surface="card" aria-label={t('Appearance')}>
     <span className="eyebrow">{t('DEVICE PREFERENCES')}</span>
     <div className="appearance-control">
       <Select className="jini-input" label={t('Appearance')} agentHandle="appearance-mode" attrs={{ id: 'appearance-mode' }}

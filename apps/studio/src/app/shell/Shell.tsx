@@ -52,16 +52,16 @@ export function Shell(props: ShellProps) {
   const [parts] = useState(createPendingParts);
   const officeSaves = useOfficeSaveNotice();
   const { fullPageChat } = shell.chatRoute;
-  return <div className="shell" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
+  return <div className="shell" data-shell-region="layout" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
     <TooltipLayer />
     <StaleBuildNotice source="/build-identity" />
     <a className="skip-link" href="#workspace-canvas">{t('Skip to workspace canvas')}</a>
     <Sidebar shell={shell} api={props.api} />
-    <main id={WORKSPACE_CANVAS_HANDLE} className="workspace-main" inert={review.card !== null} tabIndex={-1} aria-label={t('Workspace canvas')}
+    <main id={WORKSPACE_CANVAS_HANDLE} className="workspace-main" data-shell-region="main" inert={review.card !== null} tabIndex={-1} aria-label={t('Workspace canvas')}
       {...agentHandle({ handle: WORKSPACE_CANVAS_HANDLE }, { role: "region", page: shell.target })}>
       <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} settingsRef={shell.settingsRef} openSettings={shell.openSettings} api={props.api} appearance={shell.appearance} toggleRef={toggleSlot.ref} notice={officeSaves.notice}
         heading={{ label: shell.page.label, description: shell.page.description, ref: shell.headingRef }} />
-      <div className="canvas-content">
+      <div className="canvas-content" data-shell-region="page">
         {shell.error && shell.snapshot && <p role="alert" className="error-notice">{shell.error}</p>}
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
         <PendingPartsContext.Provider value={parts}><Suspense fallback={<p role="status">{t('Opening your workspace…')}</p>}>
@@ -229,7 +229,7 @@ function AiAgents({ shell, host }: { shell: ReturnType<typeof useShell>; host: S
 /** Local shell chrome follows Tovu's grouped sidebar without taking over OM routing. */
 function Sidebar(props: { shell: ReturnType<typeof useShell>; api: StudioApiPort }) {
   const t = useT();
-  return <nav id="studio-sidebar" className="sidebar" aria-label={t('Features')} data-connection-state={props.shell.connection.state}><div className="sidebar-inner">
+  return <nav id="studio-sidebar" className="sidebar" data-shell-region="nav" aria-label={t('Features')} data-connection-state={props.shell.connection.state}><div className="sidebar-inner">
     <a className="brand" href="#workspaces" aria-label={t('{brand} dashboard', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true"><BrandMark /></span><span className="brand-label">Open Marketing</span></a>
     <div className="nav-groups"><ul className="nav-links nav-top" data-dashboard-navigation>{props.shell.sidebar.primary.map(renderPrimaryLink)}</ul>{props.shell.sidebar.groups.map(renderNavGroup)}</div>
     <div className="sidebar-footer">

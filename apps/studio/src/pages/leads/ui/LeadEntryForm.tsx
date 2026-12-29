@@ -8,7 +8,7 @@ import { useEnquiryKind } from '../model/enquiry-kind.hooks.js';
 export function LeadEntryForm({ busy, onSubmit }: { busy: boolean; onSubmit: FormEventHandler<HTMLFormElement> }) {
   const t = useT();
   const enquiry = useEnquiryKind();
-  return <form className="settings-card" onSubmit={onSubmit} onReset={enquiry.reset}>
+  return <form className="settings-card" data-shell-surface="card" onSubmit={onSubmit} onReset={enquiry.reset}>
     <label>{t('Lead name')}<input className="jini-input" name="name" maxLength={160} required /></label>
     <label>{t('Lead email')}<input className="jini-input" name="email" type="email" maxLength={320} /></label>
     <label>{t('Lead phone (international)')}<input className="jini-input" name="phone" type="tel" maxLength={128} /></label>

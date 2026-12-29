@@ -20,7 +20,7 @@ import { usePluginSkills } from '../model/plugin-skills.hooks.js';
 export function PackagePage(props: PackagePageProps) {
   const t = useT();
   const page = usePackages(props);
-  return <section className="settings-card" data-page="addons-packages" aria-label={t('Installed add-ons')}>
+  return <section className="settings-card" data-shell-surface="card" data-page="addons-packages" aria-label={t('Installed add-ons')}>
     {page.busy && <p role="status">{t('Updating add-ons…')}</p>}
     <PackageErrors message={page.error || props.integrations?.error || props.otherError} onRetry={page.refresh} />
     {page.notice && <p role="status">{page.notice}</p>}
@@ -189,7 +189,7 @@ export function InstalledAgentAddons({ catalog, api, runtime, revision }: Pick<P
   const t = useT();
   const inspection = usePackageInspection({ api, runtime, revision });
   const rows = renderInstalledAgentAddons({ catalog, inspect: inspection.open });
-  return <section className="settings-card package-panel installed-agent-addons" aria-label={t('Installed add-ons')}>
+  return <section className="settings-card package-panel installed-agent-addons" data-shell-surface="card" aria-label={t('Installed add-ons')}>
     <h2>{t('Installed add-ons')}</h2>
     {catalog.error && <p role="alert" className="error-notice">{t(catalog.error)}</p>}
     {catalog.loading && <p role="status">{t('Updating add-ons…')}</p>}

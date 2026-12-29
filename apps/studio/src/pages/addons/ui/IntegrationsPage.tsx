@@ -33,7 +33,7 @@ export function AdvancedIntegrations(props: IntegrationsPageProps & { page: Retu
 function renderConversionTools(props: OAuthVendorProps) { return <ConversionTools key={props.pluginId} {...props} />; }
 function ConversionTools(props: OAuthVendorProps) {
   const t = useT();
-  return <section className="settings-card" aria-label={t('{name} conversion sharing', { name: props.label })} data-agent-element="integration-conversion-advanced"><h2>{t('{name} conversion sharing', { name: props.label })}</h2>
+  return <section className="settings-card" data-shell-surface="card" aria-label={t('{name} conversion sharing', { name: props.label })} data-agent-element="integration-conversion-advanced"><h2>{t('{name} conversion sharing', { name: props.label })}</h2>
     <p>{t('Ask the assistant to configure conversion settings for this service.')}</p>
     <button type="button" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="integration-conversion-settings">{t('Ask the assistant to configure conversions')}</button>
   </section>;
@@ -46,7 +46,7 @@ export function MailProviderCard({ mail, showEmpty, embedded }: { mail: ReturnTy
   const t = useT();
   if (!showEmpty && !mail.loadFailed && !mail.hasSavedSettings && !mail.settings?.candidates.length) return null;
   // Inside the Email sender card it is a plain group: no second card, and no heading repeating the field label.
-  return <section className={embedded ? 'mail-provider-fields' : 'settings-card mail-provider-fields'} aria-label={t('Mail provider')} {...agentHandle({ handle: 'mail-provider' }, { label: t('Mail provider'), role: 'region' })}>{!embedded && <h2>{t('Mail provider')}</h2>}
+  return <section className={embedded ? 'mail-provider-fields' : 'settings-card mail-provider-fields'} data-shell-surface={embedded ? undefined : 'card'} aria-label={t('Mail provider')} {...agentHandle({ handle: 'mail-provider' }, { label: t('Mail provider'), role: 'region' })}>{!embedded && <h2>{t('Mail provider')}</h2>}
     {mail.loadFailed ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load the mail provider.')} retrying={mail.busy} onRetry={mail.refresh} /> : <MailProviderFields mail={mail} />}
   </section>;
 }

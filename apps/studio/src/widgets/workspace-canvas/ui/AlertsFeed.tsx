@@ -12,7 +12,7 @@ import { NeedsYou } from './NeedsYou.js';
 export function AlertsFeed(props: AlertsFeedProps): ReactElement {
   const t = useT();
   const feed = useAlertsFeed(props);
-  return <section className="canvas-card alerts-feed" aria-label={t("Alerts")}>
+  return <section className="canvas-card alerts-feed" data-shell-surface="card" aria-label={t("Alerts")}>
     <div className="canvas-card-body">
       <div className="section-heading"><button type="button" onClick={feed.refresh} disabled={feed.busy}>{t("Refresh alerts")}</button></div>
       <NeedsYou api={props.api} runtime={props.runtime} revision={feed.revision} onQueueFailure={feed.reportQueueFailure} />

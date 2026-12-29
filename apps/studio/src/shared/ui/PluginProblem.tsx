@@ -11,7 +11,7 @@ export function PluginProblem({ className, title, error, off, onRetry }: {
 }) {
   const t = useT();
   usePluginProblemLog({ error });
-  return <section className={'settings-card plugin-problem ' + className} role="note">
+  return <section className={'settings-card plugin-problem ' + className} data-shell-surface="card" role="note">
     <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={title} onRetry={onRetry} />
     {off && <a href="#/addons/agent-plugins">{t('Open Agent Plugins')}</a>}
   </section>;

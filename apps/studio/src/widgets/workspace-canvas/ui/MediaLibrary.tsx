@@ -51,7 +51,7 @@ function MediaLibraryContent(props: MediaLibraryProps) {
   return <section ref={review.root} className="media-library" aria-label={t('Media library')} onLoadStartCapture={attachVideoPoster}>
     {review.error && <p role="alert">{t(review.error)}</p>}
     {batch.notice && <p role="alert">{batch.notice}</p>}
-    {review.card && <section className="canvas-card">
+    {review.card && <section className="canvas-card" data-shell-surface="card">
       {review.item && <p>{review.item.title}</p>}
       <p>{t('You can restore this item from Trash.')}</p>
       <ApprovalCard key={review.card.cardId} card={review.card} api={props.api} runtime={props.runtime} sample={false}

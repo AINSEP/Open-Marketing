@@ -7,7 +7,7 @@ export function LocalAccessSettings(props: { api: StudioApiPort; runtime: Studio
   const t = useT();
   const settings = useLocalAccessSettings(props);
   const disabled = settings.busy || settings.mode === undefined;
-  return <section className="settings-card" aria-labelledby="local-access-title" aria-busy={settings.busy} data-agent-private>
+  return <section className="settings-card" data-shell-surface="card" aria-labelledby="local-access-title" aria-busy={settings.busy} data-agent-private>
     <h2 id="local-access-title">{t('Local access')}</h2>
     {settings.unavailable ? (settings.retry ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Local access unavailable')} retrying={settings.reading} onRetry={settings.retry} /> : <p role="alert" className="error-notice">{t('Local access unavailable')}</p>) : <>
       <div className="local-access-options" role="group" aria-labelledby="local-access-title">

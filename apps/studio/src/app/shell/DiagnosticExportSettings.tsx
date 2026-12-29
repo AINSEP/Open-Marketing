@@ -9,7 +9,7 @@ import { useDiagnosticExportSettings, useExportCredentialForm, type ExportApi } 
 export function DiagnosticExportSettings({ api, runtime }: { api: ExportApi; runtime: StudioRuntime }) {
   const t = useT();
   const { view, endpoint, failed, onSave, retry } = useDiagnosticExportSettings({ api, runtime });
-  return <section className="settings-card">
+  return <section className="settings-card" data-shell-surface="card">
     <h2>{t('Diagnostic export')}</h2>
     {failed && <LoadFailureNotice message={t('Could not load export settings.')} retryLabel={t('Try again')} retryingLabel={t('Trying again…')}
       onRetry={retry} />}

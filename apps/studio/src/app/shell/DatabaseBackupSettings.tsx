@@ -8,7 +8,7 @@ export function DatabaseBackupSettings(props: { api: BackupApi; runtime: StudioR
   const t = useT();
   const settings = useLocalStorageSettings(props);
   const { view } = settings;
-  return <section className="settings-card" aria-labelledby="database-backup-title">
+  return <section className="settings-card" data-shell-surface="card" aria-labelledby="database-backup-title">
     <h2 id="database-backup-title">{t('Database backups')}</h2>
     {view && <BackupForm key={String(view.enabled) + view.keep} view={view} busy={settings.busy} save={settings.save} />}
     {view && <BackupStatus view={view} />}

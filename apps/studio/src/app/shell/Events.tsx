@@ -7,7 +7,7 @@ import type { StudioApiPort, StudioMetric, StudioRuntime } from '../../shared/ap
 export function Events(props: { api: StudioApiPort; runtime: StudioRuntime; server?: StudioMetric }) {
   const t = useT();
   const events = useEvents(props);
-  return <section className="settings-card dev-events" aria-label={t('Developer')} data-agent-element="settings-developer">
+  return <section className="settings-card dev-events" data-shell-surface="card" aria-label={t('Developer')} data-agent-element="settings-developer">
     {props.server && <div className="dev-events-server"><h2>{t(props.server.label)}</h2><p>{t(props.server.value)}</p><p className="muted">{t(props.server.detail)}</p></div>}
     <header className="dev-events-head">
       <div><h2>{t('Local events')}</h2><p className="muted">{t('Local only · latest 100 events · cleared when the app restarts.')}</p></div>

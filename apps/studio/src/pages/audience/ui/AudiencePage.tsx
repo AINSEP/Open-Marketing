@@ -18,9 +18,9 @@ export function AudiencePage(props: AudienceProps) {
   const t = useT();
   const audience = useAudience(props);
   const heading = useDetailHeading({ selection: audience.selection, visible: Boolean(audience.detail || audience.contact) });
-  if (audience.initialLoading) return <section className="settings-card audience-page" aria-label={t('Audience')}><Status audience={audience} /></section>;
+  if (audience.initialLoading) return <section className="settings-card audience-page" data-shell-surface="card" aria-label={t('Audience')}><Status audience={audience} /></section>;
   const empty = !audience.busy && !audience.error && audience.rows.length === 0;
-  return <section className="settings-card audience-page" aria-label={t('Audience')}>
+  return <section className="settings-card audience-page" data-shell-surface="card" aria-label={t('Audience')}>
     <form className="audience-filters" onSubmit={audience.search} role="search">
       <label>{t('Search by name or source')} <input className="jini-input" name="query" maxLength={100} defaultValue={audience.filters.query} /></label>
       <button type="submit">{t('Search')}</button>

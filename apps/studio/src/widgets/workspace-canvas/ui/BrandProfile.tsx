@@ -21,7 +21,7 @@ function BrandProfileEditor(props: BrandProfileViewProps): ReactElement {
   const { t, locale } = useI18n();
   const numbers = new Intl.NumberFormat(locale);
   const brand = useBrandProfile(props);
-  return <section className="canvas-card brand-profile" aria-label={t("Brand profile")}>
+  return <section className="canvas-card brand-profile" data-shell-surface="card" aria-label={t("Brand profile")}>
     <div className="canvas-card-body">
       <BrandProfileHeader creative={props.creative} refresh={brand.refresh} disabled={brand.busy || !!brand.watchedCard} />
       <form onSubmit={brand.save}>

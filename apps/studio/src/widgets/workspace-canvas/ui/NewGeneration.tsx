@@ -10,7 +10,7 @@ export function NewGeneration(props: NewGenerationProps): ReactElement {
   const t = useT();
   const view = useNewGeneration(props);
   // JINI gap: secretControlAttrs strips the handle this private control must retain.
-  return <section className="settings-card new-generation" aria-label={t('New image')} data-agent-element="creative-new-image" data-agent-private="">
+  return <section className="settings-card new-generation" data-shell-surface="card" aria-label={t('New image')} data-agent-element="creative-new-image" data-agent-private="">
     <h2>{t('New image')}</h2>
     {props.sample && <p className="muted">{t('Connect to your workspace server to create images.')}</p>}
     <form onSubmit={view.submit}>

@@ -11,18 +11,18 @@ export function MessagingSettings(props: IntegrationsPageProps) {
   const mail = useMailProvider(props);
   const messaging = useMessagingSenders(props);
   return <>
-    <section className="settings-card messaging-card" aria-label={t('Email sender')}>
+    <section className="settings-card messaging-card" data-shell-surface="card" aria-label={t('Email sender')}>
       <h2>{t('Email sender')}</h2>
       <p>{t('Choose the address that sends your workspace emails.')}</p>
       <MailProviderCard mail={mail} showEmpty embedded />
       <a href="#/addons/agent-plugins">{t('Manage sender connections')}</a>
     </section>
-    <section className="settings-card messaging-card" aria-label={t('Consent and opt-outs')}>
+    <section className="settings-card messaging-card" data-shell-surface="card" aria-label={t('Consent and opt-outs')}>
       <h2>{t('Consent and opt-outs')}</h2>
       <p>{t('Ask each person if they want marketing messages on that channel. Open Marketing checks their saved permission before sending SMS or WhatsApp messages and blocks messages when someone opts out.')}</p>
       <a href="#/settings/forms">{t('Open Forms')}</a>
     </section>
-    <section className="settings-card messaging-card" aria-label={t('SMS and WhatsApp senders')}>
+    <section className="settings-card messaging-card" data-shell-surface="card" aria-label={t('SMS and WhatsApp senders')}>
       <h2>{t('SMS and WhatsApp senders')}</h2>
       {messaging.loading && <Spinner label={t('Loading senders…')} />}
       {messaging.error && <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load SMS and WhatsApp senders.')} retrying={messaging.reading} onRetry={messaging.retry} />}
