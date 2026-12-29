@@ -182,6 +182,14 @@ header.om-office__controls { margin-block-end: 0 }
     .om-office .jini-office-slides-editor[data-filmstrip-hidden] .jini-office-slide-workspace > :is(.jini-office-slide-stage, .jini-office-slide-properties) { grid-column: 1 }
   }
 }
+/* Too narrow for the deck's name and menus together (the chat sidebar is open): the name gets the first row, beside the
+   shell's buttons, and the menus and tools share the second, the menus on one line. Tools that don't fit go to Jini's
+   overflow menu. */
+@container jini-office-slides-content (max-width: 739.98px) {
+  .om-office .jini-office-slides-editor .jini-office-slide-toolbar { column-gap: 0; padding-inline-end: var(--jini-space-3, 12px) }
+  .om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex: 0 0 100%; box-sizing: border-box; max-inline-size: none; padding-inline-end: calc(8rem + 8px) }
+  .om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-slide-actions { flex: 1 1 0; min-inline-size: 12rem; justify-content: flex-end }
+}
 /* An open PDF: the viewer takes the rest of the screen and scrolls inside it. */
 .om-office[data-view='editor'] :is(.jini-office-pdfs, .jini-office-pdfs-open, .jini-office-pdf-document, .jini-office-pdf-workspace, .jini-office-sign-workspace, .jini-office-sign-workspace > div) { display: flex; flex-direction: column; flex: 1; min-inline-size: 0; min-block-size: 0 }
 .om-office[data-view='editor'] .om-office__pdf-sheet { flex: 1; min-block-size: 0; overflow: auto }
