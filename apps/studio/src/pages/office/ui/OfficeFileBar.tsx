@@ -6,12 +6,13 @@ import type { OfficePiece } from '../model/office-piece.js';
 import { officeFileKey, useOfficeFileBar, type OpenOfficeFile } from '../model/office-tabs.hooks.js';
 
 const icons: Record<OfficePiece, IconName> = { docs: 'file-text', spreadsheet: 'grid', pdf: 'file' };
+const listLabels: Record<OfficePiece, string> = { docs: 'All documents', spreadsheet: 'All spreadsheets', pdf: 'All PDFs' };
 
 /** One thin row above an open file: the list, every open file, and this file's commands. */
 export function OfficeFileBar({ piece, file, header }: { piece: OfficePiece; file: string; header: OfficeHeader | null }) {
   const t = useT();
   const bar = useOfficeFileBar({ piece, file, header });
-  const listLabel = t(piece === 'spreadsheet' ? 'All spreadsheets' : 'All documents');
+  const listLabel = t(listLabels[piece]);
   return <div className="om-office__bar">
     <TabStrip className="om-office__tabs" ariaLabel={listLabel} activeTabId={bar.active} onActivate={bar.activate} onClose={bar.close}
       onReorder={bar.reorder} closeIcon={<Icon name="close" size={14} />}

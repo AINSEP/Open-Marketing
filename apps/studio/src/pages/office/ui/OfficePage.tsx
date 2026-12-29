@@ -13,7 +13,7 @@ export function OfficePage(props: Omit<OfficePageProps, 'locale'>) {
   const { locale } = useI18n();
   const page = useOfficePage({ ...props, locale });
   const route = props.piece ? officePieceRoute({ piece: props.piece, hash: page.address }) : undefined;
-  const file = props.piece === 'pdf' ? undefined : route?.params?.ref;
+  const file = route?.params?.ref;
   return <div className="om-office" data-view={file ? 'editor' : undefined} aria-busy={page.view.kind === 'loading'}>
     {props.piece && file && <OfficeFileBar piece={props.piece} file={file} header={page.header} />}
     {page.view.kind === 'loading' && <p role="status">{t(props.piece ? 'Opening Office…' : 'Opening your slides…')}</p>}

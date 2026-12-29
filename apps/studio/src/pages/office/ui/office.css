@@ -64,6 +64,7 @@ header.om-office__controls { margin-block-end: 0 }
 }
 .om-office:is([data-view='editor'], :has(.jini-office-slides-editor)) :is(.jini-office, .jini-office-docs, .jini-office-spreadsheets) { gap: 0; padding: 0; border: 0; border-radius: 0; max-inline-size: none }
 .om-office[data-view='editor'] .jini-office-docs-title,
+.om-office[data-view='editor'] .jini-office-pdfs-open-head,
 .om-office[data-view='editor'] .jini-office-spreadsheets__header { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%) }
 .om-office[data-view='editor'] .jini-office-docs-actions:not(:has(> :not([hidden], .is-in-menu-row))) { display: none }
 .om-office[data-view='editor'] .jini-office-spreadsheets > :is([role='status'], [role='note']):empty { display: none }
@@ -103,3 +104,7 @@ header.om-office__controls { margin-block-end: 0 }
 .om-office .jini-office-slides-editor .jini-office-slide-workspace { flex: 1; block-size: auto; min-block-size: 0; grid-template-rows: minmax(0, 1fr) }
 .om-office .jini-office-slides-editor .jini-office-slide-workspace > * { min-block-size: 0; max-block-size: none }
 .om-office .jini-office-slides-editor .jini-office-slide-stage { align-self: stretch; block-size: auto; justify-content: safe center }
+/* An open PDF: the viewer takes the rest of the screen and scrolls inside it. */
+.om-office[data-view='editor'] :is(.jini-office-pdfs, .jini-office-pdfs-open, .jini-office-pdf-document, .jini-office-pdf-workspace, .jini-office-sign-workspace, .jini-office-sign-workspace > div) { display: flex; flex-direction: column; flex: 1; min-inline-size: 0; min-block-size: 0 }
+.om-office[data-view='editor'] .om-office__pdf-sheet { flex: 1; min-block-size: 0; overflow: auto }
+.om-office[data-view='editor'] .jini-office-pdf-document { padding-inline: var(--jini-space-3, 12px) }

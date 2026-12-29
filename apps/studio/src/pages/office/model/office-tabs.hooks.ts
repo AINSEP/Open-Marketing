@@ -16,7 +16,7 @@ const allFiles = 'all';
 export function useOfficeFileBar({ piece, file, header }: { piece: OfficePiece; file: string; header: OfficeHeader | null }) {
     const [, setClosed] = useState(0);
     const [renaming, setRenaming] = useState(false);
-    const files = withOpenFile({ files: readOpenFiles(), piece, ref: file, title: header?.title });
+    const files = withOpenFile({ files: readOpenFiles(), piece, ref: file, title: header?.title || undefined });
     useEffect(() => { storeOpenFiles(files); });
     const open = (next: OpenOfficeFile | undefined) => openOfficeRecord(next ? { piece: next.piece, ref: next.ref } : { piece });
     const redraw = () => setClosed(count => count + 1);
@@ -71,6 +71,11 @@ function readOpenFiles(): OpenOfficeFile[] {
         // Blocked or unreadable storage only costs the remembered tabs.
         return [];
     }
+}
+
+/** A trashed file has nothing to open, so its tab goes with it. */
+export function forgetOpenFile({ piece, ref }: Pick<OpenOfficeFile, 'piece' | 'ref'>) {
+    storeOpenFiles(readOpenFiles().filter(item => officeFileKey(item) !== officeFileKey({ piece, ref })));
 }
 
 function storeOpenFiles(files: OpenOfficeFile[]) {

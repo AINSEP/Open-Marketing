@@ -31,7 +31,7 @@ export function mirrorPageButtons({ root, signal, title, buttons, publish }: {
     const view = root.ownerDocument.defaultView;
     if (!view) return () => undefined;
     const observer = new view.MutationObserver(update);
-    observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'disabled'] });
+    observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'disabled', 'aria-label'] });
     update();
     return () => observer.disconnect();
 }
@@ -40,5 +40,5 @@ export function mirrorPageButtons({ root, signal, title, buttons, publish }: {
 function pageButton({ root, id, icon, selector, group }: PageButton & { root: HTMLElement }) {
     const button = root.querySelector<HTMLButtonElement>(selector);
     if (!button || button.closest('[hidden]')) return [];
-    return [{ id, icon, group, label: button.textContent?.trim() ?? '', disabled: button.disabled, run: () => button.click() }];
+    return [{ id, icon, group, label: button.textContent?.trim() || (button.getAttribute('aria-label') ?? ''), disabled: button.disabled, run: () => button.click() }];
 }

@@ -4,6 +4,7 @@ import { withDocsIcons } from './docs-icons.js';
 import { downloadOfficeFile, importOfficePage, lastingSignal, officeImport, officeLibraryPicker, listOfficeFiles, officeListNavigation, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
 import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.js';
 import type { PublishHeader } from './office-header.js';
+import { forgetOpenFile } from './office-tabs.hooks.js';
 
 const listenerSchema = z.function({ input: [z.unknown()] });
 const id = z.object({ id: z.string() });
@@ -138,7 +139,10 @@ async function documentHeader({ scope, tools, publish, ref, changed }: EditorInp
     };
     const trash = () => {
         void current().then(({ revision }) => tools.run({ name: 'trash', input: { id: ref, revision } }))
-            .then(() => { if (!signal.aborted) openOfficeRecord({ piece: 'docs' }); })
+            .then(() => {
+                forgetOpenFile({ piece: 'docs', ref });
+                if (!signal.aborted) openOfficeRecord({ piece: 'docs' });
+            })
             .catch(fail);
     };
     show();
