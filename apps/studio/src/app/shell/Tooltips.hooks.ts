@@ -4,6 +4,9 @@ import { useEffect } from 'react';
 const noTooltipArea = ':is(.jini-chat-pane__controls,.jini-conv-list)';
 /** The default above-the-icon bubble has no room in the chat header and lands on the neighbouring icons. */
 const opensBelow = '#om-chat .jini-chat-pane__title, .package-row:has(.package-connect) .package-actions .package-icon';
+/** Text being edited. An editor takes any attribute written here as a change and redraws the node, which brings
+ * the node back to us as new: the two never stop and the tab freezes. */
+const editedText = '[contenteditable]:not([contenteditable="false"])';
 
 /** Jini 0.6 requires explicit tooltip hooks; adapt titled controls, including lazy portals.
  * Mutation work visits only added subtrees or changed tooltip attributes.
@@ -53,6 +56,7 @@ function labelIconButton(required: { element: HTMLElement }): void {
 
 function decorateTooltip(required: { element: HTMLElement }): void {
   const element = required.element;
+  if (element.closest(editedText)) return;
   const title = element.getAttribute('title')?.trim();
   // A button's tooltip must not repeat the words already on it, and the chat input area has none.
   if (element.closest(noTooltipArea) || (title && element.tagName === 'BUTTON' && element.textContent?.trim() === title)) {
@@ -61,7 +65,7 @@ function decorateTooltip(required: { element: HTMLElement }): void {
   }
   const text = element.dataset.tooltip || element.getAttribute('tooltip') || title;
   // A tooltip the page removed (an expanded sidebar link) must not leave its bubble class behind.
-  if (!text) { element.classList.remove('jini-tooltip'); return; }
+  if (!text) { if (element.classList.contains('jini-tooltip')) element.classList.remove('jini-tooltip'); return; }
   element.classList.add('jini-tooltip');
   if (element.dataset.tooltip !== text) element.dataset.tooltip = text;
   if (element.matches(opensBelow)) element.dataset.tooltipPlacement = 'bottom';
