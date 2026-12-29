@@ -38,7 +38,6 @@ import { createPluginService, createReadCache, addonBoundary, addonFailure } fro
 import type { AddonDependencies, PluginAuditPort } from '@open-marketing/plugins';
 import type { AddonDescription, AddonPackageAdapter, PreparedAddon } from '@open-marketing/plugins';
 import { addonAgentArchiveReader, decodeAddonUpload } from '../addon-upload.js';
-import type { AddonFiles } from '../addon-upload.js';
 import { createExecutablePluginHost, executablePackageRoot } from '../plugin-host.js';
 import { createExternalMcpStore, mcpSessionUnavailable, parseAgentPluginRoster } from '../external-mcp.js';
 import type { ExternalMcpConnection, ExternalMcpSessions } from '../external-mcp.js';
