@@ -6,7 +6,7 @@ const sheets = readdirSync(source, { recursive: true, encoding: "utf8" })
   .filter(name => name.endsWith(".css") && !name.startsWith("themes/"));
 
 /** Splits at a separator that is not inside parentheses or brackets. */
-function split(text: string, separator: RegExp) {
+function split({ text, separator }: { text: string; separator: RegExp }) {
   const parts = [""];
   let depth = 0;
   for (const char of text) {
@@ -19,8 +19,8 @@ function split(text: string, separator: RegExp) {
 }
 
 /** A card, a tile or a boxed choice; a button or switch inside one is not the card. */
-const isCard = (selector: string) => /\.overview-media a\b/.test(selector)
-  || /(card|tile|theme-choice|batch-choice)(?![\w-])/.test(split(selector, /[\s>+~]/).at(-1)!);
+const isCard = ({ selector }: { selector: string }) => /\.overview-media a\b/.test(selector)
+  || /(card|tile|theme-choice|batch-choice)(?![\w-])/.test(split({ text: selector, separator: /[\s>+~]/ }).at(-1)!);
 const accentEdge = /(?:^|;)\s*(?:border|outline|box-shadow)[\w-]*\s*:[^;]*--jini-(?:accent|accent-strong|accent-hover|primary)(?![\w-])/;
 
 it("outlines no card in the accent, whether resting, hovered or selected", () => {
@@ -29,7 +29,7 @@ it("outlines no card in the accent, whether resting, hovered or selected", () =>
     const css = readFileSync(new URL(name, source), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     return [...css.matchAll(/([^{};]+)\{([^{}]*)\}/g)].filter(rule => accentEdge.test(rule[2]!))
       // The keyboard focus ring is not a card outline and stays in the accent.
-      .flatMap(rule => split(rule[1]!, /,/).filter(selector => isCard(selector) && !selector.includes("focus-visible")))
+      .flatMap(rule => split({ text: rule[1]!, separator: /,/ }).filter(selector => isCard({ selector }) && !selector.includes("focus-visible")))
       .map(selector => `${name}: ${selector}`);
   });
   expect(found).toEqual([]);
