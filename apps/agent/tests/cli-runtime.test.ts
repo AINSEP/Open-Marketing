@@ -1,3 +1,4 @@
+import { META_TOOLS } from '@jini-ai/mcp';
 /** Written for Cloud only. Synthetic process pipes are not real CLI/message acceptance. */
 import * as attachmentFiles from 'node:fs/promises';
 import { join } from 'node:path';
@@ -33,7 +34,10 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins']);
    await f.emitText({ text: 'Canonical reply' }); await f.finish();
    await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
-   expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'ended']);
+   // A final "y" could begin a ya29. Google token, so it is held until the reply ends.
+   expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'delta', 'ended']);
+   expect(f.publications.flatMap(event => event.kind === 'delta' ? [event.payload] : []))
+    .toEqual([{ text: 'Canonical repl' }, { text: 'y' }]);
    expect(JSON.stringify(f.publications)).not.toContain('Private native diagnostic');
   } finally { await f.close(); }
  });
@@ -264,27 +268,30 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' actual Jini spawn 
 });
 
 it.each(['codex', 'claude'])('launches %s in a scoped OM workspace cwd and keeps personal MCP servers with native tools enabled', async runtimeId => {
- const f = await cliFixture({ adapter: 'jini', runtimeId });
+ // Full access needs a CLI that can ask before it deletes, so the fake speaks the live protocol.
+ const f = await cliFixture({ adapter: 'jini', runtimeId, live: true });
  Object.assign(f.context.cliLaunch, { nativeToolAccess: true, permissionMode: 'bypass', cliParity: true, settingSources: undefined,
   nativeCapabilities: Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) });
  try {
   await f.runtime.startRun(f.request); await f.entered;
   expect.soft(f.launches[0].cwd?.startsWith(join(f.root, '.om-session-'))).toBe(true);
   if (runtimeId === 'claude') expect(f.launches[0].argv).not.toContain('--strict-mcp-config');
-  await f.emitText({ text: 'Finished' }); await f.finish(); await f.ended;
+  await f.ended;
+  expect(f.publications.at(-1)?.kind).toBe('ended');
  } finally { await f.close(); }
 });
 
 it('gives a full-access run Chrome when the owner keeps the browser setting on', async () => {
- const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude' });
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude', live: true });
  Object.assign(f.context.cliLaunch, { nativeBrowserExtension: true, nativeToolAccess: true, permissionMode: 'bypass', cliParity: true, settingSources: undefined,
   nativeCapabilities: Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) });
  try {
   await f.runtime.startRun(f.request); await f.entered;
   expect(f.launches[0].argv).toEqual(expect.arrayContaining(['--chrome', 'mcp__claude-in-chrome', 'mcp__claude-in-chrome__*']));
+  await f.ended;
   expect(f.prompts.join('')).toContain('filling or submitting ordinary forms');
   expect(f.prompts.join('')).toContain('Before the final click to post, send, publish or spend');
-  await f.emitText({ text: 'Finished' }); await f.finish(); await f.ended;
+  expect(f.publications.at(-1)?.kind).toBe('ended');
  } finally { await f.close(); }
 });
 
@@ -365,6 +372,28 @@ it('reports the end of stderr with the exit code and redacts a run token split a
   await f.finish({ code: 7 }); await f.ended;
   expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'RATE_LIMITED',
    detail: 'Exit code 7. Free usage limit reached for [REDACTED:exact_secret]' } });
+ } finally { await f.close(); }
+});
+
+it('masks known values before keeping bounded failure diagnostics', async () => {
+ const reference = 'fixture-one ' + 'note '.repeat(410) + 'fixture-two';
+ const f = await cliFixture({ adapter: 'jini', providerEnvSource: () => ({ TEST_PROVIDER_API_KEY: reference }) });
+ const recorded: unknown[] = [];
+ Object.assign(f.context.cliLaunch, { providerEnv: ['TEST_PROVIDER_API_KEY'] });
+ try {
+  expect(await f.runtime.startRun(f.request)).toMatchObject({ ok: true }); await f.entered;
+  const stream = await f.lifecycle.stream({ runId: f.request.runId, onEvent(event) {
+   if (event.kind === 'stderr') recorded.push(event.payload);
+  } });
+  expect(stream.kind).toBe('ok');
+  f.child.stderr.write('Report: ' + reference.slice(0, 1000));
+  f.child.stderr.write(reference.slice(1000) + ' Final diagnostic.');
+  await f.finish({ code: 7 }); await f.ended;
+  if (stream.kind === 'ok') stream.unsubscribe();
+  const { detail } = cliFailureSchema.parse(f.publications.at(-1)?.payload);
+  expect(detail).toContain('[REDACTED:exact_secret] Final diagnostic.');
+  expect(JSON.stringify(recorded)).toContain('[REDACTED:exact_secret] Final diagnostic.');
+  expect(JSON.stringify([recorded, detail])).not.toMatch(/fixture-(one|two)/u);
  } finally { await f.close(); }
 });
 
@@ -599,6 +628,18 @@ it('a native success receipt without OM results or assistant text cannot establi
   await f.runtime.startRun(f.request); await f.entered; f.child.stderr.write('A misleading startup warning'); await f.nativeReceipt(); await f.finish();
   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' },
    { kind: 'error', payload: { category: 'cli_failed', detail: expect.stringMatching(/^The CLI finished without writing an answer\./u) } }] }));
+ } finally { await f.close(); }
+});
+
+it('publishes a reply notice when a native run ends at its tool-step limit without answer text', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  await f.lifecycle.finish({ runId: f.request.runId, status: 'succeeded', code: 1, signal: null, resumable: false }, { reason: 'max_tool_turns' });
+  await f.ended;
+  expect(f.publications.filter(event => event.kind === 'delta').map(event => event.payload))
+   .toEqual([{ text: 'The assistant reached its tool-step limit. Ask it to continue.' }]);
+  expect(f.publications.at(-1)?.kind).toBe('ended');
  } finally { await f.close(); }
 });
 
@@ -987,6 +1028,18 @@ describe('owner-selected provider keys', () => {
   Object.assign(g.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
   try { await g.runtime.startRun(g.request); await g.entered; expect(g.launchEnvs[0]).toMatchObject({ SUBQ_API_KEY: fake }); expect(g.launchEnvs[0]).not.toHaveProperty('OTHER_API_KEY'); } finally { await g.close(); }
  });
+ it('masks a Google token that starts at the last letter of an earlier reply piece', async () => {
+  const f = await cliFixture({ adapter: 'structural' });
+  const token = ['ya29', '.', 'Fixture-token_0123456789'].join('');
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   await f.emitText({ text: 'Token repl' + token.slice(0, 1) }); await f.emitText({ text: token.slice(1) + ' done.' }); await f.finish();
+   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+   const reply = f.publications.flatMap(event => event.kind === 'delta' ? [(event.payload as { text: string }).text] : []).join('');
+   expect(reply).not.toContain(token.slice(1));
+   expect(reply).toBe('Token repl[REDACTED:google_oauth] done.');
+  } finally { await f.close(); }
+ });
  it('redacts a launched provider value that the CLI repeats in its reply across two pieces', async () => {
   const f = await fixture({ loginEnvironment: async () => ({ PATH: '/offline' }), providerEnvSource: ({ names }) => Object.fromEntries(names.map(name => [name, fake])) });
   fullAccess({ fixture: f }); Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
@@ -1257,4 +1310,47 @@ it('keeps one Claude child per conversation and rebinds the bridge for each owne
   await f.executors.closeLiveChats({ shutdown: true });
   expect(f.stopped.map(pids => pids.toSorted())).toEqual([[123456, 123457], [123458, 123459]]);
  } finally { await f.close(); }
+});
+
+it.each([
+ { answer: 'cancelled', reply: { hookSpecificOutput: expect.objectContaining({ permissionDecision: 'deny' }) } },
+ // An empty hook reply lets the CLI carry on with the delete.
+ { answer: 'completed', reply: {} },
+])('starts a default run, shows an approval card for a native delete and obeys a $answer answer', async ({ answer, reply }) => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude', live: true, deleteFixture: 'fixture.txt' });
+ const owner = Promise.withResolvers<void>();
+ const asked: { name: string; input: unknown }[] = [];
+ let operationId = '';
+ Object.assign(f.client, {
+  tools: [...f.client.tools, { name: META_TOOLS.execute, description: 'Run an OM tool', effects: ['write'], inputSchema: { type: 'object' } }],
+  executeTool: async ({ call }: Parameters<typeof f.client.executeTool>[0]) => {
+   asked.push({ name: call.name, input: call.input }); operationId = call.operationId;
+   return { ok: true, value: { status: 'pending', operationId } };
+  },
+  readCard: async () => ({ ok: true, value: { cardId: 'card', operationId, argumentsDigest: 'a'.repeat(64), arguments: {},
+   allowedChoices: ['allow', 'cancel'], expiresAt: 200000, classification: 'destructive' } }),
+  wait: async () => { await owner.promise; },
+  operation: async () => ({ ok: true, value: answer === 'completed'
+   ? { status: 'completed', operationId, output: { status: 'approved' } } : { status: 'cancelled', operationId } }),
+ });
+ const confirmations = () => f.publications.filter(event => (event.payload as { type?: string }).type === 'confirmation');
+ try {
+  // Full CLI access with the person's own MCP servers on: Open Marketing's default.
+  Object.assign(f.context.cliLaunch, { permissionMode: 'bypass', nativeToolAccess: true, cliParity: true, settingSources: undefined,
+   nativeCapabilities: Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) });
+  await attachmentFiles.writeFile(join(f.root, 'fixture.txt'), 'keep this file');
+  expect(await f.runtime.startRun(f.request)).toMatchObject({ ok: true });
+  await f.entered;
+  await vi.waitFor(() => expect(confirmations()).toHaveLength(1));
+  expect(asked).toEqual([{ name: META_TOOLS.execute, input: { toolId: 'om_agent_action_approval',
+   input: expect.objectContaining({ action: 'delete', title: 'Delete from this computer?',
+    details: [expect.objectContaining({ value: expect.stringContaining('fixture.txt') })] }) } }]);
+  expect(f.prompts.join('')).not.toContain('permissionDecision');
+  owner.resolve();
+  await f.ended;
+  expect(f.prompts.map(frame => JSON.parse(frame))).toContainEqual(expect.objectContaining({ type: 'control_response', response: expect.objectContaining({
+   request_id: 'fixture-delete', response: reply,
+  }) }));
+  expect(f.publications.at(-1)?.kind).toBe('ended');
+ } finally { owner.resolve(); await f.close(); }
 });

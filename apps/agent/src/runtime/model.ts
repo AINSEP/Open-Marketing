@@ -11,7 +11,7 @@ import { errorEventDetail, errorEventFailure, redactCliDetail } from './cli-fail
 import { replyGuidance } from './reply-language.js';
 import { savedToolRequest, savedToolResult } from './saved-tool-result.js';
 import { createReplyFilter } from './reply-filter.js';
-import { createReplyLimit, outputLimitNotice } from './reply-limit.js';
+import { createReplyLimit, outputLimitNotice, toolStepLimitNotice, toolStepLimitReason } from './reply-limit.js';
 import { missingChartNotice, toolDrewChart } from './chart-claim.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
 
@@ -100,7 +100,8 @@ function append(required: { state: ModelRun; deps: ModelDependencies; kind: RunE
     const tool = completedToolPayload(required);
     const saved = tool && savedToolResult({ payload: tool, usedBytes: state.savedToolBytes });
     const request = required.kind === 'tool_requested' ? toolRequestedPayloadSchema.safeParse(required.payload).data : undefined;
-    const savedRequest = request && savedToolRequest({ payload: request, usedBytes: state.savedInputBytes });
+    const savedRequest = request && savedToolRequest({ payload: request, usedBytes: state.savedInputBytes },
+        { exactSecrets: [state.request.runBearer, state.request.frontendBindToken] });
     const event: RunEvent = { protocolVersion: 1, eventId: deps.ids.next({}), runId: state.request.runId,
         sequence: state.events.length + 1, correlationId: state.request.context.correlationId, traceId: state.request.context.traceId,
         kind: required.kind, payload: saved?.payload ?? savedRequest?.payload ?? required.payload };
@@ -166,11 +167,11 @@ function providerEvent(required: { event: ProviderTurnEvent; state: ModelRun; de
 }
 
 /** One redactor between tool steps, so a secret split across stream pieces is still caught. The
- * server saves the same pieces. Exact values only: unknown key shapes are not detected here.
+ * server saves the same pieces, so mask known values and vendor key shapes before publication.
  * Every caller secret is known by its first piece of text, which creates the redactor.
  */
 function redactReply({ state, text, exactSecrets = [] }: { state: ModelRun; text: string; exactSecrets?: readonly string[] }): string {
-    state.redactor ??= createStreamingRedactor({ policy: 'exact-only', marker: '[redacted]', exactSecrets: [state.request.runBearer, ...exactSecrets] });
+    state.redactor ??= createStreamingRedactor({ vendorKeys: true, marker: '[redacted]', exactSecrets: [state.request.runBearer, ...exactSecrets] });
     return state.redactor.push(text);
 }
 
@@ -375,6 +376,11 @@ async function performModelTurn(required: Turn): Promise<void> {
     if (result.stopReason === 'output_limit') {
         flushRedactor(required);
         appendText({ ...required, text: outputLimitNotice });
+        return;
+    }
+    if (result.stopReason === toolStepLimitReason) {
+        markTextBoundary(required);
+        providerEvent({ ...required, event: { type: 'text_delta', delta: toolStepLimitNotice } });
         return;
     }
     if (result.stopReason !== 'stop') throw new Error('Model turn interrupted');

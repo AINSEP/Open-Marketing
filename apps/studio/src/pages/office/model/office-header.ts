@@ -10,7 +10,7 @@ export type OfficeHeader = {
     icons: OfficeHeaderAction[];
     menu: OfficeHeaderAction[];
     /** Present when this editor can rename the open file. */
-    rename?: (title: string) => void;
+    rename?: (required: { title: string }) => void;
     message?: string;
     /** A tab-row command that failed. The app shows it in a toast. */
     problem?: OfficeProblem;

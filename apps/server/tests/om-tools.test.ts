@@ -229,6 +229,37 @@ it('exposes tracking setup/readiness as schema-bound read tools through owner HT
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
+it.each([
+    { action: 'delete', classification: 'destructive' },
+    // Jini's card does not say whether a personal tool spends, so it takes the strictest approver rule.
+    { action: 'personal_tool', classification: 'spend' },
+] as const)('shows its own card for a CLI $action and reports approval only once the owner allows it', async ({ action, classification }) => {
+    const f = fixture({});
+    const definitions = (input: Parameters<Parameters<typeof createOmTools>[0]['definitions']>[0]) =>
+        buildOmToolDefinitions({ ...input, services: f.services });
+    const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }), definitions });
+    f.services.tools = tools;
+    const input = { action, title: 'Delete from this computer?', description: 'The agent wants to delete what is listed below.',
+        warning: 'This cannot be undone.', details: [{ label: 'File', value: '/work/draft.txt' }] };
+    try {
+        const listed = value({ result: await definitions({ context: agent }) });
+        expect(listed.map(tool => tool.name)).not.toContain('om_agent_action_approval');
+        for (const [operationId, choice, status] of [['first', 'cancel', 'cancelled'], ['second', 'allow', 'completed']] as const) {
+            expect(await tools.dispatch({ context: agent, call: { name: 'om_agent_action_approval', input, operationId } }))
+                .toMatchObject({ ok: true, value: { status: 'pending', operationId } });
+            const card = value({ result: await tools.card({ context: owner, operationId }) })!;
+            expect(card).toMatchObject({ classification, reviewTitle: input.title, allowedChoices: ['allow', 'cancel'],
+                arguments: { tool: 'om_agent_action_approval', input } });
+            value({ result: await tools.answer({ context: owner, approver: f.services.approver!,
+                response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice } }) });
+            await vi.waitFor(async () => expect(await tools.operation({ context: agent, operationId }))
+                .toMatchObject({ ok: true, value: { status } }));
+        }
+        expect(await tools.operation({ context: agent, operationId: 'second' }))
+            .toMatchObject({ ok: true, value: { output: { status: 'approved' } } });
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
 it('discovers the three experiment calculators as read tools and sizes through dispatch without a card', async () => {
     const f = fixture({});
     const definitions = value({ result: await buildOmToolDefinitions({ context: agent, services: f.services }) });
@@ -2843,6 +2874,38 @@ async function answerAt1({ f, operationId, choice }: { f: Awaited<ReturnType<typ
 }
 
 it.each([
+    { name: 'om_media_trash', method: 'trash', change: 'rename', batch: false },
+    { name: 'om_media_purge', method: 'purge', change: 'missing', batch: false },
+    { name: 'om_media_trash_batch', method: 'trash', change: 'missing', batch: true },
+    { name: 'om_media_empty_trash', method: 'purge', change: 'restore and trash', batch: true },
+] as const)('refuses the reviewed target in $name after it becomes $change', async ({ name, method, change, batch }) => {
+    const f = await at1Fixture();
+    try {
+        const media = f.services.media!;
+        const { record } = value({ result: await media.importAsset({ context: owner, request: f.request }) });
+        const assetId = record.id;
+        const peerId = 'other-file';
+        if (method === 'purge') value({ result: await media.trash({ context: owner, assetId }) });
+        if (name === 'om_media_trash_batch') await f.dependencies.mediaRepo.save({ ...record, id: peerId, slug: peerId });
+        const input: ToolCall['input'] = name === 'om_media_empty_trash' ? {} : batch ? { assetIds: [assetId, peerId] } : { assetId };
+        expect(await f.call({ name, input })).toMatchObject({ value: { status: 'pending' } });
+        if (change === 'rename') value({ result: await media.updateDetails({ context: owner, assetId, details: { title: 'Renamed' } }) });
+        if (change === 'missing') await f.dependencies.mediaRepo.remove({ workspaceId: record.workspaceId, id: assetId });
+        if (change === 'restore and trash') {
+            value({ result: await media.restore({ context: owner, assetId }) });
+            value({ result: await media.trash({ context: owner, assetId }) });
+        }
+        const remove = vi.spyOn(media, method);
+        expect(await answerAt1({ f, operationId: name, choice: 'allow' })).toMatchObject({ ok: true });
+        const error = { code: 'conflict', message: 'The file changed or is no longer available. Request a new approval.' };
+        await vi.waitFor(async () => expect(await f.call({ name, input })).toMatchObject(batch
+            ? { ok: true, value: { status: 'completed', output: { failed: [{ id: assetId, error }] } } }
+            : { ok: false, error }));
+        expect(remove.mock.calls.map(([request]) => request.assetId)).not.toContain(assetId);
+    } finally { await f.close(); }
+});
+
+it.each([
     { caller: 'assistant', files: false, partial: false },
     { caller: 'owner', files: false, partial: true },
     { caller: 'assistant', files: true, partial: false },
@@ -2907,7 +2970,7 @@ it('requires its own exact approval to empty media Trash', async () => {
         const single = { name: 'om_media_trash', input };
         expect(await f.call(single)).toMatchObject({ value: { status: 'pending' } });
         const trashCard = value({ result: await f.tools.card({ context: owner, operationId: single.name }) });
-        expect(trashCard?.arguments).toEqual({ tool: single.name, input, reviewTitle: 'Move this media to Trash?',
+        expect(trashCard?.arguments).toEqual({ tool: single.name, input, fileVersion: record.version, reviewTitle: 'Move this media to Trash?',
             reviewFacts: [{ label: 'Name', value: 'image' }, { label: 'Kind', value: 'Image' }, { label: 'Account', value: 'Open Marketing workspace' }] });
         await answerAt1({ f, operationId: single.name, choice: 'allow' });
         const empty = { name: 'om_media_empty_trash', input: {}, context: owner };

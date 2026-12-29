@@ -8,6 +8,8 @@ export type { CaptureEvent, RecentEvents } from './telemetry/index.js';
 export { productEventRules, productUsageSettingsSchema, usageSharingPath } from './telemetry/product-events.js';
 export type { AssistantRunSurface, ProductEventName, ProductUsageEvent, ProductUsageSettings } from './telemetry/product-events.js';
 export { runGrantMetadataSchema, startRunSchema, cancelRunSchema, eventCursorSchema, runEventSchema, eventSubscriptionSchema, watchCapability, watchMessageSchema } from "./agent/index.js";
+export { agentActionApprovalName, agentActionApprovalSchema } from "./agent/index.js";
+export type { AgentActionApproval } from "./agent/index.js";
 export type { RunGrantMetadata, ServiceControlCredential, StartRunRequest, CancelRunRequest, RunEvent, EventSubscription, RunReceipt, CancellationReceipt, WatchMessage } from "./agent/index.js";
 export { navigationTargetSchema, studioPageToolIds, navigationActionSchema, navigationResultSchema, approvalChoiceSchema, approvalReviewCopySchema, confirmationCardSchema, approvalResponseSchema, mcpRequestSchema, chatToolStepSchema, chatMessageSchema, chatFailureSchema } from "./api/index.js";
 export type { NavigationTarget, NavigationAction, NavigationResult, ConfirmationCard, ApprovalResponse, ChatMessage, ChatToolStep, ChatFailure } from "./api/index.js";
@@ -19,6 +21,7 @@ export type { AppError, Outcome, Scope, Principal, Money, TimeWindow, OperationI
 export { assistantRunFieldMessage, assistantRunRequestError } from './api/run-request-error.js';
 export { localeSchema, OM_LOCALES, supportedLocales, workspaceLanguagePath, workspaceLanguageSchema, type Locale } from "./values/index.js";
 export { addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, calendarPageSchema, schedulerPageSchema, officePageSchema, officeCommandSchema, officeReplySchema, chatAttachmentSchema, studioNavigationTargetSchema, studioScreenSchema, replyLengthSchema, boundedJsonSchema, assistantSettingsSchema, assistantSettingsStatusSchema, assistantRunRequestSchema, excludedAgentPluginIdsSchema, excludedAgentPluginLimit, conversationSummarySchema, conversationCursorSchema, conversationListSchema, conversationSchema, conversationReadSchema, assistantContextSchema, toolDescriptorSchema, toolSchemaDocumentSchema, toolSearchSchema, toolPageSchema, toolCallSchema, toolResultSchema, toolOperationSchema, toolResultOutputSchema, fileToolOutputMaxBytes } from "./api/index.js";
+export { officePayloadMaxBytes } from "./api/index.js";
 export type { AddonNavigationTarget, MarketplaceNavigationTarget, PlannedNavigationTarget, CalendarPage, SchedulerPage, OfficePage, OfficeCommand, OfficeReply, ChatAttachmentRef, StudioNavigationTarget, StudioScreen, AssistantSettings, AssistantSettingsStatus, AssistantRunRequest, ConversationSummary, ConversationList, Conversation, AssistantContext, ToolDescriptor, ToolSearch, ToolPage, ToolCall, ToolResult, ToolOperation } from "./api/index.js";
 export { audienceEmailQuerySchema, audienceEmailRowsSchema, audienceEmailsSchema, type AudienceEmails } from './api/index.js';
 export { toolImageOutputSchema, type ToolImageOutput } from "./api/index.js";

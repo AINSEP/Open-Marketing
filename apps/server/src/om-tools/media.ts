@@ -7,6 +7,7 @@ import { mediaItem } from '../inbound/media.js';
 import type { createJiniLibraryFiles } from '@open-marketing/media-library';
 import { assetImportRequestSchema, mediaFolderNameSchema, placementCropRequestSchema, provenanceLinkSchema, type Asset, type AssetPage, type MediaLibrary } from '@open-marketing/media-library';
 import type { OmToolDefinition } from '../om-tool-types.js';
+import { recheckMediaRemoval } from './media-removal-review.js';
 import { serviceDefinition, workspaceItemReview } from './service-definition.js';
 
 /** Thin wrappers over the injected public MediaLibrary; absent composition advertises no
@@ -167,7 +168,10 @@ Returns: The updated media item. Check status to confirm the move.
 Side effects: Moves the asset to Trash. It does not permanently erase its bytes.
 Fails when: The asset ID is malformed (invalid_input) or the reviewed item cannot be found in the library (forbidden)`, policy: 'destructive', schema: assetId, outputSchema: mediaItemSchema,
             prepareReview: input => mediaRemovalReview({ ...input, media, title: 'Move this media to Trash?' }),
-            invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.trash({ context, ...value }, { signal }) }) }),
+            invoke: async ({ context, value, signal, reviewedArguments }) => {
+                const current = await recheckMediaRemoval({ media, context, ...value, signal, version: reviewedArguments?.fileVersion });
+                return current.ok ? mediaReceipt({ result: await media.trash({ context, ...value }, { signal }) }) : current;
+            } }),
             search: { keywords: ['remove library file', 'move to trash', 'delete photo'],
                 queries: ['Can you move this photo to Trash?', 'Take this file out of my Library.'] } },
         { ...serviceDefinition({ name: 'om_media_restore', capability: `Restore a trashed media item to the active library.
@@ -189,7 +193,9 @@ Side effects: Permanently removes the reviewed item. Other Library and Trash rec
 Fails when: The item has an active share or cannot be deleted in its current state (conflict), or the ID is invalid (invalid_input)`, policy: 'destructive', schema: assetId,
             outputSchema: z.strictObject({ purged: z.literal(true) }),
             prepareReview: input => mediaRemovalReview({ ...input, media, title: 'Delete this media permanently?' }),
-            invoke: async ({ context, value, signal }) => {
+            invoke: async ({ context, value, signal, reviewedArguments }) => {
+                const current = await recheckMediaRemoval({ media, context, ...value, signal, version: reviewedArguments?.fileVersion });
+                if (!current.ok) return current;
                 const result = await media.purge({ context, ...value }, { signal });
                 return result.ok ? { ok: true, value: { purged: true } } : result;
             } }),
@@ -205,7 +211,8 @@ async function mediaRemovalReview({ media, context, value, signal, title }: {
     if (!result.ok) return result;
     const { record } = result.value;
     const names = { image: 'Image', video: 'Video', audio: 'Audio', document: 'Document', other: 'Media' };
-    return workspaceItemReview({ title, name: record.title || record.originalFilename || 'Untitled media', kind: names[mediaKind({ record })] });
+    const review = workspaceItemReview({ title, name: record.title || record.originalFilename || 'Untitled media', kind: names[mediaKind({ record })] });
+    return { ok: true as const, value: { ...review.value, fileVersion: record.version } };
 }
 
 function mediaReceipt({ result }: { result: Outcome<Asset> }): Outcome<unknown> {

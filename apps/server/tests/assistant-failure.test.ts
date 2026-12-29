@@ -93,6 +93,18 @@ it('persists CLI error details with the run bearer redacted and the category int
  } finally { await f.agent.stop({}); }
 });
 
+it.each([{ mode: 'model' }, { mode: 'cli' }] as const)('masks contact data before persisting $mode failures', async ({ mode }) => {
+ const f = await fixture({ traceEnabled: false, mode });
+ try {
+  const detail = 'Contact person@example.test at (415) 555-0123 or +44 20 7946 0958.';
+  const expected = 'Contact [REDACTED:email] at [REDACTED:phone] or [REDACTED:phone].';
+  if (mode === 'model') f.agent.modelTrace({ runId: f.run.runId })?.failed({ error: { vendorMessage: detail } });
+  const payload: RunEvent['payload'] = mode === 'model' ? { code: 'unavailable' } : { code: 'unavailable', category: 'cli_failed', detail };
+  const event = await publishFailure({ ...f, payload });
+  expect(event.payload).toMatchObject({ detail: expected });
+ } finally { await f.agent.stop({}); }
+});
+
 it('records why a tool call failed in the errors store', () => {
  const errors: unknown[] = [];
  const trace = createAssistantTrace({ clock: { now: () => 1000 }, exactSecrets: [], onFailure() {}, sink: { record() {} },

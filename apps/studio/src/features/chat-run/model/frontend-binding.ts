@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { mcpUiSurfaceFrameSchema, watchCapability, studioPageToolIds, themePackCapability, a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, chatFailureSchema, type ChatFailure } from '@open-marketing/contracts';
-import { executePageCapability, pageCapabilitiesForDriver, type NavigationTools, type PageDriver } from '@jini-ai/agentic';
+import { executePageCapability, pageCapabilitiesForDriver, type NavigationTools } from '@jini-ai/agentic';
 import { createFrontendSessionBridge, type FrontendSessionBridge, type FrontendSessionBridgeArgs } from '@jini-ai/chat/react';
 import { retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
 import type { StudioRuntime } from '../../../shared/api/index.js';
@@ -54,11 +54,6 @@ export function bindPageActions(required: {
     const changes = createChangeLog();
     const recovery = required.runtime.abort();
     let reconnecting: Promise<unknown> | undefined;
-    // Jini 0.7.4 uses discovery in page.click solely to reveal the exact clicked handle.
-    // Retire this adapter when Jini can reveal a clicked handle without discovery.
-    const clickDriver: PageDriver = { ...required.driver, findElements(_input, filter) {
-        return filter?.query ? required.driver.findExactElement({ handle: filter.query }) : Promise.resolve([]);
-    } };
     const capabilityIds = [...pageCapabilitiesForDriver({ driver: required.driver }).map(({ id }) => id),
         ...(required.navigation?.capabilityIds ?? [])].filter(id => studioPageToolIds.includes(id));
     if (required.driver.themePackAction) capabilityIds.push(themePackCapability);
@@ -107,7 +102,7 @@ export function bindPageActions(required: {
                 }
                 const result = await (required.navigation?.capabilityIds.includes(input.capabilityId)
                     ? required.navigation.execute(input, options)
-                    : executePageCapability({ ...input, driver: input.capabilityId === 'page.click' ? clickDriver : required.driver }, options));
+                    : executePageCapability({ ...input, driver: required.driver }, options));
                 return input.capabilityId === 'page.navigate' || input.capabilityId === 'navigation.open'
                     ? settleNavigation({ input: input.input, result, navigation: required.navigation,
                         wait: args => required.runtime.timers.wait(args) }, options) : result;

@@ -13,6 +13,7 @@ import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from 
 import type { AssistantContext, CliLaunch, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import type { AgentExecutorRuntimePorts } from '@jini-ai/daemon/ports/runtime';
 import { createNodeCliExecutorPorts } from '../../src/composition/serve.js';
+import { createCliFailureSecrets } from '../../src/runtime/cli-failure.js';
 import { createCliExecutors, createCliRuntime } from '../../src/runtime/cli.js';
 import { createModelRuntime, type ModelClient } from '../../src/runtime/model.js';
 
@@ -48,6 +49,7 @@ function replyOnLivePipe({ child, mcp, deleteFixture }: { child: ReturnType<type
  // Each synthetic stream frame is a newline-delimited JSON message.
  function receive({ line }: { line: string }): void {
   const frame = JSON.parse(line);
+  if (frame.method) return receiveAppServer(frame);
   switch (frame.type) {
    case 'control_request':
     if (frame.request.subtype === 'mcp_set_servers') mcp.push(frame.request.servers.jini);
@@ -65,6 +67,17 @@ function replyOnLivePipe({ child, mcp, deleteFixture }: { child: ReturnType<type
     if (frame.response.request_id === 'fixture-delete') finish();
     return;
   }
+ }
+ // Codex's live session is its app-server: JSON-RPC requests, then turn notifications.
+ function receiveAppServer({ id, method }: { id?: number; method: string }): void {
+  const threadId = 'fixture-thread'; const turn = { id: 'fixture-turn', status: 'completed' };
+  if (id === undefined) return;
+  if (method === 'thread/start') { send({ id, result: { thread: { id: threadId }, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' } } }); return; }
+  if (method !== 'turn/start') { send({ id, result: {} }); return; }
+  send({ id, result: { turn } });
+  send({ method: 'turn/started', params: { threadId, turn } });
+  send({ method: 'item/completed', params: { threadId, turnId: turn.id, item: { id: 'message', type: 'agentMessage', text: 'Live reply' } } });
+  send({ method: 'turn/completed', params: { threadId, turn } });
  }
  child.stdin.on('data', chunk => String(chunk).trim().split('\n').forEach(line => receive({ line })));
 }
@@ -94,8 +107,9 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; liv
  const native = { ...nativeOwner, detectAgents: async () => [detection],
   resolveAgentLaunch: () => ({ configuredOverridePath: null, pathResolvedPath: process.execPath, selectedPath: process.execPath,
    launchPath: process.execPath, launchKind: 'selected' as const, childPathPrepend: [], diagnostic: null }) };
+ const { retain: retainFailureSecrets, readExactSecrets } = createCliFailureSecrets();
  const lifecycle = createRunLifecycle({ eventLog: createInMemoryEventLog({}, { maxRuns: 32, maxEntriesPerRun: 8192, terminalRetentionMs: 1 }) },
-  { slowRunThresholdMs: null, terminalRetentionMs: 1, maxTerminalRuns: 32, dropEventsOnEviction: true, onInternalError() {} });
+  { readExactSecrets, slowRunThresholdMs: null, terminalRetentionMs: 1, maxTerminalRuns: 32, dropEventsOnEviction: true, onInternalError() {} });
  await lifecycle.rehydrate({});
  const entered = Promise.withResolvers<void>(); const ended = Promise.withResolvers<void>();
  let launchError: unknown;
@@ -167,7 +181,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; liv
    }, async sendUserMessage() { return 'unsupported'; }, claimUserMessages() { return []; } };
   },
  });
- const cli = createCliRuntime({ native, lifecycle, agentIds: required.agentIds ?? [runtimeId], observer: required.observer, loginEnvironment: required.loginEnvironment, providerEnvSource: required.providerEnvSource,
+ const cli = createCliRuntime({ native, lifecycle, retainFailureSecrets, agentIds: required.agentIds ?? [runtimeId], observer: required.observer, loginEnvironment: required.loginEnvironment, providerEnvSource: required.providerEnvSource,
   exitDeadline: required.exitDeadline ?? (() => ({ signal: AbortSignal.timeout(5000), dispose() {} })),
   attachmentFiles: { mkdir, mkdtemp, writeFile, rm }, cwd: required.cwd ?? root, system: 'Use OM tools.', executors,
   stdioRegistration: stdio?.registration,

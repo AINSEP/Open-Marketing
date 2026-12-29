@@ -4,6 +4,8 @@ const messageLimit = 65_536;
 
 /** Ends a reply the model stopped at its own output limit. */
 export const outputLimitNotice = "\n\nThis reply was cut off because it reached the model's output limit. Ask me to continue.";
+export const toolStepLimitReason = 'max_tool_turns';
+export const toolStepLimitNotice = 'The assistant reached its tool-step limit. Ask it to continue.';
 
 const truncatedReply: Record<Locale, string> = {
  en: 'This reply was cut off because it reached the 65,536-character limit.',

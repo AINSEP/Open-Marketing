@@ -17,12 +17,12 @@
     }
   },
   "scripts": {
-    "typecheck": "tsrs --noEmit && tsrs -p tsconfig.tests.json",
+    "typecheck": "node ../../development/scripts/run-all.mjs \"tsrs --noEmit\" \"tsrs -p tsconfig.tests.json\"",
     "build": "node ../../development/scripts/build.mjs",
     "test": "vitest run tests"
   },
   "dependencies": {
-    "@jini-ai/cms": "0.7.61",
+    "@jini-ai/cms": "0.7.63",
     "@open-marketing/contracts": "workspace:*",
     "zod": "4.6.7"
   },

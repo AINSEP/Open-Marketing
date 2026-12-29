@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
 import { bootServer } from '../src/composition/index.js';
+import { bindDiagnosticServices } from '../src/composition/diagnostic-services.js';
+import { bindOtelTrace } from '../src/composition/otel-trace.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
 import type { ModelUpstream } from '../src/inbound/model.js';
@@ -42,6 +44,65 @@ function reply({ text }: { text: string }) {
         { type: 'content_block_stop', index: 0 }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } }, { type: 'message_stop' }];
     return new Response(frames.map(data => 'event: ' + data.type + '\ndata: ' + JSON.stringify(data) + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });
 }
+
+it('exports exception types and codes without messages or stacks', async () => {
+    const destination = await collector();
+    try {
+        // The server's own plugin loader, so this test adds no second non-literal import.
+        const { loadPluginModule } = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)),
+            studioRoot: tmpdir(), ready() {} });
+        const exporter = await bindOtelTrace({ env: { OTEL_EXPORTER_OTLP_ENDPOINT: destination.url }, ownerToken: 'fixture-owner-token',
+            sessionTokens: [], loadModule: loadPluginModule });
+        if (!exporter) throw new Error('Expected a trace exporter');
+        const error = Object.assign(new TypeError('opaque fixture credential 174'), { code: 'ENOENT' });
+        error.stack = 'TypeError: separate fixture stack 283';
+        try {
+            const query = exporter.port.trackDbQuery({ system: 'sqlite' });
+            query.end({ operation: 'SELECT', error });
+            expect(await exporter.port.reportError({ error, context: { operation: 'job.run' } })).toBe(true);
+        } finally { await exporter.dispose(); }
+        const exported = destination.bodies.join('');
+        expect(exported.match(/"exception.type"/g)).toHaveLength(2);
+        expect.soft(exported.match(/"error.code"/g)).toHaveLength(2);
+        expect(exported).toContain('TypeError');
+        expect(exported).toContain('ENOENT');
+        for (const field of ['exception.message', 'exception.stacktrace', 'opaque fixture credential 174', 'separate fixture stack 283'])
+            expect.soft(exported).not.toContain(field);
+    } finally { await destination.close(); }
+});
+
+// Settings connects its own exporter, apart from the OTEL_* one above.
+it('keeps database exception text out of a collector connected in Settings', async () => {
+    const destination = await collector();
+    try {
+        const { loadPluginModule } = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)),
+            studioRoot: tmpdir(), ready() {} });
+        const addon = { id: 'opentelemetry', name: 'opentelemetry', enabled: true, kind: 'agent-plugin' as const, version: '1', revision: '1', description: '' };
+        const context = { scope: { ownerId: 'fixture', workspaceId: randomUUID() }, principal: { kind: 'service' as const, serviceId: 'fixture' },
+            correlationId: randomUUID(), traceId: randomUUID() };
+        const services = bindDiagnosticServices({ context, loadModule: loadPluginModule, env: {}, ownerToken: 'fixture-owner-token', sessionTokens: [],
+            sources: () => ({
+                addons: { addons: { list: async () => { throw new Error('unused'); } }, agentPluginState: async () => null,
+                    discoverAgentPlugins: () => ({ catalog: Promise.resolve({ ok: true, value: [addon] }),
+                        state: async () => ({ metadata: { providerPlugin: 'observability-opentelemetry', provides: ['observability'] } }) as never }) },
+                integrations: {
+                    list: async () => ({ ok: true, value: { cursor: null, items: [{ connectionId: 'opentelemetry', status: 'saved' }] } }) as never,
+                    access: async () => ({ ok: true, value: { accessToken: JSON.stringify({ endpoint: destination.url, auth: 'none' }) } }) as never,
+                },
+            }) });
+        try {
+            await services.refresh();
+            expect(services.exporting()).toBe(true);
+            const error = new TypeError('opaque fixture credential 174');
+            error.stack = 'TypeError: separate fixture stack 283';
+            services.port.trackDbQuery({ system: 'sqlite' }).end({ operation: 'SELECT', error });
+        } finally { await services.dispose(); }
+        const exported = destination.bodies.join('');
+        expect(exported).toContain('TypeError');
+        for (const field of ['exception.message', 'exception.stacktrace', 'opaque fixture credential 174', 'separate fixture stack 283'])
+            expect.soft(exported).not.toContain(field);
+    } finally { await destination.close(); }
+});
 
 it('sends nothing to Sentry, Langfuse, PostHog or an OpenTelemetry collector until the owner saves a key, then stops when disconnected', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'om-services-')); const studioRoot = join(directory, 'studio'); const stateRoot = join(directory, 'state');
@@ -84,7 +145,8 @@ it('sends nothing to Sentry, Langfuse, PostHog or an OpenTelemetry collector unt
 
         const listed = (await get({ path: '/api/addons/v1/packages?kind=agent-plugin&limit=100' })).value.items as { id: string; provides?: string[] }[];
         expect(Object.fromEntries(listed.filter(item => item.provides).map(item => [item.id, item.provides]))).toEqual({
-            langfuse: ['ai-tracing'], opentelemetry: ['observability', 'tracing'], posthog: ['product-analytics'], sentry: ['error-tracking', 'observability'] });
+            langfuse: ['ai-tracing'], opentelemetry: ['observability', 'tracing'], posthog: ['product-analytics'], sentry: ['error-tracking', 'observability'],
+            anthropic: ['model'], google: ['model'], openai: ['model'] });
         // The Sentry SDK prints a DSN it cannot read, key and all, so it is refused before it is saved.
         const mistyped = await fetch(origin + '/api/addons/v1/integrations/token', { method: 'POST', headers, body: JSON.stringify({ pluginId: 'sentry', connectionId: 'sentry',
             plaintext: JSON.stringify({ dsn: 'http://mis-typed-key@127.0.0.1:' + sentry.port + '/1' }) }) });

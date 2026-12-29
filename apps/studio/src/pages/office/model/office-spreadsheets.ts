@@ -1,12 +1,12 @@
 import { z } from 'zod';
-import { boundedJsonSchema } from '@open-marketing/contracts';
-import type { SheetDocument, SheetEdit, SheetPatch } from '@jini-ai/office/spreadsheets';
+import type { SheetPatch } from '@jini-ai/office/spreadsheets';
 import type { mountSheetGrid } from '@jini-ai/office/spreadsheets/univer';
 import {
-    downloadOfficeFile, failure, importOfficePage, lastingSignal, officeImport, officeLibraryPicker, listOfficeFiles,
+    downloadOfficeFile, importOfficePage, lastingSignal, officeImport, officeLibraryPicker, listOfficeFiles,
     officeListNavigation, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool, type PieceAdapter, type PieceConnection, type PieceScope,
 } from './office-piece.js';
 import { sheetCharts } from './office-sheet-charts.js';
+import { createSheetSave } from './office-sheet-save.js';
 import { mirrorPageButtons } from './office-header.js';
 import type { OfficeTranslation } from './office-module.js';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
@@ -19,11 +19,9 @@ type SheetWrite = SheetTarget & { revision: number; patch: SheetPatch | { op: 'a
 type SheetDownload = SheetTarget & { revision: number; format: 'csv' | 'xlsx'; sheet?: string };
 type MountGrid = typeof mountSheetGrid;
 type CreatePage = (options: Record<string, unknown>) => PieceAdapter;
-type NativeGrid = { document: SheetDocument; saved: SheetEdit[]; captured?: Promise<SheetEdit[]> };
 const record = z.object({ id: z.string() });
 const openedSheet = z.object({ title: z.string() });
 const listRow = z.object({ id: z.string(), revision: z.number() });
-const gridTabs = z.object({ sheetOrder: z.array(z.string()), sheets: z.record(z.string(), z.object({ name: z.string() })) });
 
 const navigation = officeListNavigation({ piece: 'spreadsheet' });
 
@@ -76,8 +74,8 @@ export function askPrompt({ translate, id, title, selection }: {
     return template.replace(/\{(id|title|sheet|range)\}/gu, (_match, key: string) => values[key]!);
 }
 
-function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal' | 'onAsk' | 'translate'> & { root: HTMLElement; ref?: string }) {
-    let native: NativeGrid | undefined;
+export function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal' | 'onAsk' | 'translate'> & { root: HTMLElement; ref?: string }) {
+    const captures = new WeakMap<SheetPatch, () => SheetPatch>();
     let title = '';
     const { onAsk, translate, ref: id } = connection;
     const open = async ({ ref }: SheetTarget) => {
@@ -91,6 +89,7 @@ function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime'
     const run = ({ name, input, signal = connection.signal }: { name: keyof typeof commands; input: unknown; signal?: AbortSignal }) =>
         runOfficeTool({ ...connection, signal, name: commands[name], input: JSON.parse(JSON.stringify(input)) });
     const saving = { ...connection, signal: lastingSignal(connection) };
+    const save = createSheetSave(saving);
     const write = (command: { name: keyof typeof commands; input: unknown }) => run({ ...command, signal: saving.signal });
     const reopen = ({ ref }: SheetTarget) => readOfficePiece({ ...saving, name: 'sheet.get', input: { id: ref } });
     return {
@@ -98,11 +97,7 @@ function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime'
         async loadGrid() {
             await import('@jini-ai/office/spreadsheets/univer.css');
             const { mountSheetGrid } = await import('@jini-ai/office/spreadsheets/univer');
-            const mount: MountGrid = options => {
-                const tracked = trackCaptures({ grid: mountSheetGrid(options), document: options.document });
-                native = tracked.native;
-                return tracked.grid;
-            };
+            const mount: MountGrid = options => rememberCaptures({ grid: mountSheetGrid(options), captures });
             return mount;
         },
         bindings: {
@@ -114,11 +109,8 @@ function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime'
                     await write({ name: patch.op, input: target });
                     return reopen({ ref });
                 }
-                const sheet = native;
-                const current = patch.op === 'sheet.capture' ? await sheet?.captured : undefined;
-                const change = current && sheet ? compactCapture({ native: sheet, current, target, patch }) : patch;
-                await write({ name: 'write_cells', input: { ...target, patch: change } });
-                if (current && sheet) sheet.saved = current;
+                if (patch.op === 'sheet.grid' || patch.op === 'sheet.capture') return save({ ...target, patch, whole: captures.get(patch) });
+                await write({ name: 'write_cells', input: { ...target, patch } });
                 return reopen({ ref });
             },
             async download({ ref, revision, format, sheet }: SheetDownload) {
@@ -146,54 +138,15 @@ function listActions(connection: Pick<PieceConnection, 'api' | 'runtime' | 'sign
     };
 }
 
-/** Reads the changed cells when Jini captures the workbook: on leave, Jini disposes the grid before it saves the capture. */
-export function trackCaptures({ grid, document }: { grid: ReturnType<MountGrid>; document: SheetDocument }) {
-    const native: NativeGrid = { document, saved: [] };
-    let reading = false;
-    const tracked: ReturnType<MountGrid> = {
-        ...grid,
-        capture: () => {
-            reading = true;
-            native.captured = grid.edits({}).finally(() => { reading = false; });
-            return grid.capture();
-        },
-        dispose: input => {
-            if (!reading) { grid.dispose(input); return; }
-            const close = () => { grid.dispose(input); };
-            void native.captured?.then(close, close);
-        },
-    };
-    return { grid: tracked, native };
-}
-
-function compactCapture({ native, current, target, patch }: { native: NativeGrid; current: SheetEdit[]; target: unknown; patch: SheetWrite['patch'] }) {
-    if (patch.op !== 'sheet.capture' || boundedJsonSchema.safeParse({ target, patch }).success) return patch;
-    const { sheets, sheetOrder } = gridTabs.parse(JSON.parse(patch.grid));
-    const names = sheetOrder.map(id => sheets[id]?.name);
-    if (JSON.stringify(names) !== JSON.stringify(native.document.worksheets.map(sheet => sheet.name))) {
-        throw failure({ code: 'limit-exceeded', message: 'This workbook is too large to save worksheet layout changes in one operation.' });
-    }
-    const edits = changedCells({ document: native.document, saved: native.saved, current });
-    if (!edits.length) throw failure({ code: 'limit-exceeded', message: 'This workbook is too large to save formatting changes in one operation.' });
-    return { op: 'sheet.edit' as const, edits };
-}
-
-const cellKey = ({ sheet, row, column }: SheetEdit) => JSON.stringify([sheet, row, column]);
-
-export function changedCells({ document, saved, current }: { document: SheetDocument; saved: SheetEdit[]; current: SheetEdit[] }) {
-    const currentByCell = new Map(current.map(cell => [cellKey(cell), cell]));
-    const savedByCell = new Map(saved.map(cell => [cellKey(cell), cell]));
-    const edits = current.filter(cell => {
-        const before = savedByCell.get(cellKey(cell));
-        return !before || before.value !== cell.value || before.formula !== cell.formula;
-    });
-    for (const cell of saved) {
-        if (!currentByCell.has(cellKey(cell))) {
-            const original = document.worksheets.find(sheet => sheet.name === cell.sheet)?.cells.find(item => item.row === cell.row && item.column === cell.column);
-            edits.push({ sheet: cell.sheet, row: cell.row, column: cell.column, value: null, ...original });
-        }
-    }
-    return edits;
+/** Keep the compact full capture Jini took at the same instant as its delta. */
+function rememberCaptures({ grid, captures }: { grid: ReturnType<MountGrid>; captures: WeakMap<SheetPatch, () => SheetPatch> }): ReturnType<MountGrid> {
+    const captureChange = grid.captureChange;
+    if (!captureChange) return grid;
+    return { ...grid, captureChange(incremental: boolean) {
+        const change = captureChange(incremental);
+        if (change.whole) captures.set(change.patch, change.whole);
+        return change;
+    } };
 }
 
 /** The page's own buttons move to the tab row; its header is hidden by office.css. */

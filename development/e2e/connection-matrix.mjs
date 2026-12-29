@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 const statusPath = '/api/addons/v1/integrations/oauth/status?pluginId=';
+const packagesPath = '/api/addons/v1/packages?kind=agent-plugin&limit=100';
 
 export async function connectMatrix({ ctx, missingClient, pluginId }) {
   const requested = missingClient ?? pluginId;
@@ -10,10 +11,41 @@ export async function connectMatrix({ ctx, missingClient, pluginId }) {
   const selected = requested ? ({ id }) => id === requested : ({ id }) => id !== 'google-workspace';
   const catalog = ctx.manifests.filter(({ id, credentialCards }) => credentialCards.length && selected({ id }));
   assert(catalog.length, 'Credential manifest inventory has no matching entries');
+  const listed = await ctx.api({ path: packagesPath });
+  const models = new Map(listed.items.filter(({ provides }) => provides?.includes('model')).map(({ id, name }) => [id, { id, name }]));
   for (let offset = 0; offset < catalog.length; offset += 8) {
     const group = catalog.slice(offset, offset + 8);
-    for (const { id, credentialCards } of group) await inspectConnection({ ctx, scope, id, credentialCards, missingClient: id === missingClient });
+    for (const { id, credentialCards } of group) {
+      const model = models.get(id);
+      if (model) await inspectModelConnection({ ctx, scope, model, credentialCards });
+      else await inspectConnection({ ctx, scope, id, credentialCards, missingClient: id === missingClient });
+    }
   }
+}
+
+/** A model provider's key is entered on AI Agents > API: its row links there and offers no Connect button. */
+async function inspectModelConnection({ ctx, scope, model: { id, name }, credentialCards }) {
+  const { page } = ctx.session;
+  const status = await ctx.api({ path: statusPath + id });
+  await scope.getByRole('searchbox').fill(id);
+  const row = scope.getByRole('listitem', { name, exact: true });
+  const link = row.getByRole('link', { name: 'API key', exact: true });
+  await link.waitFor();
+  assert.equal(await row.locator('[data-agent-element="integration-connect"]').count(), 0, 'Model package still offers to connect in place');
+  await link.click();
+  // The chip carries the runtime's short name, which shares its first word with the package's display name.
+  const chip = page.locator('.ai-api').getByRole('tab', { selected: true });
+  await chip.waitFor();
+  const shown = (await chip.innerText()).trim();
+  assert.equal(shown.split(' ')[0], name.split(' ')[0], 'API tab selected another provider: ' + shown);
+  assert(page.url().includes('provider=' + encodeURIComponent(id)), 'API tab address does not name the provider');
+  for (const card of credentialCards) {
+    const projected = status.credentialCards.find(({ target }) => target === card.target);
+    assert(projected?.helpUrl, 'No help address for ' + card.target);
+    await page.locator('.ai-api-key input[type="password"]').waitFor();
+    await page.locator('.ai-api-key a[href=' + JSON.stringify(projected.helpUrl) + ']').waitFor();
+  }
+  await page.getByRole('link', { name: 'Agent Plugins', exact: true }).click();
 }
 
 async function inspectConnection({ ctx, scope, id, credentialCards, missingClient }) {

@@ -56,7 +56,7 @@ export async function connectDocs(connection: PieceConnection) {
             const follow = () => {
                 void tools.open({ ref }).then(value => {
                     if (scope.signal.aborted) return;
-                    header?.retitle(documentSnapshot.parse(value).title);
+                    header?.retitle({ next: documentSnapshot.parse(value).title });
                     publish?.(value);
                 })
                     .catch(() => header?.fail({ message: "Couldn't load the latest version of this document.", actionLabel: 'Try again', run: follow }));
@@ -112,7 +112,7 @@ async function documentHeader({ scope, tools, publish, ref, changed }: EditorInp
     let problem: OfficeProblem | undefined;
     const show = () => {
         if (signal.aborted) return;
-        publish({ title, message, problem, rename: name => { void rename(name); }, icons: [], menu: [
+        publish({ title, message, problem, rename: ({ title: name }) => { void rename({ name }); }, icons: [], menu: [
             { id: 'duplicate', label: t('Duplicate'), icon: 'copy', run: duplicate },
             { id: 'trash', label: t('Move to Trash'), icon: 'trash', run: trash },
         ] });
@@ -123,7 +123,7 @@ async function documentHeader({ scope, tools, publish, ref, changed }: EditorInp
         show();
     };
     const current = async () => documentSnapshot.parse(await tools.open({ ref }));
-    const rename = async (name: string) => {
+    const rename = async ({ name }: { name: string }) => {
         problem = undefined;
         try {
             const { revision } = await current();
@@ -133,7 +133,7 @@ async function documentHeader({ scope, tools, publish, ref, changed }: EditorInp
             message = t('Document renamed.');
             show();
             changed({ value });
-        } catch { fail({ message: "Couldn't rename this document.", actionLabel: 'Try again', run: () => { void rename(name); } }); }
+        } catch { fail({ message: "Couldn't rename this document.", actionLabel: 'Try again', run: () => { void rename({ name }); } }); }
     };
     const duplicate = () => {
         if (opening || signal.aborted) return;
@@ -155,7 +155,7 @@ async function documentHeader({ scope, tools, publish, ref, changed }: EditorInp
     show();
     return {
         /** Follows a rename made in chat. */
-        retitle: (next: string) => {
+        retitle: ({ next }: { next: string }) => {
             title = next;
             show();
         },

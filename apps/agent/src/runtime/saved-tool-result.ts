@@ -1,3 +1,4 @@
+import { redactValue } from '@jini-ai/core/redaction';
 import { secretFieldName, type ToolRequestedPayload, type ToolResultPayload } from '@open-marketing/contracts';
 
 type Output = Extract<ToolResultPayload['result'], { status: 'completed' }>['output'];
@@ -24,12 +25,13 @@ export function savedToolResult({ payload, usedBytes }: { payload: ToolResultPay
  return { payload: { ...payload, result: { status: 'completed', output } }, bytes: jsonBytes({ value: output }) };
 }
 
-/** Approval cards and the invoked tool use the original arguments. Only the timeline preview is compacted. */
-export function savedToolRequest({ payload, usedBytes }: { payload: ToolRequestedPayload; usedBytes: number }): { payload: ToolRequestedPayload; bytes: number } {
- const bytes = jsonBytes({ value: payload.call.input });
- if (bytes <= smallOutputBytes || usedBytes + bytes <= wholeInputBytes) return { payload, bytes };
- const input = shortenJson({ value: payload.call.input });
- return { payload: { ...payload, call: { ...payload.call, input } }, bytes: jsonBytes({ value: input }) };
+/** Mask the timeline copy before shortening, which can split a key or remove its field name. */
+export function savedToolRequest({ payload, usedBytes }: { payload: ToolRequestedPayload; usedBytes: number },
+ { exactSecrets = [] }: { exactSecrets?: readonly (string | undefined)[] } = {}): { payload: ToolRequestedPayload; bytes: number } {
+ const input = redactValue({ value: payload.call.input }, { exactSecrets, redactPii: false });
+ const bytes = jsonBytes({ value: input });
+ const saved = bytes <= smallOutputBytes || usedBytes + bytes <= wholeInputBytes ? input : shortenJson({ value: input });
+ return { payload: { ...payload, call: { ...payload.call, input: saved } }, bytes: saved === input ? bytes : jsonBytes({ value: saved }) };
 }
 
 /** Prefer the original shape with its long text cut. Data that is still too big becomes a preview. */

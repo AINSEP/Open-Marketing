@@ -20,6 +20,8 @@ export interface HttpRequest {
  readonly authorization?: string;
  readonly headers?: Readonly<Record<string, string | undefined>>;
  readonly query?: Readonly<Record<string, string>>;
+ /** URL search as received, including the leading question mark when present. */
+ readonly rawQuery?: string;
  readonly body?: unknown;
  /** Aborted on client disconnect or listener shutdown. */
  readonly signal?: AbortSignal;

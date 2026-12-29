@@ -101,6 +101,21 @@ describe("browser service: act guard", () => {
     expect(message(await service.act({ context: agentContext, operationId: "d", tabId, action: { kind: "press", key: "Enter" } }))).toMatch(/^browser\.commit_required/);
     expect((await service.act({ context: agentContext, operationId: "e", tabId, action: { kind: "script", source: "1" } })).ok).toBe(true);
   });
+  it("sends every way of activating a commit control to commit", async () => {
+    const { service, openTab, ref, driver } = setup();
+    const tabId = await openTab();
+    const actions = [
+      async () => ({ kind: "download" as const, ref: await ref({ tabId, name: "Remove draft" }), pdf: false }),
+      async () => ({ kind: "press" as const, ref: await ref({ tabId, name: "Remove draft" }), key: "Space" }),
+      async () => ({ kind: "press" as const, key: "Space" }),
+      async () => ({ kind: "check" as const, ref: await ref({ tabId, name: "Remove draft" }), checked: true }),
+      async () => ({ kind: "fill_form" as const, fields: [{ ref: await ref({ tabId, name: "Message" }), text: "x" }, { ref: await ref({ tabId, name: "Remove draft" }), checked: true }] }),
+    ];
+    for (const action of actions)
+      expect(message(await service.act({ context: agentContext, operationId: "a", tabId, action: await action() }))).toMatch(/^browser\.commit_required/);
+    expect(driver.calls.filter(call => call.startsWith("act:"))).toEqual([]);
+    expect((await service.act({ context: agentContext, operationId: "t", tabId, action: { kind: "press", ref: await ref({ tabId, name: "Message" }), key: "Space" } })).ok).toBe(true);
+  });
   it("audits intent and outcome with references only, and confirms only when expect holds", async () => {
     const { service, openTab, ref, records } = setup();
     const tabId = await openTab();

@@ -47,7 +47,18 @@ it('saves the code, masked message and masked stack on this computer', () => {
     const saved = report!.error as Error;
     expect([saved.name, saved.message]).toEqual(['TypeError', 'no account for [REDACTED:email]']);
     expect(saved.stack).toBe('TypeError: no account\n    at read (~/app/read.js:1:2)');
+    expect(Object.keys(saved)).toEqual([]);
+    expect(Reflect.get(saved, 'code')).toBe('ENOENT');
     expect(report!.context.attributes).toEqual({ 'om.error': 'TypeError', 'om.code': 'ENOENT' });
+});
+
+it('reports a credential-like error name as Error', () => {
+    const { port, seen } = sink();
+    const error = new Error('fixture failure');
+    error.name = 'AIza' + 'A'.repeat(30) + 'Error';
+    maskedErrors({ port }).reportError({ error, context: { operation: 'job.run' } });
+    expect(seen[0]?.error).toMatchObject({ name: 'Error' });
+    expect(seen[0]?.context.attributes).toEqual({ 'om.error': 'Error' });
 });
 
 it('keeps the masked message and code of a thrown application failure', () => {
@@ -167,4 +178,13 @@ it('cuts a very long reply line after masking it', () => {
     const saved = savedError({ error: new Error(JSON.stringify({ error: { message: 'word '.repeat(100) } })) });
     expect(saved.message).toHaveLength(160);
     expect(saved.message.endsWith('…')).toBe(true);
+});
+
+it('masks a reply message before cutting it, so no part of a secret is left on the plain line', () => {
+    const { port, seen } = sink();
+    maskedErrors({ port }, { exactSecrets: ['fixture-head. fixture-tail'] }).reportError({
+        error: new Error(JSON.stringify({ error: { message: 'refused fixture-head. fixture-tail for this account' } })),
+        context: { operation: 'job.run' },
+    });
+    expect((seen[0]!.error as Error).message).toBe('refused [REDACTED:exact_secret] for this account');
 });

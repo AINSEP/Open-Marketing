@@ -16,6 +16,7 @@ import type { NativeAgentRuntime, DetectedAgent } from '@jini-ai/agent-runtime';
 import type { RuntimeReasoningOption } from '@jini-ai/core/contracts/agents';
 import type { AgentCleanupFailureContext, AgentExecutor, createAgentExecutor, RunLifecycle, CreateAgentExecutorOptions } from '@jini-ai/daemon';
 import type { CliTurnRunner } from './model.js';
+import { createCliApprovals } from './cli-approvals.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
 import { prepareCliWorkspace, stageCliImages } from './cli-attachments.js';
 import { replyGuidance } from './reply-language.js';
@@ -23,7 +24,7 @@ import { nativeBrowserGuidance, nativeBrowserOptions, supportsNativeBrowserExten
 import type { AttachmentFiles } from './cli-attachments.js';
 import { createCliStages, executeNativeAttempt, type ReachStage } from './cli-attempt.js';
 import type { CliAttemptProgress } from './cli-attempt.js';
-import { launchRefusal, nativeProcessFailure, redactedErrorText, type Failed } from './cli-failure.js';
+import { launchRefusal, nativeProcessFailure, redactedErrorText, type createCliFailureSecrets, type Failed } from './cli-failure.js';
 import { nativePrompt, nativeSessionKey } from './cli-session.js';
 import { cliStdioEnvironment, type CliStdioRegistration } from './cli-stdio-registration.js';
 import { bridgeTransport, stdioStrategies } from './cli-native-bridge.js';
@@ -33,6 +34,7 @@ import type { CliDiscovery } from './cli-discovery.js';
 type CliInput = Parameters<CliTurnRunner['run']>[0];
 interface Dependencies {
  native: NativeAgentRuntime; lifecycle: RunLifecycle; cwd: string; system: string;
+ retainFailureSecrets: ReturnType<typeof createCliFailureSecrets>['retain'];
  observer?: ObserverPort;
  exitDeadline(required: { timeoutMs: number }): { signal: AbortSignal; dispose(): void };
  loginEnvironment?(required: { env: NodeJS.ProcessEnv }): Promise<NodeJS.ProcessEnv>;
@@ -172,7 +174,7 @@ function preferredProbe(required: { runtimeId?: string }): { preferredAgentIds?:
  return required.runtimeId ? { preferredAgentIds: [required.runtimeId] } : {};
 }
 /** One instance owns detection and bounded, safe launch receipts. Construction performs no I/O.
- * @example const cli = createCliRuntime({ native, lifecycle, cwd, system, exitDeadline, attachmentFiles, executors, prepareBridge });
+ * @example const cli = createCliRuntime({ native, lifecycle, cwd, system, exitDeadline, attachmentFiles, executors, prepareBridge, retainFailureSecrets });
  * @complexity <=32 retained launches; native state and executor resources disposed by composition.
  */
 export function createCliRuntime(required: Dependencies): CliTurnRunner & { inventory(required: { refresh?: boolean; providerEnv?: Record<string, string[]>; preferredRuntimeId?: string }): Promise<Outcome<CliInventory>> } {
@@ -303,9 +305,10 @@ async function executeNative(required: NativeTurn): Promise<CliSession | undefin
   const reached = createCliStages({ report: report => input.onReport?.(report) });
   const attempt = { ...required, attachments, cwd, launch, browser, sessionKey, reached };
   const runAttempt = async ({ runId, resume }: { runId: string; resume?: CliSession }) => {
-   const exactSecrets = [input.run.runBearer ?? '', ...Object.values(required.providerValues[launch.runtimeId] ?? {})].filter(Boolean);
+   const exactSecrets = [input.run.runBearer ?? '', input.run.frontendBindToken ?? '', ...Object.values(required.providerValues[launch.runtimeId] ?? {})].filter(Boolean);
    const process = nativeProcessFailure({ exactSecrets });
    const native = { ...attempt, runId, resume, exactSecrets };
+   const release = deps.retainFailureSecrets({ runId, exactSecrets });
    return executeNativeAttempt({
     input, runId, resume, exactSecrets, reached, detail: process.detail, lifecycle: deps.lifecycle, prepareBridge: deps.prepareBridge,
     trace: event => traceCli({ ...required, ...event }),
@@ -313,7 +316,7 @@ async function executeNative(required: NativeTurn): Promise<CliSession | undefin
      exactSecrets.push(bridge.token);
      return deps.executors.launch({ ...native, bridge, failed, signal, process });
     },
-   });
+   }).finally(release);
   };
   const first = await runAttempt({ runId: input.run.runId, resume });
   if (!first.retry) return first.session;
@@ -363,7 +366,9 @@ type ExecutorDependencies = Pick<Dependencies, 'native' | 'lifecycle' | 'stdioRe
  /** UI testing: the server sets this from OM_FAULT in development and test only. */
  injectRunStop?: boolean;
 };
-type ActiveAttempt = NativeAttempt & { bridge: CliBridge; signal: AbortSignal; failed: Failed; process: ReturnType<typeof nativeProcessFailure> };
+type ActiveAttempt = NativeAttempt & { bridge: CliBridge; signal: AbortSignal; failed: Failed; process: ReturnType<typeof nativeProcessFailure>;
+ /** Live-session commands Jini translated from one that carried the frozen choice. */
+ translated: Set<string> };
 
 function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; audit: CliLaunchAudit }): void {
  const { child, signal } = required;
@@ -382,7 +387,7 @@ function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; aud
   traceCli({ ...required, outcome: 'child_error' });
   required.failed({ category: 'cli_failed', detail: redactedErrorText({ error, exactSecrets: required.exactSecrets }) });
  };
- const releaseStderr = captureStderr({ child, stderr: required.process.stderr });
+ const releaseStderr = captureStderr({ child, process: required.process });
  const detach = () => {
   child.off('spawn', spawned); child.off('exit', exited); child.off('error', failed);
   releaseStderr();
@@ -398,7 +403,8 @@ function nativeSpawn({ deps, current }: { deps: ExecutorDependencies; current():
   attempt.signal.throwIfAborted();
   const { input, launch } = attempt;
   const promptAtEnd = deps.native.getAgentDef({ id: launch.runtimeId })?.argvPromptPosition === 'last';
-  const mismatch = frozenCliMismatch({ argv: promptAtEnd ? args.slice(0, -1) : args, settings: input.context.settings, launch });
+  const mismatch = attempt.translated.has(JSON.stringify(args)) ? undefined
+   : frozenCliMismatch({ argv: promptAtEnd ? args.slice(0, -1) : args, settings: input.context.settings, launch });
   if (mismatch) { attempt.failed({ category: 'unsupported_model', detail: 'The CLI command does not carry the ' + mismatch + ' you chose.' }); throw new Error('Frozen CLI ' + mismatch + ' differs from argv'); }
   const audit = cliLaunchAuditSchema.parse({ runId: input.run.runId, runtimeId: launch.runtimeId,
    executable: basename(command), argv: safeCliArgv({ argv: args, sessionRef: attempt.resume?.sessionRef, promptAtEnd }) });
@@ -418,9 +424,15 @@ function frozenLiveStrategies({ strategies, current }: { strategies: ExecutorStr
   if (!liveChatLaunch) return slots;
   return { ...slots, liveChatLaunch(args) {
    const live = liveChatLaunch(args);
-   const { input, launch } = current();
-   if (live && frozenCliArgv({ argv: live.args, settings: input.context.settings, launch })) return live;
-   return undefined;
+   const { input, launch, translated } = current();
+   if (!live) return undefined;
+   const carries = ({ argv }: { argv: readonly string[] }) => frozenCliArgv({ argv, settings: input.context.settings, launch });
+   if (carries({ argv: live.args })) return live;
+   // A live protocol may spell the choice its own way, so trust Jini's translation of a command that
+   // carried it. Only a run that needs delete cards has to leave its per-turn command for this.
+   if (!launch.cliParity || !carries({ argv: args.argv })) return undefined;
+   translated.add(JSON.stringify(live.args));
+   return live;
   } };
  } };
 }
@@ -472,6 +484,10 @@ export function createCliExecutors(deps: ExecutorDependencies) {
  };
  const ports = executorPorts({ deps, current, active, recent });
  const injection = { command: '', daemonUrl: 'http://127.0.0.1', probeOnFailure: false, toolApprovalOwner: 'host' as const };
+ const approvals = createCliApprovals({ runFor({ runId }) {
+  const attempt = active.get(runId);
+  return attempt && { principalId: attempt.input.run.context.scope.ownerId, signal: attempt.signal, executeTool: attempt.input.executeTool };
+ } });
  const options = {
   onCleanupFailure({ runId, phase, error }: AgentCleanupFailureContext) {
    const attempt = active.get(runId);
@@ -491,7 +507,8 @@ export function createCliExecutors(deps: ExecutorDependencies) {
  const inherited = stdio && deps.createExecutor({ ...ports, agentRuntime: { ...ports.agentRuntime,
   strategies: stdioStrategies({ strategies: ports.agentRuntime.strategies, profile: stdio.profile }) } }, { ...options, mcpJsonInjection: injection });
  return {
-  async launch(attempt: ActiveAttempt) {
+  async launch(requested: Omit<ActiveAttempt, 'translated'>) {
+   const attempt: ActiveAttempt = { ...requested, translated: new Set() };
    const { runId, signal, launch } = attempt;
    const usesStdio = deps.native.getAgentDef({ id: launch.runtimeId })?.externalMcpInjection === 'env-passthrough';
    const executor = usesStdio ? inherited : http;
@@ -511,7 +528,7 @@ export function createCliExecutors(deps: ExecutorDependencies) {
    if (recent.size > 64 && oldest !== undefined) recent.delete(oldest);
    active.set(runId, attempt);
    signal.addEventListener('abort', () => { active.delete(runId); }, { once: true });
-   return context.run(runId, () => launchNative({ ...attempt, executor, bridgeEnv }));
+   return context.run(runId, () => launchNative({ ...attempt, executor, bridgeEnv, approvals }));
   },
   async closeLiveChats(input: NonNullable<Parameters<NonNullable<AgentExecutor['closeLiveChats']>>[0]>) {
    await Promise.all([http.closeLiveChats?.(input), inherited?.closeLiveChats?.(input)]);
@@ -567,7 +584,7 @@ async function nativeEnvironment({ deps, launch, providerValues }: { deps: Depen
  return { ...flat, ...Object.fromEntries(extra) };
 }
 /** The durable snapshot supplies model/effort and policy; Jini supplies all vendor flags. */
-async function launchNative(required: NativeAttempt & { executor: AgentExecutor; bridgeEnv?: Record<string, string> }): Promise<Pick<CliSession, 'sessionKey' | 'systemDigest' | 'screenDigest'>> {
+async function launchNative(required: NativeAttempt & { executor: AgentExecutor; bridgeEnv?: Record<string, string>; approvals: ReturnType<typeof createCliApprovals> }): Promise<Pick<CliSession, 'sessionKey' | 'systemDigest' | 'screenDigest'>> {
  const { input, deps, launch, browser } = required;
  const { ownerId, workspaceId } = input.run.context.scope;
  const browserGuidance = nativeBrowserGuidance({ launch, enabled: browser.chromeIntegration });
@@ -587,6 +604,8 @@ async function launchNative(required: NativeAttempt & { executor: AgentExecutor;
   maxBytes: def?.maxPromptArgBytes });
  try {
   await required.executor.run({ runId: required.runId, agentId: launch.runtimeId, prompt, cwd }, {
+   // Only Full CLI access can delete or call the owner's own MCP tools, so only those runs need cards.
+   ...(launch.cliParity ? { approvals: required.approvals } : {}),
    liveChat: input.context.settings.chatBehavior?.alwaysOn === false
     ? false : { chatId: input.run.conversationId, workspaceId, principalId: ownerId },
    ...(launch.nativeToolAccess ? {} : { filesystemRoot: cwd }), model: input.context.settings.model, reasoning: input.context.settings.effort,
@@ -604,10 +623,11 @@ async function launchNative(required: NativeAttempt & { executor: AgentExecutor;
  * reads a lot of data is normal, and Jini already limits each protocol line and names that limit.
  * Native data callbacks keep their Node ABI.
  */
-function captureStderr({ child, stderr }: { child: ChildProcess; stderr: ReturnType<typeof nativeProcessFailure>['stderr'] }): () => void {
- const data: Parameters<NonNullable<ChildProcess['stderr']>['on']>[1] = (chunk: Buffer | string): void => stderr({ chunk });
+function captureStderr({ child, process }: { child: ChildProcess; process: ReturnType<typeof nativeProcessFailure> }): () => void {
+ const data: Parameters<NonNullable<ChildProcess['stderr']>['on']>[1] = (chunk: Buffer | string): void => process.stderr({ chunk });
  child.stderr?.on('data', data);
- return () => { child.stderr?.off('data', data); };
+ child.stderr?.once('end', process.endStderr);
+ return () => { child.stderr?.off('data', data); child.stderr?.off('end', process.endStderr); };
 }
 
 /** Metadata describes Jini's argument carriers; reject dropped/clamped model or effort before spawn.

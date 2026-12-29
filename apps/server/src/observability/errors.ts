@@ -1,6 +1,7 @@
 /** Error rows in the local trace log. The thrown error is passed on whole: the local store and an outside
  * export each mask its text with the same function before keeping it (see error-text.ts). */
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { exportSafeName } from '@jini-ai/core/redaction';
 import type { CaptureEvent } from '@open-marketing/contracts';
 import { z } from 'zod';
 
@@ -9,9 +10,9 @@ type Kept = { label?: string; attributes?: Attributes };
 const classPattern = /^[A-Za-z]{0,48}(?:Error|Exception)$/;
 const failure = z.object({ error: z.object({ code: z.string().regex(/^[a-z_]{1,40}$/), message: z.string().optional().catch(undefined) }) });
 
-export function errorClass({ error }: { error: unknown }): string {
+export function errorClass({ error }: { error: unknown }, { exactSecrets }: { exactSecrets?: readonly string[] } = {}): string {
     const name = error instanceof Error ? error.name : '';
-    return classPattern.test(name) ? name : 'Error';
+    return (classPattern.test(name) ? exportSafeName(name, { exactSecrets }) : undefined) ?? 'Error';
 }
 
 /** An error made from known words, for a failure that was never thrown. It has no stack. */

@@ -28,7 +28,7 @@ export function useOfficeProblem({ container, address, header, reopen }: {
     useEffect(() => {
         const root = container.current;
         if (!root) return undefined;
-        return watchOfficeProblems({ root, reopen, publish: problem => setHeld(problem && { address, problem }) });
+        return watchOfficeProblems({ root, reopen, publish: ({ problem }) => setHeld(problem && { address, problem }) });
     }, [container, address, reopen]);
     // A tab-row command publishes a new problem each time it fails, so a closed one stays closed.
     const [closed, setClosed] = useState<OfficeProblem>();
@@ -42,7 +42,7 @@ export function useOfficeProblem({ container, address, header, reopen }: {
 }
 
 export function watchOfficeProblems({ root, reopen, publish }: {
-    root: HTMLElement; reopen: () => void; publish: (problem: OfficeProblem | null) => void;
+    root: HTMLElement; reopen: () => void; publish: (required: { problem: OfficeProblem | null }) => void;
 }) {
     const view = root.ownerDocument.defaultView;
     if (!view) return () => undefined;
@@ -54,7 +54,7 @@ export function watchOfficeProblems({ root, reopen, publish }: {
             const problem = describeProblem({ root, row, reopen });
             failed = { row, text: row.textContent ?? '', saved: problem.saved };
             row.setAttribute(takenOver, '');
-            publish(problem);
+            publish({ problem });
             return;
         }
         if (!failed) return;
@@ -63,7 +63,7 @@ export function watchOfficeProblems({ root, reopen, publish }: {
         if (moved) failed.row.removeAttribute(takenOver);
         if (failed.row.isConnected && failed.row.textContent && !(moved && failed.saved?.())) return;
         failed = undefined;
-        publish(null);
+        publish({ problem: null });
     });
     observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-code'] });
     return () => observer.disconnect();

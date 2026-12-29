@@ -14,8 +14,8 @@ export function OfficeFileBar({ piece, file, header }: { piece: OfficePiece; fil
   const bar = useOfficeFileBar({ piece, file, header });
   const listLabel = t(listLabels[piece]);
   return <div className="om-office__bar">
-    <TabStrip className="om-office__tabs" ariaLabel={listLabel} activeTabId={bar.active} onActivate={bar.activate} onClose={bar.close}
-      onReorder={bar.reorder} closeIcon={<Icon name="close" size={14} />}
+    <TabStrip className="om-office__tabs" ariaLabel={listLabel} activeTabId={bar.active} onActivate={bar.onActivate} onClose={bar.onClose}
+      onReorder={bar.onReorder} closeIcon={<Icon name="close" size={14} />}
       tabs={[{ id: bar.allFiles, title: listLabel, closable: false, draggable: false, content: <TabLabel icon="folder-outline" text={listLabel} /> },
         ...bar.files.map(fileTab)]} />
     {header?.message && <span className="om-office__message" role="status">{header.message}</span>}
@@ -38,10 +38,10 @@ function barButton({ id, icon, label, run, disabled }: OfficeHeaderAction) {
 }
 
 function menuAction({ id, label, icon, disabled, run }: OfficeHeaderAction) {
-  return { id, label, icon: menuIcon(icon), disabled, onClick: run };
+  return { id, label, icon: menuIcon({ icon }), disabled, onClick: run };
 }
 
-function menuIcon(icon: OfficeHeaderAction['icon']): IconName {
+function menuIcon({ icon }: Pick<OfficeHeaderAction, 'icon'>): IconName {
   return icon === 'undo' ? 'history' : icon;
 }
 

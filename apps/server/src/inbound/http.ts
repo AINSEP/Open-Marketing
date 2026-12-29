@@ -49,7 +49,7 @@ function requestMetadata(required: { incoming: IncomingMessage; signal: AbortSig
         let body: Promise<Outcome<unknown>> | undefined;
         let bytes: Promise<Outcome<Uint8Array>> | undefined;
         const readBytes = () => bytes ??= readRawBody({ incoming, maxBytes: bodyLimit({ path: url.pathname, query }) });
-        return { ok: true, value: { method: incoming.method as HttpRequest['method'], path: url.pathname, query, headers,
+        return { ok: true, value: { method: incoming.method as HttpRequest['method'], path: url.pathname, query, rawQuery: url.search, headers,
             authorization: headers.authorization, signal: required.signal, remoteAddress: incoming.socket?.remoteAddress,
             readRawBody: readBytes,
             readBody: () => body ??= readJsonBody({ headers, path: url.pathname, readBytes }) } };
