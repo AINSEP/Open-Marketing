@@ -66,7 +66,7 @@ describe('error rows', () => {
         events.capture({ event: { kind: 'product', name: 'screen.viewed', at: 1, screen: 'observability' } });
         events.capture({ event: { kind: 'error', name: 'studio.uncaught_error', at: 2, screen: 'observability',
             errorCode: 'unhandled_rejection', errorName: 'TypeError', location: 'index.js:4:9' } });
-        expect(kept()).toEqual([{ message: 'TypeError at index.js:4:9', operation: 'studio.uncaught_error', level: 'error', origin: 'page',
+        expect(kept()).toEqual([{ message: 'observability: TypeError at index.js:4:9', operation: 'studio.uncaught_error', level: 'error', origin: 'page',
             attributes: { 'om.error': 'TypeError', 'om.code': 'unhandled_rejection', 'om.screen': 'observability', 'om.location': 'index.js:4:9' } }]);
     });
 
