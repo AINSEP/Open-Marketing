@@ -166,11 +166,11 @@ function providerEvent(required: { event: ProviderTurnEvent; state: ModelRun; de
 }
 
 /** One redactor between tool steps, so a secret split across stream pieces is still caught. The
- * server saves the same pieces. Exact values only: unknown key shapes are not detected here.
+ * server saves the same pieces, so mask known values and vendor key shapes before publication.
  * Every caller secret is known by its first piece of text, which creates the redactor.
  */
 function redactReply({ state, text, exactSecrets = [] }: { state: ModelRun; text: string; exactSecrets?: readonly string[] }): string {
-    state.redactor ??= createStreamingRedactor({ policy: 'exact-only', marker: '[redacted]', exactSecrets: [state.request.runBearer, ...exactSecrets] });
+    state.redactor ??= createStreamingRedactor({ vendorKeys: true, marker: '[redacted]', exactSecrets: [state.request.runBearer, ...exactSecrets] });
     return state.redactor.push(text);
 }
 

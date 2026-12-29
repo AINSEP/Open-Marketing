@@ -839,6 +839,13 @@ it('saves ordinary streamed text unchanged', async () => {
     expect(reply.saved).toBe('Your run is ready for review.');
 });
 
+it('masks a vendor key split across streamed reply pieces before publishing them', async () => {
+    const key = 'sk-proj-' + 'a1B2c3D4'.repeat(10);
+    const reply = await replyFrom({ pieces: ['Key: ' + key.slice(0, 11), key.slice(11) + ' is invalid.'] });
+    expect(reply.saved).toMatch(/^Key: \[REDACTED:[a-z_]+\] is invalid\.$/);
+    expect(JSON.stringify(reply.events)).not.toContain(key.slice(0, 11));
+});
+
 it("keeps a reply that stopped at the model's output limit and says it is incomplete", async () => {
     const reply = await replyFrom({ pieces: ['First half ', bearer.slice(0, 3)] }, { stopReason: 'output_limit' });
     expect(reply.saved).toMatch(new RegExp('^First half ' + bearer.slice(0, 3) + '\\n\\nThis reply was cut off'));
