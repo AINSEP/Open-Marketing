@@ -199,6 +199,17 @@ jobs:
           name: tool-coverage
           path: tool-evidence/tool-coverage.json
           retention-days: 7
+      # Keep partial evidence for diagnosis, but only completed suites can pass the coverage gate.
+      - name: Require successful evidence jobs
+        if: ${{ !cancelled() }}
+        env:
+          WEB_RESULT: ${{ needs.web.result }}
+          DESKTOP_RESULT: ${{ needs.desktop.result }}
+        run: |
+          if [[ "$WEB_RESULT" != success || "$DESKTOP_RESULT" != success ]]; then
+            echo "::error::Tool coverage requires successful evidence jobs (web: $WEB_RESULT, desktop: $DESKTOP_RESULT)." >&2
+            exit 1
+          fi
 
   live:
     needs: build
