@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { readFetchResponseText, ResponseLimitExceededError } from '@jini-ai/platform/fetch-with-timeout';
 import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, pageQuerySchema } from '@open-marketing/contracts';
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary , mediaItemSchema, mediaPageSchema } from '@open-marketing/contracts';
-import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, uploadRequestMaxMs, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema, calendarPageSchema, officePageSchema, schedulerPageSchema, officeReplySchema } from '@open-marketing/contracts';
+import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, uploadRequestMaxMs, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema, calendarPageSchema, officePageSchema, officePayloadMaxBytes, schedulerPageSchema, officeReplySchema } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { BrowserCommand, RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
 import { withRefreshHint } from './write-error.js';
@@ -255,7 +255,7 @@ function changesLists({ method, path }: { method: RequestMethod; path: string })
 }
 
 /** Slide pictures and exported files travel in the reply, and Chrome draws an export slide by slide. */
-const officeLimits: RequestLimits = { timeoutMs: 300_000, maxBytes: 64 * 1024 * 1024 };
+const officeLimits: RequestLimits = { timeoutMs: 300_000, maxBytes: officePayloadMaxBytes };
 /** Opening a plugin page checks the installed plugins first, which a busy computer can take far longer than 15 s to do. */
 const pluginPageLimits: RequestLimits = { timeoutMs: 60_000, maxBytes: defaultLimits.maxBytes, unansweredExpires: true };
 /** Inert owner transport; poll cursors for incremental text, activity and terminal evidence.
@@ -315,11 +315,12 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
             limits: pluginPageLimits, parse: value => parseBoundary({ schema: schedulerPageSchema, input: value.input }) }),
         officePage: input => request({ dependencies: required, origin, path: '/api/addons/v1/office-page', method: 'GET',
             signal: input.signal, limits: pluginPageLimits, parse: value => parseBoundary({ schema: officePageSchema, input: value.input }) }),
-        // A read sent as POST because a draft slide to preview is too long for a URL.
+        // Previews use POST for their drafts. Spreadsheet parts also stage or commit a write.
         async officeCommand({ name, input, signal }) {
-            const result = await request({ dependencies: required, origin, path: '/api/addons/v1/office-command', method: 'READ_POST',
+            const method = name === 'sheet.patch_part' ? 'POST' : 'READ_POST';
+            const result = await request({ dependencies: required, origin, path: '/api/addons/v1/office-command', method,
                 body: { name, input }, signal, limits: officeLimits, parse: value => parseBoundary({ schema: officeReplySchema, input: value.input }) });
-            if (result.ok || result.error.code !== 'expired') return result;
+            if (result.ok || result.error.code !== 'expired' || method === 'POST') return result;
             return failure({ code: 'expired', message: 'The slides did not answer within five minutes (' + name + '). Try again.' });
         },
         browserBackends: input => request({ dependencies: required, origin, path: '/api/browser/backends', method: 'GET', signal: input.signal,

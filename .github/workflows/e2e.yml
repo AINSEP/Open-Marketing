@@ -1,9 +1,8 @@
+# Called by tests.yml, which decides when the scripted lanes run and builds for them. Dispatch it by hand
+# for the live, photo and speed lanes; a dispatched run builds for itself.
 name: e2e
 on:
-  push:
-    branches: [main]
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call:
   workflow_dispatch:
     inputs:
       scenario:
@@ -42,39 +41,28 @@ defaults:
     shell: bash
 
 jobs:
-  changes:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
-    uses: ./.github/workflows/changed-areas.yml
-
+  # A called run already has the build from tests.yml, so this job only builds for a dispatched run.
   build:
-    needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.full == 'true') || needs.changes.outputs.e2e == 'true') }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch'
       - uses: actions/setup-node@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           node-version: 24.2.0
       - run: corepack enable
+        if: github.event_name == 'workflow_dispatch'
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build
-      - run: pnpm om:build-charts
-      - run: pnpm om:build-plugins
-      - name: Studio download size
-        run: node development/scripts/app-weight.mjs
-      - name: Package build
-        run: find apps features packages content -type d -name dist -not -path '*/node_modules/*' -prune -print0 | tar --null -czf e2e-dist.tgz -T -
-      - uses: actions/upload-artifact@v4
-        with:
-          name: e2e-build
-          path: e2e-dist.tgz
-          retention-days: 1
-          compression-level: 0
+        if: github.event_name == 'workflow_dispatch'
+      - uses: ./.github/actions/build-apps
+        if: github.event_name == 'workflow_dispatch'
 
   # Six round-robin slices of the scripted web lane; the slowest slice sets how long a full run takes.
   web:
-    # `changes` is skipped on main, so the status must be spelled out or this job is skipped with it.
+    # Jobs above this run are skipped on main, so the status must be spelled out or this job is skipped with them.
     needs: build
     if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
@@ -130,9 +118,10 @@ jobs:
       - run: tar -xzf e2e-dist.tgz
       - run: pnpm --filter @open-marketing/desktop exec install-electron
       - name: Record Google Chrome
+        timeout-minutes: 16
         run: |
           if [[ ! -x /opt/google/chrome/chrome ]]; then
-            pnpm exec playwright-core install --with-deps chrome
+            bash development/e2e/install-chromium.sh chrome
           fi
           echo "OM_E2E_CHROME_VERSION=$(/opt/google/chrome/chrome --version)" >> "$GITHUB_ENV"
       - run: xvfb-run -a -s '-screen 0 1600x1000x24' node development/e2e/run.mjs --surface desktop --trace trace.sqlite
@@ -149,6 +138,28 @@ jobs:
           path: trace.sqlite
           if-no-files-found: ignore
           retention-days: 7
+
+  # Browser rehearsals with fixture models and fixture keys; they make no vendor call.
+  rehearsal:
+    needs: build
+    if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-build
+      - run: tar -xzf e2e-dist.tgz
+      - name: Install Chromium and system dependencies
+        timeout-minutes: 16
+        run: bash development/e2e/install-chromium.sh
+      - run: node --test development/e2e/fix9/fixtures/rehearsal.test.mjs
 
   tool-coverage:
     needs: [web, desktop]
@@ -188,6 +199,17 @@ jobs:
           name: tool-coverage
           path: tool-evidence/tool-coverage.json
           retention-days: 7
+      # Keep partial evidence for diagnosis, but only completed suites can pass the coverage gate.
+      - name: Require successful evidence jobs
+        if: ${{ !cancelled() }}
+        env:
+          WEB_RESULT: ${{ needs.web.result }}
+          DESKTOP_RESULT: ${{ needs.desktop.result }}
+        run: |
+          if [[ "$WEB_RESULT" != success || "$DESKTOP_RESULT" != success ]]; then
+            echo "::error::Tool coverage requires successful evidence jobs (web: $WEB_RESULT, desktop: $DESKTOP_RESULT)." >&2
+            exit 1
+          fi
 
   live:
     needs: build
@@ -197,54 +219,46 @@ jobs:
     # The OpenCode lane is hard-capped at 60 minutes; run.mjs also caps 25 turns and 15 minutes per scenario.
     timeout-minutes: ${{ inputs.runtime == 'opencode' && 60 || 180 }}
     steps:
+      # This job only starts when a person asks for a live run, so a missing key is a failure, not a skip.
       - name: Check for the model key
-        id: key
         env:
           RUNTIME: ${{ inputs.runtime }}
           OM_E2E_MODEL_KEY: ${{ secrets.OM_E2E_MODEL_KEY }}
           SUBQ_API_KEY: ${{ secrets.SUBQ_API_KEY }}
         run: |
           if [[ "$RUNTIME" == opencode ]]; then name=SUBQ_API_KEY; key="$SUBQ_API_KEY"; else name=OM_E2E_MODEL_KEY; key="$OM_E2E_MODEL_KEY"; fi
-          if [[ -n "$key" ]]; then
-            echo 'present=true' >> "$GITHUB_OUTPUT"
-          else
+          if [[ -z "$key" ]]; then
             mkdir -p test-results/e2e/ci
-            echo "Live lane skipped because $name is absent." | tee test-results/e2e/ci/report.md >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Live run requested, but the $name secret is missing. Nothing ran."
+            echo "Live run requested, but the $name secret is missing. Nothing ran." | tee test-results/e2e/ci/report.md >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
       - uses: actions/checkout@v4
-        if: steps.key.outputs.present == 'true'
       - uses: actions/setup-node@v4
-        if: steps.key.outputs.present == 'true'
         with:
           node-version: 24.2.0
       - run: corepack enable
-        if: steps.key.outputs.present == 'true'
       - run: pnpm install --frozen-lockfile
-        if: steps.key.outputs.present == 'true'
       - uses: actions/download-artifact@v4
-        if: steps.key.outputs.present == 'true'
         with:
           name: e2e-build
       - run: tar -xzf e2e-dist.tgz
-        if: steps.key.outputs.present == 'true'
       - name: Install Chromium and system dependencies
-        if: steps.key.outputs.present == 'true'
         timeout-minutes: 16
         run: bash development/e2e/install-chromium.sh
       - run: pnpm --filter @open-marketing/desktop exec install-electron
-        if: steps.key.outputs.present == 'true'
       - name: Record Google Chrome
-        if: steps.key.outputs.present == 'true'
+        timeout-minutes: 16
         run: |
           if [[ ! -x /opt/google/chrome/chrome ]]; then
-            pnpm exec playwright-core install --with-deps chrome
+            bash development/e2e/install-chromium.sh chrome
           fi
           echo "OM_E2E_CHROME_VERSION=$(/opt/google/chrome/chrome --version)" >> "$GITHUB_ENV"
       - name: Install OpenCode
-        if: steps.key.outputs.present == 'true' && inputs.runtime == 'opencode'
+        if: inputs.runtime == 'opencode'
         run: npm i -g opencode-ai
       - name: Run live AI tasks
-        if: steps.key.outputs.present == 'true' && inputs.runtime != 'opencode'
+        if: inputs.runtime != 'opencode'
         env:
           OM_E2E_MODEL_KEY: ${{ secrets.OM_E2E_MODEL_KEY }}
           OM_E2E_MODEL_PROVIDER: ${{ vars.OM_E2E_MODEL_PROVIDER }}
@@ -258,7 +272,7 @@ jobs:
       # The key reaches OpenCode only through this step's environment: no login, no argv, never echoed.
       # Without a scenario, run.mjs runs every CLI-eligible hard/ case, one at a time, under one job clock.
       - name: Run OpenCode in the Studio chat
-        if: steps.key.outputs.present == 'true' && inputs.runtime == 'opencode'
+        if: inputs.runtime == 'opencode'
         env:
           SUBQ_API_KEY: ${{ secrets.SUBQ_API_KEY }}
           OM_E2E_SCENARIO: ${{ inputs.scenario }}

@@ -23,7 +23,7 @@ import { nativeBrowserGuidance, nativeBrowserOptions, supportsNativeBrowserExten
 import type { AttachmentFiles } from './cli-attachments.js';
 import { createCliStages, executeNativeAttempt, type ReachStage } from './cli-attempt.js';
 import type { CliAttemptProgress } from './cli-attempt.js';
-import { launchRefusal, nativeProcessFailure, redactedErrorText, type Failed } from './cli-failure.js';
+import { launchRefusal, nativeProcessFailure, redactedErrorText, type createCliFailureSecrets, type Failed } from './cli-failure.js';
 import { nativePrompt, nativeSessionKey } from './cli-session.js';
 import { cliStdioEnvironment, type CliStdioRegistration } from './cli-stdio-registration.js';
 import { bridgeTransport, stdioStrategies } from './cli-native-bridge.js';
@@ -33,6 +33,7 @@ import type { CliDiscovery } from './cli-discovery.js';
 type CliInput = Parameters<CliTurnRunner['run']>[0];
 interface Dependencies {
  native: NativeAgentRuntime; lifecycle: RunLifecycle; cwd: string; system: string;
+ retainFailureSecrets: ReturnType<typeof createCliFailureSecrets>['retain'];
  observer?: ObserverPort;
  exitDeadline(required: { timeoutMs: number }): { signal: AbortSignal; dispose(): void };
  loginEnvironment?(required: { env: NodeJS.ProcessEnv }): Promise<NodeJS.ProcessEnv>;
@@ -172,7 +173,7 @@ function preferredProbe(required: { runtimeId?: string }): { preferredAgentIds?:
  return required.runtimeId ? { preferredAgentIds: [required.runtimeId] } : {};
 }
 /** One instance owns detection and bounded, safe launch receipts. Construction performs no I/O.
- * @example const cli = createCliRuntime({ native, lifecycle, cwd, system, exitDeadline, attachmentFiles, executors, prepareBridge });
+ * @example const cli = createCliRuntime({ native, lifecycle, cwd, system, exitDeadline, attachmentFiles, executors, prepareBridge, retainFailureSecrets });
  * @complexity <=32 retained launches; native state and executor resources disposed by composition.
  */
 export function createCliRuntime(required: Dependencies): CliTurnRunner & { inventory(required: { refresh?: boolean; providerEnv?: Record<string, string[]>; preferredRuntimeId?: string }): Promise<Outcome<CliInventory>> } {
@@ -303,9 +304,10 @@ async function executeNative(required: NativeTurn): Promise<CliSession | undefin
   const reached = createCliStages({ report: report => input.onReport?.(report) });
   const attempt = { ...required, attachments, cwd, launch, browser, sessionKey, reached };
   const runAttempt = async ({ runId, resume }: { runId: string; resume?: CliSession }) => {
-   const exactSecrets = [input.run.runBearer ?? '', ...Object.values(required.providerValues[launch.runtimeId] ?? {})].filter(Boolean);
+   const exactSecrets = [input.run.runBearer ?? '', input.run.frontendBindToken ?? '', ...Object.values(required.providerValues[launch.runtimeId] ?? {})].filter(Boolean);
    const process = nativeProcessFailure({ exactSecrets });
    const native = { ...attempt, runId, resume, exactSecrets };
+   const release = deps.retainFailureSecrets({ runId, exactSecrets });
    return executeNativeAttempt({
     input, runId, resume, exactSecrets, reached, detail: process.detail, lifecycle: deps.lifecycle, prepareBridge: deps.prepareBridge,
     trace: event => traceCli({ ...required, ...event }),
@@ -313,7 +315,7 @@ async function executeNative(required: NativeTurn): Promise<CliSession | undefin
      exactSecrets.push(bridge.token);
      return deps.executors.launch({ ...native, bridge, failed, signal, process });
     },
-   });
+   }).finally(release);
   };
   const first = await runAttempt({ runId: input.run.runId, resume });
   if (!first.retry) return first.session;
@@ -382,7 +384,7 @@ function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; aud
   traceCli({ ...required, outcome: 'child_error' });
   required.failed({ category: 'cli_failed', detail: redactedErrorText({ error, exactSecrets: required.exactSecrets }) });
  };
- const releaseStderr = captureStderr({ child, stderr: required.process.stderr });
+ const releaseStderr = captureStderr({ child, process: required.process });
  const detach = () => {
   child.off('spawn', spawned); child.off('exit', exited); child.off('error', failed);
   releaseStderr();
@@ -604,10 +606,11 @@ async function launchNative(required: NativeAttempt & { executor: AgentExecutor;
  * reads a lot of data is normal, and Jini already limits each protocol line and names that limit.
  * Native data callbacks keep their Node ABI.
  */
-function captureStderr({ child, stderr }: { child: ChildProcess; stderr: ReturnType<typeof nativeProcessFailure>['stderr'] }): () => void {
- const data: Parameters<NonNullable<ChildProcess['stderr']>['on']>[1] = (chunk: Buffer | string): void => stderr({ chunk });
+function captureStderr({ child, process }: { child: ChildProcess; process: ReturnType<typeof nativeProcessFailure> }): () => void {
+ const data: Parameters<NonNullable<ChildProcess['stderr']>['on']>[1] = (chunk: Buffer | string): void => process.stderr({ chunk });
  child.stderr?.on('data', data);
- return () => { child.stderr?.off('data', data); };
+ child.stderr?.once('end', process.endStderr);
+ return () => { child.stderr?.off('data', data); child.stderr?.off('end', process.endStderr); };
 }
 
 /** Metadata describes Jini's argument carriers; reject dropped/clamped model or effort before spawn.

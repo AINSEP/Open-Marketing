@@ -3,10 +3,10 @@
   "type": "module", "sideEffects": false,
   "exports": { ".": { "types": "./io.github.ainsep.openmarketing/src/index.ts", "import": "./io.github.ainsep.openmarketing/dist/index.mjs" } },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsrs --noEmit -p tsconfig.json",
     "build": "node build.mjs",
     "test": "vitest run io.github.ainsep.openmarketing/tests"
   },
   "dependencies": { "@open-marketing/contracts": "workspace:*", "playwright-core": "1.61.1" },
-  "devDependencies": { "@open-marketing/browser": "workspace:*", "@types/node": "24.19.5", "esbuild": "0.28.2", "typescript": "5.9.3", "vitest": "4.1.12" }
+  "devDependencies": { "@open-marketing/browser": "workspace:*", "@types/node": "24.19.5", "esbuild": "0.28.2", "tsrs": "7.1.0-rc.2", "vitest": "4.1.12" }
 }

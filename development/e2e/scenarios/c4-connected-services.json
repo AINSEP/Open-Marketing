@@ -1,6 +1,6 @@
 {
   "id": "98-services",
-  "why": "Read the Sentry and Langfuse add-on guides from chat before anything is connected.",
+  "why": "Read the Sentry, Langfuse and OpenTelemetry add-on guides from chat before anything is connected.",
   "guards": "Scripted model. No account is connected, so nothing leaves the app.",
   "surfaces": ["web"],
   "live": false,
@@ -8,26 +8,28 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Read the installed Sentry and Langfuse guidance. Do not connect any account.",
-      "reply": "I read the installed Sentry and Langfuse guidance."
+      "text": "Read the installed Sentry, Langfuse and OpenTelemetry guidance. Do not connect any account.",
+      "reply": "I read the installed Sentry, Langfuse and OpenTelemetry guidance."
     }
   ],
   "modelTurns": [
     {
       "calls": [
         {"name": "execute_readonly_delegated_tool", "input": {"toolId": "addon_agent_plugin_sentry_0cf6855c", "input": {"skill": "sentry"}}},
-        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "addon_agent_plugin_langfuse_d6bed788", "input": {}}}
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "addon_agent_plugin_langfuse_d6bed788", "input": {}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "addon_agent_plugin_opentelemetry_15646ccf", "input": {}}}
       ]
     },
     {
-      "after": "addon_agent_plugin_langfuse_d6bed788",
-      "text": ["I read the installed Sentry and Langfuse guidance."]
+      "after": "addon_agent_plugin_opentelemetry_15646ccf",
+      "text": ["I read the installed Sentry, Langfuse and OpenTelemetry guidance."]
     }
   ],
   "expect": {
     "calls": [
       {"name": "addon_agent_plugin_sentry_0cf6855c", "input": {"skill": "sentry"}, "result": {"status": "completed", "output": {"source": {"kind": "agent-plugin", "id": "sentry"}}}},
-      {"name": "addon_agent_plugin_langfuse_d6bed788", "result": {"status": "completed", "output": {"source": {"kind": "agent-plugin", "id": "langfuse"}}}}
+      {"name": "addon_agent_plugin_langfuse_d6bed788", "result": {"status": "completed", "output": {"source": {"kind": "agent-plugin", "id": "langfuse"}}}},
+      {"name": "addon_agent_plugin_opentelemetry_15646ccf", "result": {"status": "completed", "output": {"source": {"kind": "agent-plugin", "id": "opentelemetry"}}}}
     ],
     "cards": 0
   }

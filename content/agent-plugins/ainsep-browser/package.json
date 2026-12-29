@@ -11,7 +11,7 @@
     }
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsrs --noEmit -p tsconfig.json",
     "build": "esbuild io.github.ainsep.openmarketing/src/index.ts --bundle --platform=node --format=esm --outfile=io.github.ainsep.openmarketing/dist/index.mjs",
     "test": "vitest run io.github.ainsep.openmarketing/tests"
   },
@@ -23,7 +23,7 @@
   "devDependencies": {
     "@types/node": "24.19.5",
     "esbuild": "0.28.2",
-    "typescript": "5.9.3",
+    "tsrs": "7.1.0-rc.2",
     "vitest": "4.1.12"
   }
 }

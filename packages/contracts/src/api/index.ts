@@ -36,13 +36,13 @@ export const officePageSchema = z.strictObject({
   assets: z.array(z.string().regex(/^\/api\/addons\/v1\/office-assets\/[A-Za-z0-9_./-]{1,300}$/).refine(path => !path.split("/").includes(".."), "Asset paths stay inside the plugin")).max(64),
 });
 export type OfficePage = z.infer<typeof officePageSchema>;
-/** One read from an Office page, including local preview bytes, or a restore from version history, which Jini
- * allows only from the page. Other saved edits run through the Office tools. */
+/** Reads, version restores and spreadsheet save parts from the authenticated Office page. */
 export const officeCommandSchema = z.strictObject({
-  name: z.enum(["deck.get", "deck.list", "deck.history", "deck.restore", "deck.open", "deck.present", "deck.save", "deck.preview", "deck.capture", "deck.image", "deck.chart", "deck.export", "doc.list", "doc.get", "sheet.list", "sheet.get", "pdf.read", "pdf.inspect", "pdf.preview", "pdf.viewerAsset", "pdf.find", "office.library"]),
+  name: z.enum(["deck.get", "deck.list", "deck.history", "deck.restore", "deck.open", "deck.present", "deck.save", "deck.preview", "deck.capture", "deck.image", "deck.chart", "deck.export", "doc.list", "doc.get", "sheet.list", "sheet.get", "sheet.patch_part", "pdf.read", "pdf.inspect", "pdf.preview", "pdf.viewerAsset", "pdf.find", "office.library"]),
   input: z.record(z.string(), z.unknown()),
 });
 export type OfficeCommand = z.infer<typeof officeCommandSchema>;
+export const officePayloadMaxBytes = 64 * 1024 * 1024;
 /** A command's result: plain data, or an image or exported file as base64. */
 export const officeReplySchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("value"), value: z.unknown() }),

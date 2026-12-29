@@ -1,7 +1,8 @@
 # Ready PRs run related unit tests in changed packages and scoped lint and checks.
 # CSS, docs, Markdown and asset-only PRs skip unit and browser e2e tests.
 # Browser source changes run scripted e2e because scenarios span product areas.
-# Desktop and packaging changes run the desktop build.
+# One build job serves every job here, e2e.yml (called below) included, and publishes desktop-dist-<sha>
+# for pushes to main and desktop or packaging changes.
 # Root config, lockfiles, workflows and shared contracts trigger the full suite on PRs.
 # Every push to main runs the full suite to catch interactions missed by PR selection.
 name: tests
@@ -24,6 +25,29 @@ jobs:
   changes:
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     uses: ./.github/workflows/changed-areas.yml
+
+  # One build per commit for this run: unit, plugins, charts and the e2e jobs unpack it.
+  build:
+    needs: changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && (github.event_name == 'push' || needs.changes.outputs.full == 'true' || needs.changes.outputs.e2e == 'true' || needs.changes.outputs.desktop_build == 'true' || needs.changes.outputs.plugins == 'true' || (needs.changes.outputs.unit_dirs != '' && needs.changes.outputs.unit_dirs != '[]') || (needs.changes.outputs.chart_dirs != '' && needs.changes.outputs.chart_dirs != '[]')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/build-apps
+        with:
+          desktop-dist: ${{ github.event_name == 'push' || needs.changes.outputs.full == 'true' || needs.changes.outputs.desktop_build == 'true' }}
+
+  # Scripted e2e, rehearsals and page speed, against the build above.
+  e2e:
+    needs: [changes, build]
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.build.result == 'success' && (github.event_name == 'push' || needs.changes.outputs.full == 'true' || needs.changes.outputs.e2e == 'true') }}
+    uses: ./.github/workflows/e2e.yml
 
   checks:
     needs: changes
@@ -56,11 +80,12 @@ jobs:
             if [[ -d "$dir" ]]; then existing+=("./$dir"); fi
           done
           if (( ${#existing[@]} )); then pnpm lint:ox --no-error-on-unmatched-pattern "${existing[@]}" 2>&1 | tee lint.log; fi
+      # pnpm om:lint is this plus the step below; each is its own step so one failure cannot hide the other.
       - name: Lint
         if: env.FULL == 'true'
-        run: /usr/bin/time -v pnpm om:lint 2>&1 | tee lint.log
+        run: pnpm lint:ox 2>&1 | tee lint.log
       - name: Source integrity and complexity
-        if: ${{ !cancelled() && env.FULL != 'true' && env.SOURCE_CHECKS == 'true' }}
+        if: ${{ !cancelled() && (env.FULL == 'true' || env.SOURCE_CHECKS == 'true') }}
         # Reports peak memory ("Maximum resident set size") so the allocation can be lowered from evidence.
         run: /usr/bin/time -v node --max-old-space-size=6144 development/scripts/lint.mjs 2>&1 | tee integrity.log
       - name: Boundaries
@@ -75,7 +100,10 @@ jobs:
               git show "$OM_PR_BASE_SHA:development/$baseline" > "$OM_PARITY_BASE_DIRECTORY/$baseline"
             done
           fi
-          pnpm om:boundaries 2>&1 | tee boundaries.log
+          node development/scripts/boundaries.mjs 2>&1 | tee boundaries.log
+      - name: Jini-first
+        if: ${{ !cancelled() && (env.FULL == 'true' || env.SOURCE_CHECKS == 'true') }}
+        run: node development/scripts/jini-first.mjs 2>&1 | tee jini-first.log
       - name: Typecheck
         if: ${{ !cancelled() && env.FULL == 'true' }}
         run: pnpm om:typecheck 2>&1 | tee typecheck.log
@@ -97,6 +125,10 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: pnpm om:gate-tests --changed="$BASE" --passWithNoTests 2>&1 | tee gate-tests.log
+      # node:test files of the e2e harness. They need no build or browser; browser rehearsals run in e2e.yml.
+      - name: E2E harness tests
+        if: ${{ !cancelled() && (env.FULL == 'true' || env.TOOLING == 'true') }}
+        run: node --test development/e2e/*.test.mjs development/e2e/hard/*.test.mjs 2>&1 | tee harness-tests.log
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -105,7 +137,7 @@ jobs:
           retention-days: 7
 
   unit:
-    needs: changes
+    needs: [changes, build]
     if: ${{ !cancelled() && !github.event.pull_request.draft && ((github.event_name == 'push' || needs.changes.outputs.full == 'true') || (needs.changes.outputs.unit_dirs != '' && needs.changes.outputs.unit_dirs != '[]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -113,18 +145,17 @@ jobs:
       fail-fast: false
       matrix:
         project:
-          - { name: server, filter: '@open-marketing/server', build_filter: '@open-marketing/server^...' }
-          - { name: studio, filter: '@open-marketing/studio', build_filter: '@open-marketing/studio^...' }
-          - { name: agent, filter: '@open-marketing/agent', build_filter: '@open-marketing/agent^...' }
-          - { name: desktop, filter: '@open-marketing/desktop', build_filter: '@open-marketing/desktop^...' }
-          - { name: features, filter: './features/**', build_filter: '{./features/**}...' }
-          - { name: packages, filter: './packages/**', build_filter: '{./packages/**}^...' }
+          - { name: server, filter: '@open-marketing/server' }
+          - { name: studio, filter: '@open-marketing/studio' }
+          - { name: agent, filter: '@open-marketing/agent' }
+          - { name: desktop, filter: '@open-marketing/desktop' }
+          - { name: features, filter: './features/**' }
+          - { name: packages, filter: './packages/**' }
     env:
       FULL: ${{ github.event_name == 'push' || needs.changes.outputs.full == 'true' }}
       SELECTED: ${{ github.event_name == 'push' || needs.changes.outputs.full == 'true' || needs.changes.outputs[matrix.project.name] == 'true' }}
       BASE: ${{ github.event.pull_request.base.sha }}
       PACKAGE_FILTER: ${{ matrix.project.filter }}
-      BUILD_FILTER: ${{ matrix.project.build_filter }}
     steps:
       - uses: actions/checkout@v4
         if: env.SELECTED == 'true'
@@ -150,25 +181,17 @@ jobs:
         if: env.SELECTED == 'true'
       - run: pnpm install --frozen-lockfile
         if: env.SELECTED == 'true'
-      - name: Build workspace dependencies
+      - uses: actions/download-artifact@v4
         if: env.SELECTED == 'true'
-        run: |
-          filters=(--filter "$BUILD_FILTER")
-          if [[ "$FULL" != true ]]; then
-            filters=()
-            while IFS= read -r dir; do filters+=(--filter "{./$dir}^..."); done < <(jq -r '.[]' <<< "$DIRS")
-            # The plugin catalog test starts the real server, which needs the server's packages built too.
-            if jq -e 'index("features/plugins")' <<< "$DIRS" > /dev/null; then filters+=(--filter '@open-marketing/server^...'); fi
-          fi
-          pnpm "${filters[@]}" run build
-      - name: Build server integration fixtures
-        if: env.SELECTED == 'true' && matrix.project.name == 'server'
-        run: |
-          pnpm --filter @open-marketing/agent build
-          pnpm om:build-plugins
+        with:
+          name: e2e-build
+      - name: Unpack the shared build
+        if: env.SELECTED == 'true'
+        run: tar -xzf e2e-dist.tgz
       - name: Install Chromium for browser tests
         if: env.SELECTED == 'true' && (matrix.project.name == 'studio' || matrix.project.name == 'server')
-        run: pnpm exec playwright-core install --with-deps chromium
+        timeout-minutes: 16
+        run: bash development/e2e/install-chromium.sh
       - name: Test with coverage
         if: env.SELECTED == 'true'
         env:
@@ -261,7 +284,7 @@ jobs:
           retention-days: 7
 
   plugins:
-    needs: changes
+    needs: [changes, build]
     if: ${{ !cancelled() && !github.event.pull_request.draft && ((github.event_name == 'push' || needs.changes.outputs.full == 'true') || needs.changes.outputs.plugins == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -278,12 +301,14 @@ jobs:
           node-version: 24.2.0
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @open-marketing/contracts build
-      - run: pnpm om:build-plugins
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-build
+      - name: Unpack the shared build
+        run: tar -xzf e2e-dist.tgz
       - name: Prepare Electron for the in-app browser contract
         if: env.FULL == 'true' || contains(fromJSON(env.PLUGIN_DIRS || '[]'), 'content/agent-plugins/browser-playwright')
         run: |
-          pnpm --filter @open-marketing/desktop build
           pnpm --filter @open-marketing/desktop exec install-electron
           electron=$(pnpm --filter @open-marketing/desktop exec node -p 'require("electron")')
           test -x "$electron"
@@ -340,7 +365,7 @@ jobs:
           retention-days: 7
 
   charts:
-    needs: changes
+    needs: [changes, build]
     if: ${{ !cancelled() && !github.event.pull_request.draft && ((github.event_name == 'push' || needs.changes.outputs.full == 'true') || (needs.changes.outputs.chart_dirs != '' && needs.changes.outputs.chart_dirs != '[]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -356,9 +381,25 @@ jobs:
         with:
           node-version: 24.2.0
       - run: corepack enable
-      - name: Rebuild chart provider bundles and integrity digests against the pinned Jini
-        run: pnpm om:build-charts
+      - name: Install chart provider dependencies
+        run: |
+          status=0
+          for directory in content/plugins/charts-echarts content/plugins/charts-chartjs; do
+            pnpm --dir "$directory" install --ignore-workspace --frozen-lockfile || status=1
+          done
+          exit "$status"
+      # The bundles the build job rebuilt against the pinned Jini. Without them the tests below still run
+      # and report, and this step keeps the job red.
+      - name: Download the rebuilt chart bundles
+        if: ${{ !cancelled() }}
+        uses: actions/download-artifact@v4
+        with:
+          name: chart-artifacts
+      - name: Unpack the rebuilt chart bundles
+        if: ${{ !cancelled() }}
+        run: tar -xzf chart-artifacts.tgz
       - name: Chart provider tests
+        if: ${{ !cancelled() }}
         run: |
           status=0
           related=()
@@ -375,14 +416,6 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: chart-artifacts
-          path: |
-            content/plugins/charts-echarts/0.1.0
-            content/plugins/charts-chartjs/0.1.0
-          retention-days: 7
 
   coverage:
     needs: [unit, plugins]

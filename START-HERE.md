@@ -14,6 +14,10 @@ Metric output is `.tmp/om-metrics.json`. Cyclomatic and NLOC values never gate o
 
 On a restricted filesystem, set `COREPACK_HOME`, `electron_config_cache`, and `XDG_CACHE_HOME` to writable cache locations. These environment variables affect installation only.
 
+## Running the app while you edit
+
+`pnpm dev` shows Studio edits at once (Vite on port 5199) and runs the server from the last cloud build. For server edits, push and let CI build them, or run `pnpm dev --server-source`, which compiles the server while it runs and uses about 700 MB more memory.
+
 ## The server port is already in use
 
 `pnpm dev` and the desktop app serve on port 43120 (`OM_PORT` overrides it in browser mode). If starting fails because the port is busy, find out whose process it is before stopping anything.

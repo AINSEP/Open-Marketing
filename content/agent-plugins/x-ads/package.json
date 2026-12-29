@@ -6,10 +6,10 @@
   "sideEffects": false,
   "exports": { ".": { "types": "./io.github.ainsep.openmarketing/src/index.ts", "import": "./io.github.ainsep.openmarketing/dist/index.mjs" } },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsrs --noEmit -p tsconfig.json",
     "build": "esbuild io.github.ainsep.openmarketing/src/index.ts --bundle --platform=node --format=esm --outfile=io.github.ainsep.openmarketing/dist/index.mjs",
     "test": "vitest run io.github.ainsep.openmarketing/tests"
   },
   "dependencies": { "@open-marketing/contracts": "workspace:*", "oauth-1.0a": "2.2.6", "zod": "4.6.7" },
-  "devDependencies": { "@types/node": "24.19.5", "esbuild": "0.28.2", "typescript": "5.9.3", "vitest": "4.1.12" }
+  "devDependencies": { "@types/node": "24.19.5", "esbuild": "0.28.2", "tsrs": "7.1.0-rc.2", "vitest": "4.1.12" }
 }
