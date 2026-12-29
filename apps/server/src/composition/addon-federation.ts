@@ -565,10 +565,11 @@ async function dispatchDiscovered(required: DiscoveredCall): Promise<Outcome<Ext
 
 const workspaceAttachmentGuidance = 'For an attached workspace file, pass "attachment:<file ID>" as arguments.jiniAttachmentId.';
 
-/** Keep a plugin's original refusal and add the host's attachment syntax when the argument was omitted. */
+/** Keep a plugin's original refusal and add the host's attachment syntax when the call named nothing to work on.
+ * A call that named something (a table, a file) was refused for that name, and the hint would only mislead. */
 function withWorkspaceAttachmentHelp({ call, outcome }: { call: DiscoveredCall; outcome: Outcome<ExternalToolResult> }): Outcome<ExternalToolResult> {
-  if (!outcome.ok || outcome.value.status !== 'failed' || outcome.value.content.length >= 100) return outcome;
-  if (call.binding.connection.server.type !== 'stdio' || !attachmentAware(call.tool) || call.input.arguments.jiniAttachmentId !== undefined) return outcome;
+  if (!outcome.ok || outcome.value.status !== 'failed' || Object.values(call.input.arguments).some(value => typeof value === 'string')) return outcome;
+  if (call.binding.connection.server.type !== 'stdio' || !attachmentAware(call.tool)) return outcome;
   const value = { ...outcome.value, content: [...outcome.value.content, { type: 'text', text: workspaceAttachmentGuidance }] };
   return toolResultOutputSchema.safeParse(value).success ? { ok: true, value } : outcome;
 }
