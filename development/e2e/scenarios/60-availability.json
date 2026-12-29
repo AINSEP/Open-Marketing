@@ -1,6 +1,6 @@
 {
   "id": "60-availability",
-  "why": "Check busy and free intervals, find an open slot, and verify source visibility is unavailable without a preferences store.",
+  "why": "Check busy and free intervals, find an open slot, and verify source and kind visibility and page control are unavailable without their host ports.",
   "guards": "Use a synthetic event and source in a disposable workspace. Verify there is no approval card for a source visibility change the workspace cannot apply.",
   "surfaces": ["web"],
   "live": false,
@@ -33,7 +33,18 @@
         "toolId": "om_calendar_set_source_visibility", "input": {"sourceId": "fixture", "visible": false}
       }}
     ]},
-    {"after": "om_calendar_set_source_visibility", "resultIncludes": ["SOURCE_PREFERENCES_UNAVAILABLE"],
+    {"after": "om_calendar_set_source_visibility", "resultIncludes": ["SOURCE_PREFERENCES_UNAVAILABLE"], "calls": [
+      {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_calendar_get_kind_visibility", "input": {}}}
+    ]},
+    {"after": "om_calendar_get_kind_visibility", "resultIncludes": ["KIND_PREFERENCES_UNAVAILABLE"], "calls": [
+      {"name": "execute_delegated_tool", "input": {
+        "toolId": "om_calendar_set_kind_visibility", "input": {"kindId": "fixture", "visible": false}
+      }}
+    ]},
+    {"after": "om_calendar_set_kind_visibility", "resultIncludes": ["KIND_PREFERENCES_UNAVAILABLE"], "calls": [
+      {"name": "execute_delegated_tool", "input": {"toolId": "om_calendar_control_page", "input": {"action": "today"}}}
+    ]},
+    {"after": "om_calendar_control_page", "resultIncludes": ["CALENDAR_PAGE_UNAVAILABLE"],
       "text": ["11:00–11:30 UTC is free. Source visibility preferences are unavailable."]}
   ],
   "expect": {
@@ -47,8 +58,11 @@
         "complete": true,
         "slots": [{"start": "2027-01-04T11:00:00.000Z", "end": "2027-01-04T11:30:00.000Z"}]
       }}},
-      {"name": "om_calendar_get_source_visibility", "result": {"status": "failed", "error": {"code": "invalid_input"}}},
-      {"name": "om_calendar_set_source_visibility", "result": {"status": "failed", "error": {"code": "invalid_input"}}}
+      {"name": "om_calendar_get_source_visibility", "result": {"status": "failed", "error": {"code": "unavailable"}}},
+      {"name": "om_calendar_set_source_visibility", "result": {"status": "failed", "error": {"code": "unavailable"}}},
+      {"name": "om_calendar_get_kind_visibility", "result": {"status": "failed", "error": {"code": "unavailable"}}},
+      {"name": "om_calendar_set_kind_visibility", "result": {"status": "failed", "error": {"code": "unavailable"}}},
+      {"name": "om_calendar_control_page", "result": {"status": "failed", "error": {"code": "unavailable"}}}
     ],
     "cards": 0,
     "noPost": true

@@ -42,17 +42,17 @@ importers:
   .:
     devDependencies:
       '@jini-ai/integrations':
-        specifier: 0.7.63
-        version: 0.7.63(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
+        specifier: 0.7.64
+        version: 0.7.64(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
       '@jini-ai/mcp':
-        specifier: 0.7.63
-        version: 0.7.63(@jini-ai/daemon@0.7.63(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
+        specifier: 0.7.64
+        version: 0.7.64(@jini-ai/daemon@0.7.64(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
       '@jini-ai/platform':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(tsx@4.23.15)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(tsx@4.23.15)
       '@jini-ai/plugin-catalog':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@open-marketing/browser':
         specifier: workspace:*
         version: link:features/browser
@@ -129,26 +129,26 @@ importers:
   apps/agent:
     dependencies:
       '@jini-ai/agent-runtime':
-        specifier: 0.7.63
-        version: 0.7.63(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
+        specifier: 0.7.64
+        version: 0.7.64(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
       '@jini-ai/core':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@jini-ai/daemon':
-        specifier: 0.7.63
-        version: 0.7.63(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
+        specifier: 0.7.64
+        version: 0.7.64(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
       '@jini-ai/mcp':
-        specifier: 0.7.63
-        version: 0.7.63(@jini-ai/daemon@0.7.63(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
+        specifier: 0.7.64
+        version: 0.7.64(@jini-ai/daemon@0.7.64(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
       '@jini-ai/node-adapters':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(tsx@4.23.15)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(tsx@4.23.15)
       '@jini-ai/platform':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(tsx@4.23.15)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(tsx@4.23.15)
       '@jini-ai/protocol':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -159,8 +159,8 @@ importers:
   apps/desktop:
     dependencies:
       '@jini-ai/desktop-host':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(tsx@4.23.15)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(tsx@4.23.15)
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -190,92 +190,92 @@ importers:
         specifier: 5.3.1
         version: 5.3.1
       '@jini-ai/agent-plugins':
-        specifier: 0.7.63
-        version: 0.7.63(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.63)(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.64)(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@jini-ai/agentic':
-        specifier: 0.7.63
-        version: 0.7.63(@jini-ai/core@0.7.63)(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(@jini-ai/core@0.7.64)(react@19.3.1)
       '@jini-ai/analytics':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@jini-ai/chat':
-        specifier: 0.7.63
-        version: 0.7.63(25094ddafdb93501d4094f7d44363ea0)
+        specifier: 0.7.64
+        version: 0.7.64(c506f27488e1e6dc8a9622a5395bd85b)
       '@jini-ai/cms':
-        specifier: 0.7.63
-        version: 0.7.63(@napi-rs/canvas@1.2.1)(express@5.2.1)(jsdom@27.4.0(@noble/hashes@2.4.0))(kysely@0.29.9)(pdfjs-dist@6.5.438)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.6(@types/node@24.19.5))
+        specifier: 0.7.64
+        version: 0.7.64(@napi-rs/canvas@1.2.1)(express@5.2.1)(jsdom@27.4.0(@noble/hashes@2.4.0))(kysely@0.29.9)(pdfjs-dist@6.5.438)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.6(@types/node@24.19.5))
       '@jini-ai/connectors':
-        specifier: 0.7.63
-        version: 0.7.63(@jini-ai/mcp@0.7.63(@jini-ai/daemon@0.7.63(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7))(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(@jini-ai/mcp@0.7.64(@jini-ai/daemon@0.7.64(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7))(react@19.3.1)
       '@jini-ai/cookie-consent':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(react@19.3.1)
       '@jini-ai/core':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@jini-ai/daemon':
-        specifier: 0.7.63
-        version: 0.7.63(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
+        specifier: 0.7.64
+        version: 0.7.64(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
       '@jini-ai/db':
-        specifier: 0.7.63
-        version: 0.7.63(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@jini-ai/desktop-host':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(tsx@4.23.15)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(tsx@4.23.15)
       '@jini-ai/file-processor':
-        specifier: 0.7.63
-        version: 0.7.63(@napi-rs/canvas@1.2.1)(@pdf-lib/fontkit@1.1.1)(dejavu-fonts-ttf@2.37.3)(exceljs@4.4.0)(html-to-docx@2.0.0)(jsdom@27.4.0(@noble/hashes@2.4.0))(mammoth@1.13.0)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(pptxgenjs@4.0.1)(sharp@0.35.6(@types/node@24.19.5))(unpdf@1.9.1(@napi-rs/canvas@1.2.1))(word-extractor@1.0.4)
+        specifier: 0.7.64
+        version: 0.7.64(@napi-rs/canvas@1.2.1)(@pdf-lib/fontkit@1.1.1)(dejavu-fonts-ttf@2.37.3)(exceljs@4.4.0)(html-to-docx@2.0.0)(jsdom@27.4.0(@noble/hashes@2.4.0))(mammoth@1.13.0)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(pptxgenjs@4.0.1)(sharp@0.35.6(@types/node@24.19.5))(unpdf@1.9.1(@napi-rs/canvas@1.2.1))(word-extractor@1.0.4)
       '@jini-ai/http-kit':
-        specifier: 0.7.63
-        version: 0.7.63(express@5.2.1)
+        specifier: 0.7.64
+        version: 0.7.64(express@5.2.1)
       '@jini-ai/infra':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@jini-ai/integrations':
-        specifier: 0.7.63
-        version: 0.7.63(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
+        specifier: 0.7.64
+        version: 0.7.64(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
       '@jini-ai/mcp':
-        specifier: 0.7.63
-        version: 0.7.63(@jini-ai/daemon@0.7.63(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
+        specifier: 0.7.64
+        version: 0.7.64(@jini-ai/daemon@0.7.64(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
       '@jini-ai/memory':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@jini-ai/node-adapters':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(tsx@4.23.15)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(tsx@4.23.15)
       '@jini-ai/oauth':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@jini-ai/observability':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(react@19.3.1)
       '@jini-ai/office':
-        specifier: 0.7.63
-        version: 0.7.63(b49e836426f6f35874bd78ad83fe6507)
+        specifier: 0.7.64
+        version: 0.7.64(d1285f2a0d39c25ee8de9035676e40fc)
       '@jini-ai/platform':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(tsx@4.23.15)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(tsx@4.23.15)
       '@jini-ai/plugins':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(react@19.3.1)
       '@jini-ai/protocol':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@jini-ai/provider-plugins':
-        specifier: 0.7.63
-        version: 0.7.63(@jini-ai/core@0.7.63)(@jini-ai/protocol@0.7.63)(better-sqlite3@13.2.0)
+        specifier: 0.7.64
+        version: 0.7.64(@jini-ai/core@0.7.64)(@jini-ai/protocol@0.7.64)(better-sqlite3@13.2.0)
       '@jini-ai/registry':
-        specifier: 0.7.63
-        version: 0.7.63(better-sqlite3@13.2.0)
+        specifier: 0.7.64
+        version: 0.7.64(better-sqlite3@13.2.0)
       '@jini-ai/sidecar':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(tsx@4.23.15)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(tsx@4.23.15)
       '@jini-ai/theming':
-        specifier: 0.7.63
-        version: 0.7.63(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(react@19.3.1)
       '@jini-ai/ui':
-        specifier: 0.7.63
-        version: 0.7.63(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
+        specifier: 0.7.64
+        version: 0.7.64(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7)
@@ -421,56 +421,56 @@ importers:
         specifier: 5.3.1
         version: 5.3.1
       '@jini-ai/admin':
-        specifier: 0.7.63
-        version: 0.7.63(@jini-ai/agentic@0.7.63(@jini-ai/core@0.7.63)(react@19.3.1))(@jini-ai/core@0.7.63)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(@jini-ai/agentic@0.7.64(@jini-ai/core@0.7.64)(react@19.3.1))(@jini-ai/core@0.7.64)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@jini-ai/agent-plugins':
-        specifier: 0.7.63
-        version: 0.7.63(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.63)(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.64)(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@jini-ai/agent-runtime':
-        specifier: 0.7.63
-        version: 0.7.63(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
+        specifier: 0.7.64
+        version: 0.7.64(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
       '@jini-ai/agentic':
-        specifier: 0.7.63
-        version: 0.7.63(@jini-ai/core@0.7.63)(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(@jini-ai/core@0.7.64)(react@19.3.1)
       '@jini-ai/chat':
-        specifier: 0.7.63
-        version: 0.7.63(25094ddafdb93501d4094f7d44363ea0)
+        specifier: 0.7.64
+        version: 0.7.64(c506f27488e1e6dc8a9622a5395bd85b)
       '@jini-ai/connectors':
-        specifier: 0.7.63
-        version: 0.7.63(@jini-ai/mcp@0.7.63(@jini-ai/daemon@0.7.63(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7))(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(@jini-ai/mcp@0.7.64(@jini-ai/daemon@0.7.64(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7))(react@19.3.1)
       '@jini-ai/core':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@jini-ai/devops':
-        specifier: 0.7.63
-        version: 0.7.63(electron@43.8.13)(jiti@2.7.0)(oxlint@1.97.0)(react@19.3.1)(undici@7.30.2)
+        specifier: 0.7.64
+        version: 0.7.64(electron@43.8.13)(jiti@2.7.0)(oxlint@1.97.0)(react@19.3.1)(undici@7.30.2)
       '@jini-ai/observability':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(react@19.3.1)
       '@jini-ai/office':
-        specifier: 0.7.63
-        version: 0.7.63(b49e836426f6f35874bd78ad83fe6507)
+        specifier: 0.7.64
+        version: 0.7.64(d1285f2a0d39c25ee8de9035676e40fc)
       '@jini-ai/platform':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(tsx@4.23.15)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(tsx@4.23.15)
       '@jini-ai/plugins':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(react@19.3.1)
       '@jini-ai/protocol':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@jini-ai/theming':
-        specifier: 0.7.63
-        version: 0.7.63(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(react@19.3.1)
       '@jini-ai/ui':
-        specifier: 0.7.63
-        version: 0.7.63(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
+        specifier: 0.7.64
+        version: 0.7.64(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
       '@jini-ai/ui-kit':
-        specifier: 0.7.63
-        version: 0.7.63(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@jini-ai/voice':
-        specifier: 0.7.63
-        version: 0.7.63(electron@43.8.13)(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(electron@43.8.13)(react@19.3.1)
       '@mcp-ui/client':
         specifier: 7.1.1
         version: 7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -714,11 +714,11 @@ importers:
   features/browser:
     dependencies:
       '@jini-ai/agentic':
-        specifier: 0.7.63
-        version: 0.7.63(@jini-ai/core@0.7.63)(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(@jini-ai/core@0.7.64)(react@19.3.1)
       '@jini-ai/core':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -783,8 +783,8 @@ importers:
   features/creative:
     dependencies:
       '@jini-ai/integrations':
-        specifier: 0.7.63
-        version: 0.7.63(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
+        specifier: 0.7.64
+        version: 0.7.64(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -808,14 +808,14 @@ importers:
   features/credentials:
     dependencies:
       '@jini-ai/core':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@jini-ai/oauth':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@jini-ai/platform':
-        specifier: 0.7.63
-        version: 0.7.63(kysely@0.29.9)(tsx@4.23.15)
+        specifier: 0.7.64
+        version: 0.7.64(kysely@0.29.9)(tsx@4.23.15)
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -839,8 +839,8 @@ importers:
   features/federation:
     dependencies:
       '@jini-ai/mcp':
-        specifier: 0.7.63
-        version: 0.7.63(@jini-ai/daemon@0.7.63(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
+        specifier: 0.7.64
+        version: 0.7.64(@jini-ai/daemon@0.7.64(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7)
@@ -861,8 +861,8 @@ importers:
   features/forms:
     dependencies:
       '@jini-ai/cms':
-        specifier: 0.7.63
-        version: 0.7.63(@napi-rs/canvas@1.2.1)(express@5.2.1)(jsdom@27.4.0(@noble/hashes@2.4.0))(kysely@0.29.9)(pdfjs-dist@6.5.438)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.6(@types/node@24.19.5))
+        specifier: 0.7.64
+        version: 0.7.64(@napi-rs/canvas@1.2.1)(express@5.2.1)(jsdom@27.4.0(@noble/hashes@2.4.0))(kysely@0.29.9)(pdfjs-dist@6.5.438)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.6(@types/node@24.19.5))
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -874,8 +874,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@jini-ai/db':
-        specifier: 0.7.63
-        version: 0.7.63(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@open-marketing/om-db':
         specifier: workspace:*
         version: link:../../packages/om-db
@@ -967,8 +967,8 @@ importers:
   features/media-library:
     dependencies:
       '@jini-ai/cms':
-        specifier: 0.7.63
-        version: 0.7.63(@napi-rs/canvas@1.2.1)(express@5.2.1)(jsdom@27.4.0(@noble/hashes@2.4.0))(kysely@0.29.9)(pdfjs-dist@6.5.438)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.6(@types/node@24.19.5))
+        specifier: 0.7.64
+        version: 0.7.64(@napi-rs/canvas@1.2.1)(express@5.2.1)(jsdom@27.4.0(@noble/hashes@2.4.0))(kysely@0.29.9)(pdfjs-dist@6.5.438)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.6(@types/node@24.19.5))
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -1124,8 +1124,8 @@ importers:
   packages/contracts:
     dependencies:
       '@jini-ai/core':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -1135,11 +1135,11 @@ importers:
   packages/om-db:
     dependencies:
       '@jini-ai/core':
-        specifier: 0.7.63
-        version: 0.7.63
+        specifier: 0.7.64
+        version: 0.7.64
       '@jini-ai/db':
-        specifier: 0.7.63
-        version: 0.7.63(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.7.64
+        version: 0.7.64(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -1952,10 +1952,10 @@ packages:
   '@isaacs/nonrecursive-glob-match@1.1.0':
     resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
 
-  '@jini-ai/admin@0.7.63':
-    resolution: {integrity: sha512-M3kABJeejap5xcP676ymvPiI9JHzbE0NfoDeV+mMrUYI+2dGr6wa0xNaFjWy5BZZBAh0M55Nmx1hxKJsI1vRLg==}
+  '@jini-ai/admin@0.7.64':
+    resolution: {integrity: sha512-FmR+hSwzd9PtTdejtjTHfBkVNtMlPDQscwfgK4HLXMRL90NAMMvbZC1E9h4ik7YfqlXnH3kBpXvBgMiK34WgGg==}
     peerDependencies:
-      '@jini-ai/agentic': ^0.7.63
+      '@jini-ai/agentic': ^0.7.64
       '@jini-ai/core': ^0.7.12
       react: ^18.3.0 || ^19.0.0
       react-dom: ^18.3.0 || ^19.0.0
@@ -1967,8 +1967,8 @@ packages:
       react-dom:
         optional: true
 
-  '@jini-ai/agent-plugins@0.7.63':
-    resolution: {integrity: sha512-GWd0ac8gjk6Lx/YBYC+aFRAWnN9YFEpRV1cxYfJP/9Oh/JGUTpfbrs197g64sYaUKNqwiYLtU6bf70r6PkSfNQ==}
+  '@jini-ai/agent-plugins@0.7.64':
+    resolution: {integrity: sha512-SQWmrr4yddqjJhOggrDWyyw+v965xfVNGBQn0wOLvi1Gwf56K6DAgJ4WUdHnORd6lmkVEwS9PgPTUGWEhQaigQ==}
     peerDependencies:
       '@duckdb/node-api': 1.4.5-r.1
       '@e965/xlsx': ^0.20.3
@@ -1997,12 +1997,12 @@ packages:
       react-dom:
         optional: true
 
-  '@jini-ai/agent-runtime@0.7.63':
-    resolution: {integrity: sha512-6R20ME8HQt1kCyT5JayD96D39xp7LYlkNHe3Sc95+h/g66vKIJLEEATE2Nh3Q4ww2MunewuoL33YKDtJAeoexQ==}
+  '@jini-ai/agent-runtime@0.7.64':
+    resolution: {integrity: sha512-zFzQmrNd3N/OSox7+kDbGxJIxFiX73hgR1xKmTLHMkknYLGnEvp3bCkP0w9if72FFk+zrrTDLFh8PNe9sJb2RA==}
     hasBin: true
 
-  '@jini-ai/agentic@0.7.63':
-    resolution: {integrity: sha512-CUrNAxscl1MrZpHeJva3ZlV3NNKmRTS3A1ABA2IVhLlux+2BoG0s4hljeVkWc0mfv+17DAvDWwBHj8s4prQg7g==}
+  '@jini-ai/agentic@0.7.64':
+    resolution: {integrity: sha512-Ufw9BCkYO1dmxKhRXw3uGDqL3cZgEWhCqLteygJRbhqEL8t3XLON3zfk28pz7FryqVEc6qzP2/1G4rX1JzvKpg==}
     peerDependencies:
       '@jini-ai/core': ^0.7.12
       react: ^18.3.0 || ^19.0.0
@@ -2010,11 +2010,11 @@ packages:
       react:
         optional: true
 
-  '@jini-ai/analytics@0.7.63':
-    resolution: {integrity: sha512-x5AOjm7ninlEg/rLEjv4Z1iRS6ijhiHmh/9Eh2kzC9v0sla9YpIA4YsYOW5kF9a7ffXUJ+sB3tVAd2MFZAm3tg==}
+  '@jini-ai/analytics@0.7.64':
+    resolution: {integrity: sha512-YT1r77uTAUydLG+Iu7mYZZ5KFE3sMShoedRUoUZkP5zHfVqc7viogTv3jY7GQnBdAAJ28Csuvem1+UbU+7j/Dw==}
 
-  '@jini-ai/chat@0.7.63':
-    resolution: {integrity: sha512-Wj8R5uIyRt6AGdsR3H3pD0CnTONAYcp/1oH5vzLIc+D3OQMg87oeMH3KES6u3Wr8V/DCmHgmm5Ej7UV5vYL8QA==}
+  '@jini-ai/chat@0.7.64':
+    resolution: {integrity: sha512-fiiI+ouVhNFOwaE0M1FnPAlCLGAu64j0yKUGCQ8Na1vQd4rCj2KJ/0uNI+mwsKw2ws48mVq8FiTjLkX+BEmtHA==}
     peerDependencies:
       '@electric-sql/pglite': 0.5.8
       '@jini-ai/ui': ^0.7.12
@@ -2057,8 +2057,8 @@ packages:
       react-dom:
         optional: true
 
-  '@jini-ai/cms@0.7.63':
-    resolution: {integrity: sha512-AJREXL6Gy6c+T5ogEC4VEibBG2xC1uCzAhVRQuSTE+jJAr5qCInSGDeJQjy9RBpLvAn5qpM778kjr4OCbXOzxg==}
+  '@jini-ai/cms@0.7.64':
+    resolution: {integrity: sha512-frqkZ859fRLkJFU/T7BZGvtb98EwcAfXF7NJ4GTl/6gUANW5g92V9vus11akZWMGYnlXlH4g1+IiAZFIzXrESQ==}
     peerDependencies:
       express: ^4.21.0 || ^5.0.0
       jsdom: '>=25.0.1 <30'
@@ -2083,10 +2083,10 @@ packages:
       sharp:
         optional: true
 
-  '@jini-ai/connectors@0.7.63':
-    resolution: {integrity: sha512-8ANe1gcyF8Q6WiccJWhYiFBTb9BjIr432TItfvGtjAMb6sPHF1/9vbP/KRUvNkfTFl2W0lmDQnI16D4CUCgmhA==}
+  '@jini-ai/connectors@0.7.64':
+    resolution: {integrity: sha512-Xgsdotuff1AVYeuG1pOVo/tVH3VkecJAdfe3qPdfx3TI+PKdp+sY4yo2EkNXXJ/iOfHHbvC3NgAiKyCulkmfZQ==}
     peerDependencies:
-      '@jini-ai/mcp': ^0.7.63
+      '@jini-ai/mcp': ^0.7.64
       react: ^18.3.0 || ^19.0.0
     peerDependenciesMeta:
       '@jini-ai/mcp':
@@ -2094,8 +2094,8 @@ packages:
       react:
         optional: true
 
-  '@jini-ai/cookie-consent@0.7.63':
-    resolution: {integrity: sha512-NQK4MYN+0oYsAoZ5L3T0oMY9KBl52E5Cqd9F0gKqoyfM26Uq15AmdMIkq44UYeDV8LzB47+wPhl5WBYeUInDeA==}
+  '@jini-ai/cookie-consent@0.7.64':
+    resolution: {integrity: sha512-BFLEZi4q+FafNEV7+i6opJ5fYjgTtNOl4CAdAUDbg3Zi1oPisPVKIIZPhznsW1+JENmBosd3+VPz2dcERwB/mQ==}
     peerDependencies:
       kysely: ^0.29.6
       react: ^18.3.0 || ^19.0.0
@@ -2105,11 +2105,11 @@ packages:
       react:
         optional: true
 
-  '@jini-ai/core@0.7.63':
-    resolution: {integrity: sha512-YW0uJYxdjdNIAejs2eaKCQqTP3oDOdDqOH/dPcPKHNarSMSiRI6OEFC20zBSOMpknR5jPmQ32n6n+j2srH82hg==}
+  '@jini-ai/core@0.7.64':
+    resolution: {integrity: sha512-W88NR3jgNPvfZ6mTMjNrXMO6b990nPlI0I1zhHVvnUOOPoEhM4TRCb6eNCFOVIwa8sXKXMX1fuxwjacE0svwAw==}
 
-  '@jini-ai/daemon@0.7.63':
-    resolution: {integrity: sha512-W3WEuQrtGdby7KLOpHLcDkqC/YQ426CW8Ignfkx2RyZVGBPLjOkm5uZ7Q1G925YSRIRUIxNIlncN4wfqhvj6qA==}
+  '@jini-ai/daemon@0.7.64':
+    resolution: {integrity: sha512-YBxb4O+9xElfIJxrQSxiwD/Wcc35CYahfOHoC+Ql/TguuYt2ZFSqlWBXq0Z+F9FV+ihC4jpOdifvQHWsLmAWng==}
     peerDependencies:
       '@electric-sql/pglite': 0.5.8
       better-sqlite3: ^13.0.0
@@ -2122,8 +2122,8 @@ packages:
       pg:
         optional: true
 
-  '@jini-ai/db@0.7.63':
-    resolution: {integrity: sha512-cN18+1NNR8QJ29Ha8bBzSCojfO69ylpuwrwTHFUnJbEEJbiUu7y6XOMSkXlBBMipvgBsqm5TRlPL8Xq3hqHJxg==}
+  '@jini-ai/db@0.7.64':
+    resolution: {integrity: sha512-2zjRmIwBSoLRY3l+D5X2E6OOe282THOVttZOGjBjKvl8rRFDbkf5F79LQRaPVr7sWi4z8N3Mvh4XGbNdSRtkgg==}
     peerDependencies:
       '@electric-sql/pglite': 0.5.8
       better-sqlite3: ^13.0.0
@@ -2142,11 +2142,11 @@ packages:
       react-dom:
         optional: true
 
-  '@jini-ai/desktop-host@0.7.63':
-    resolution: {integrity: sha512-u/VcVFYg1Z5b7xX72/b/R3qtYORg7in1ns9B8/qAFMecWbVqT/Ellqu5QVXyeAlDtC6Sh7ekyb0Jf7HQEV0pdg==}
+  '@jini-ai/desktop-host@0.7.64':
+    resolution: {integrity: sha512-KdSTxgZIeJS9skfP47DDz6Xd0KnYb+qkqfDB+XPdoJawgfKAhJSNhU8BqZ8mzUoWhfWlUO9/VQRJOpmjq80GiQ==}
 
-  '@jini-ai/devops@0.7.63':
-    resolution: {integrity: sha512-5ntkia1jsTnFUgwdgl3/zZPzN8LpMFG0jxeBZlWCINll/kp6TZMy4TSQOuppCM5azcogvAR6LSrwZzAYbz6JkQ==}
+  '@jini-ai/devops@0.7.64':
+    resolution: {integrity: sha512-Oh2SwzEImdk69M9C1rp4b/978YZF9toh4y7dN8XV+7IZDMm9YjLlc6u06BVn3M+tvfWvAYUMoNUIUvvZmJU2kA==}
     hasBin: true
     peerDependencies:
       electron: '>=43.8.1'
@@ -2163,8 +2163,8 @@ packages:
       undici:
         optional: true
 
-  '@jini-ai/file-processor@0.7.63':
-    resolution: {integrity: sha512-TdZA0ln0qqMOgaGh/YRUd1gN1TT+T7H6WNM96UOUHSZFdFr9MkaWHt6dgGUUr0+6Pvtu5/aRmVLUAxlyPJLmTw==}
+  '@jini-ai/file-processor@0.7.64':
+    resolution: {integrity: sha512-5z6zhmiSudwDLP5WMHrUT7Vv7j7x4cuL0nfL5EoRPzwQfOSn8EQWO71Bq1HAhMaREJRv5ngP0G3MtEZlysRdDg==}
     engines: {node: '>=22'}
     peerDependencies:
       '@napi-rs/canvas': ^1.2.1
@@ -2217,16 +2217,16 @@ packages:
       word-extractor:
         optional: true
 
-  '@jini-ai/http-kit@0.7.63':
-    resolution: {integrity: sha512-2Zg0hQPfUC2+f/wey8SJ1kAsDZNU99I5asNfzr0Po5rDU2l0qm+MuIRQ9Po4+wvLiVBxDKUJ2L1F0pNkR0mt9g==}
+  '@jini-ai/http-kit@0.7.64':
+    resolution: {integrity: sha512-4+GW7swGHynmhAE5PR/Pakn+bXwJ2gsPZbL+h0mG4k2MiVaQvuWx3kPPievAMzul38OzgZzBg/gsPoDbGlXzWQ==}
     peerDependencies:
       express: ^4 || ^5
 
-  '@jini-ai/infra@0.7.63':
-    resolution: {integrity: sha512-FfNm74RoXEgOsVsXQAL21CkEwEKwbI+Zc+ehmJTSiNsItVxJiG0SX0em+D4Mk6r70ZgvtLwZ92noio+DRbuuTQ==}
+  '@jini-ai/infra@0.7.64':
+    resolution: {integrity: sha512-erbLVF2Rn7S3SdIdiobeR0ui/Utju6ZLWpAIUiu7XM5fDF4DABPdp3nv5BxGVmw9agzl7gJ3EiDagVMY95Y3wQ==}
 
-  '@jini-ai/integrations@0.7.63':
-    resolution: {integrity: sha512-/EKQ0aMgDeWFiu2O/wmzLW0GUXD58cYgY5ZdWXZTO5L0/IVHXRP1jIU5QO5i+NLlS3LfQk2cMTFp2gLlnBuO3w==}
+  '@jini-ai/integrations@0.7.64':
+    resolution: {integrity: sha512-gBH04VT550i6Bjk8W3ZFqzm+e+NkX3Z1imd6bVSh5U5y3HzEp9hrwDE8V1WcQDyrsMfBleT1OvU1ihaBdHIwTw==}
     peerDependencies:
       better-sqlite3: ^13.0.0
       kysely: ^0.29.6
@@ -2245,11 +2245,11 @@ packages:
       typescript:
         optional: true
 
-  '@jini-ai/mcp@0.7.63':
-    resolution: {integrity: sha512-P/FLYA4rWUBJIrfgMGjr9vF9D6OURnkTqRS2NPqIPMHxZ58EVVhGGe7MObWtx2dWB2pcLiQcedptwPR0Qg5F+g==}
+  '@jini-ai/mcp@0.7.64':
+    resolution: {integrity: sha512-2afPEdpuQ0mp3n891fF8BqttOfCyHrMJxU1YrMJvcUhViR+YBDoSVRTOhnAQq6g80RCbF52gYMagQli6AzPQ+A==}
     hasBin: true
     peerDependencies:
-      '@jini-ai/daemon': ^0.7.63
+      '@jini-ai/daemon': ^0.7.64
       kysely: ^0.29.6
       react: ^18.3.0 || ^19.0.0
       zod: ^3.25.1 || ^4.0.0
@@ -2263,17 +2263,17 @@ packages:
       zod:
         optional: true
 
-  '@jini-ai/memory@0.7.63':
-    resolution: {integrity: sha512-B8HYKZyPzD+LpzE5PauxxkZR0TfxudEcgh5hEEL5VmDuUxPhSsqCyr1NLvzKx1V0GQ5mYMczdKDHnGwFkZ/Yrw==}
+  '@jini-ai/memory@0.7.64':
+    resolution: {integrity: sha512-/gcsvtAuVYwuR0H2FcvFe6ua8VmEhnhdzAVzu7hDvGg7fbg1nvUHHD6AtetX+tiZgG549lmlKA99Buv7IUbX5A==}
 
-  '@jini-ai/node-adapters@0.7.63':
-    resolution: {integrity: sha512-UZkMBIcALUqGKGih9U3xFt3bgCIPgMWF4MxYlyTdgNEta5Bzd+cJ11uD49ZJFAif/wTH/FUZ6/3N8SXjc+GbJg==}
+  '@jini-ai/node-adapters@0.7.64':
+    resolution: {integrity: sha512-FeCBg6IKGlWEXvy/AdBYufftI3iTivVONHSm+GoCXR5M3lVXjqsKwggwixNTHoA8KoWshzWdAwz2VnhXMdRDXg==}
 
-  '@jini-ai/oauth@0.7.63':
-    resolution: {integrity: sha512-o8fCewoFuEkWguhX1A5thGD0Sbt3azsaKIPS/39uggGn7avKcNd5RI7EGtn3aci/FQ1y/8M68Sf49b6PDp3M2Q==}
+  '@jini-ai/oauth@0.7.64':
+    resolution: {integrity: sha512-VhcbOzD+b8NE5gqKCPo3zpN+Ij30CGWHFp2MQSzMuPVAKXZkVzTKD5T9O2IeSqDzv8DcoMjwzp5BWcuxaeik5w==}
 
-  '@jini-ai/observability@0.7.63':
-    resolution: {integrity: sha512-S+aPs+upyImRzXChQghrBM/CAnRQYlL4sWe770uoehPWxVCCBsCtaWbHGrds2o8e0FriJHSk19EagvPWZZpVOQ==}
+  '@jini-ai/observability@0.7.64':
+    resolution: {integrity: sha512-Wthkd9IoW9lCCaJuyKOP2DUavQeBBrpf8xP6bPtsO3Nq9tjXP2xTcXFPN36ZdOZ7BJalw5kM3a1LJTJ0nk36vQ==}
     peerDependencies:
       kysely: ^0.29.6
       react: ^18.3.0 || ^19.0.0
@@ -2283,15 +2283,15 @@ packages:
       react:
         optional: true
 
-  '@jini-ai/office@0.7.63':
-    resolution: {integrity: sha512-SzkdrJV7BgHfDxBVyMPd2D9nwXvmwqjX0tR4OH4hU5zKDbpIY5S1LjpaluKurnrO0E93fx3TEqguHHQX78KzIA==}
+  '@jini-ai/office@0.7.64':
+    resolution: {integrity: sha512-r2fEPj7hge4u4pYcfrjrv8GKom++7b5S1eXi7qT2xpq4gOG4e/XyMEmZWWFeurBP5gvoYrI/9BdjlPXwSfQoFA==}
     peerDependencies:
       '@dnd-kit/core': 6.3.1
       '@dnd-kit/sortable': 10.0.0
       '@dnd-kit/utilities': 3.2.2
       '@fontsource-variable/dm-sans': ^5.2.8
       '@fontsource-variable/space-grotesk': ^5.2.10
-      '@jini-ai/protocol': 0.7.63
+      '@jini-ai/protocol': 0.7.64
       '@napi-rs/canvas': ^1.2.1
       '@pdf-lib/fontkit': ^1.1.1
       '@tiptap/core': 3.35.1
@@ -2516,8 +2516,8 @@ packages:
       yjs:
         optional: true
 
-  '@jini-ai/platform@0.7.63':
-    resolution: {integrity: sha512-Bby7A7yhdKcstE5N3P9SslyQoIf9o8jM4F4nKchMbbwz1oUnqCVqqkrdbSI9Bdq+z1+E4jZbTFWpetB3iSPpkw==}
+  '@jini-ai/platform@0.7.64':
+    resolution: {integrity: sha512-Cjiv5p0YJsECkNqUYbMWFZovubW12uw7ipO7iYkw0f77MkZdZEbJBJD40F5Rqbm/sR3BMKgaqIupz+n/wYKmtA==}
     peerDependencies:
       kysely: ^0.29.6
       tsx: ^4.19.0
@@ -2527,11 +2527,11 @@ packages:
       tsx:
         optional: true
 
-  '@jini-ai/plugin-catalog@0.7.63':
-    resolution: {integrity: sha512-eDs0nUPXS3QVGtAsKkI+eoriEWLuSFD+CiCTuaRyEx3IKpzCpMG9Gxa3bu33+OAlhmhjMWrt4vZdzQDFxJUkHQ==}
+  '@jini-ai/plugin-catalog@0.7.64':
+    resolution: {integrity: sha512-zcwYWnSP838VIQOT2dsEqjRW+Cl8jCK2EAa60a/mak1nqBruMgoZDOS2VuBtvm0E/QrTxhLrAPjzEANbCH0odw==}
 
-  '@jini-ai/plugins@0.7.63':
-    resolution: {integrity: sha512-OH+mIpNvgIcW14wfZ8x96GcTJFqQ6rr6+qDpZzlrrAR2xRr0WqAM3o5I1JPtbhtPuw/evelK48QvNRPbxLJtOg==}
+  '@jini-ai/plugins@0.7.64':
+    resolution: {integrity: sha512-dP83I1NUOFHMP3lBkgnpLYH+hHbi58P0dwzZB1AXbvr4JfkvIWvV5JhchJ7fT8vKRHxvdmTqScWvQDU4fFDxug==}
     peerDependencies:
       kysely: ^0.29.6
       react: ^18.3.0 || ^19.0.0
@@ -2541,21 +2541,21 @@ packages:
       react:
         optional: true
 
-  '@jini-ai/protocol@0.7.63':
-    resolution: {integrity: sha512-9bGZzNa3fI9rI34LVQ3gn4u1Zhp4g9N5hi5F0SFZLu62abh6JQ+8btzv8O6lPAhSZVOv5P5Tm/x9sAzXFmHB7A==}
+  '@jini-ai/protocol@0.7.64':
+    resolution: {integrity: sha512-msfpWGs52VVNq05ZAo9q1rwqGEVXRcECGPjxCrx7/xie9cObuF0X2holkgQm79OrQhDBFp9nft9YSHeUczmF/w==}
 
-  '@jini-ai/provider-plugins@0.7.63':
-    resolution: {integrity: sha512-aKBHqalYUn0ZbAPdAvkdypALVqnptN8arTkJV5pdtWdwWNo719cW+LiZk8IPT4tABVy2doFBAKp8nfgTZFbPAg==}
+  '@jini-ai/provider-plugins@0.7.64':
+    resolution: {integrity: sha512-8dlRRSlVodyRHUF2cUzt5xn18ImuaOA5oP0wx1ZYcoYCehBEiE5vev4s4QqZRYSPD+GwBEAXiPh1AuXqu/nTLg==}
     peerDependencies:
-      '@jini-ai/core': ^0.7.63
-      '@jini-ai/protocol': ^0.7.63
+      '@jini-ai/core': ^0.7.64
+      '@jini-ai/protocol': ^0.7.64
       better-sqlite3: ^13.0.0
     peerDependenciesMeta:
       better-sqlite3:
         optional: true
 
-  '@jini-ai/registry@0.7.63':
-    resolution: {integrity: sha512-mnMLy44ar0omxwMQWK3QkEFJW93ibwmuJ0YNYUtuWuYLmgD2YIVYxIZSDzqxc57NR+wgvSSCnldi4/z3GK9ZXw==}
+  '@jini-ai/registry@0.7.64':
+    resolution: {integrity: sha512-LlVhjBfw2Mzu7FWL/2mL2+7KC1EKqVv6aakALVVnal690bMgRGhbXBcrnbgvhQX72d/9KamGse2i5WVgSGzB/w==}
     peerDependencies:
       '@orama/orama': 3.1.18
       better-sqlite3: ^13.0.0
@@ -2571,25 +2571,25 @@ packages:
       minisearch:
         optional: true
 
-  '@jini-ai/sidecar@0.7.63':
-    resolution: {integrity: sha512-/551SQbG7/sBMNYfyD8/iDstY/Ye5vXYEDPSh0KIQfNzETcwBZtuH6rb3ut4jPhGzLeNsdnps4xtsMXU7as4bg==}
+  '@jini-ai/sidecar@0.7.64':
+    resolution: {integrity: sha512-b/SqCN38MRs95XNozTIFiWzoeMUq9SPMishJp8Z8uSa9pytOaN8+a/5bAv5yDDgu/dF/H6GxWXidOtmxfkbvfA==}
 
-  '@jini-ai/theming@0.7.63':
-    resolution: {integrity: sha512-NWkyv/jd57sij1VYYAicqhG27+i5I+Tjw33ZD9fGvKbERqW2tVrpJt1O9SdND47KqUMHT4Xz2u5oshRnHPRc3g==}
+  '@jini-ai/theming@0.7.64':
+    resolution: {integrity: sha512-5+Vo5HwuWAMbvtibeqGB4Iomfpa8Qy7LbP2gGGRbHhgV7P9tFr+6ItBIS/ksly3oV9jUPrivN7hxtzaprBlUag==}
     peerDependencies:
       react: ^18.3.0 || ^19.0.0
     peerDependenciesMeta:
       react:
         optional: true
 
-  '@jini-ai/ui-kit@0.7.63':
-    resolution: {integrity: sha512-tzpgNoYjRRcn5cNG2h+jp3Z9+hlWWQMEJ+nhEWH4DwinPe1b+qmzizeTqR97ew5+wO/tFKGT6ZzsLnVyGU+xEw==}
+  '@jini-ai/ui-kit@0.7.64':
+    resolution: {integrity: sha512-Iq7gDMObi6xgYYmXxP7o6LXmwWHBmgZG0wc311n8CJoFB3xyo5FGHYhKkx6l308E0iC0hmFemCdJRhs/HV9thg==}
     peerDependencies:
       react: ^18.3.0 || ^19.0.0
       react-dom: ^18.3.0 || ^19.0.0
 
-  '@jini-ai/ui@0.7.63':
-    resolution: {integrity: sha512-amHo57+K+s+PCbP3nuBFGxjUsP7bFX6SKrivANuIOd0KNlpjh1BtIR7doN+nUGPBdFaOl9WPNXSKuFwTzChGZg==}
+  '@jini-ai/ui@0.7.64':
+    resolution: {integrity: sha512-Ykl9DaOlwgsqQoyvdQiMBXbraG6JbBNqZy5e5BOijPWZCzyJtdJSazYb98jU5AHnzo0b8zVkGpxVgw0Yw9bluQ==}
     peerDependencies:
       '@dnd-kit/core': ^6.3.1
       '@dnd-kit/sortable': ^10.0.0
@@ -2616,8 +2616,8 @@ packages:
       zod:
         optional: true
 
-  '@jini-ai/voice@0.7.63':
-    resolution: {integrity: sha512-CAvldIYaoW3mFyCC1dZXWY6RgGh5U6fhOJI0bUY5dCBtoarOIzaIf68hDZvSEJ7Y1C4HrN3f0foqBzc7WPURtg==}
+  '@jini-ai/voice@0.7.64':
+    resolution: {integrity: sha512-gA7GzwB0+KQf6Xvltgo63OgTCjicaFil+qXCYfOqgjF/16udgYuQR2yYimGnAZPRTQLtGvExI9jzfsvzolCS1w==}
     peerDependencies:
       electron: '>=43.8.1'
       react: ^18.3.0 || ^19.0.0
@@ -8046,19 +8046,19 @@ snapshots:
 
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
-  '@jini-ai/admin@0.7.63(@jini-ai/agentic@0.7.63(@jini-ai/core@0.7.63)(react@19.3.1))(@jini-ai/core@0.7.63)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@jini-ai/admin@0.7.64(@jini-ai/agentic@0.7.64(@jini-ai/core@0.7.64)(react@19.3.1))(@jini-ai/core@0.7.64)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@jini-ai/core': 0.7.63
-      '@jini-ai/protocol': 0.7.63
+      '@jini-ai/core': 0.7.64
+      '@jini-ai/protocol': 0.7.64
     optionalDependencies:
-      '@jini-ai/agentic': 0.7.63(@jini-ai/core@0.7.63)(react@19.3.1)
+      '@jini-ai/agentic': 0.7.64(@jini-ai/core@0.7.64)(react@19.3.1)
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@jini-ai/agent-plugins@0.7.63(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.63)(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@jini-ai/agent-plugins@0.7.64(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.64)(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@cfworker/json-schema': 4.1.6
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       es-module-lexer: 1.7.0
       js-yaml: 5.5.0
       semver: 7.8.6
@@ -8069,13 +8069,13 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@jini-ai/agent-runtime@0.7.63(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)':
+  '@jini-ai/agent-runtime@0.7.64(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)':
     dependencies:
-      '@jini-ai/core': 0.7.63
-      '@jini-ai/integrations': 0.7.63(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
-      '@jini-ai/oauth': 0.7.63
-      '@jini-ai/platform': 0.7.63(kysely@0.29.9)(tsx@4.23.15)
-      '@jini-ai/protocol': 0.7.63
+      '@jini-ai/core': 0.7.64
+      '@jini-ai/integrations': 0.7.64(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
+      '@jini-ai/oauth': 0.7.64
+      '@jini-ai/platform': 0.7.64(kysely@0.29.9)(tsx@4.23.15)
+      '@jini-ai/protocol': 0.7.64
       smol-toml: 1.9.1
       unbash: 6.0.6
       undici-types: 7.30.5
@@ -8088,30 +8088,30 @@ snapshots:
       - tsx
       - typescript
 
-  '@jini-ai/agentic@0.7.63(@jini-ai/core@0.7.63)(react@19.3.1)':
+  '@jini-ai/agentic@0.7.64(@jini-ai/core@0.7.64)(react@19.3.1)':
     dependencies:
-      '@jini-ai/core': 0.7.63
-      '@jini-ai/protocol': 0.7.63
+      '@jini-ai/core': 0.7.64
+      '@jini-ai/protocol': 0.7.64
       zod: 4.6.7
     optionalDependencies:
       react: 19.3.1
 
-  '@jini-ai/analytics@0.7.63':
+  '@jini-ai/analytics@0.7.64':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
 
-  '@jini-ai/chat@0.7.63(25094ddafdb93501d4094f7d44363ea0)':
+  '@jini-ai/chat@0.7.64(c506f27488e1e6dc8a9622a5395bd85b)':
     dependencies:
       '@ag-ui/core': 1.0.4(zod@4.6.7)
-      '@jini-ai/agent-runtime': 0.7.63(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
-      '@jini-ai/core': 0.7.63
-      '@jini-ai/db': 0.7.63(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@jini-ai/observability': 0.7.63(kysely@0.29.9)(react@19.3.1)
-      '@jini-ai/protocol': 0.7.63
+      '@jini-ai/agent-runtime': 0.7.64(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
+      '@jini-ai/core': 0.7.64
+      '@jini-ai/db': 0.7.64(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@jini-ai/observability': 0.7.64(kysely@0.29.9)(react@19.3.1)
+      '@jini-ai/protocol': 0.7.64
       papaparse: 5.7.1
       zod: 4.6.7
     optionalDependencies:
-      '@jini-ai/ui': 0.7.63(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
+      '@jini-ai/ui': 0.7.64(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
       '@mcp-ui/client': 7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-checkbox': 1.4.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-label': 2.1.20(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -8127,10 +8127,10 @@ snapshots:
       - tsx
       - typescript
 
-  '@jini-ai/cms@0.7.63(@napi-rs/canvas@1.2.1)(express@5.2.1)(jsdom@27.4.0(@noble/hashes@2.4.0))(kysely@0.29.9)(pdfjs-dist@6.5.438)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.6(@types/node@24.19.5))':
+  '@jini-ai/cms@0.7.64(@napi-rs/canvas@1.2.1)(express@5.2.1)(jsdom@27.4.0(@noble/hashes@2.4.0))(kysely@0.29.9)(pdfjs-dist@6.5.438)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.6(@types/node@24.19.5))':
     dependencies:
       '@cfworker/json-schema': 4.1.6
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       '@noble/hashes': 2.4.0
       '@sindresorhus/slugify': 3.0.1
       dompurify: 3.5.1
@@ -8148,34 +8148,34 @@ snapshots:
     transitivePeerDependencies:
       - '@napi-rs/canvas'
 
-  '@jini-ai/connectors@0.7.63(@jini-ai/mcp@0.7.63(@jini-ai/daemon@0.7.63(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7))(react@19.3.1)':
+  '@jini-ai/connectors@0.7.64(@jini-ai/mcp@0.7.64(@jini-ai/daemon@0.7.64(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7))(react@19.3.1)':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       zod: 4.6.7
     optionalDependencies:
-      '@jini-ai/mcp': 0.7.63(@jini-ai/daemon@0.7.63(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
+      '@jini-ai/mcp': 0.7.64(@jini-ai/daemon@0.7.64(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)
       react: 19.3.1
 
-  '@jini-ai/cookie-consent@0.7.63(kysely@0.29.9)(react@19.3.1)':
+  '@jini-ai/cookie-consent@0.7.64(kysely@0.29.9)(react@19.3.1)':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       parse5: 8.1.1
     optionalDependencies:
       kysely: 0.29.9
       react: 19.3.1
 
-  '@jini-ai/core@0.7.63':
+  '@jini-ai/core@0.7.64':
     dependencies:
       stemmer: 2.0.1
 
-  '@jini-ai/daemon@0.7.63(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)':
+  '@jini-ai/daemon@0.7.64(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)':
     dependencies:
       '@cfworker/json-schema': 4.1.6
-      '@jini-ai/agent-runtime': 0.7.63(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
-      '@jini-ai/core': 0.7.63
-      '@jini-ai/http-kit': 0.7.63(express@5.2.1)
-      '@jini-ai/platform': 0.7.63(kysely@0.29.9)(tsx@4.23.15)
-      '@jini-ai/protocol': 0.7.63
+      '@jini-ai/agent-runtime': 0.7.64(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
+      '@jini-ai/core': 0.7.64
+      '@jini-ai/http-kit': 0.7.64(express@5.2.1)
+      '@jini-ai/platform': 0.7.64(kysely@0.29.9)(tsx@4.23.15)
+      '@jini-ai/protocol': 0.7.64
       croner: 11.0.1
       kysely: 0.29.9
       zod: 4.6.7
@@ -8189,27 +8189,27 @@ snapshots:
       - tsx
       - typescript
 
-  '@jini-ai/db@0.7.63(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@jini-ai/db@0.7.64(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       kysely: 0.29.9
     optionalDependencies:
       better-sqlite3: 13.2.0
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@jini-ai/desktop-host@0.7.63(kysely@0.29.9)(tsx@4.23.15)':
+  '@jini-ai/desktop-host@0.7.64(kysely@0.29.9)(tsx@4.23.15)':
     dependencies:
-      '@jini-ai/core': 0.7.63
-      '@jini-ai/platform': 0.7.63(kysely@0.29.9)(tsx@4.23.15)
+      '@jini-ai/core': 0.7.64
+      '@jini-ai/platform': 0.7.64(kysely@0.29.9)(tsx@4.23.15)
     transitivePeerDependencies:
       - kysely
       - supports-color
       - tsx
 
-  '@jini-ai/devops@0.7.63(electron@43.8.13)(jiti@2.7.0)(oxlint@1.97.0)(react@19.3.1)(undici@7.30.2)':
+  '@jini-ai/devops@0.7.64(electron@43.8.13)(jiti@2.7.0)(oxlint@1.97.0)(react@19.3.1)(undici@7.30.2)':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       '@typescript-eslint/parser': 8.73.0(eslint@10.15.0(jiti@2.7.0))(typescript@5.9.3)
       eslint: 10.15.0(jiti@2.7.0)
       eslint-plugin-sonarjs: 4.2.3(eslint@10.15.0(jiti@2.7.0))
@@ -8226,9 +8226,9 @@ snapshots:
       - jiti
       - supports-color
 
-  '@jini-ai/file-processor@0.7.63(@napi-rs/canvas@1.2.1)(@pdf-lib/fontkit@1.1.1)(dejavu-fonts-ttf@2.37.3)(exceljs@4.4.0)(html-to-docx@2.0.0)(jsdom@27.4.0(@noble/hashes@2.4.0))(mammoth@1.13.0)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(pptxgenjs@4.0.1)(sharp@0.35.6(@types/node@24.19.5))(unpdf@1.9.1(@napi-rs/canvas@1.2.1))(word-extractor@1.0.4)':
+  '@jini-ai/file-processor@0.7.64(@napi-rs/canvas@1.2.1)(@pdf-lib/fontkit@1.1.1)(dejavu-fonts-ttf@2.37.3)(exceljs@4.4.0)(html-to-docx@2.0.0)(jsdom@27.4.0(@noble/hashes@2.4.0))(mammoth@1.13.0)(pdf-lib@1.17.1)(pdfjs-dist@6.5.438)(pptxgenjs@4.0.1)(sharp@0.35.6(@types/node@24.19.5))(unpdf@1.9.1(@napi-rs/canvas@1.2.1))(word-extractor@1.0.4)':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       file-type: 22.3.0
       image-size: 2.3.0
       jszip: 3.10.2
@@ -8253,23 +8253,23 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@jini-ai/http-kit@0.7.63(express@5.2.1)':
+  '@jini-ai/http-kit@0.7.64(express@5.2.1)':
     dependencies:
-      '@jini-ai/core': 0.7.63
-      '@jini-ai/protocol': 0.7.63
+      '@jini-ai/core': 0.7.64
+      '@jini-ai/protocol': 0.7.64
       express: 5.2.1
       zod: 4.6.7
 
-  '@jini-ai/infra@0.7.63':
+  '@jini-ai/infra@0.7.64':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       kysely: 0.29.9
 
-  '@jini-ai/integrations@0.7.63(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)':
+  '@jini-ai/integrations@0.7.64(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)':
     dependencies:
       '@cfworker/json-schema': 4.1.6
-      '@jini-ai/core': 0.7.63
-      '@jini-ai/platform': 0.7.63(kysely@0.29.9)(tsx@4.23.15)
+      '@jini-ai/core': 0.7.64
+      '@jini-ai/platform': 0.7.64(kysely@0.29.9)(tsx@4.23.15)
     optionalDependencies:
       better-sqlite3: 13.2.0
       kysely: 0.29.9
@@ -8280,42 +8280,42 @@ snapshots:
       - supports-color
       - tsx
 
-  '@jini-ai/mcp@0.7.63(@jini-ai/daemon@0.7.63(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)':
+  '@jini-ai/mcp@0.7.64(@jini-ai/daemon@0.7.64(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.1)(zod@4.6.7)':
     dependencies:
       '@cfworker/json-schema': 4.1.6
-      '@jini-ai/core': 0.7.63
-      '@jini-ai/protocol': 0.7.63
+      '@jini-ai/core': 0.7.64
+      '@jini-ai/protocol': 0.7.64
       '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7)
     optionalDependencies:
-      '@jini-ai/daemon': 0.7.63(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
+      '@jini-ai/daemon': 0.7.64(better-sqlite3@13.2.0)(express@5.2.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tsx@4.23.15)(typescript@5.9.3)
       kysely: 0.29.9
       react: 19.3.1
       zod: 4.6.7
     transitivePeerDependencies:
       - supports-color
 
-  '@jini-ai/memory@0.7.63':
+  '@jini-ai/memory@0.7.64':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
 
-  '@jini-ai/node-adapters@0.7.63(kysely@0.29.9)(tsx@4.23.15)':
+  '@jini-ai/node-adapters@0.7.64(kysely@0.29.9)(tsx@4.23.15)':
     dependencies:
-      '@jini-ai/core': 0.7.63
-      '@jini-ai/platform': 0.7.63(kysely@0.29.9)(tsx@4.23.15)
+      '@jini-ai/core': 0.7.64
+      '@jini-ai/platform': 0.7.64(kysely@0.29.9)(tsx@4.23.15)
     transitivePeerDependencies:
       - kysely
       - supports-color
       - tsx
 
-  '@jini-ai/oauth@0.7.63':
+  '@jini-ai/oauth@0.7.64':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       oauth4webapi: 3.8.8
       openid-client: 6.8.8
 
-  '@jini-ai/observability@0.7.63(kysely@0.29.9)(react@19.3.1)':
+  '@jini-ai/observability@0.7.64(kysely@0.29.9)(react@19.3.1)':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       js-tokens: 9.0.1
       jszip: 3.10.2
       parse5: 8.1.1
@@ -8323,9 +8323,9 @@ snapshots:
       kysely: 0.29.9
       react: 19.3.1
 
-  '@jini-ai/office@0.7.63(b49e836426f6f35874bd78ad83fe6507)':
+  '@jini-ai/office@0.7.64(d1285f2a0d39c25ee8de9035676e40fc)':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       linkedom: 0.18.15
       marked: 17.0.6
       sanitize-html: 2.18.2
@@ -8334,7 +8334,7 @@ snapshots:
     optionalDependencies:
       '@fontsource-variable/dm-sans': 5.3.1
       '@fontsource-variable/space-grotesk': 5.3.1
-      '@jini-ai/protocol': 0.7.63
+      '@jini-ai/protocol': 0.7.64
       '@napi-rs/canvas': 1.2.1
       '@pdf-lib/fontkit': 1.1.1
       '@tiptap/core': 3.35.1(@tiptap/pm@3.35.1)
@@ -8408,9 +8408,9 @@ snapshots:
     transitivePeerDependencies:
       - canvas
 
-  '@jini-ai/platform@0.7.63(kysely@0.29.9)(tsx@4.23.15)':
+  '@jini-ai/platform@0.7.64(kysely@0.29.9)(tsx@4.23.15)':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       hast-util-from-parse5: 8.0.3
       hast-util-to-mdast: 10.1.2
       mdast-util-gfm-table: 2.0.0
@@ -8423,61 +8423,61 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@jini-ai/plugin-catalog@0.7.63': {}
+  '@jini-ai/plugin-catalog@0.7.64': {}
 
-  '@jini-ai/plugins@0.7.63(kysely@0.29.9)(react@19.3.1)':
+  '@jini-ai/plugins@0.7.64(kysely@0.29.9)(react@19.3.1)':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       semver: 7.8.6
     optionalDependencies:
       kysely: 0.29.9
       react: 19.3.1
 
-  '@jini-ai/protocol@0.7.63':
+  '@jini-ai/protocol@0.7.64':
     dependencies:
       zod: 4.6.7
 
-  '@jini-ai/provider-plugins@0.7.63(@jini-ai/core@0.7.63)(@jini-ai/protocol@0.7.63)(better-sqlite3@13.2.0)':
+  '@jini-ai/provider-plugins@0.7.64(@jini-ai/core@0.7.64)(@jini-ai/protocol@0.7.64)(better-sqlite3@13.2.0)':
     dependencies:
-      '@jini-ai/core': 0.7.63
-      '@jini-ai/protocol': 0.7.63
+      '@jini-ai/core': 0.7.64
+      '@jini-ai/protocol': 0.7.64
     optionalDependencies:
       better-sqlite3: 13.2.0
 
-  '@jini-ai/registry@0.7.63(better-sqlite3@13.2.0)':
+  '@jini-ai/registry@0.7.64(better-sqlite3@13.2.0)':
     dependencies:
-      '@jini-ai/core': 0.7.63
-      '@jini-ai/protocol': 0.7.63
+      '@jini-ai/core': 0.7.64
+      '@jini-ai/protocol': 0.7.64
     optionalDependencies:
       better-sqlite3: 13.2.0
 
-  '@jini-ai/sidecar@0.7.63(kysely@0.29.9)(tsx@4.23.15)':
+  '@jini-ai/sidecar@0.7.64(kysely@0.29.9)(tsx@4.23.15)':
     dependencies:
-      '@jini-ai/core': 0.7.63
-      '@jini-ai/platform': 0.7.63(kysely@0.29.9)(tsx@4.23.15)
+      '@jini-ai/core': 0.7.64
+      '@jini-ai/platform': 0.7.64(kysely@0.29.9)(tsx@4.23.15)
     transitivePeerDependencies:
       - kysely
       - supports-color
       - tsx
 
-  '@jini-ai/theming@0.7.63(react@19.3.1)':
+  '@jini-ai/theming@0.7.64(react@19.3.1)':
     dependencies:
       '@asamuzakjp/css-color': 3.2.0
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       fflate: 0.8.4
     optionalDependencies:
       react: 19.3.1
 
-  '@jini-ai/ui-kit@0.7.63(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@jini-ai/ui-kit@0.7.64(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@jini-ai/ui@0.7.63(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)':
+  '@jini-ai/ui@0.7.64(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)':
     dependencies:
-      '@jini-ai/core': 0.7.63
-      '@jini-ai/protocol': 0.7.63
+      '@jini-ai/core': 0.7.64
+      '@jini-ai/protocol': 0.7.64
       '@radix-ui/react-checkbox': 1.4.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-label': 2.1.20(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-radio-group': 1.5.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -8499,9 +8499,9 @@ snapshots:
       - '@types/react-dom'
       - supports-color
 
-  '@jini-ai/voice@0.7.63(electron@43.8.13)(react@19.3.1)':
+  '@jini-ai/voice@0.7.64(electron@43.8.13)(react@19.3.1)':
     dependencies:
-      '@jini-ai/core': 0.7.63
+      '@jini-ai/core': 0.7.64
     optionalDependencies:
       electron: 43.8.13
       react: 19.3.1
