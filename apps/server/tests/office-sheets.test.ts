@@ -34,6 +34,20 @@ it('applies one native cell change to a large imported workbook', async () => {
     }
 });
 
+it('imports plain CSV numbers as numbers and keeps leading zeros and long ids as text', async () => {
+    const native = new Database(':memory:');
+    try {
+        const context = owner({ workspaceId: 'workspace-a' });
+        const database = bindServerDatabase({ native, context, observer: { observe: vi.fn() } });
+        const { port } = await bindOfficeSheets(database)({ context });
+        const bytes = Buffer.from('1200,-3.5,00123,12345678901234567890');
+        const imported = await port.importFile({ ref: 'ids' as WorkbookRef, file: { name: 'ids.csv', bytes, mimeType: 'text/csv' } });
+        expect(imported.workbook.worksheets[0]!.cells.map(cell => cell.value)).toEqual([1200, -3.5, '00123', '12345678901234567890']);
+    } finally {
+        native.close();
+    }
+});
+
 it('commits a multipart spreadsheet save once and undoes the entire formatted paste', async () => {
     const native = new Database(':memory:');
     try {
