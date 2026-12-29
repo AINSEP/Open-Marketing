@@ -190,7 +190,8 @@ jobs:
         run: tar -xzf e2e-dist.tgz
       - name: Install Chromium for browser tests
         if: env.SELECTED == 'true' && (matrix.project.name == 'studio' || matrix.project.name == 'server')
-        run: pnpm exec playwright-core install --with-deps chromium
+        timeout-minutes: 16
+        run: bash development/e2e/install-chromium.sh
       - name: Test with coverage
         if: env.SELECTED == 'true'
         env:

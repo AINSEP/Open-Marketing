@@ -118,9 +118,10 @@ jobs:
       - run: tar -xzf e2e-dist.tgz
       - run: pnpm --filter @open-marketing/desktop exec install-electron
       - name: Record Google Chrome
+        timeout-minutes: 16
         run: |
           if [[ ! -x /opt/google/chrome/chrome ]]; then
-            pnpm exec playwright-core install --with-deps chrome
+            bash development/e2e/install-chromium.sh chrome
           fi
           echo "OM_E2E_CHROME_VERSION=$(/opt/google/chrome/chrome --version)" >> "$GITHUB_ENV"
       - run: xvfb-run -a -s '-screen 0 1600x1000x24' node development/e2e/run.mjs --surface desktop --trace trace.sqlite
@@ -236,9 +237,10 @@ jobs:
         run: bash development/e2e/install-chromium.sh
       - run: pnpm --filter @open-marketing/desktop exec install-electron
       - name: Record Google Chrome
+        timeout-minutes: 16
         run: |
           if [[ ! -x /opt/google/chrome/chrome ]]; then
-            pnpm exec playwright-core install --with-deps chrome
+            bash development/e2e/install-chromium.sh chrome
           fi
           echo "OM_E2E_CHROME_VERSION=$(/opt/google/chrome/chrome --version)" >> "$GITHUB_ENV"
       - name: Install OpenCode
