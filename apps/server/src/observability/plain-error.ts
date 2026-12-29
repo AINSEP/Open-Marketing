@@ -30,15 +30,15 @@ function statusWords({ status }: { status: number | undefined }): string {
     return status !== undefined && status >= 500 ? 'The service answered with an error' : 'The service refused the request';
 }
 
-/** `undefined` when the text holds no such reply. `clean` masks what was said before it is cut to length,
- * so that a cut can never leave half of a secret behind. */
+/** `undefined` when the text holds no such reply. `clean` masks the reply's message before it is cut to a
+ * sentence or to length, so that a cut can never leave half of a secret behind. */
 export function plainErrorLine({ text, clean }: { text: string; clean: (required: { text: string }) => string }): string | undefined {
     const at = text.indexOf('{');
     const found = at < 0 ? undefined : answered({ text: text.slice(at) });
     if (!found) return undefined;
     const status = found.httpStatus ?? found.status;
     const lead = text.slice(0, at).replace(/[\s:]+$/, '');
-    const said = clean({ text: [lead, firstSentence({ message: found.message }) || statusWords({ status })].filter(Boolean).join(': ') });
+    const said = clean({ text: [lead, firstSentence({ message: clean({ text: found.message }) }) || statusWords({ status })].filter(Boolean).join(': ') });
     const short = said.length > lineMaxChars ? said.slice(0, lineMaxChars - 1).replace(/[\uD800-\uDBFF]$/u, '') + '…' : said;
     return status === undefined ? short : `${short} (${status})`;
 }

@@ -179,3 +179,12 @@ it('cuts a very long reply line after masking it', () => {
     expect(saved.message).toHaveLength(160);
     expect(saved.message.endsWith('…')).toBe(true);
 });
+
+it('masks a reply message before cutting it, so no part of a secret is left on the plain line', () => {
+    const { port, seen } = sink();
+    maskedErrors({ port }, { exactSecrets: ['fixture-head. fixture-tail'] }).reportError({
+        error: new Error(JSON.stringify({ error: { message: 'refused fixture-head. fixture-tail for this account' } })),
+        context: { operation: 'job.run' },
+    });
+    expect((seen[0]!.error as Error).message).toBe('refused [REDACTED:exact_secret] for this account');
+});
