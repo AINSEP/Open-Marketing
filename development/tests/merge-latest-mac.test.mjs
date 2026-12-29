@@ -43,3 +43,8 @@ it('the command line writes the merged file and exits nonzero on a refused merge
  expect(parse(readFileSync(out, 'utf8')).files).toHaveLength(2);
  expect(() => execFileSync(process.execPath, [script, out, arm, arm], { stdio: 'pipe' })).toThrow();
 });
+
+it('keeps the minimum system version the builds declare', () => {
+ const inputs = ['arm64', 'x64'].map(arch => ({ label: arch, text: manifest({ arch }) + 'minimumSystemVersion: 22.0.0\n' }));
+ expect(parse(mergeLatestMac({ inputs }).text).minimumSystemVersion).toBe('22.0.0');
+});

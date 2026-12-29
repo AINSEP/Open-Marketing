@@ -34,7 +34,7 @@ export function desktopBuilderConfig({ electronDist, platform, arch, sign }) {
  return {
   appId: 'io.github.ainsep.openmarketing.desktop', productName: 'Open Marketing',
   directories: { app: 'staging/app', output: 'release' },
-  electronVersion: '43.8.13', electronDist,
+  electronVersion: '45.8.2', electronDist,
   npmRebuild: true,
   // Builder's context callback is intentionally ignored: staging owns every dependency.
   beforeBuild: () => false,
@@ -49,6 +49,9 @@ export function desktopBuilderConfig({ electronDist, platform, arch, sign }) {
    // One file for the app and its helpers: the renderer/GPU helpers run V8 and need allow-jit in their own right.
    entitlements: macEntitlements, entitlementsInherit: macEntitlements,
    ...(sign ? {} : { identity: arch === 'arm64' ? '-' : null }),
+   // Electron 45 needs macOS 13. LSMinimumSystemVersion stops an older Mac launching it; the release info goes into
+   // latest-mac.yml, where electron-updater compares it with os.release(), hence the Darwin version (22 = macOS 13).
+   minimumSystemVersion: '13.0', releaseInfo: { minimumSystemVersion: '22.0.0' },
    electronLanguages: ['en'], artifactName: 'Open-Marketing-mac-${arch}.${ext}', icon: 'build/icon.icns',
   },
   // dmg-builder signs the image only when this is literally true; a signed build ships a signed DMG.

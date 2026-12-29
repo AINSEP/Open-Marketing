@@ -20,6 +20,10 @@ with the tag and `publish` set to false; installers stay available as run artifa
 | macOS Intel | `Open-Marketing-mac-x64.dmg` |
 | Windows x64 | `Open-Marketing-windows-x64.exe` |
 
+macOS builds need **macOS 13 (Ventura) or later** (Electron 44 dropped macOS 12). The app bundle says so
+(`LSMinimumSystemVersion` 13.0) and `latest-mac.yml` carries `minimumSystemVersion: 22.0.0` (the Darwin
+version of macOS 13), so an older Mac is not offered the update and stays on the version it has.
+
 Links of the form `https://github.com/AINSEP/Open-Marketing/releases/latest/download/<asset>` always
 resolve to the newest release, so never rename an asset.
 
@@ -60,7 +64,7 @@ Run `node development/scripts/desktop-smoke.mjs --installer apps/desktop/release
 ## Local unsigned Mac package (detail)
 
 Build on a Mac, using Node 24.2.0/pnpm 10.24.0 and the installed
-electron-builder 26.15.3 and Electron 43.8.13. Supply Node explicitly.
+electron-builder 26.15.3 and Electron 45.8.2. Supply Node explicitly.
 Builder configuration lives in `development/scripts/package-desktop.mjs`: `npmRebuild: true`
 allows `beforeBuild: () => false` to disable installs and automatic dependency collection.
 Staged Zod is explicitly mapped into the app; server/agent dependencies stay outside ASAR.
@@ -76,10 +80,10 @@ Download `node-v24.2.0-darwin-x64.tar.gz` and `SHASUMS256.txt` from
 then `tar -xzf node-v24.2.0-darwin-x64.tar.gz`. Never supply Homebrew/system Node.
 
 Electron provisions its native binary separately from the npm package. Verify
-`electron-v43.8.13-darwin-x64.zip` against the release's `SHASUMS256.txt` and the
+`electron-v45.8.2-darwin-x64.zip` against the release's `SHASUMS256.txt` and the
 installed Electron wrapper's `checksums.json`. Run the installer on a network-enabled
 host or preseed its Electron download cache with the verified ZIP for offline use.
-[Electron 43.8.13 release assets](https://github.com/electron/electron/releases/tag/v43.8.13)
+[Electron 45.8.2 release assets](https://github.com/electron/electron/releases/tag/v45.8.2)
 
 From the OM repository root after the frozen install, provision and verify the binary
 before packaging or launching Desktop offline.
@@ -90,7 +94,7 @@ corepack pnpm --filter @open-marketing/desktop exec electron --version
 file apps/desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron
 ```
 
-Expect `v43.8.13` and `x86_64`. Packaging uses this local Electron distribution.
+Expect `v45.8.2` and `x86_64`. Packaging uses this local Electron distribution.
 If either license file is missing from an otherwise installed `dist`, restore it
 from the verified ZIP.
 

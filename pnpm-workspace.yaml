@@ -5,6 +5,8 @@ packages:
 minimumReleaseAge: 20160
 minimumReleaseAgeExclude:
   - '@jini-ai/*'
+  # Electron 43 loses support on 2027-01-05. This one version is 14 days old on 2027-01-01; remove the line after that.
+  - electron@45.8.2
 onlyBuiltDependencies:
   - esbuild
   - electron

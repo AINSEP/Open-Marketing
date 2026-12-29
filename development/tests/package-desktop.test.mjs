@@ -156,3 +156,19 @@ it('installs Windows shortcuts named Open Marketing and keeps user data on unins
  const { config } = desktopBuildOptions({ desktop: '/fixture/apps/desktop', platform: 'win32', arch: 'x64', sign: false });
  expect(config.nsis).toMatchObject({ createDesktopShortcut: true, createStartMenuShortcut: true, shortcutName: 'Open Marketing', deleteAppDataOnUninstall: false });
 });
+
+it('pins one Electron version for the app and the packager', () => {
+ const manifest = JSON.parse(readFileSync(new URL('../../apps/desktop/package.json', import.meta.url), 'utf8'));
+ expect(mac({ arch: 'arm64' }).config.electronVersion).toBe(manifest.dependencies.electron);
+});
+
+it('keeps a Mac older than macOS 13 from launching or being offered the update', () => {
+ for (const arch of ['arm64', 'x64']) {
+  const { config } = mac({ arch });
+  expect(config.mac.minimumSystemVersion).toBe('13.0');
+  // electron-updater compares this with os.release(), so it is the Darwin version: macOS 13 is Darwin 22.
+  expect(config.mac.releaseInfo).toEqual({ minimumSystemVersion: '22.0.0' });
+  expect(config.releaseInfo).toBeUndefined();
+  expect(config.win.releaseInfo).toBeUndefined();
+ }
+});
