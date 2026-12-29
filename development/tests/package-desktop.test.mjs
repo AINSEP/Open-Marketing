@@ -116,19 +116,19 @@ function stagedNames({ app, packages }) {
   fixturePackage({ directory: source, name: 'server', ...app });
   for (const pkg of packages) fixturePackage({ directory: join(source, 'node_modules', pkg.name), ...pkg });
   stageTransitiveDependencies({ source, outDir: join(root, 'staged') });
-  return packages.map(pkg => pkg.name).filter(name => existsSync(join(root, 'staged/node_modules', name)));
+  return packages.filter(({ name }) => existsSync(join(root, 'staged/node_modules', name))).map(({ name }) => name);
  } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
-const optionalPeer = name => ({ peerDependencies: { [name]: '1.0.0' }, peerDependenciesMeta: { [name]: { optional: true } } });
+const optionalPeer = ({ name }) => ({ peerDependencies: { [name]: '1.0.0' }, peerDependenciesMeta: { [name]: { optional: true } } });
 
 it('does not copy an installed optional peer that nothing on the runtime path declares', () => {
- expect(stagedNames({ app: { dependencies: { editor: '1.0.0' } }, packages: [{ name: 'editor', ...optionalPeer('spreadsheet') }, { name: 'spreadsheet' }] }))
+ expect(stagedNames({ app: { dependencies: { editor: '1.0.0' } }, packages: [{ name: 'editor', ...optionalPeer({ name: 'spreadsheet' }) }, { name: 'spreadsheet' }] }))
   .toEqual(['editor']);
 });
 
 it('copies an optional peer the app declares, or that a package on its runtime path declares', () => {
- const editor = { name: 'editor', ...optionalPeer('spreadsheet') };
+ const editor = { name: 'editor', ...optionalPeer({ name: 'spreadsheet' }) };
  expect(stagedNames({ app: { dependencies: { editor: '1.0.0', spreadsheet: '1.0.0' } }, packages: [editor, { name: 'spreadsheet' }] }))
   .toEqual(['editor', 'spreadsheet']);
  expect(stagedNames({ app: { dependencies: { editor: '1.0.0', reader: '1.0.0' } }, packages: [editor, { name: 'reader', dependencies: { spreadsheet: '1.0.0' } }, { name: 'spreadsheet' }] }))
@@ -137,11 +137,11 @@ it('copies an optional peer the app declares, or that a package on its runtime p
 
 it('counts a declaration made by a package that is only reached through a declared optional peer', () => {
  expect(stagedNames({ app: { dependencies: { first: '1.0.0', second: '1.0.0' } }, packages: [
-  { name: 'first', ...optionalPeer('late') }, { name: 'second', ...optionalPeer('middle') },
+  { name: 'first', ...optionalPeer({ name: 'late' }) }, { name: 'second', ...optionalPeer({ name: 'middle' }) },
   { name: 'middle', dependencies: { late: '1.0.0' } }, { name: 'late' },
  ] })).toEqual(['first', 'second']);
  expect(stagedNames({ app: { dependencies: { first: '1.0.0', second: '1.0.0', middle: '1.0.0' } }, packages: [
-  { name: 'first', ...optionalPeer('late') }, { name: 'second', ...optionalPeer('middle') },
+  { name: 'first', ...optionalPeer({ name: 'late' }) }, { name: 'second', ...optionalPeer({ name: 'middle' }) },
   { name: 'middle', dependencies: { late: '1.0.0' } }, { name: 'late' },
  ] })).toEqual(['first', 'second', 'middle', 'late']);
 });
@@ -158,7 +158,7 @@ function writeFiles({ root, files }) {
   writeFileSync(join(root, path), text);
  }
 }
-const listFiles = root => readdirSync(root, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
+const listFiles = ({ root }) => readdirSync(root, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
  .map(entry => relative(root, join(entry.parentPath, entry.name)).replaceAll('\\', '/')).sort();
 
 it('ships no source maps, type declarations or other platforms\' prebuilds', () => {
@@ -170,7 +170,7 @@ it('ships no source maps, type declarations or other platforms\' prebuilds', () 
    'node_modules/native/binding.gyp': '', 'node_modules/native/prebuilds/darwin-arm64.node': '', 'node_modules/native/prebuilds/win32-x64.node': '',
   } });
   stripShipped({ outDir: root, platform: 'darwin', arch: 'arm64' });
-  expect(listFiles(root)).toEqual(['dist/a.js', 'dist/data.map', 'node_modules/native/package.json', 'node_modules/native/prebuilds/darwin-arm64.node']);
+  expect(listFiles({ root })).toEqual(['dist/a.js', 'dist/data.map', 'node_modules/native/package.json', 'node_modules/native/prebuilds/darwin-arm64.node']);
  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -186,7 +186,7 @@ it('ships only the Studio files index.html reaches, not leftovers from earlier b
    'assets/.om-generated.json': '{}',
   } });
   stageStudio({ source, target: join(root, 'staged') });
-  expect(listFiles(join(root, 'staged'))).toEqual(['assets/font-dddddddd.woff2', 'assets/index-aaaaaaaa.js', 'assets/index-aaaaaaaa.js.br',
+  expect(listFiles({ root: join(root, 'staged') })).toEqual(['assets/font-dddddddd.woff2', 'assets/index-aaaaaaaa.js', 'assets/index-aaaaaaaa.js.br',
    'assets/index-bbbbbbbb.css', 'assets/page-cccccccc.js', 'index.html']);
  } finally { rmSync(root, { recursive: true, force: true }); }
 });

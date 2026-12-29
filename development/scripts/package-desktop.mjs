@@ -20,10 +20,10 @@ function manifestEdges({ pkg }) {
  const peers = Object.keys(pkg.peerDependencies ?? {});
  const optionalDependencies = Object.keys(pkg.optionalDependencies ?? {});
  const dependencies = Object.keys(pkg.dependencies ?? {}).filter(name => !optionalDependencies.includes(name));
- const optionalPeer = name => pkg.peerDependenciesMeta?.[name]?.optional === true && !dependencies.includes(name);
+ const optionalPeer = ({ name }) => pkg.peerDependenciesMeta?.[name]?.optional === true && !dependencies.includes(name);
  return {
-  required: [...new Set([...dependencies, ...peers.filter(name => !optionalPeer(name) && !optionalDependencies.includes(name))])],
-  optionalDependencies, optionalPeers: peers.filter(optionalPeer),
+  required: [...new Set([...dependencies, ...peers.filter(name => !optionalPeer({ name }) && !optionalDependencies.includes(name))])],
+  optionalDependencies, optionalPeers: peers.filter(name => optionalPeer({ name })),
  };
 }
 
@@ -35,9 +35,9 @@ function manifestEdges({ pkg }) {
 function runtimeEdges({ packageDir, declared, resolver }) {
  const pkg = manifest({ directory: packageDir });
  const { required, optionalDependencies, optionalPeers } = manifestEdges({ pkg });
- const installed = name => resolver.resolve({ fromDirectory: packageDir, packageName: name });
- for (const name of required) if (!installed(name)) throw new Error(`Unresolved production dependency: ${pkg.name} -> ${name} (${packageDir})`);
- return [...required, ...[...optionalDependencies, ...optionalPeers.filter(name => declared.has(name))].filter(installed)];
+ const installed = ({ name }) => resolver.resolve({ fromDirectory: packageDir, packageName: name });
+ for (const name of required) if (!installed({ name })) throw new Error(`Unresolved production dependency: ${pkg.name} -> ${name} (${packageDir})`);
+ return [...required, ...[...optionalDependencies, ...optionalPeers.filter(name => declared.has(name))].filter(name => installed({ name }))];
 }
 
 /** Every name a package on the runtime path declares. Repeats until a declared optional peer adds no new name. */
